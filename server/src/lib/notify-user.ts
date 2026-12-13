@@ -4,6 +4,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { sendAppEmail } from "./email";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 
 export type NotifyUserChannels = {
@@ -79,7 +80,7 @@ export async function notifyUser(input: {
     emailSent = result.ok;
     emailSkipped = Boolean(result.skipped) || !result.ok;
     if (!result.ok && !result.skipped) {
-      console.error("[notifyUser:email]", result.error);
+      logger.error("notifyUser.email_failed", { error: result.error });
     }
   }
 

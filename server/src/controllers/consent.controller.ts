@@ -5,6 +5,7 @@ import { readEnv } from "../lib/env";
 import { getRequestIpAddress } from "../lib/audit-log";
 import { prisma } from "../lib/prisma";
 import { AuthTokenPayload } from "../middleware/auth.middleware";
+import { logger } from "../lib/logger";
 
 export const CONSENT_POLICY_VERSION = "2026-09-08";
 
@@ -78,7 +79,7 @@ export const recordConsent = async (req: Request, res: Response): Promise<void> 
       recordedAt: record.createdAt,
     });
   } catch (error) {
-    console.error("Record consent error:", error);
+    logger.error("Record consent error:", error);
     res.status(500).json({ message: "Failed to record consent" });
   }
 };

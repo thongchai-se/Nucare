@@ -61,7 +61,11 @@ export const openConsultationWriteRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey },
 );
 
-const isHealthCheckRequest = (req: Request): boolean => req.path === "/health" || req.path === "/api/health";
+const isHealthCheckRequest = (req: Request): boolean =>
+  req.path === "/health" ||
+  req.path === "/health/ready" ||
+  req.path === "/api/health" ||
+  req.path === "/api/health/ready";
 
 const isSafeReadRequest = (req: Request): boolean =>
   req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";

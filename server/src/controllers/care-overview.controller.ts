@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { getCareOverview } from "../lib/care-overview";
 import { parseCareReportPeriod } from "../lib/care-report-period";
+import { logger } from "../lib/logger";
 
 /** ส่งเฉพาะยอดรวมผ่านเราเตอร์ของฝ่ายพัฒนานิสิต */
 export async function getStudentDevelopmentCareOverview(req: Request, res: Response): Promise<void> {
@@ -13,7 +14,7 @@ export async function getStudentDevelopmentCareOverview(req: Request, res: Respo
   try {
     res.json(await getCareOverview(period));
   } catch {
-    console.error("[care-overview] report query failed");
+    logger.error("[care-overview] report query failed");
     res.status(500).json({ message: "โหลดภาพรวมการดูแลไม่สำเร็จ" });
   }
 }

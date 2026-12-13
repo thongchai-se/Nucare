@@ -75,6 +75,7 @@ import {
   inferStudyYear,
   normalizeRiskLevel,
 } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const listStudentsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -424,7 +425,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
       total: students.length,
     });
   } catch (error) {
-    console.error("List advisor students error:", error);
+    logger.error("List advisor students error:", error);
     res.status(500).json({ message: "Failed to list students" });
   }
 };
@@ -535,7 +536,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
       }),
     });
   } catch (error) {
-    console.error("List advisor referrals error:", error);
+    logger.error("List advisor referrals error:", error);
     res.status(500).json({ message: "Failed to list referrals" });
   }
 };
@@ -613,7 +614,7 @@ export const listAdvisorConsultationRequests = async (req: Request, res: Respons
       requests: requests.map(mapAdvisorConsultationRequest),
     });
   } catch (error) {
-    console.error("List advisor consultation requests error:", error);
+    logger.error("List advisor consultation requests error:", error);
     res.status(500).json({ message: "Failed to list consultation requests" });
   }
 };
@@ -917,7 +918,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
           subject: `NuCare: คำขอปรึกษา${statusLabel}`,
           text: `เรียน ${updatedRequest.student.name}\n\nคำขอปรึกษาเรื่อง "${updatedRequest.topic}" ${statusLabel}${whenLabel ? `\nวันเวลานัด: ${whenLabel}` : ""}\n\nเข้าสู่ระบบ NuCare เพื่อดูรายละเอียด`,
         },
-      }).catch(() => console.error("Consultation status notification delivery failed"));
+      }).catch(() => logger.error("Consultation status notification delivery failed"));
     }
 
     res.status(200).json({
@@ -929,7 +930,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       res.status(409).json({ message: "สถานะคำขอเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
       return;
     }
-    console.error("Update advisor consultation request error:", error);
+    logger.error("Update advisor consultation request error:", error);
     res.status(500).json({ message: "Failed to update consultation request" });
   }
 };
@@ -1219,7 +1220,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       history,
     });
   } catch (error) {
-    console.error("Get student history error:", error);
+    logger.error("Get student history error:", error);
     res.status(500).json({ message: "Failed to fetch student history" });
   }
 };
@@ -1296,9 +1297,9 @@ export const createCareRecord = async (req: Request, res: Response): Promise<voi
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      console.error("Create care record prisma error:", error.code, error.message);
+      logger.error("Create care record prisma error", { code: error.code, err: error });
     } else {
-      console.error("Create care record error:", error);
+      logger.error("Create care record error", error);
     }
 
     res.status(500).json({ message: "Failed to create care record" });
@@ -1497,9 +1498,9 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      console.error("Create referral prisma error:", error.code, error.message);
+      logger.error("Create referral prisma error", { code: error.code, err: error });
     } else {
-      console.error("Create referral error:", error);
+      logger.error("Create referral error", error);
     }
 
     res.status(500).json({ message: "Failed to create referral" });
@@ -1534,7 +1535,7 @@ export const searchObservationStudents = async (req: Request, res: Response): Pr
     const students = await searchStudentsForObservation(parsed.data.search, advisorId);
     res.status(200).json({ students });
   } catch (error) {
-    console.error("Search observation students error:", error);
+    logger.error("Search observation students error:", error);
     res.status(500).json({ message: "Failed to search students" });
   }
 };
@@ -1551,7 +1552,7 @@ export const listObservationRecords = async (req: Request, res: Response): Promi
     const records = await listReporterObservations(advisorId);
     res.status(200).json({ records });
   } catch (error) {
-    console.error("List observation records error:", error);
+    logger.error("List observation records error:", error);
     res.status(500).json({ message: "Failed to list observation records" });
   }
 };
@@ -1618,7 +1619,7 @@ export const createObservationRecord = async (req: Request, res: Response): Prom
       });
       return;
     }
-    console.error("Create observation record error:", error);
+    logger.error("Create observation record error:", error);
     res.status(500).json({ message: "Failed to create observation record" });
   }
 };

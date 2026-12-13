@@ -7,6 +7,7 @@ import { prisma } from "../lib/prisma";
 import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter";
 import { hasAssignedRole } from "../lib/roles";
 import { activeCareStudentWhere, careAlertScope, pendingCareReminder, STUDENT_CARE_ALERT_SOURCE } from "../lib/student-care";
+import { logger } from "../lib/logger";
 
 const alertParamSchema = z.object({
   alertId: z.string().trim().min(1),
@@ -49,7 +50,7 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
 
     res.status(200).json({ alerts: await redactWelfareReferralAlerts(alerts) });
   } catch (error) {
-    console.error("List alerts error:", error);
+    logger.error("List alerts error:", error);
     res.status(500).json({ message: "Failed to list alerts" });
   }
 };
@@ -152,7 +153,7 @@ export const acknowledgeAlert = async (req: Request, res: Response): Promise<voi
 
     res.status(200).json({ message: "รับทราบแจ้งเตือนแล้ว" });
   } catch (error) {
-    console.error("Acknowledge alert error:", error);
+    logger.error("Acknowledge alert error:", error);
     res.status(500).json({ message: "Failed to acknowledge alert" });
   }
 };
@@ -231,7 +232,7 @@ export const closeAlert = async (req: Request, res: Response): Promise<void> => 
           : "ปิดการแจ้งเตือนแล้ว",
     });
   } catch (error) {
-    console.error("Close alert error:", error);
+    logger.error("Close alert error:", error);
     res.status(500).json({ message: "Failed to close alert" });
   }
 };

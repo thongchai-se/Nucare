@@ -32,6 +32,7 @@ describe("traffic-log sanitizers", () => {
 describe("shouldSkipTrafficLogPath", () => {
   it("TL-01 ข้ามหน้าแรก health และ session", () => {
     assert.equal(shouldSkipTrafficLogPath("/api/health"), true);
+    assert.equal(shouldSkipTrafficLogPath("/api/health/ready"), true);
     assert.equal(shouldSkipTrafficLogPath("/"), true);
     assert.equal(shouldSkipTrafficLogPath("/api/auth/session"), true);
   });

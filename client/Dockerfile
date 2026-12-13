@@ -27,5 +27,11 @@ ENV PORT=3000
 ARG NUCARE_API_PROXY_URL=
 ENV NUCARE_API_PROXY_URL=$NUCARE_API_PROXY_URL
 COPY --from=builder /app ./
+# ให้สิทธิ์เขียนเฉพาะแคชของ Next.js สำหรับผู้ใช้ non-root node (uid 1000)
+RUN mkdir -p /app/.next/cache && chown -R node:node /app/.next/cache
+USER node
 EXPOSE 3000
-CMD ["npm", "run", "start"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+# รัน node โดยตรงแทน npm run start เพื่อให้ SIGTERM ถึงโปรเซส Next.js ทันที
+CMD ["node", "./node_modules/next/dist/bin/next", "start"]

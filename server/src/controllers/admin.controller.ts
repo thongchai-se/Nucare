@@ -25,6 +25,7 @@ import {
   buildAuditLogCreatedAtFilter,
   listAuditLogsQuerySchema,
 } from "../validators/audit-logs";
+import { logger } from "../lib/logger";
 
 const DEFAULT_IMPORT_BCRYPT_ROUNDS = 10;
 const DEFAULT_IMPORT_CONCURRENCY = 12;
@@ -765,7 +766,7 @@ export const listStudents = async (req: Request, res: Response): Promise<void> =
       total: students.length,
     });
   } catch (error) {
-    console.error("List students error:", error);
+    logger.error("List students error:", error);
     res.status(500).json({ message: "Failed to list students" });
   }
 };
@@ -932,7 +933,7 @@ export const listUsers = async (req: Request, res: Response): Promise<void> => {
       total: users.length,
     });
   } catch (error) {
-    console.error("List users error:", error);
+    logger.error("List users error:", error);
     res.status(500).json({ message: "Failed to list users" });
   }
 };
@@ -1035,7 +1036,7 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    console.error("Create student error:", error);
+    logger.error("Create student error:", error);
     res.status(500).json({ message: "Failed to create student" });
   }
 };
@@ -1211,7 +1212,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    console.error("Create user error:", error);
+    logger.error("Create user error:", error);
     res.status(500).json({ message: "Failed to create user" });
   }
 };
@@ -1341,7 +1342,7 @@ export const updateStudent = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    console.error("Update student error:", error);
+    logger.error("Update student error:", error);
     res.status(500).json({ message: "Failed to update student" });
   }
 };
@@ -1503,7 +1504,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    console.error("Update user error:", error);
+    logger.error("Update user error:", error);
     res.status(500).json({ message: "Failed to update user" });
   }
 };
@@ -1560,7 +1561,7 @@ const deleteAccount = (studentOnly: boolean) => async (req: Request, res: Respon
       return;
     }
 
-    console.error("Delete account error:", {
+    logger.error("Delete account error:", {
       code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
     });
     res.status(500).json({ message: studentOnly ? "Failed to delete student" : "Failed to delete user" });
@@ -1668,7 +1669,7 @@ export const checkExistingStudents = async (req: Request, res: Response): Promis
       existingStudents,
     });
   } catch (error) {
-    console.error("Check existing students error:", error);
+    logger.error("Check existing students error:", error);
     res.status(500).json({ message: "Failed to check existing students" });
   }
 };
@@ -1888,7 +1889,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         ipAddress: getRequestIpAddress(req),
       });
     } catch (auditError) {
-      console.error("Write audit log after student import error:", auditError);
+      logger.error("Write audit log after student import error:", auditError);
     }
 
     res.setHeader("Cache-Control", "no-store");
@@ -1906,7 +1907,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         "บัญชีที่สร้างใหม่ได้รหัสผ่านชั่วคราวแบบสุ่มใน createdCredentials — บังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
     });
   } catch (error) {
-    console.error("Import students error:", error);
+    logger.error("Import students error:", error);
 
     try {
       const auditMetadata = getAdminUserAuditMetadata(Role.STUDENT);
@@ -1926,7 +1927,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         ipAddress: getRequestIpAddress(req),
       });
     } catch (auditError) {
-      console.error("Write failed audit log after student import error:", auditError);
+      logger.error("Write failed audit log after student import error:", auditError);
     }
 
     res.status(500).json({ message: "Failed to import students" });
@@ -1989,7 +1990,7 @@ export const bulkPromoteStudentStudyYear = async (req: Request, res: Response): 
       updatedCount: result.count,
     });
   } catch (error) {
-    console.error("Bulk promote student study year error:", error);
+    logger.error("Bulk promote student study year error:", error);
     res.status(500).json({ message: "Failed to bulk update student study year" });
   }
 };
@@ -2064,7 +2065,7 @@ export const checkExistingStaffUsers = async (req: Request, res: Response): Prom
       })),
     });
   } catch (error) {
-    console.error("Check existing staff users error:", error);
+    logger.error("Check existing staff users error:", error);
     res.status(500).json({ message: "Failed to check existing staff users" });
   }
 };
@@ -2311,7 +2312,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
         ipAddress: getRequestIpAddress(req),
       });
     } catch (auditError) {
-      console.error("Write audit log after staff import error:", auditError);
+      logger.error("Write audit log after staff import error:", auditError);
     }
 
     res.setHeader("Cache-Control", "no-store");
@@ -2329,7 +2330,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
         "บัญชีบุคลากรใหม่ได้รหัสผ่านชั่วคราวแบบสุ่มใน createdUsers — บังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
     });
   } catch (error) {
-    console.error("Import staff users error:", error);
+    logger.error("Import staff users error:", error);
 
     try {
       const failedSummary: ImportAuditSummary = {
@@ -2348,7 +2349,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
         ipAddress: getRequestIpAddress(req),
       });
     } catch (auditError) {
-      console.error("Write failed audit log after staff import error:", auditError);
+      logger.error("Write failed audit log after staff import error:", auditError);
     }
 
     res.status(500).json({ message: "Failed to import staff users" });
@@ -2394,7 +2395,7 @@ export const listStaffUsers = async (req: Request, res: Response): Promise<void>
       staff: staffUsers.map(mapStaff),
     });
   } catch (error) {
-    console.error("List staff users error:", error);
+    logger.error("List staff users error:", error);
     res.status(500).json({ message: "Failed to list staff users" });
   }
 };
@@ -2483,7 +2484,7 @@ export const assignAdvisorStudents = async (req: Request, res: Response): Promis
       studentCount: parsed.data.studentIds.length,
     });
   } catch (error) {
-    console.error("Assign advisor students error:", error);
+    logger.error("Assign advisor students error:", error);
     res.status(500).json({ message: "Failed to assign advisor students" });
   }
 };
@@ -2555,7 +2556,7 @@ export const listAuditLogs = async (req: Request, res: Response): Promise<void> 
       }),
     });
   } catch (error) {
-    console.error("List audit logs error:", error);
+    logger.error("List audit logs error:", error);
     res.status(500).json({ message: "Failed to list audit logs" });
   }
 };
@@ -2571,7 +2572,7 @@ export const getAdminReportsSummary = async (req: Request, res: Response): Promi
     const payload = await buildExecutiveDashboardStats();
     res.status(200).json(payload);
   } catch (error) {
-    console.error("Get admin reports summary error:", error);
+    logger.error("Get admin reports summary error:", error);
     res.status(500).json({ message: "Failed to fetch admin reports summary" });
   }
 };

@@ -16,6 +16,7 @@ describe("assertRequiredConfiguration production secrets", () => {
       JWT_REFRESH_SECRET: randomBytes(48).toString("base64"),
       FIELD_ENCRYPTION_KEYS: `fixture:${randomBytes(32).toString("base64")}`,
       EMAIL_PROVIDER: "smtp",
+      SMTP_HOST: "smtp.example.test",
       SMTP_USER: "fixture@example.test",
       SMTP_PASS: "fixture",
     };
@@ -80,6 +81,14 @@ describe("assertRequiredConfiguration production secrets", () => {
     assert.throws(assertRequiredConfiguration, /FIELD_ENCRYPTION_KEYS.*required/);
     process.env.FIELD_ENCRYPTION_KEYS = `fixture:${randomBytes(31).toString("base64")}`;
     assert.throws(assertRequiredConfiguration, /32-byte keys/);
+  });
+
+  it("allows production startup when email is unconfigured (disabled with warning)", () => {
+    delete process.env.EMAIL_PROVIDER;
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+    assert.doesNotThrow(assertRequiredConfiguration);
   });
 
   it("permits development fixtures", () => {

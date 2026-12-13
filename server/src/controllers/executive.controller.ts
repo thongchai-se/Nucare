@@ -18,6 +18,7 @@ import { getExecutiveStudentDossier } from "../lib/executive-student-dossier";
 import { executiveStudentRosterQuery, listExecutiveStudentRoster } from "../lib/sensitive-student-detail";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "../lib/study-year";
 import { hasAssignedRole } from "../lib/roles";
+import { logger } from "../lib/logger";
 
 const studentParamSchema = z.object({
   studentUserId: z.string().trim().min(1),
@@ -55,7 +56,7 @@ export const getExecutiveDashboard = async (req: Request, res: Response): Promis
     const payload = await buildExecutiveDashboardStats();
     res.status(200).json(payload);
   } catch (error) {
-    console.error("Get executive dashboard error:", error);
+    logger.error("Get executive dashboard error:", error);
     res.status(500).json({ message: "Failed to fetch executive dashboard" });
   }
 };
@@ -82,7 +83,7 @@ export const getExecutiveScreeningComparison = async (req: Request, res: Respons
 
     res.status(200).json(payload);
   } catch (error) {
-    console.error("Get executive screening comparison error:", error);
+    logger.error("Get executive screening comparison error:", error);
     res.status(500).json({ message: "Failed to fetch screening comparison" });
   }
 };
@@ -114,7 +115,7 @@ export const getExecutiveScreeningOverview = async (req: Request, res: Response)
     });
     res.status(200).json(payload);
   } catch (error) {
-    console.error("Get executive screening overview error:", error);
+    logger.error("Get executive screening overview error:", error);
     res.status(500).json({ message: "Failed to fetch screening overview" });
   }
 };
@@ -217,7 +218,7 @@ export const getExecutiveReferralDetail = async (req: Request, res: Response): P
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get executive referral detail error:", error);
+    logger.error("Get executive referral detail error:", error);
     res.status(500).json({ message: "โหลดรายละเอียดเคสส่งต่อไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -260,7 +261,7 @@ export const getExecutiveStudentDetail = async (req: Request, res: Response): Pr
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get executive student detail error:", error);
+    logger.error("Get executive student detail error:", error);
     res.status(500).json({ message: "Failed to fetch student detail" });
   }
 };

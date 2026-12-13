@@ -2,6 +2,7 @@ import type { OpenConsultationAuthor } from "@prisma/client";
 import { Router, type RequestHandler, type Response } from "express";
 import { z } from "zod";
 import { FRIENDLY_INTERNAL_ERROR } from "../lib/http-error-message";
+import { logger } from "../lib/logger";
 import {
   claimOpenConsultation,
   countWaitingOpenConsultations,
@@ -59,7 +60,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
           return;
         }
         // ข้อผิดพลาดของฐานข้อมูลอาจมีข้อความสนทนาที่ส่งเข้ามา
-        console.error("[open-consultation] operation failed");
+        logger.error("open-consultation.operation_failed");
         res.status(500).json({ message: FRIENDLY_INTERNAL_ERROR });
       }
     };

@@ -1,5 +1,6 @@
 import { ErasureRequestStatus, Prisma, Role } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
+import { logger } from "./logger";
 import { lockPrivacyAccount } from "./health-data-consent";
 import { deleteAccountProfileFiles } from "./account-profile-storage";
 import { uploadOwnerKey } from "./upload-storage";
@@ -130,7 +131,7 @@ export async function finishErasureProfileCleanup(
     });
     return true;
   } catch {
-    console.error("[student-erasure] profile cleanup failed; queued for retry");
+    logger.error("student-erasure.profile_cleanup_failed");
     return false;
   }
 }

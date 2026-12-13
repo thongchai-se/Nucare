@@ -62,6 +62,7 @@ import {
 } from "../lib/student-counseling-request";
 import { parseStudentContactPhones } from "../lib/student-contact-phones";
 import { formatStudentIdForResponse, getUserInitials } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const assessmentAnswerSchema = z.object({
   questionCode: z.string().trim().min(1).max(40),
@@ -526,7 +527,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       ],
     });
   } catch (error) {
-    console.error("Get student dashboard error:", error);
+    logger.error("Get student dashboard error:", error);
     res.status(500).json({ message: "Failed to fetch student dashboard" });
   }
 };
@@ -622,7 +623,7 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    console.error("Submit assessment error:", error);
+    logger.error("Submit assessment error:", error);
     res.status(500).json({ message: "Failed to submit assessment" });
   }
 };
@@ -693,7 +694,7 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
       preferredChannels: studentRequestChannelOptions(),
     });
   } catch (error) {
-    console.error("List consultation teachers error:", error);
+    logger.error("List consultation teachers error:", error);
     res.status(500).json({ message: "Failed to list consultation teachers" });
   }
 };
@@ -749,7 +750,7 @@ export const listConsultationRequests = async (req: Request, res: Response): Pro
       requests: requests.map(mapStudentConsultationRequest),
     });
   } catch (error) {
-    console.error("List consultation requests error:", error);
+    logger.error("List consultation requests error:", error);
     res.status(500).json({ message: "Failed to list consultation requests" });
   }
 };
@@ -928,7 +929,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    console.error("Create consultation request error:", error);
+    logger.error("Create consultation request error:", error);
     res.status(500).json({ message: "Failed to create consultation request" });
   }
 };
@@ -1104,7 +1105,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
         text: `เรียน ${existing.teacher.name}\n\nนิสิต ${existing.student.name} ${cancelAppointment ? "ยกเลิกนัดหมาย" : "ขอยกเลิกคำขอปรึกษา"} เรื่อง "${existing.topic}"\nเหตุผล: ${parsedBody.data.reason}\n\n${cancelAppointment ? "ดูประวัตินัดได้ใน NuCare" : "กรุณาเข้าสู่ระบบ NuCare เพื่อกดยืนยันยกเลิก"}`,
       },
     }).catch(() => {
-      console.warn("[consultation] cancellation email failed");
+      logger.warn("[consultation] cancellation email failed");
     });
 
     res.status(200).json({
@@ -1112,7 +1113,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       request: mapStudentConsultationRequest(updated),
     });
   } catch (error) {
-    console.error("Cancel consultation request error:", error);
+    logger.error("Cancel consultation request error:", error);
     res.status(500).json({ message: "Failed to cancel consultation request" });
   }
 };
@@ -1254,7 +1255,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
     }
     res.status(200).json({ message: "ยกเลิกเคสปรึกษาแล้ว" });
   } catch (error) {
-    console.error("Cancel student counseling request failed", {
+    logger.error("Cancel student counseling request failed", {
       code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
     });
     res.status(500).json({ message: "ไม่สามารถยกเลิกเคสปรึกษาได้" });
@@ -1471,7 +1472,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    console.error("Create student counseling request error:", error);
+    logger.error("Create student counseling request error:", error);
     res.status(500).json({ message: "Failed to create counseling request" });
   }
 };
@@ -1535,7 +1536,7 @@ export const updateStudentContacts = async (req: Request, res: Response): Promis
       },
     });
   } catch (error) {
-    console.error("Update student contacts error:", error);
+    logger.error("Update student contacts error:", error);
     res.status(500).json({ message: "ไม่สามารถบันทึกเบอร์ติดต่อได้" });
   }
 };

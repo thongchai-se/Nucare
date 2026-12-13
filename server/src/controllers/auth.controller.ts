@@ -110,7 +110,7 @@ const writeAuthAuditLog = async (input: {
   try {
     await writeAuditLog(input);
   } catch (error) {
-    console.error("Auth audit log error:", error);
+    logger.error("Auth audit log error:", error);
   }
 };
 
@@ -292,7 +292,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    console.error("Login error:", error);
+    logger.error("Login error:", error);
     res.status(500).json({ message: "Failed to login" });
   }
 };
@@ -326,7 +326,7 @@ export const logout = async (req: Request, res: Response): Promise<void> => {
     });
     res.status(200).json({ message: "Logout successful" });
   } catch (error) {
-    console.error("Logout error:", error);
+    logger.error("Logout error:", error);
     res.status(500).json({ message: "Failed to logout" });
   }
 };
@@ -347,7 +347,7 @@ export const me = async (req: Request, res: Response): Promise<void> => {
 
     res.status(200).json({ user: sanitizeUser(user) });
   } catch (error) {
-    console.error("Me error:", error);
+    logger.error("Me error:", error);
     res.status(500).json({ message: "Failed to fetch current user" });
   }
 };
@@ -430,7 +430,7 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     res.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, buildCookieOptions(ACCESS_TOKEN_MAX_AGE_MS));
     res.status(200).json({ user: sanitizeUser(user) });
   } catch (error) {
-    console.error("Session error:", error);
+    logger.error("Session error:", error);
     res.status(500).json({ message: "Failed to check session" });
   }
 };
@@ -518,6 +518,7 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
   }
 };
 
+import { logger } from "../lib/logger";
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(8).max(128),
   newPassword: z.string().min(12).max(72).refine(

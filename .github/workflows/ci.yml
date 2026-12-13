@@ -82,9 +82,20 @@ jobs:
         run: |
           docker exec -i "$POSTGRES_CONTAINER" psql -U nucare -d nucare_test -X -v ON_ERROR_STOP=1 < scripts/faculty-restore-fixture.sql
           scratch="$(mktemp -d "$RUNNER_TEMP/nucare-restore-XXXXXX")"
-          trap 'rm -f -- "$scratch/fixture.dump" "$scratch/media.tar.gz" "$scratch/restore-fixture.png"; rmdir "$scratch"' EXIT
+          trap 'rm -rf -- "$scratch"' EXIT
           dump="$scratch/fixture.dump"
           docker exec "$POSTGRES_CONTAINER" pg_dump -U nucare -d nucare_test -Fc > "$dump"
           printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jS1sAAAAASUVORK5CYII=' | base64 -d > "$scratch/restore-fixture.png"
           tar -czf "$scratch/media.tar.gz" -C "$scratch" restore-fixture.png
-          bash scripts/rehearse-faculty-restore.sh "$dump" --expect-fixtures --media-archive "$scratch/media.tar.gz"
+          student_owner="$(printf '%s' 'restore-fixture-student' | sha256sum | cut -c1-32)"
+          mkdir -p "$scratch/profiles/$student_owner"
+          printf '{"phone":null,"file":null,"legacyImage":null}\n' > "$scratch/profiles/$student_owner/profile-20261208-0123456789abcdefabcd.json"
+          tar -czf "$scratch/profiles.tar.gz" -C "$scratch/profiles" .
+          activity_owner="$(printf '%s' 'restore-fixture-activity' | sha256sum | cut -c1-32)"
+          mkdir -p "$scratch/activity-photos/$activity_owner"
+          cp "$scratch/restore-fixture.png" "$scratch/activity-photos/$activity_owner/activity-9001-aaaaaaaaaaaaaaaa.png"
+          tar -czf "$scratch/activity-photos.tar.gz" -C "$scratch/activity-photos" .
+          bash scripts/rehearse-faculty-restore.sh "$dump" --expect-fixtures \
+            --media-archive "$scratch/media.tar.gz" \
+            --profiles-archive "$scratch/profiles.tar.gz" \
+            --activity-photos-archive "$scratch/activity-photos.tar.gz"

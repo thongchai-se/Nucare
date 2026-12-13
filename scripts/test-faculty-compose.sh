@@ -35,6 +35,8 @@ openssl rand -hex 32 > "$fixture/refresh.txt"
 openssl rand -hex 24 > "$fixture/admin.txt"
 node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$fixture/fields.txt"
 printf 'postgresql://nucare:%s@db:5432/nucare?schema=public\n' "$(<"$fixture/postgres.txt")" > "$fixture/database.txt"
+# ไดเรกทอรี $fixture เป็น 0700 จาก umask 077; เปิดอ่านให้ uid 1000 (node) ใน container อ่าน /run/secrets/* ได้
+chmod 644 "$fixture"/{postgres,database,access,refresh,admin,fields}.txt
 cat > "$env_file" <<EOF
 NUCARE_RESOURCE_PREFIX=$project
 NUCARE_POSTGRES_DB=nucare
@@ -78,7 +80,7 @@ prisma.user.createMany({ data: [
   process.exitCode = 1;
 });
 JS
-for service in db server; do
+for service in db server backup; do
   [[ -z "$(docker port "$project-$service")" ]]
 done
 
@@ -86,7 +88,6 @@ upstream="$("${compose[@]}" port client 3000 | tr -d '\r')"
 [[ "$upstream" == 127.0.0.1:* ]]
 node --input-type=module - "$upstream" "$fixture/admin.txt" <<'JS'
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const [upstream, passwordFile] = process.argv.slice(2);
@@ -158,31 +159,50 @@ for (const [path, fixture] of [
 await request("/api/auth/logout", 200, { cookie: executive, body: {} });
 console.log("PASS Faculty Compose: HSTS, private cache policy and baseline feature gates");
 const recipient = await loginFixture("recipient@compose.test");
-const sosBody = { requestKey: randomUUID(), summary: "Synthetic SOS exercise" };
-const submitted = await (await request("/api/student/sos", 201, { cookie: student, body: sosBody })).json();
-assert.equal(submitted.notificationStatus, "ALERTS_CREATED");
-assert.equal(submitted.notifiedCount, 1);
-const caseId = submitted.emergencyCase.id;
-const repeat = await (await request("/api/student/sos", 200, { cookie: student, body: sosBody })).json();
-assert.equal(repeat.emergencyCase.id, caseId);
+const recipientSession = await (await request("/api/auth/session", 200, { cookie: recipient })).json();
+const recipientId = recipientSession.user.id;
+assert.equal(typeof recipientId, "string");
 
-const readCaseAlert = async () => {
+// ตรวจ gate ความยินยอมข้อมูลสุขภาพ (PDPA) ก่อนส่งคำขอปรึกษา แล้วให้ความยินยอมผ่าน PUT /api/student/me/health-consent
+const consentBefore = await (await request("/api/student/me/health-consent", 200, { cookie: student })).json();
+assert.equal(consentBefore.granted, false);
+const counselingBody = {
+  specialistId: recipientId,
+  note: "Synthetic counseling exercise",
+  preferredChannel: "ONLINE",
+};
+const blocked = await (await request("/api/student/counseling-requests", 403, { cookie: student, body: counselingBody })).json();
+assert.equal(blocked.code, "HEALTH_DATA_CONSENT_REQUIRED");
+const consentAfter = await (await request("/api/student/me/health-consent", 200, {
+  cookie: student,
+  method: "PUT",
+  body: { version: consentBefore.version, granted: true },
+})).json();
+assert.equal(consentAfter.granted, true);
+
+const submitted = await (await request("/api/student/counseling-requests", 201, { cookie: student, body: counselingBody })).json();
+const referralId = submitted.referral.id;
+assert.equal(submitted.referral.status, "PENDING");
+const conflict = await (await request("/api/student/counseling-requests", 409, { cookie: student, body: counselingBody })).json();
+assert.equal(conflict.code, "ACTIVE_COUNSELING_REFERRAL");
+
+const readReferralAlert = async () => {
   const { alerts } = await (await request("/api/alerts/me", 200, { cookie: recipient })).json();
-  const matches = alerts.filter((alert) => alert.sourceId === caseId && alert.type === "SOS_OPENED");
+  const matches = alerts.filter((alert) => alert.sourceId === referralId && alert.type === "REFERRAL_RECEIVED");
   assert.equal(matches.length, 1);
   return matches[0];
 };
-assert.equal((await readCaseAlert()).status, "OPEN");
-const statusPath = `/api/mental-health/emergency-cases/${caseId}/status`;
-await request(statusPath, 403, { cookie: student, body: { status: "IN_PROGRESS" }, method: "PATCH" });
-for (const [status, alertStatus] of [["IN_PROGRESS", "ACKNOWLEDGED"], ["RESOLVED", "CLOSED"]]) {
+assert.equal((await readReferralAlert()).status, "OPEN");
+const statusPath = `/api/mental-health/referrals/${referralId}/status`;
+await request(statusPath, 403, { cookie: student, body: { status: "ACCEPTED" }, method: "PATCH" });
+for (const status of ["ACCEPTED", "CLOSED"]) {
   const updated = await (await request(statusPath, 200, { cookie: recipient, body: { status }, method: "PATCH" })).json();
-  assert.equal(updated.emergencyCase.status, status);
-  assert.equal((await readCaseAlert()).status, alertStatus);
+  assert.equal(updated.referral.status, status);
+  assert.equal((await readReferralAlert()).status, "CLOSED");
 }
 await request("/api/auth/logout", 200, { cookie: student, body: {} });
 await request("/api/auth/logout", 200, { cookie: recipient, body: {} });
-console.log("PASS Faculty Compose: SOS delivery, role isolation, acknowledgement and resolution");
+console.log("PASS Faculty Compose: health consent gate, counseling request delivery, role isolation and lifecycle");
 JS
 
 # ซ้อม API หยุดทำงานและกลับมาพร้อม โดยใช้ container และฐานสังเคราะห์เดิม
@@ -212,8 +232,8 @@ fetch('http://127.0.0.1:3000/api/health', { signal: AbortSignal.timeout(5000) })
   });
 JS
 persisted="$("${compose[@]}" exec -T db psql -U nucare -d nucare -X -At -v ON_ERROR_STOP=1 <<'SQL'
-SELECT count(*) FILTER (WHERE c.status = 'RESOLVED')
-FROM "EmergencyCase" c JOIN "User" u ON u.id = c."studentId"
+SELECT count(*) FILTER (WHERE r.status = 'CLOSED')
+FROM "CaseReferral" r JOIN "User" u ON u.id = r."studentId"
 WHERE u.email = 'student@compose.test';
 SQL
 )"
@@ -228,12 +248,12 @@ const raw = new PrismaClient();
 async function checkEncryption() {
   const student = await prisma.user.findUniqueOrThrow({
     where: { email: 'student@compose.test' },
-    select: { id: true, studentEmergencyCases: { select: { id: true, summary: true } } },
+    select: { id: true, studentReferrals: { select: { id: true, studentRequestNote: true } } },
   });
-  const [existing] = student.studentEmergencyCases;
-  assert.equal(existing.summary, 'Synthetic SOS exercise');
-  const stored = await raw.emergencyCase.findUniqueOrThrow({ where: { id: existing.id } });
-  assert.match(stored.summary, /^enc:v1:k1:/);
+  const [existing] = student.studentReferrals;
+  assert.equal(existing.studentRequestNote, 'Synthetic counseling exercise');
+  const stored = await raw.caseReferral.findUniqueOrThrow({ where: { id: existing.id } });
+  assert.match(stored.studentRequestNote, /^enc:v1:k1:/);
 
   const room = await raw.openConsultationRoom.create({ data: { studentId: student.id, mode: 'ANONYMOUS', expiresAt: new Date(Date.now() + 600_000) } });
   const where = { roomId_sequence: { roomId: room.id, sequence: 501 } };
@@ -254,7 +274,7 @@ async function checkEncryption() {
   assert.ok(messages.messages.every(({ body }) => body === 'Legacy fixture'));
   await backfillEncryptedFields(raw, false);
   assert.equal((await readLast()).body, backfilled);
-  assert.equal((await raw.emergencyCase.findUniqueOrThrow({ where: { id: existing.id } })).summary, stored.summary);
+  assert.equal((await raw.caseReferral.findUniqueOrThrow({ where: { id: existing.id } })).studentRequestNote, stored.studentRequestNote);
 }
 
 checkEncryption().catch((error) => {
@@ -262,4 +282,4 @@ checkEncryption().catch((error) => {
   process.exitCode = 1;
 }).finally(() => Promise.all([prisma.$disconnect(), raw.$disconnect()]));
 JS
-printf '%s\n' 'PASS Faculty Compose: unavailable API detected, recovery confirmed and resolved SOS retained'
+printf '%s\n' 'PASS Faculty Compose: unavailable API detected, recovery confirmed and closed counseling request retained'

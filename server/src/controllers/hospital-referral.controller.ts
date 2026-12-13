@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { buildCloseReferralAlertWhere } from "../lib/close-referral-alerts";
 import { prisma } from "../lib/prisma";
+import { logger } from "../lib/logger";
 
 const params = z.strictObject({ referralId: z.string().trim().min(1).max(64) });
 const payload = z.strictObject({});
@@ -62,7 +63,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
     }
     res.json({ message: "บันทึกการส่งต่อโรงพยาบาลและปิดเคสแล้ว", referral });
   } catch {
-    console.error("[hospital-referral] case update failed");
+    logger.error("[hospital-referral] case update failed");
     res.status(500).json({ message: "บันทึกการส่งต่อโรงพยาบาลไม่สำเร็จ กรุณาลองใหม่" });
   }
 }

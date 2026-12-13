@@ -1,75 +1,188 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import nodemailer from "nodemailer";
+import { logger } from "../logger";
+import { assertRequiredConfiguration } from "../startup-config";
 import {
   assertEmailReadyForEnvironment,
   createEmailProvider,
+  parseSmtpPort,
+  parseSmtpSecure,
   resetEmailProviderCache,
   resolveEmailProviderKind,
   sendAppEmail,
 } from "./index";
-import { ConsoleEmailProvider, HttpApiEmailProvider, SmtpEmailProvider } from "./providers";
-import { assertRequiredConfiguration } from "../startup-config";
+import {
+  ConsoleEmailProvider,
+  DisabledEmailProvider,
+  HttpApiEmailProvider,
+  SmtpEmailProvider,
+} from "./providers";
 
-describe("email provider factory", () => {
-  it("defaults to console provider kind", () => {
-    const previous = process.env.EMAIL_PROVIDER;
-    delete process.env.EMAIL_PROVIDER;
-    assert.equal(resolveEmailProviderKind(), "console");
-    process.env.EMAIL_PROVIDER = previous;
+describe("email provider factory & SMTP configuration", () => {
+  it("defaults to disabled when SMTP is not configured in both dev and production", () => {
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "development" }), "disabled");
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "production" }), "disabled");
   });
 
-  it("blocks console email in production unless explicitly allowed", () => {
-    const previousNodeEnv = process.env.NODE_ENV;
-    const previousProvider = process.env.EMAIL_PROVIDER;
-    const previousAllow = process.env.ALLOW_CONSOLE_EMAIL;
-    process.env.NODE_ENV = "production";
-    process.env.EMAIL_PROVIDER = "console";
-    delete process.env.ALLOW_CONSOLE_EMAIL;
-    assert.throws(() => assertEmailReadyForEnvironment(), /EMAIL_PROVIDER/);
-    process.env.ALLOW_CONSOLE_EMAIL = "true";
-    assert.doesNotThrow(() => assertEmailReadyForEnvironment());
-    process.env.NODE_ENV = previousNodeEnv;
-    process.env.EMAIL_PROVIDER = previousProvider;
-    process.env.ALLOW_CONSOLE_EMAIL = previousAllow;
+  it("auto-selects smtp when SMTP_HOST, SMTP_USER, and SMTP_PASSWORD or SMTP_PASSWORD_FILE are configured", (t) => {
+    assert.equal(
+      resolveEmailProviderKind({
+        NODE_ENV: "production",
+        SMTP_HOST: "smtp.kku.ac.th",
+        SMTP_USER: "nucare@kku.ac.th",
+        SMTP_PASSWORD: "secret-password",
+      }),
+      "smtp"
+    );
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nucare-smtp-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const passFile = path.join(dir, "smtp_password.txt");
+    fs.writeFileSync(passFile, "file-secret-password\n", "utf8");
+
+    assert.equal(
+      resolveEmailProviderKind({
+        NODE_ENV: "production",
+        SMTP_HOST: "smtp.kku.ac.th",
+        SMTP_USER: "nucare@kku.ac.th",
+        SMTP_PASSWORD_FILE: passFile,
+      }),
+      "smtp"
+    );
+
+    // ขาด SMTP_HOST -> ห้าม fallback ไป smtp.gmail.com ต้องปิดการส่ง
+    assert.equal(
+      resolveEmailProviderKind({
+        NODE_ENV: "production",
+        SMTP_USER: "nucare@kku.ac.th",
+        SMTP_PASSWORD: "secret-password",
+      }),
+      "disabled"
+    );
   });
 
-  it("requires SMTP credentials when EMAIL_PROVIDER=smtp in production", () => {
-    const previousNodeEnv = process.env.NODE_ENV;
-    const previousProvider = process.env.EMAIL_PROVIDER;
-    const previousAllow = process.env.ALLOW_CONSOLE_EMAIL;
-    const previousUser = process.env.SMTP_USER;
-    const previousPass = process.env.SMTP_PASS;
-    const previousFrom = process.env.SMTP_FROM;
-    process.env.NODE_ENV = "production";
-    process.env.EMAIL_PROVIDER = "smtp";
-    delete process.env.ALLOW_CONSOLE_EMAIL;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASS;
-    delete process.env.SMTP_FROM;
-    assert.throws(() => assertEmailReadyForEnvironment(), /SMTP_USER/);
-    process.env.SMTP_USER = "mail@example.com";
-    process.env.SMTP_PASS = "secret";
-    process.env.SMTP_FROM = "NUCARE <mail@example.com>";
-    assert.doesNotThrow(() => assertEmailReadyForEnvironment());
-    process.env.NODE_ENV = previousNodeEnv;
-    process.env.EMAIL_PROVIDER = previousProvider;
-    process.env.ALLOW_CONSOLE_EMAIL = previousAllow;
-    process.env.SMTP_USER = previousUser;
-    process.env.SMTP_PASS = previousPass;
-    process.env.SMTP_FROM = previousFrom;
+  it("allows console provider only when explicitly set or ALLOW_CONSOLE_EMAIL=true in non-production", () => {
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "development", EMAIL_PROVIDER: "console" }), "console");
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "development", ALLOW_CONSOLE_EMAIL: "true" }), "console");
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "production", EMAIL_PROVIDER: "console" }), "disabled");
+    assert.equal(resolveEmailProviderKind({ NODE_ENV: "production", ALLOW_CONSOLE_EMAIL: "true" }), "disabled");
+  });
+
+  it("parses SMTP_SECURE strictly (true/false/1/0/yes/no) and defaults by port when unset", () => {
+    assert.equal(parseSmtpSecure(undefined, 587), false);
+    assert.equal(parseSmtpSecure("", 587), false);
+    assert.equal(parseSmtpSecure(undefined, 465), true);
+    assert.equal(parseSmtpSecure("   ", 465), true);
+
+    for (const truthy of ["true", "TRUE", "1", "yes", " Yes "]) {
+      assert.equal(parseSmtpSecure(truthy, 587), true);
+    }
+    for (const falsy of ["false", "FALSE", "0", "no", " No "]) {
+      assert.equal(parseSmtpSecure(falsy, 465), false);
+    }
+    for (const invalid of ["maybe", "on", "off", "2", "tru"]) {
+      assert.throws(() => parseSmtpSecure(invalid, 587), /Invalid SMTP_SECURE/);
+    }
+
+    assert.equal(parseSmtpPort(undefined), 587);
+    assert.equal(parseSmtpPort("465"), 465);
+    assert.throws(() => parseSmtpPort("0"), /Invalid SMTP_PORT/);
+    assert.throws(() => parseSmtpPort("587abc"), /Invalid SMTP_PORT/);
+  });
+
+  it("warns once and does not crash production startup when email is unconfigured", (t) => {
+    resetEmailProviderCache();
+    const warn = t.mock.method(logger, "warn", () => undefined);
+
+    assert.doesNotThrow(() => assertEmailReadyForEnvironment({ NODE_ENV: "production" }));
+    assert.doesNotThrow(() => assertEmailReadyForEnvironment({ NODE_ENV: "production" }));
+    assert.equal(warn.mock.callCount(), 1);
+  });
+
+  it("requires explicit SMTP_HOST, credentials, valid port, and valid SMTP_SECURE when EMAIL_PROVIDER=smtp in production", () => {
+    assert.throws(
+      () =>
+        assertEmailReadyForEnvironment({
+          NODE_ENV: "production",
+          EMAIL_PROVIDER: "smtp",
+          SMTP_USER: "mail@example.com",
+          SMTP_PASSWORD: "secret",
+        }),
+      /SMTP_HOST/
+    );
+
+    assert.throws(
+      () =>
+        assertEmailReadyForEnvironment({
+          NODE_ENV: "production",
+          EMAIL_PROVIDER: "smtp",
+          SMTP_HOST: "smtp.example.com",
+          SMTP_USER: "mail@example.com",
+          SMTP_PASSWORD: "secret",
+          SMTP_SECURE: "maybe",
+        }),
+      /Invalid SMTP_SECURE/
+    );
+
+    assert.doesNotThrow(() =>
+      assertEmailReadyForEnvironment({
+        NODE_ENV: "production",
+        EMAIL_PROVIDER: "smtp",
+        SMTP_HOST: "smtp.example.com",
+        SMTP_USER: "mail@example.com",
+        SMTP_PASSWORD: "secret",
+        SMTP_FROM: "NUCARE <mail@example.com>",
+      })
+    );
   });
 
   it("creates providers by kind", () => {
+    assert.ok(createEmailProvider("disabled") instanceof DisabledEmailProvider);
     assert.ok(createEmailProvider("console") instanceof ConsoleEmailProvider);
     assert.ok(createEmailProvider("smtp") instanceof SmtpEmailProvider);
     assert.ok(createEmailProvider("http") instanceof HttpApiEmailProvider);
   });
 
-  it("skips invalid recipients without throwing", async () => {
+  it("disabled provider skips delivery, logs at info without leaking recipient, and never claims success", async (t) => {
+    const previous = process.env;
+    t.after(() => {
+      process.env = previous;
+      resetEmailProviderCache();
+    });
+    process.env = { NODE_ENV: "production" };
     resetEmailProviderCache();
-    process.env.EMAIL_PROVIDER = "console";
+
+    const infoCalls: Array<{ msg: string; fields: unknown }> = [];
+    t.mock.method(logger, "info", (msg: string, fields?: unknown) => {
+      infoCalls.push({ msg, fields });
+    });
+
+    const result = await sendAppEmail({
+      to: "student.test@nucare.local",
+      subject: "เตือนทำแบบประเมิน",
+      text: "กรุณาเข้าสู่ระบบ NuCare",
+    });
+
+    assert.deepEqual(result, { ok: false, provider: "disabled", skipped: true });
+    assert.equal(infoCalls.length, 1);
+    assert.equal(infoCalls[0].msg, "email.skipped");
+    assert.doesNotMatch(JSON.stringify(infoCalls[0]), /student\.test@nucare\.local|เตือนทำแบบประเมิน/);
+  });
+
+  it("skips invalid recipients without throwing", async (t) => {
+    const previous = process.env;
+    t.after(() => {
+      process.env = previous;
+      resetEmailProviderCache();
+    });
+    process.env = { NODE_ENV: "development", EMAIL_PROVIDER: "console" };
+    resetEmailProviderCache();
+
     const result = await sendAppEmail({
       to: "not-an-email",
       subject: "ทดสอบ",
@@ -79,9 +192,14 @@ describe("email provider factory", () => {
     assert.equal(result.skipped, true);
   });
 
-  it("console skips delivery and does not log recipient or message", async (t) => {
+  it("console skips delivery and does not log recipient or message in non-production", async (t) => {
+    const previous = process.env;
+    t.after(() => {
+      process.env = previous;
+      resetEmailProviderCache();
+    });
+    process.env = { NODE_ENV: "development", EMAIL_PROVIDER: "console" };
     resetEmailProviderCache();
-    process.env.EMAIL_PROVIDER = "console";
     const log = t.mock.method(console, "info", () => undefined);
     const result = await sendAppEmail({
       to: "student.test@nucare.local",
@@ -92,25 +210,51 @@ describe("email provider factory", () => {
     assert.equal(log.mock.callCount(), 0);
   });
 
-  it("counts SMTP only when the provider accepted a recipient", async (t) => {
+  it("requires explicit SMTP_HOST (never falls back to smtp.gmail.com) and counts SMTP only when accepted", async (t) => {
     const previous = process.env;
-    process.env = { ...previous, NODE_ENV: "production", SMTP_USER: "fixture", SMTP_PASS: "fixture", SMTP_SECURE: "false" };
-    t.after(() => { process.env = previous; });
-    let accepted: string[] = [];
-    t.mock.method(nodemailer, "createTransport", (options: { requireTLS: boolean }) => {
-      assert.equal(options.requireTLS, true);
-      return { sendMail: async () => ({ accepted }) };
+    t.after(() => {
+      process.env = previous;
     });
+
+    // ขาด SMTP_HOST -> skip ทันที
+    process.env = { NODE_ENV: "production", SMTP_USER: "fixture", SMTP_PASSWORD: "fixture" };
     const provider = new SmtpEmailProvider();
     const message = { to: "student@test.invalid", subject: "Fixture", text: "Fixture" };
+    const missingHost = await provider.send(message);
+    assert.equal(missingHost.ok, false);
+    assert.equal(missingHost.skipped, true);
+
+    // ตั้ง SMTP_HOST + พอร์ต 587 (SMTP_SECURE ว่าง -> false + requireTLS: true ใน prod)
+    process.env = {
+      NODE_ENV: "production",
+      SMTP_HOST: "smtp.faculty.test",
+      SMTP_PORT: "587",
+      SMTP_USER: "fixture",
+      SMTP_PASSWORD: "fixture",
+    };
+    let accepted: string[] = [];
+    t.mock.method(
+      nodemailer,
+      "createTransport",
+      (options: { host: string; port: number; secure: boolean; requireTLS: boolean }) => {
+        assert.equal(options.host, "smtp.faculty.test");
+        assert.equal(options.port, 587);
+        assert.equal(options.secure, false);
+        assert.equal(options.requireTLS, true);
+        return { sendMail: async () => ({ accepted }) };
+      }
+    );
     assert.equal((await provider.send(message)).ok, false);
     accepted = [message.to];
     assert.equal((await provider.send(message)).ok, true);
   });
 
-  it("validates the selected real providers even when simulation was allowed", (t) => {
+  it("validates explicitly selected real providers in startup configuration", (t) => {
     const previous = process.env;
-    t.after(() => { process.env = previous; });
+    t.after(() => {
+      process.env = previous;
+      resetEmailProviderCache();
+    });
     process.env = {
       NODE_ENV: "production",
       DATABASE_URL: "postgresql://fixture@127.0.0.1:1/nucare_test",
@@ -118,14 +262,14 @@ describe("email provider factory", () => {
       JWT_REFRESH_SECRET: "refresh-fixture".repeat(3),
       FIELD_ENCRYPTION_KEYS: `fixture:${randomBytes(32).toString("base64")}`,
       EMAIL_PROVIDER: "smtp",
-      ALLOW_CONSOLE_EMAIL: "true",
       CHAT_PROVIDER: "kku",
       STUDENT_AI_CHAT_ENABLED: "true",
       ALLOW_MOCK_CHAT: "true",
     };
-    assert.throws(assertRequiredConfiguration, /SMTP_USER/);
+    assert.throws(assertRequiredConfiguration, /SMTP_HOST/);
+    process.env.SMTP_HOST = "smtp.example.test";
     process.env.SMTP_USER = "fixture";
-    process.env.SMTP_PASS = "fixture";
+    process.env.SMTP_PASSWORD = "fixture";
     process.env.SMTP_PORT = "0";
     assert.throws(assertRequiredConfiguration, /SMTP_PORT/);
     process.env.SMTP_PORT = "587";
@@ -137,27 +281,13 @@ describe("email provider factory", () => {
     assert.doesNotThrow(assertRequiredConfiguration);
   });
 
-  it("smtp provider skips when credentials missing", async () => {
-    const provider = new SmtpEmailProvider();
-    const previousUser = process.env.SMTP_USER;
-    const previousPass = process.env.SMTP_PASS;
-    delete process.env.SMTP_USER;
-    delete process.env.SMTP_PASS;
-    const result = await provider.send({
-      to: "a@b.com",
-      subject: "x",
-      text: "y",
-    });
-    assert.equal(result.ok, false);
-    assert.equal(result.skipped, true);
-    process.env.SMTP_USER = previousUser;
-    process.env.SMTP_PASS = previousPass;
-  });
-
-  it("http provider skips when EMAIL_HTTP_URL missing", async () => {
-    const provider = new HttpApiEmailProvider();
+  it("http provider skips when EMAIL_HTTP_URL missing", async (t) => {
     const previous = process.env.EMAIL_HTTP_URL;
+    t.after(() => {
+      process.env.EMAIL_HTTP_URL = previous;
+    });
     delete process.env.EMAIL_HTTP_URL;
+    const provider = new HttpApiEmailProvider();
     const result = await provider.send({
       to: "a@b.com",
       subject: "x",
@@ -165,6 +295,5 @@ describe("email provider factory", () => {
     });
     assert.equal(result.ok, false);
     assert.equal(result.skipped, true);
-    process.env.EMAIL_HTTP_URL = previous;
   });
 });

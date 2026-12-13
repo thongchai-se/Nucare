@@ -18,7 +18,7 @@ Faculty HTTPS reverse proxy → 127.0.0.1:89 → nucare-client:3000
 | พอร์ต upstream บน host | `127.0.0.1:89 → 3000` (client เท่านั้น) |
 | Backend / DB host ports | ไม่เปิด |
 | Chat | AI chat ปิดไว้สำหรับ Faculty Compose พื้นฐาน เปิดผ่าน [AI override](../docker-compose.faculty.ai.yml) หลังคณะอนุมัติ |
-| Email ช่วงแรก | `console` + `ALLOW_CONSOLE_EMAIL=true` ระบบรายงานอีเมลว่าไม่ได้ส่งและยังแจ้งเตือนในแอปได้ |
+| อีเมล | ปิดโดยค่าเริ่มต้น การแจ้งเตือนในแอปยังทำงาน |
 
 ชื่อ container / network / volume เริ่มต้นใช้คำนำหน้า `nucare` สำหรับ staging ใช้ `NUCARE_RESOURCE_PREFIX=nucare-staging` และทำตาม [เกณฑ์เปิด pilot](faculty-pilot.md)
 
@@ -50,16 +50,19 @@ cp .env.faculty.example .env.faculty
 
 อย่า commit `.env.faculty`
 
-### เมื่อ SMTP ของคณะพร้อม
+### เปิดใช้อีเมลมหาวิทยาลัย
 
-ตั้ง `NUCARE_EMAIL_PROVIDER=smtp`, `NUCARE_SMTP_HOST`, `NUCARE_SMTP_USER` และ `NUCARE_SMTP_PASSWORD_SECRET_FILE` ใน `.env.faculty` เก็บรหัสผ่านในไฟล์ secret แล้วใช้ Compose ทั้งสองไฟล์
+กรอก `NUCARE_SMTP_HOST`, `NUCARE_SMTP_USER`, `NUCARE_SMTP_PORT`, `NUCARE_SMTP_SECURE` และ `NUCARE_SMTP_FROM` ตามค่าที่มหาวิทยาลัยให้ใน `.env.faculty` แล้วเก็บรหัสผ่านใน `./secrets/smtp_password.txt` ด้วยสิทธิ์ `600`
 
 ```bash
-./scripts/check-faculty-deploy.sh
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -f docker-compose.faculty.smtp.yml up -d --build --wait
 ```
 
-ใช้ไฟล์ Compose ทั้งสองเมื่อตรวจหรือสร้าง container ใหม่ในโหมด SMTP ทดสอบกับกล่องรับอีเมลสำหรับ pilot โดยเฉพาะ สถานะผู้ให้บริการรับอีเมลแสดงผลตอนส่งต่อเข้าระบบอีเมล
+ใช้ SMTP overlay ทุกครั้งที่สร้าง container ใหม่ และทดสอบส่งไปยังกล่องรับอีเมลสำหรับ pilot
+
+### เปิด Sentry/แจ้งเตือน
+
+ตั้ง `NUCARE_SENTRY_DSN` สำหรับ Sentry และ `NUCARE_ALERT_WEBHOOK_URL` สำหรับ webhook ใน `.env.faculty` แล้วใช้คำสั่ง Deploy เดิมเพื่อให้ Compose โหลดค่าใหม่
 
 ตรวจด้วยบัญชี Admin ของ staging ว่าหน้านำเข้าดึงรายชื่อจากแหล่งที่ได้รับอนุมัติได้ก่อนเปิดใช้ฟีเจอร์
 
@@ -105,6 +108,9 @@ unset DB_PASS
 
 ```bash
 chmod 600 secrets/faculty/*
+# container server รันด้วยผู้ใช้ non-root node (uid/gid 1000) จึงต้องให้ uid 1000 อ่านไฟล์ secret ได้
+# คงสิทธิ์โฟลเดอร์ secrets/faculty เป็น 700 (หรือ root:1000 โหมด 750) เพื่อกันผู้ใช้อื่นบนโฮสต์
+sudo chown 1000:1000 secrets/faculty/*.txt
 ```
 
 ไฟล์ที่ต้องมีและไม่ว่าง:
@@ -126,7 +132,17 @@ chmod +x scripts/check-faculty-deploy.sh
 
 ## 4) Deploy
 
-รุ่นนี้เก็บไฟล์สื่อใน volume `site_media` หากอัปเกรดจากรุ่นที่เก็บไฟล์ใน container ให้สำรองรูปจาก container เดิมก่อน recreate แล้วกู้ไฟล์ลง volume ใหม่ตาม [คู่มือสำรอง](faculty-backup-runbook.md)
+รุ่นนี้รัน container `server` และ `client` ด้วยผู้ใช้ non-root (`node`, uid/gid `1000`) และเก็บไฟล์อัปโหลดใน volume `site_media`, `profiles`, `activity_photos`
+
+- **หากติดตั้งใหม่:** Docker จะสร้างทั้งสาม volume โดยสืบทอดสิทธิ์ `1000:1000` จาก image ให้อัตโนมัติ
+- **หากอัปเกรดจากรุ่นเดิมที่รันเป็น root:** ให้ปรับเจ้าของไฟล์เดิมในทั้งสาม volume หนึ่งครั้งก่อนสตาร์ท container รุ่นใหม่:
+  ```bash
+  for vol in nucare_site_media nucare_profiles nucare_activity_photos; do
+    docker run --rm -v "${vol}:/target" alpine:3.20 chown -R 1000:1000 /target
+  done
+  ```
+- **Prisma migration ตอนสตาร์ท:** `server` รัน `./node_modules/.bin/prisma migrate deploy` อัตโนมัติก่อนเปิดพอร์ต ซึ่งปลอดภัยสำหรับ deployment แบบ single-replica ของ Compose คณะ หากขยายเป็นหลาย replica ให้ตั้ง `SKIP_PRISMA_MIGRATE=true` บน replica และรัน migration แยกก่อนปล่อยเวอร์ชัน
+- **Log rotation:** ทุก service (`db`, `server`, `client`, `backup`) ใช้ logging driver `json-file` (`max-size: 10m`, `max-file: 5`)
 
 RAM จำกัด — build ทีละ service:
 
@@ -188,21 +204,26 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml r
 docker ps --format '{{.Names}}\t{{.Ports}}'
 ```
 
-## 7) Backup ฐานข้อมูล
+## 7) Backup ฐานข้อมูลและไฟล์อัปโหลด
 
-ขั้นตอนสำรอง กู้คืน และซ้อมกู้ใน container ที่แยกจากฐานใช้งานอยู่ใน [คู่มือสำรองและกู้คืน](faculty-backup-runbook.md)
+`docker-compose.faculty.yml` มี service `backup` (`postgres:15-alpine`) รัน `scripts/backup-loop.sh` อัตโนมัติทุกคืน (ค่าเริ่มต้น 02:00 `Asia/Bangkok`, เก็บย้อนหลัง `NUCARE_BACKUP_RETENTION_DAYS=14` วัน) บันทึกทั้ง `pg_dump -Fc` และ `.tar.gz` ของ `site_media`, `profiles`, `activity_photos` ลง volume `backups` รองรับเข้ารหัสผ่าน `NUCARE_BACKUP_PASSPHRASE_FILE`
+
+ขั้นตอนสำรองอัตโนมัติ/ด้วยมือ สำเนาออกนอกเครื่อง กู้คืนครบทั้ง DB และ upload volumes และซ้อมกู้คืนประจำเดือนอยู่ใน [คู่มือสำรองและกู้คืน](faculty-backup-runbook.md)
+
+สั่งสำรองทันที 1 รอบผ่าน service `backup`:
 
 ```bash
-umask 077
-mkdir -p backups
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T db \
-  pg_dump -U nucare -d nucare -Fc > "backups/nucare-$(date +%Y%m%d-%H%M%S).dump"
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
+  exec -T backup env NUCARE_BACKUP_RUN_ONCE=true /bin/sh /usr/local/bin/backup-loop.sh
 ```
 
-ซ้อมกู้ dump ในฐานใหม่โดยไม่แตะ volume ที่ใช้งาน:
+ซ้อมกู้ dump และไฟล์อัปโหลดในฐานใหม่โดยไม่แตะ volume ที่ใช้งาน:
 
 ```bash
-bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump
+bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump \
+  --media-archive backups/nucare-site-media-YYYYMMDD-HHMMSS.tar.gz \
+  --profiles-archive backups/nucare-profiles-YYYYMMDD-HHMMSS.tar.gz \
+  --activity-photos-archive backups/nucare-activity-photos-YYYYMMDD-HHMMSS.tar.gz
 ```
 
 ## 8) เปิดบริการผ่าน HTTPS
@@ -244,6 +265,12 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml r
 # เก็บ volume: ห้าม down -v ถ้ายังต้องการข้อมูล
 # ห้ามแตะ train_nu_*, wp_*, nu_alumni_*, uptime-kuma
 ```
+
+## เอกสารปฏิบัติการ
+
+- [รับมือเหตุขัดข้อง](incident-response.md)
+- [หมุนเวียนรหัสผ่านและกุญแจ](secret-rotation.md)
+- [สำรองและกู้คืนข้อมูล](faculty-backup-runbook.md)
 
 ## หมายเหตุความปลอดภัย
 

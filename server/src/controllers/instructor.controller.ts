@@ -7,6 +7,7 @@ import { formatAuditMetadata } from "../lib/audit-metadata";
 import { listReporterObservations } from "../lib/behavior-observation";
 import { prisma } from "../lib/prisma";
 import { formatStudentIdForResponse } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const listStudentsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -71,7 +72,7 @@ export const listInstructorStudents = async (req: Request, res: Response): Promi
       })),
     });
   } catch (error) {
-    console.error("List instructor students error:", error);
+    logger.error("List instructor students error:", error);
     res.status(500).json({ message: "Failed to list instructor students" });
   }
 };
@@ -89,7 +90,7 @@ export const listBehaviorRecords = async (req: Request, res: Response): Promise<
     const records = await listReporterObservations(userId);
     res.status(200).json({ records });
   } catch (error) {
-    console.error("List instructor behavior records error:", error);
+    logger.error("List instructor behavior records error:", error);
     res.status(500).json({ message: "Failed to list instructor behavior records" });
   }
 };
@@ -173,7 +174,7 @@ export const createBehaviorRecord = async (req: Request, res: Response): Promise
       behaviorRecord,
     });
   } catch (error) {
-    console.error("Create behavior record error:", error);
+    logger.error("Create behavior record error:", error);
     res.status(500).json({ message: "Failed to create behavior record" });
   }
 };

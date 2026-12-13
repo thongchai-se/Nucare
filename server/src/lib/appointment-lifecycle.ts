@@ -1,4 +1,5 @@
 import { AlertStatus, ConsultationOfferStatus, ConsultationRequestStatus, MentalHealthAppointmentStatus, type Prisma } from "@prisma/client";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 
 /** คืนจุดเริ่มต้นวันตามเวลา Asia/Bangkok สำหรับตัดรอบนัดหมาย */
@@ -71,7 +72,7 @@ export function scheduleAppointmentExpiry() {
       await ensureAppointmentsExpired();
     } catch {
       retry = true;
-      console.error("[appointments] daily expiry failed");
+      logger.error("appointments.daily_expiry_failed");
     }
     const now = new Date();
     setTimeout(() => void tick(), retry ? 60_000 : nextAppointmentDayStart(now).getTime() - now.getTime()).unref();

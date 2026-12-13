@@ -9,6 +9,7 @@ import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import { serializeStudentDataExport, studentExportSelect } from "../lib/student-data-export";
 import { finishErasureProfileCleanup, isStudentErasureAccount, reviewStudentErasure } from "../lib/student-erasure";
+import { logger } from "../lib/logger";
 
 const reason = z.string().trim().min(1).max(500);
 const requestInput = z.strictObject({ reason });
@@ -33,7 +34,7 @@ function privacyHandler(role: Role, run: (req: Request, res: Response, userId: s
     try {
       await run(req, res, req.user.userId);
     } catch {
-      console.error("[student-privacy] operation failed");
+      logger.error("[student-privacy] operation failed");
       res.status(500).json({ message: "ทำรายการไม่สำเร็จ กรุณาลองใหม่" });
     }
   };

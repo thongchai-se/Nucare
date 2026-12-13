@@ -3,6 +3,7 @@ import { NextFunction, Request, Response } from "express";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { isCurrentCredentialVersion } from "../lib/account-credential";
 import { requireEnv } from "../lib/env";
+import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
 import { writePrivilegeProbeSecurityAudit } from "../lib/security-audit-write";
@@ -86,7 +87,7 @@ const authenticate = (allowTemporary: boolean) => async (
     };
     next();
   } catch (error) {
-    console.error("Authenticate token error:", error);
+    logger.error("auth.authenticate_token_error", { err: error });
     res.status(500).json({ message: "Failed to authenticate request" });
   }
 };

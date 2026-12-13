@@ -98,6 +98,7 @@ describe("site-settings", () => {
 
   it("SS-04 maintenance exempt paths", () => {
     assert.equal(isMaintenanceExemptPath("GET", "/api/health"), true);
+    assert.equal(isMaintenanceExemptPath("GET", "/api/health/ready"), true);
     assert.equal(isMaintenanceExemptPath("POST", "/api/auth/login"), true);
     assert.equal(isMaintenanceExemptPath("GET", "/api/site-settings/public"), true);
     assert.equal(isMaintenanceExemptPath("PATCH", "/api/admin/system/settings"), true);

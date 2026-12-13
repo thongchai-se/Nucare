@@ -59,6 +59,7 @@ import { hasAssignedRole } from "../lib/roles";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import { closeExpiredOpenWaves } from "../lib/survey-wave-lifecycle";
 import { syncSurveyActiveFromWaves } from "./survey-wave.controller";
+import { logger } from "../lib/logger";
 
 const MAX_SURVEY_QUESTIONS = 100;
 const MAX_QUESTION_OPTIONS = 50;
@@ -638,7 +639,7 @@ export const listAdminSurveys = async (req: Request, res: Response): Promise<voi
       surveys: surveys.map(serializeSurvey),
     });
   } catch (error) {
-    console.error("List admin surveys error:", error);
+    logger.error("List admin surveys error:", error);
     res.status(500).json({ message: "โหลดรายการแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -689,7 +690,7 @@ export const listAdminSurveyOverview = async (req: Request, res: Response): Prom
 
     res.set("Cache-Control", "private, no-store").status(200).json({ summaries });
   } catch (error) {
-    console.error("List admin survey overview error:", error);
+    logger.error("List admin survey overview error:", error);
     res.status(500).json({ message: "โหลดภาพรวมผลแบบสอบถามไม่สำเร็จ" });
   }
 };
@@ -743,7 +744,7 @@ export const getAdminSurvey = async (req: Request, res: Response): Promise<void>
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Get admin survey error:", error);
+    logger.error("Get admin survey error:", error);
     res.status(500).json({ message: "โหลดรายละเอียดแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -882,7 +883,7 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Create admin survey error:", error);
+    logger.error("Create admin survey error:", error);
     res.status(500).json({ message: "สร้างแบบสอบถามไม่สำเร็จ กรุณาลองบันทึกอีกครั้ง" });
   }
 };
@@ -1103,7 +1104,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Update admin survey error:", error);
+    logger.error("Update admin survey error:", error);
     res.status(500).json({ message: "บันทึกแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1180,7 +1181,7 @@ export const deleteAdminSurvey = async (req: Request, res: Response): Promise<vo
       message: "Survey deleted successfully",
     });
   } catch (error) {
-    console.error("Delete admin survey error:", error);
+    logger.error("Delete admin survey error:", error);
     res.status(500).json({ message: "ลบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1216,7 +1217,7 @@ export const listAdminSurveyVersions = async (req: Request, res: Response): Prom
 
     res.status(200).json({ versions: versions.map(serializeVersionSummary) });
   } catch (error) {
-    console.error("List admin survey versions error:", error);
+    logger.error("List admin survey versions error:", error);
     res.status(500).json({ message: "โหลดเวอร์ชันของแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1292,7 +1293,7 @@ export const publishAdminSurveyVersion = async (req: Request, res: Response): Pr
       return;
     }
 
-    console.error("Publish admin survey version error:", error);
+    logger.error("Publish admin survey version error:", error);
     res.status(500).json({ message: "เผยแพร่เวอร์ชันไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1337,7 +1338,7 @@ export const duplicateAdminSurvey = async (req: Request, res: Response): Promise
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Duplicate admin survey error:", error);
+    logger.error("Duplicate admin survey error:", error);
     res.status(500).json({ message: "ทำสำเนาแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1368,7 +1369,7 @@ export const previewAdminSurvey = async (req: Request, res: Response): Promise<v
       },
     });
   } catch (error) {
-    console.error("Preview admin survey error:", error);
+    logger.error("Preview admin survey error:", error);
     res.status(500).json({ message: "เปิดตัวอย่างแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1499,7 +1500,7 @@ export const listAdminSurveyResponses = async (req: Request, res: Response): Pro
     }
     res.status(200).json(result);
   } catch (error) {
-    console.error("List admin survey responses error:", error);
+    logger.error("List admin survey responses error:", error);
     res.status(500).json({ message: "โหลดผลแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1540,7 +1541,7 @@ export const exportAdminSurveyResponses = async (req: Request, res: Response): P
     });
     res.status(200).json(result);
   } catch {
-    console.error("[survey] Failed to export retained survey answers");
+    logger.error("[survey] Failed to export retained survey answers");
     res.status(500).json({ message: "ดาวน์โหลดคำตอบไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1583,7 +1584,7 @@ export const getAdminRetainedSurveyAnswers = async (req: Request, res: Response)
     });
     res.set("Cache-Control", "private, no-store").status(200).json({ answers: serializeRetainedSurveyAnswers(response.answers) });
   } catch {
-    console.error("[survey] Failed to read retained survey answers");
+    logger.error("[survey] Failed to read retained survey answers");
     res.status(500).json({ message: "โหลดคำตอบที่บันทึกไว้ไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1731,7 +1732,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       } : {}),
     });
   } catch (error) {
-    console.error("Get active student survey error:", error);
+    logger.error("Get active student survey error:", error);
     res.status(500).json({ message: "โหลดแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -1958,7 +1959,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       }),
     });
     // อีเมลเสริมเริ่มหลัง commit และไม่เปลี่ยนผลการส่งแบบประเมิน
-    void sendEmail?.().catch(() => console.error("[survey] Screening email dispatch failed"));
+    void sendEmail?.().catch(() => logger.error("[survey] Screening email dispatch failed"));
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1966,7 +1967,9 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       return;
     }
 
-    console.error("[survey] Failed to submit survey response", error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unknown_error");
+    logger.error("[survey] Failed to submit survey response", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unknown_error",
+    });
     res.status(500).json({ message: "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };

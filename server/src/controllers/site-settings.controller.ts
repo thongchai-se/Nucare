@@ -1,6 +1,8 @@
 import { Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { checkDatabaseHealth } from "../lib/health";
+import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import {
@@ -19,7 +21,7 @@ export const getPublicSiteSettings = async (_req: Request, res: Response): Promi
     const row = await getOrCreateSiteSettings();
     res.status(200).json(toPublicSiteSettingsDto(row));
   } catch (error) {
-    console.error("Get public site settings error:", error);
+    logger.error("Get public site settings error", { err: error });
     res.status(500).json({ message: "โหลดการตั้งค่าไซต์ไม่สำเร็จ" });
   }
 };
@@ -34,7 +36,7 @@ export const getAdminSiteSettings = async (req: Request, res: Response): Promise
     const row = await getOrCreateSiteSettings();
     res.status(200).json(toAdminSiteSettingsDto(row));
   } catch (error) {
-    console.error("Get admin site settings error:", error);
+    logger.error("Get admin site settings error", { err: error });
     res.status(500).json({ message: "โหลดการตั้งค่าระบบไม่สำเร็จ" });
   }
 };
@@ -89,39 +91,34 @@ export const patchAdminSiteSettings = async (req: Request, res: Response): Promi
 
     res.status(200).json(toAdminSiteSettingsDto(updated));
   } catch (error) {
-    console.error("Patch admin site settings error:", error);
+    logger.error("Patch admin site settings error", { err: error });
     res.status(500).json({ message: "บันทึกการตั้งค่าระบบไม่สำเร็จ" });
   }
 };
 
-/** สุขภาพระบบสำหรับแอดมิน — ไม่เปิดเผย secrets */
-export const getAdminSystemHealth = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!req.user || !hasAssignedRole(req.user, Role.ADMIN)) {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
-
-    let databaseOk = false;
-    let latencyMs: number | null = null;
-    const started = Date.now();
+/** สร้าง handler ตรวจสุขภาพระบบสำหรับแอดมิน (รองรับ inject pingDb ในเทส) — คืน 503 เมื่อ DB ไม่พร้อม */
+export const createAdminSystemHealthHandler =
+  (pingDb: () => Promise<unknown> = () => prisma.$queryRaw`SELECT 1`) =>
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      await prisma.$queryRaw`SELECT 1`;
-      latencyMs = Date.now() - started;
-      databaseOk = true;
-    } catch {
-      latencyMs = Date.now() - started;
-      databaseOk = false;
-    }
+      if (!req.user || !hasAssignedRole(req.user, Role.ADMIN)) {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
 
-    res.status(200).json({
-      ok: databaseOk,
-      api: { ok: true },
-      database: { ok: databaseOk, latencyMs },
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error("Get admin system health error:", error);
-    res.status(500).json({ message: "ตรวจสอบสถานะระบบไม่สำเร็จ" });
-  }
-};
+      const dbHealth = await checkDatabaseHealth(pingDb);
+
+      res.status(dbHealth.ok ? 200 : 503).json({
+        ok: dbHealth.ok,
+        api: { ok: true },
+        database: { ok: dbHealth.ok, latencyMs: dbHealth.latencyMs },
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      logger.error("Get admin system health error", { err: error });
+      res.status(500).json({ message: "ตรวจสอบสถานะระบบไม่สำเร็จ" });
+    }
+  };
+
+/** สุขภาพระบบสำหรับแอดมิน — คืน 503 เมื่อฐานข้อมูลไม่พร้อม และไม่เปิดเผย secrets */
+export const getAdminSystemHealth = createAdminSystemHealthHandler();

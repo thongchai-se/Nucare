@@ -23,7 +23,9 @@ import {
 } from "../lib/mental-health-referral-status";
 import { notifyUser } from "../lib/notify-user";
 import { notifyManyUsers } from "../lib/notify-batch";
+import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
+import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
@@ -413,7 +415,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       })),
     });
   } catch (error) {
-    console.error("Get student development dashboard error:", error);
+    logger.error("Get student development dashboard error:", error);
     res.status(500).json({ message: "Failed to fetch student development dashboard" });
   }
 };
@@ -601,7 +603,7 @@ export const updateStudentDevelopmentReferralStatus = async (
       referral,
     });
   } catch (error) {
-    console.error("Update student development referral status error:", error);
+    logger.error("Update student development referral status error:", error);
     res.status(500).json({ message: "อัปเดตสถานะไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -754,7 +756,7 @@ export const claimStudentDevelopmentReferral = async (
       referral,
     });
   } catch (error) {
-    console.error("Claim student development referral error:", error);
+    logger.error("Claim student development referral error:", error);
     res.status(500).json({ message: "รับช่วงเคสไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -820,7 +822,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
     }
 
     const subject = "โปรดทำแบบประเมินสุขภาพจิตในระบบ NuCare";
-    const clientOrigin = process.env.CLIENT_ORIGIN?.split(",")[0].trim() || "http://localhost:3000";
+    const clientOrigin = getPrimaryClientOrigin();
     const safeMessage = escapeHtmlForEmail(parsed.data.message);
     const delivery = await notifyManyUsers({
       recipients,
@@ -864,7 +866,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
       channels: { inApp: sendInApp, email: sendEmail },
     });
   } catch (error) {
-    console.error("Create student development reminder error:", error);
+    logger.error("Create student development reminder error:", error);
     res.status(500).json({ message: "Failed to create reminders" });
   }
 };

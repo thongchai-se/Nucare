@@ -59,6 +59,7 @@ import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import { hasAssignedRole } from "../lib/roles";
 import { getLatestActiveSurveyResultsForStudents } from "../lib/survey-results";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const referralParamSchema = z.object({
   referralId: z.string().trim().min(1),
@@ -401,7 +402,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       appointments: appointments.map(serializeMentalHealthAppointment),
     });
   } catch (error) {
-    console.error("Get mental health dashboard error:", error);
+    logger.error("Get mental health dashboard error:", error);
     res.status(500).json({ message: "Failed to fetch mental health dashboard" });
   }
 };
@@ -533,7 +534,7 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       emergencyCase,
     });
   } catch (error) {
-    console.error("Update emergency case status error:", error);
+    logger.error("Update emergency case status error:", error);
     res.status(500).json({ message: "อัปเดตสถานะเคสฉุกเฉินไม่สำเร็จ" });
   }
 };
@@ -578,7 +579,7 @@ export const getMentalHealthStudentHistoryDetail = async (req: Request, res: Res
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get mental health student history error:", error);
+    logger.error("Get mental health student history error:", error);
     res.status(500).json({ message: "โหลดประวัติไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -623,7 +624,7 @@ export const getMentalHealthReferralHistoryDetail = async (req: Request, res: Re
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get mental health referral history error:", error);
+    logger.error("Get mental health referral history error:", error);
     res.status(500).json({ message: "โหลดประวัติไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -783,14 +784,14 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
         subject: "NuCare: มีการนัดหมายกับทีมสุขภาพจิต",
         text: `เรียน ${student.name}\n\nมีการนัดหมายกับทีมสุขภาพจิต\nวันเวลา: ${whenLabel}\nสถานที่: ${locationLabel}\n\nเข้าสู่ระบบเพื่อดูรายละเอียด`,
       },
-    }).catch(() => console.error("Mental health appointment notification delivery failed"));
+    }).catch(() => logger.error("Mental health appointment notification delivery failed"));
 
     res.status(201).json({
       message: "สร้างนัดหมายสำเร็จ",
       appointment: serializeMentalHealthAppointment(appointment),
     });
   } catch (error) {
-    console.error("Create mental health appointment error:", error);
+    logger.error("Create mental health appointment error:", error);
     res.status(500).json({ message: "Failed to create appointment" });
   }
 };
@@ -872,7 +873,7 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
       return;
     }
-    console.error("Cancel mental health appointment error:", error);
+    logger.error("Cancel mental health appointment error:", error);
     res.status(500).json({ message: "Failed to cancel appointment" });
   }
 };
@@ -910,7 +911,7 @@ export const clearScheduledMentalHealthAppointments = async (req: Request, res: 
       cancelledCount: result.count,
     });
   } catch (error) {
-    console.error("Clear mental health appointments error:", error);
+    logger.error("Clear mental health appointments error:", error);
     res.status(500).json({ message: "Failed to clear appointments" });
   }
 };
@@ -1250,7 +1251,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       referral,
     });
   } catch (error) {
-    console.error("Update referral status error:", error);
+    logger.error("Update referral status error:", error);
     res.status(500).json({ message: "อัปเดตสถานะไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -1359,7 +1360,7 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
       record,
     });
   } catch (error) {
-    console.error("Create specialized care record error:", error);
+    logger.error("Create specialized care record error:", error);
     res.status(500).json({ message: "Failed to create specialized care record" });
   }
 };
@@ -1478,7 +1479,7 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
       res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
       return;
     }
-    console.error("Update mental health appointment status error:", error);
+    logger.error("Update mental health appointment status error:", error);
     res.status(500).json({ message: "Failed to update appointment status" });
   }
 };

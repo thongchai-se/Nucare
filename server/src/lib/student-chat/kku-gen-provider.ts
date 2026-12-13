@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { logger } from "../logger";
 import {
   evaluateStudentChatGuardrails,
   getStudentChatGuardrailReply,
@@ -162,7 +163,7 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
         });
 
         if (!response.ok) {
-          console.error("KKU Gen rejected the chat request", { status: response.status });
+          logger.error("kku-gen.chat_rejected", { status: response.status });
           throw new ChatProviderUnavailableError();
         }
 
@@ -189,7 +190,7 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
         };
       } catch (error) {
         if (error instanceof ChatProviderUnavailableError) throw error;
-        console.error("KKU Gen chat request failed");
+        logger.error("kku-gen.chat_request_failed");
         throw new ChatProviderUnavailableError();
       } finally {
         clearTimeout(timer);

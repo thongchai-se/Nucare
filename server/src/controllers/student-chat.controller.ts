@@ -17,6 +17,7 @@ import {
 import { getStudentChatProvider } from "../lib/student-chat/provider";
 import { recordWellnessTrendsFromChatMessage } from "../lib/student-chat/record-wellness-trends";
 import { ChatProviderUnavailableError, STUDENT_CHAT_INTENTS } from "../lib/student-chat/types";
+import { logger } from "../lib/logger";
 
 const MAX_MESSAGE_LENGTH = 2000;
 /** รองรับคำขอจากหน้าเว็บเวอร์ชันเดิมที่ส่งบริบทมาไม่เกิน 12 ข้อความ */
@@ -125,7 +126,7 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    if (!(error instanceof ChatProviderUnavailableError)) console.error("Student chat request failed");
+    if (!(error instanceof ChatProviderUnavailableError)) logger.error("Student chat request failed");
     res.status(503).json({ code: "CHAT_UNAVAILABLE", message: new ChatProviderUnavailableError().message });
   }
 };

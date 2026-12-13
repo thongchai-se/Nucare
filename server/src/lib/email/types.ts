@@ -19,4 +19,4 @@ export interface EmailProvider {
   send(message: EmailMessage): Promise<EmailSendResult>;
 }
 
-export type EmailProviderKind = "console" | "smtp" | "http";
+export type EmailProviderKind = "disabled" | "console" | "smtp" | "http";

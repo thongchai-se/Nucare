@@ -10,6 +10,7 @@ import {
   resolveScreeningReviewScope,
   type ScreeningReviewViewer,
 } from "../lib/screening-review";
+import { logger } from "../lib/logger";
 
 const responseParamSchema = z
   .object({
@@ -82,7 +83,7 @@ export const makeListScreeningReviews =
       });
       res.status(200).json({ items: result.items, truncated: result.truncated });
     } catch (error) {
-      console.error("List screening reviews error:", error);
+      logger.error("List screening reviews error:", error);
       res.status(500).json({ message: "Failed to list screening reviews" });
     }
   };
@@ -114,7 +115,7 @@ export const makeGetScreeningReviewDetail =
       }
       res.set("Cache-Control", "private, no-store").status(200).json({ detail: result.detail });
     } catch (error) {
-      console.error("Get screening review detail error:", error);
+      logger.error("Get screening review detail error:", error);
       res.status(500).json({ message: "Failed to fetch screening review" });
     }
   };
@@ -146,7 +147,7 @@ export const makeAcknowledgeScreeningReview =
       }
       res.status(200).json({ message: "รับทราบแล้ว", alreadyAcknowledged: result.alreadyAcknowledged });
     } catch (error) {
-      console.error("Acknowledge screening review error:", error);
+      logger.error("Acknowledge screening review error:", error);
       res.status(500).json({ message: "Failed to acknowledge screening review" });
     }
   };
@@ -192,7 +193,7 @@ export const makeCreateReferralFromScreening =
 
       res.status(201).json({ message: "ส่งต่อเคสสำเร็จ", referral: result.referral });
     } catch (error) {
-      console.error("Create referral from screening error:", error);
+      logger.error("Create referral from screening error:", error);
       res.status(500).json({ message: "Failed to create referral" });
     }
   };

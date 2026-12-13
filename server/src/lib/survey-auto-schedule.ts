@@ -4,6 +4,7 @@ import {
   SurveyStatus,
   SurveyWaveStatus,
 } from "@prisma/client";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { toEligibilityRuleInput, syncWaveAssignments } from "./survey-eligibility-service";
 import {
@@ -299,7 +300,7 @@ export async function materializeDueWaves(now: Date = new Date()): Promise<AutoS
         result.skipped += 1;
       }
     } catch (error) {
-      console.error(`[survey-auto-schedule] survey ${survey.id} failed:`, error);
+      logger.error("survey-auto-schedule.survey_failed", { surveyId: survey.id, err: error });
     }
   }
 

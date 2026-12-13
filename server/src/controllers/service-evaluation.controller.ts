@@ -1,6 +1,7 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { z } from "zod";
 import { FRIENDLY_INTERNAL_ERROR } from "../lib/http-error-message";
+import { logger } from "../lib/logger";
 import { hasAssignedRole } from "../lib/roles";
 import {
   changeServiceEvaluationStatus, createServiceEvaluation, EvaluationError, getPendingServiceEvaluation,
@@ -22,7 +23,7 @@ function handleEvaluation(handler: (req: Request, res: Response) => Promise<void
         res.status(error.status).json({ message: error.message, code: error.code });
         return;
       }
-      console.error({ event: "service_evaluation_request_failed", method: req.method });
+      logger.error("service_evaluation_request_failed", { method: req.method });
       res.status(500).json({ message: FRIENDLY_INTERNAL_ERROR });
     }
   };

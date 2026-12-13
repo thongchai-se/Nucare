@@ -16,8 +16,10 @@ import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { resolveFormValidationMessage } from "../lib/http-error-message";
 import { sendAppEmail } from "../lib/email";
+import { logger } from "../lib/logger";
 import { chunkList } from "../lib/notify-batch";
 import { prisma } from "../lib/prisma";
+import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
 import {
   previewEligibilityCount,
@@ -164,7 +166,7 @@ export const listAdminSurveyWaves = async (req: Request, res: Response): Promise
 
     res.status(200).json({ waves: waves.map(serializeWave) });
   } catch (error) {
-    console.error("List survey waves error:", error);
+    logger.error("List survey waves error:", error);
     res.status(500).json({ message: "โหลดรายการรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -258,7 +260,7 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
     });
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : "unknown_error";
-    console.error("[survey] Failed to create survey wave", { code });
+    logger.error("[survey] Failed to create survey wave", { code });
     res.status(500).json({ message: "สร้างรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -368,7 +370,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
 
     const notifyEmailOnOpen = `${process.env.EMAIL_NOTIFY_ON_WAVE_OPEN || "false"}`.toLowerCase() === "true";
     if (notifyEmailOnOpen) {
-      const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:3000";
+      const clientOrigin = getPrimaryClientOrigin();
       const withEmail = students.filter(
         (student): student is { id: string; email: string; name: string } => Boolean(student.email)
       );
@@ -401,7 +403,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       notifiedCount,
     });
   } catch (error) {
-    console.error("Open survey wave error:", error);
+    logger.error("Open survey wave error:", error);
     res.status(500).json({ message: "เปิดรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -452,7 +454,7 @@ export const closeAdminSurveyWave = async (req: Request, res: Response): Promise
       wave: serializeWave(updated),
     });
   } catch (error) {
-    console.error("Close survey wave error:", error);
+    logger.error("Close survey wave error:", error);
     res.status(500).json({ message: "ปิดรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -508,7 +510,7 @@ export const cancelAdminSurveyWave = async (req: Request, res: Response): Promis
       wave: serializeWave(updated),
     });
   } catch (error) {
-    console.error("Cancel survey wave error:", error);
+    logger.error("Cancel survey wave error:", error);
     res.status(500).json({ message: "ยกเลิกรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -670,7 +672,7 @@ export const previewAdminSurveyEligibility = async (req: Request, res: Response)
 
     res.status(200).json({ matchedCount });
   } catch (error) {
-    console.error("Preview survey eligibility error:", error);
+    logger.error("Preview survey eligibility error:", error);
     res.status(500).json({ message: "ดูจำนวนกลุ่มเป้าหมายไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
@@ -795,7 +797,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
       }),
     });
   } catch (error) {
-    console.error("List wave responses error:", error);
+    logger.error("List wave responses error:", error);
     res.status(500).json({ message: "โหลดผลแบบสอบถามของรอบนี้ไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };

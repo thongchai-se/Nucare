@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import type { Request, Response } from "express";
 import { prisma } from "./prisma";
 import { getRequestIpAddress } from "./audit-log";
+import { logger } from "./logger";
 import {
   resolveLogRetentionCutoff,
   resolveLogRetentionDays,
@@ -10,7 +11,7 @@ import {
 const USER_AGENT_MAX_LENGTH = 300;
 const PATH_MAX_LENGTH = 500;
 
-const SKIP_TRAFFIC_LOG_PATHS = new Set(["/api/health", "/", "/api/auth/session"]);
+const SKIP_TRAFFIC_LOG_PATHS = new Set(["/api/health", "/api/health/ready", "/", "/api/auth/session"]);
 
 /** ตรวจเส้นทางสนทนาเพื่อไม่เก็บร่องรอยเฉพาะห้องหรือบัญชีที่เข้าคิว */
 export const isOpenConsultationApiPath = (path: string): boolean =>
@@ -81,8 +82,8 @@ export const writeTrafficLog = async (
       `;
       if (actor) await tx.trafficLog.create({ data });
     });
-  } catch {
-    console.error("[traffic-log] write failed");
+  } catch (error) {
+    logger.error("traffic-log write failed", { err: error });
   }
 };
 
@@ -107,11 +108,20 @@ export const trafficLogMiddleware = (req: Request, res: Response, next: () => vo
       return;
     }
 
+    const durationMs = Date.now() - startedAt;
+    logger.info("http.request", {
+      requestId: req.requestId,
+      method: req.method,
+      path,
+      statusCode: res.statusCode,
+      durationMs,
+    });
+
     void writeTrafficLog({
       method: req.method,
       path,
       statusCode: res.statusCode,
-      durationMs: Date.now() - startedAt,
+      durationMs,
       ipAddress: getRequestIpAddress(req),
       userAgent: sanitizeUserAgent(req.get("user-agent") || undefined),
       actorUserId: req.user?.userId || null,

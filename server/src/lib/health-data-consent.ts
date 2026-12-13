@@ -2,6 +2,7 @@ import { Prisma, Role } from "@prisma/client";
 import type { RequestHandler, Response } from "express";
 import { z } from "zod";
 import { hasAssignedRole } from "./roles";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 
 export const HEALTH_DATA_CONSENT_VERSION = "2026-12-13";
@@ -83,7 +84,7 @@ export function healthConsentGate(db: Pick<Prisma.TransactionClient, "healthData
       next();
     } catch (error) {
       if (sendHealthDataConsentError(error, res)) return;
-      console.error("[health-consent] lookup failed");
+      logger.error("health-consent.lookup_failed");
       res.status(500).json({ message: "ตรวจสอบความยินยอมไม่สำเร็จ กรุณาลองใหม่" });
     }
   };

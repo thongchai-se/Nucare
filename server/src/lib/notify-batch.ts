@@ -1,5 +1,6 @@
 import { AlertPriority, type Prisma } from "@prisma/client";
 import { sendAppEmail } from "./email";
+import { logger } from "./logger";
 import {
   type NotifyUserAlertInput,
   type NotifyUserChannels,
@@ -89,7 +90,7 @@ export async function notifyManyUsers(input: {
       for (const result of results) {
         if (result.status !== "fulfilled") {
           emailSkipped += 1;
-          console.error("[notifyManyUsers:email] Provider did not return a result");
+          logger.error("notifyManyUsers.email_no_result");
           continue;
         }
         if (result.value.ok) {
@@ -97,7 +98,7 @@ export async function notifyManyUsers(input: {
         } else {
           emailSkipped += 1;
           if (!result.value.skipped) {
-            console.error("[notifyManyUsers:email]", result.value.error);
+            logger.error("notifyManyUsers.email_failed", { error: result.value.error });
           }
         }
       }

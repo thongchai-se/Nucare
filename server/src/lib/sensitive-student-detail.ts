@@ -83,7 +83,7 @@ type RosterStudent = Pick<SensitiveStudentCard,
 
 export const executiveStudentRosterQuery = z.object({
   search: z.string().trim().min(2).max(120).optional(),
-  page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100_000)).default("1"),
+  page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100_000)).default(1),
   year: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)).optional(),
   risk: z.enum(["all", "high", "medium", "normal", "crisis"]).default("all"),
 }).strict();

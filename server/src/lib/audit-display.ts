@@ -261,6 +261,7 @@ const META_KEY_LABEL_MAP: Record<string, string> = {
   referralId: "รายการส่งต่อ",
   caseId: "เคสฉุกเฉิน",
   requestId: "คำขอปรึกษา",
+  reqId: "รหัสคำขอ",
   studentUserId: "บัญชีนักศึกษา",
   userId: "บัญชีผู้ใช้งาน",
   alertId: "การแจ้งเตือน",
@@ -394,7 +395,7 @@ const METADATA_REFERENCE_TYPES: Record<string, string> = {
 };
 
 const formatMetadataValue = (key: string, value: string): string =>
-  isInternalOpaqueId(value)
+  key !== "reqId" && isInternalOpaqueId(value)
     ? formatOfficialRecordCode({ id: value, entityType: METADATA_REFERENCE_TYPES[key] })
     : value;
 

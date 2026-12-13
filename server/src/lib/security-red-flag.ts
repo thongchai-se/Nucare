@@ -67,6 +67,47 @@ export function sanitizeAuditPath(path: string): string {
   return base.slice(0, 200);
 }
 
+/** ล้างรายการ throttle ที่หมดอายุแล้ว และจำกัดขนาดสูงสุดกันหน่วยความจำรั่ว */
+export function pruneThrottledAuditMap(
+  lastWrittenAtByKey: Map<string, number>,
+  windowMs: number,
+  nowMs: number = Date.now(),
+  maxEntries: number = SECURITY_AUDIT_THROTTLE_MAX_ENTRIES
+): number {
+  let removed = 0;
+
+  // Map รักษาลำดับการใส่: ไล่ลบรายการที่หมดอายุจากหัวแถวก่อนในเวลา O(1) เฉลี่ย
+  for (const [entryKey, writtenAt] of lastWrittenAtByKey) {
+    if (nowMs - writtenAt >= windowMs) {
+      lastWrittenAtByKey.delete(entryKey);
+      removed += 1;
+    } else {
+      break;
+    }
+  }
+
+  // ถ้ายังมีจำนวนถึงเพดาน ให้กวาดรายการหมดอายุทั้งหมดก่อน แล้วค่อยไล่ลบตัวที่เก่าที่สุด
+  if (lastWrittenAtByKey.size >= maxEntries) {
+    for (const [entryKey, writtenAt] of lastWrittenAtByKey) {
+      if (nowMs - writtenAt >= windowMs) {
+        lastWrittenAtByKey.delete(entryKey);
+        removed += 1;
+      }
+    }
+
+    while (lastWrittenAtByKey.size >= maxEntries) {
+      const oldestKey = lastWrittenAtByKey.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      lastWrittenAtByKey.delete(oldestKey);
+      removed += 1;
+    }
+  }
+
+  return removed;
+}
+
 /**
  * throttle เขียน audit ในหน่วยความจำ — คืน true เมื่อควรเขียน
  * key เช่น `rate:login:1.2.3.4` หรือ `priv:userId:/api/admin`
@@ -75,12 +116,21 @@ export function shouldWriteThrottledAudit(
   key: string,
   windowMs: number,
   nowMs: number = Date.now(),
-  lastWrittenAtByKey: Map<string, number> = globalSecurityAuditThrottleMap
+  lastWrittenAtByKey: Map<string, number> = globalSecurityAuditThrottleMap,
+  maxEntries: number = SECURITY_AUDIT_THROTTLE_MAX_ENTRIES
 ): boolean {
   const previous = lastWrittenAtByKey.get(key);
   if (previous != null && nowMs - previous < windowMs) {
     return false;
   }
+
+  if (previous != null) {
+    lastWrittenAtByKey.delete(key);
+  }
+
+  const safeCap = Math.max(1, Math.floor(maxEntries));
+  pruneThrottledAuditMap(lastWrittenAtByKey, windowMs, nowMs, safeCap);
+
   lastWrittenAtByKey.set(key, nowMs);
   return true;
 }
@@ -89,3 +139,4 @@ export function shouldWriteThrottledAudit(
 export const globalSecurityAuditThrottleMap = new Map<string, number>();
 
 export const SECURITY_AUDIT_THROTTLE_MS = 60_000;
+export const SECURITY_AUDIT_THROTTLE_MAX_ENTRIES = 10_000;

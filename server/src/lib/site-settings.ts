@@ -221,7 +221,7 @@ export function isMaintenanceExemptPath(method: string, path: string): boolean {
   const normalized = path.replace(/\/+$/, "") || "/";
   const upperMethod = method.toUpperCase();
 
-  if (normalized === "/api/health" || normalized === "/health") {
+  if (normalized === "/api/health" || normalized === "/api/health/ready" || normalized === "/health") {
     return true;
   }
   if (normalized === "/" || normalized === "/api") {

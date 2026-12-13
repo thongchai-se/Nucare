@@ -2,23 +2,70 @@
 
 เอกสารนี้สำหรับ IT คณะ — สำรองข้อมูลก่อนอัปเกรด / ปิดปรับปรุง / แก้ปัญหา และกู้คืนเมื่อจำเป็น
 
+## เป้าหมาย RPO / RTO (ปรับแก้ได้ตามนโยบายคณะ)
+
+| เป้าหมาย | ค่าเริ่มต้น | ความหมายและข้อกำหนดรองรับ |
+|---|---|---|
+| **RPO** (ข้อมูลสูญหายได้สูงสุด) | **24 ชั่วโมง** | service `backup` สำรองฐานข้อมูลและ upload volumes อัตโนมัติทุกคืน (ค่าเริ่มต้น 02:00 `Asia/Bangkok`) |
+| **RTO** (เวลากู้คืนระบบสูงสุด) | **4 ชั่วโมง** | รวมเวลาเตรียมเครื่อง/volume, `pg_restore`, กู้คืน upload volumes (`site-media`, `profiles`, `activity-photos`) และตรวจ health |
+
+หากนโยบายคณะต้องการ RPO/RTO เข้มขึ้น ให้ปรับความถี่ใน `NUCARE_BACKUP_INTERVAL_SECONDS` หรือเพิ่มสำรองก่อนช่วงใช้งานหนาแน่น แล้วอัปเดตตารางนี้ให้ตรงกัน
+
 ## ขอบเขต
 
 | สิ่งที่สำรอง | วิธี | หมายเหตุ |
 |---|---|---|
-| ฐานข้อมูลทั้งระบบ | `pg_dump` ผ่าน container `db` | รวมผู้ใช้ แบบสอบถาม คำตอบ audit ฯลฯ |
+| ฐานข้อมูลทั้งระบบ | `pg_dump -Fc` (อัตโนมัติผ่าน service `backup` หรือ `exec db`) | รวมผู้ใช้ แบบสอบถาม คำตอบ audit ฯลฯ |
 | แบบสอบถาม (ไฟล์ CSV/JSON) | `npm run survey:backup` ใน `server/` | สำรองเนื้อหาแบบประเมินแยก ไม่แทน DB dump |
-| ไฟล์อัปโหลด (`uploads/site-media`, `uploads/profiles`, `uploads/activity-photos`) | สำรอง volume ในช่วงเดียวกับฐานข้อมูล | รวมรูปโปรไฟล์และเบอร์ติดต่อที่บุคลากรเลือกแชร์ เก็บแบบจำกัดสิทธิ์ |
+| ไฟล์อัปโหลด (`site-media`, `profiles`, `activity-photos`) | `tar.gz` จาก upload volumes ในรอบเดียวกับฐานข้อมูล | รวมรูปโปรไฟล์และเบอร์ติดต่อที่บุคลากรเลือกแชร์ เก็บแบบจำกัดสิทธิ์ |
 
-Secrets (JWT, DB password, API key) อยู่ใน `secrets/faculty/` — สำรองแยกตามนโยบายคณะ **อย่าใส่ใน git**
+Secrets (JWT, DB password, field encryption key, API key) อยู่ใน `secrets/faculty/` — สำรองแยกในที่ปลอดภัยตามนโยบายคณะ **อย่าใส่ใน git** และ **ต้องเก็บ `field_encryption_keys.txt` ควบคู่ชุดสำรอง DB** มิฉะนั้นจะถอดรหัสข้อความสุขภาพในฐานหลังกู้คืนไม่ได้
 
-## ความถี่ที่แนะนำ
+## ความถี่และการซ้อมที่แนะนำ
 
-- **รายวัน:** dump ฐานข้อมูลอัตโนมัติ (cron) เก็บอย่างน้อย 7 วัน
-- **ก่อนปิดปรับปรุง / อัปเกรด / migrate:** dump ทันที 1 ไฟล์
+- **รายคืน (อัตโนมัติ):** service `backup` ใน `docker-compose.faculty.yml` รัน `scripts/backup-loop.sh` เก็บใน volume `backups` (`nucare_backups`) และคงไว้ตาม `NUCARE_BACKUP_RETENTION_DAYS` (ค่าเริ่มต้น **14 วัน**)
+- **สำเนาออกนอกเครื่อง (รายวัน):** คัดลอกชุดสำรองจาก volume `backups` ไปเก็บนอกเซิร์ฟเวอร์ (ดูหัวข้อสำเนาออกนอกเครื่องด้านล่าง)
+- **ก่อนปิดปรับปรุง / อัปเกรด / migrate:** สั่งสำรองทันที 1 ชุดก่อนเริ่มงาน
+- **ซ้อมกู้คืนประจำเดือน:** ทดสอบ `scripts/rehearse-faculty-restore.sh` อย่างน้อยเดือนละ 1 ครั้ง (ดูหัวข้อซ้อมกู้คืนประจำเดือน)
 - **ก่อนลบแบบสอบถามที่มีคำตอบ:** ใช้ `survey:backup` หรือ dump ทั้ง DB
 
-## 1) สำรองฐานข้อมูล (Docker คณะ)
+## 1) สำรองข้อมูลอัตโนมัติและสำรองทันที (Docker คณะ)
+
+### 1.1 สำรองอัตโนมัติรายคืน (service `backup`)
+
+`docker-compose.faculty.yml` เปิด service `backup` (`postgres:15-alpine`) โดยค่าเริ่มต้น รัน `scripts/backup-loop.sh` ทุกคืนตาม `NUCARE_BACKUP_HOUR` (ค่าเริ่มต้น `2` เวลา `Asia/Bangkok`) สร้างชุดไฟล์ใน `/backups` (volume `nucare_backups`):
+
+- `nucare-YYYYMMDD-HHMMSS.dump` (PostgreSQL custom format)
+- `nucare-site-media-YYYYMMDD-HHMMSS.tar.gz`
+- `nucare-profiles-YYYYMMDD-HHMMSS.tar.gz`
+- `nucare-activity-photos-YYYYMMDD-HHMMSS.tar.gz`
+
+สั่งรันสำรองทันที 1 รอบ (เช่น ก่อนอัปเกรด) และดูรายการไฟล์ใน volume:
+
+```bash
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
+  exec -T backup env NUCARE_BACKUP_RUN_ONCE=true /bin/sh /usr/local/bin/backup-loop.sh
+
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
+  exec -T backup ls -lh /backups
+```
+
+### 1.2 การเข้ารหัสชุดสำรอง (ทางเลือก)
+
+หากต้องการเข้ารหัสไฟล์ก่อนเขียนลง volume `backups` ให้ mount ไฟล์ passphrase (สิทธิ์ `0600`) เข้า container `backup` ผ่าน Compose override แล้วตั้ง `NUCARE_BACKUP_PASSPHRASE_FILE` ชี้ไปยัง path ใน container (เช่น `/run/secrets/backup_passphrase`):
+
+- สคริปต์จะใช้ `age` (กรณีไฟล์เป็น public key `age1...` และมีไบนารี `age`) หรือ `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt` (สร้างไฟล์ลงท้าย `.enc` และลบไฟล์ไม่เข้ารหัสทันที)
+- ตัวอย่างถอดรหัสไฟล์ `.enc` ก่อนนำไปกู้คืนหรือซ้อมกู้:
+
+```bash
+umask 077
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+  -pass file:secrets/faculty/backup_passphrase.txt \
+  -in backups/nucare-YYYYMMDD-HHMMSS.dump.enc \
+  -out backups/nucare-YYYYMMDD-HHMMSS.dump
+```
+
+### 1.3 สำรองด้วยมือลงเครื่องโฮสต์โดยตรง
 
 รันจาก root โปรเจกต์ที่มี `.env.faculty` และ `docker-compose.faculty.yml`:
 
@@ -29,60 +76,83 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T db \
   pg_dump -U nucare -d nucare -Fc > "backups/nucare-${STAMP}.dump"
 
-ls -lh "backups/nucare-${STAMP}.dump"
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T server \
+  tar -czf - -C /app/uploads/site-media . > "backups/nucare-site-media-${STAMP}.tar.gz"
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T server \
+  tar -czf - -C /app/uploads/profiles . > "backups/nucare-profiles-${STAMP}.tar.gz"
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T server \
+  tar -czf - -C /app/uploads/activity-photos . > "backups/nucare-activity-photos-${STAMP}.tar.gz"
+
+ls -lh backups/nucare-*"${STAMP}"*
 ```
 
-ตรวจว่าไฟล์ไม่ว่าง (ขนาดมากกว่าไม่กี่ KB)
+ตรวจว่าไฟล์ dump ไม่ว่าง (ขนาดมากกว่าไม่กี่ KB)
 
-## 2) ซ้อมกู้คืนและสำรองสื่อ
+## 1.4 สำเนาออกนอกเครื่อง (Off-site Copy)
+
+volume `nucare_backups` อยู่บนดิสก์เครื่องเดียวกับฐานข้อมูล จึง **ไม่ป้องกันเหตุเครื่อง/ดิสก์เสีย** ให้ตั้งงานคัดลอกออกนอกเครื่องทุกวัน (เช่น cron บนโฮสต์หลังเวลาสำรอง 1 ชั่วโมง):
+
+1. ดึงชุดสำรองล่าสุดจาก volume `nucare_backups` ลงโฟลเดอร์ชั่วคราวสิทธิ์ `0700` บนโฮสต์ หรืออ่านผ่าน container แบบ read-only:
+   ```bash
+   umask 077
+   mkdir -p /var/backups/nucare-export
+   docker run --rm -v nucare_backups:/backups:ro -v /var/backups/nucare-export:/out \
+     alpine:3.20 sh -c 'cp -au /backups/nucare-* /out/ 2>/dev/null || true'
+   ```
+2. ส่งไฟล์ไปยังที่เก็บแยกเครื่องที่คณะอนุมัติ (NAS คณะ / backup server แยกเครื่อง / object storage ภายใน) ด้วยช่องทางเข้ารหัส (`rsync -az --remove-source-files -e ssh`, `scp`, หรือ `rclone`) และเปิดใช้ `NUCARE_BACKUP_PASSPHRASE_FILE` หากปลายทางไม่ใช่พื้นที่เข้ารหัสที่ควบคุมสิทธิ์เฉพาะทีม IT
+3. แยกเก็บไฟล์ passphrase และ `secrets/faculty/field_encryption_keys.txt` ในคลังรหัสของคณะ คนละตำแหน่งกับไฟล์ dump
+4. กำหนด retention ฝั่ง off-site (เช่น รายวัน 14–30 วัน และ snapshot รายเดือนตามนโยบายคณะ)
+
+## 2) ซ้อมกู้คืนและตรวจความครบถ้วนของไฟล์อัปโหลด
 
 ใช้ชุดสำรองที่ทีมสร้างและอนุมัติในสภาพแวดล้อมที่ควบคุมสิทธิ์ สคริปต์อ่าน dump จากไฟล์ สร้าง PostgreSQL ใน container ชั่วคราวแบบไม่มีเครือข่าย ฐานใหม่ใช้พื้นที่หน่วยความจำชั่วคราว ให้เลือกเครื่องที่มีพื้นที่พอกับขนาดฐานหลัง restore
 
-```bash
-bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump
-```
-
-เก็บ dump และไฟล์สื่อไว้นอก repo ในที่เก็บที่คณะอนุญาต สำรองไฟล์สื่อในช่วงเดียวกับฐานข้อมูล หากกำลังอัปเกรดจากรุ่นก่อนมี volume ให้ทำก่อน recreate container เดิม หากมีเพียงสื่อที่มากับตัวเว็บ อาจไม่มีโฟลเดอร์อัปโหลดให้สำรอง
-
-```bash
-umask 077
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T server \
-  tar -czf - -C /app/uploads/site-media . > backups/nucare-media-YYYYMMDD-HHMMSS.tar.gz
-tar -tzf backups/nucare-media-YYYYMMDD-HHMMSS.tar.gz
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T server \
-  tar -czf - -C /app/uploads profiles activity-photos > backups/nucare-profile-activity-YYYYMMDD-HHMMSS.tar.gz
-```
-
-ตรวจ dump กับ archive สื่อของชุดเดียวกันในขั้นตอนเดียว สคริปต์อ่าน archive แบบไม่แตกไฟล์ ตรวจว่าไฟล์สื่อที่ฐานข้อมูลอ้างถึงมีอยู่และอ่านได้ แล้วรายงานเวลาซ้อมกู้
+ตรวจ dump พร้อม archive ทั้ง 3 upload volumes (`site-media`, `profiles`, `activity-photos`) ในคำสั่งเดียว สคริปต์ตรวจ archive แบบไม่แตกไฟล์ ยืนยันว่าไฟล์ที่ฐานข้อมูลอ้างถึงมีอยู่จริง อ่านได้ ไม่ว่าง และไม่มีชื่อไฟล์ผิดรูปแบบ แล้วรายงานเวลาซ้อมกู้:
 
 ```bash
 bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump \
-  --media-archive backups/nucare-media-YYYYMMDD-HHMMSS.tar.gz
+  --media-archive backups/nucare-site-media-YYYYMMDD-HHMMSS.tar.gz \
+  --profiles-archive backups/nucare-profiles-YYYYMMDD-HHMMSS.tar.gz \
+  --activity-photos-archive backups/nucare-activity-photos-YYYYMMDD-HHMMSS.tar.gz
 ```
 
-ซ้อมกู้ไฟล์จากชุดเดียวกันใน **volume สื่อ staging** ของ Compose ก่อน ตรวจชื่อไฟล์และเปิดรูปจากหน้าเว็บ หากเป็นการย้ายสื่อเดิมลง volume ใหม่ ให้ยืนยันว่าเป็น volume เป้าหมายและว่างก่อนกู้ ทำคำสั่งกู้เฉพาะจาก archive ที่ทีมสร้างเอง
+ซ้อมกู้ไฟล์จากชุดเดียวกันลง **staging volumes** ของ Compose เพื่อตรวจเปิดรูปจากหน้าเว็บจริง (ตั้งเจ้าของกลับเป็น `1000:1000` ให้ตรงกับผู้ใช้ non-root `node` ใน container `server`):
 
 ```bash
-docker compose -p nucare-staging --env-file .env.faculty.staging -f docker-compose.faculty.yml exec -T server \
-  tar -xzf - -C /app/uploads/site-media < backups/nucare-media-YYYYMMDD-HHMMSS.tar.gz
-docker compose -p nucare-staging --env-file .env.faculty.staging -f docker-compose.faculty.yml exec -T server \
-  tar -xzf - -C /app/uploads < backups/nucare-profile-activity-YYYYMMDD-HHMMSS.tar.gz
+docker compose -p nucare-staging --env-file .env.faculty.staging -f docker-compose.faculty.yml stop server client
+for pair in \
+  "site_media:backups/nucare-site-media-YYYYMMDD-HHMMSS.tar.gz" \
+  "profiles:backups/nucare-profiles-YYYYMMDD-HHMMSS.tar.gz" \
+  "activity_photos:backups/nucare-activity-photos-YYYYMMDD-HHMMSS.tar.gz"; do
+  vol="${pair%%:*}"
+  archive="${pair#*:}"
+  docker run --rm -i -v "nucare-staging_${vol}:/target" alpine:3.20 \
+    sh -ec 'find /target -mindepth 1 -delete && tar -xzf - -C /target && chown -R 1000:1000 /target' < "$archive"
+done
+docker compose -p nucare-staging --env-file .env.faculty.staging -f docker-compose.faculty.yml start server client
 ```
 
-บันทึกเวลาที่ใช้กู้ ความใหม่ของข้อมูลจากชุดสำรอง และผลตรวจหน้าเว็บก่อนอนุมัติ pilot
+### ซ้อมกู้คืนประจำเดือน (Monthly Restore Rehearsal)
+
+อย่างน้อย **เดือนละ 1 ครั้ง** (แนะนำสัปดาห์ทำงานแรกของเดือน):
+
+1. เลือกชุดสำรองจริงล่าสุดจาก off-site (ถอดรหัสหากเข้ารหัสไว้) เพื่อยืนยันว่าชุดสำรองนอกเครื่องและ passphrase ใช้งานได้จริง
+2. รัน `scripts/rehearse-faculty-restore.sh` พร้อม `--media-archive`, `--profiles-archive`, `--activity-photos-archive`
+3. ตรวจว่าเวลาซ้อมกู้คืนอยู่ในกรอบ **RTO (≤ 4 ชั่วโมง)** และไม่มี `missing` หรือ `invalid entries`
+4. บันทึกผลการซ้อมในบันทึกการดูแลระบบของคณะ: วันที่ซ้อม, timestamp ของชุดสำรอง, ชื่อผู้ซ้อม, เวลาที่ใช้ (วินาที/นาที), ผลตรวจ `site-media` / `profiles` / `activity-photos`, และประเด็นที่ต้องแก้ไข
 
 ## 3) กู้คืนเมื่อเกิดเหตุจริง
 
-**ระวัง:** ทับข้อมูลใน volume ปัจจุบัน — ยืนยันชื่อไฟล์ dump ก่อน
+**ระวัง:** ทับข้อมูลในฐานข้อมูลและ upload volumes ปัจจุบัน — ยืนยันชื่อไฟล์ชุดสำรอง (timestamp เดียวกันทั้งหมด) ก่อนดำเนินการ
 
-1. แจ้งผู้ใช้ / เปิดโหมดปิดปรับปรุงจาก Admin → ตั้งค่าระบบ (พิมพ์ `ปิดปรับปรุง` เพื่อยืนยัน)
-2. หยุดเขียนงานชั่วคราว:
+1. แจ้งผู้ใช้ / เปิดโหมดปิดปรับปรุงจาก Admin → ตั้งค่าระบบ (พิมพ์ `ปิดปรับปรุง` เพื่อยืนยัน) หากระบบยังเข้าได้
+2. หยุดเขียนงานชั่วคราว (รวม `backup` เพื่อไม่ให้ชนระหว่างกู้คืน):
 
 ```bash
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml stop server client
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml stop client server backup
 ```
 
-3. กู้คืน:
+3. กู้คืนฐานข้อมูล (`pg_restore`):
 
 ```bash
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T db \
@@ -90,17 +160,31 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml e
   < backups/nucare-YYYYMMDD-HHMMSS.dump
 ```
 
-4. รอ API พร้อมก่อนเปิดเว็บ แล้วตรวจ health ผ่านเส้นทางเดียวกับผู้ใช้
+4. กู้คืน upload volumes (`site_media`, `profiles`, `activity_photos`) จากชุดสำรองเวลาเดียวกันหลัง `pg_restore` สำเร็จ (ล้างไฟล์เดิมใน volume แล้วแตกไฟล์ใหม่พร้อมตั้งเจ้าของเป็น `1000:1000` สำหรับผู้ใช้ non-root `node`):
+
+```bash
+docker run --rm -i -v nucare_site_media:/target alpine:3.20 \
+  sh -ec 'find /target -mindepth 1 -delete && tar -xzf - -C /target && chown -R 1000:1000 /target' \
+  < backups/nucare-site-media-YYYYMMDD-HHMMSS.tar.gz
+
+docker run --rm -i -v nucare_profiles:/target alpine:3.20 \
+  sh -ec 'find /target -mindepth 1 -delete && tar -xzf - -C /target && chown -R 1000:1000 /target' \
+  < backups/nucare-profiles-YYYYMMDD-HHMMSS.tar.gz
+
+docker run --rm -i -v nucare_activity_photos:/target alpine:3.20 \
+  sh -ec 'find /target -mindepth 1 -delete && tar -xzf - -C /target && chown -R 1000:1000 /target' \
+  < backups/nucare-activity-photos-YYYYMMDD-HHMMSS.tar.gz
+```
+
+5. สตาร์ทบริการกลับขึ้นตามลำดับ รอ API พร้อมก่อนเปิดเว็บ แล้วตรวจ health และไฟล์สื่อผ่านเส้นทางเดียวกับผู้ใช้:
 
 ```bash
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
-  start --wait --wait-timeout 120 server
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
-  start --wait --wait-timeout 120 client
+  up -d --no-build --wait --wait-timeout 180
 curl -fsS http://127.0.0.1:89/api/health
 ```
 
-5. เปิดระบบจากหน้าตั้งค่าแอดมินเมื่อพร้อม
+6. ตรวจหน้าเว็บจริง (แบนเนอร์/สื่อหน้าแรก รูปโปรไฟล์ อัลบั้มกิจกรรม และข้อมูลหลัก) จากนั้นปิดโหมดปิดปรับปรุงในหน้าตั้งค่าแอดมินเมื่อพร้อม
 
 ## 4) สำรองแบบสอบถาม (ทางเลือก)
 
@@ -121,7 +205,7 @@ npm run survey:backup
 
 ## 6) Checklist ก่อนปิดปรับปรุง
 
-- [ ] `pg_dump` สำเร็จและเก็บนอกเครื่องถ้าเป็นไปได้
+- [ ] สั่งสำรอง DB และ upload volumes (`site-media`, `profiles`, `activity-photos`) สำเร็จและคัดลอกออกนอกเครื่องแล้ว
 - [ ] มีแอดมินอย่างน้อย 1 คนที่ล็อกอินได้ระหว่างปิดปรับปรุง
 - [ ] ข้อความแจ้งผู้ใช้ในหน้าตั้งค่าระบบครบ
 - [ ] ยืนยันปิดด้วยการพิมพ์ `ปิดปรับปรุง`

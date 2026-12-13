@@ -1,8 +1,9 @@
 -- ใช้กับ PostgreSQL ของ CI เท่านั้น ข้อมูลทุกค่าเป็นข้อมูลจำลอง
 BEGIN;
-INSERT INTO "User" (id, name, password, role, "updatedAt") VALUES
-  ('restore-fixture-student', 'Synthetic student', 'not-a-login-hash', 'STUDENT', now()),
-  ('restore-fixture-staff', 'Synthetic recipient', 'not-a-login-hash', 'MENTAL_HEALTH', now());
+INSERT INTO "User" (id, name, password, role, image, "updatedAt") VALUES
+  ('restore-fixture-student', 'Synthetic student', 'not-a-login-hash', 'STUDENT',
+    '/api/auth/profile/avatar/restore-fixture-student?v=20261208-0123456789abcdefabcd', now()),
+  ('restore-fixture-staff', 'Synthetic recipient', 'not-a-login-hash', 'MENTAL_HEALTH', NULL, now());
 INSERT INTO "Survey" (id, title, "updatedAt")
   VALUES ('restore-fixture-survey', 'Synthetic survey', now());
 INSERT INTO "SurveyVersion" (id, "surveyId", version, title, "updatedAt")
@@ -19,5 +20,8 @@ INSERT INTO "Alert" (id, "recipientUserId", type, title, message, "sourceType", 
     'EmergencyCase', 'restore-fixture-sos', now());
 INSERT INTO "SiteMediaItem" (id, slot, title, "imagePath", "updatedAt") VALUES
   ('restore-fixture-media', 'HOME_GALLERY', 'Synthetic image', 'restore-fixture.png', now()),
-  ('restore-fixture-link', 'HOME_VIDEO', 'Synthetic link', '__link__', now());
+  ('restore-fixture-link', 'HOME_VIDEO', 'Synthetic link', '__link__', now()),
+  ('restore-fixture-activity', 'STUDENT_ACTIVITY', 'Synthetic activity', '__link__', now());
+INSERT INTO "ActivityPhoto" (id, "activityId", digest, mime, content, caption) VALUES
+  (9001, 'restore-fixture-activity', repeat('a', 64), 'image/png', ''::bytea, 'Synthetic activity photo');
 COMMIT;

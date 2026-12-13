@@ -8,6 +8,7 @@ import { auditExecutiveIndividualRequest } from "../lib/executive-individual-acc
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import { buildStudentAssessmentTimeline } from "../lib/survey-assessment-history";
+import { logger } from "../lib/logger";
 
 const assessmentHistoryParamsSchema = z
   .object({
@@ -108,7 +109,7 @@ export function createAssessmentHistoryController(role: Role): RequestHandler {
 
       res.status(200).json({ timeline });
     } catch (error) {
-      console.error("Get assessment history error:", error);
+      logger.error("Get assessment history error:", error);
       res.status(500).json({ message: "Failed to fetch assessment history" });
     }
   };
@@ -160,7 +161,7 @@ export const exportExecutiveAssessmentAnswers: RequestHandler = async (req, res)
     });
     res.status(200).json({ responses });
   } catch {
-    console.error("[assessment-history] Failed to export assessment scores");
+    logger.error("[assessment-history] Failed to export assessment scores");
     res.status(500).json({ message: "ดาวน์โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };

@@ -29,6 +29,8 @@ docs/*
 !docs/docker-faculty.md
 !docs/faculty-pilot.md
 !docs/faculty-backup-runbook.md
+!docs/incident-response.md
+!docs/secret-rotation.md
 
 # Secrets: ignore real files; keep examples + README
 secrets/*
