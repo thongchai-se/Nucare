@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { NextFunction, Request, Response } from "express";
 import jwt, { JwtPayload } from "jsonwebtoken";
+import { isCurrentCredentialVersion } from "../lib/account-credential";
 import { requireEnv } from "../lib/env";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
@@ -10,6 +11,7 @@ export interface AuthTokenPayload extends JwtPayload {
   userId: string;
   role: Role;
   roles?: Role[];
+  credentialVersion?: number;
 }
 
 declare global {
@@ -24,11 +26,13 @@ const getAccessSecret = (): string => {
   return requireEnv("JWT_ACCESS_SECRET");
 };
 
-export const authenticateToken = async (
+/** ตรวจ session กับสถานะรหัสล่าสุด และจำกัดสิทธิ์ของรหัสชั่วคราว */
+const authenticate = (allowTemporary: boolean) => async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
+  res.setHeader("Cache-Control", "no-store");
   const token = req.cookies?.accessToken as string | undefined;
 
   if (!token) {
@@ -57,11 +61,18 @@ export const authenticateToken = async (
         role: true,
         additionalRoles: true,
         isActive: true,
+        credentialVersion: true,
+        mustChangePassword: true,
       },
     });
 
-    if (!user?.isActive) {
+    if (!user?.isActive || !isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
       res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    if (user.mustChangePassword && !allowTemporary) {
+      res.status(403).json({ code: "PASSWORD_CHANGE_REQUIRED", message: "กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน" });
       return;
     }
 
@@ -79,6 +90,9 @@ export const authenticateToken = async (
     res.status(500).json({ message: "Failed to authenticate request" });
   }
 };
+
+export const authenticateToken = authenticate(false);
+export const authenticateCredentialSession = authenticate(true);
 
 export const authorizeRoles =
   (...allowedRoles: Role[]) =>

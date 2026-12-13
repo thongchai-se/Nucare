@@ -22,6 +22,7 @@ import {
   mentalHealthReferralTransitionError,
 } from "../lib/mental-health-referral-status";
 import { notifyUser } from "../lib/notify-user";
+import { notifyManyUsers } from "../lib/notify-batch";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
@@ -157,7 +158,7 @@ const assessedRiskSelect = {
   },
 };
 
-/** โหลดแดชบอร์ดพัฒนานิสิต — คัดกรองค้างประเมิน กลุ่มเสี่ยง และเคสสวัสดิการ */
+/** โหลดแดชบอร์ดพัฒนานิสิตพร้อมข้อมูลคัดกรองและเคสประสานการดูแล */
 export const getStudentDevelopmentDashboard = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
@@ -359,7 +360,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
         acceptedByName: referral.acceptedBy?.name ?? null,
         staffNote: referral.staffNote,
         closedReason: referral.closedReason,
-        advisorName: referral.advisor.name,
+        advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
         student: {
           id: referral.student.id,
           name: referral.student.name,
@@ -509,7 +510,7 @@ export const updateStudentDevelopmentReferralStatus = async (
       });
       if (otherAccepted) {
         res.status(409).json({
-          message: "นิสิตคนนี้มีเคสสวัสดิการที่กำลังประสานงานอยู่แล้ว ไม่สามารถรับซ้ำได้",
+          message: "นิสิตคนนี้มีเคสที่กำลังประสานการดูแลอยู่แล้ว",
         });
         return;
       }
@@ -522,7 +523,7 @@ export const updateStudentDevelopmentReferralStatus = async (
         : undefined;
 
     if (shouldRequireClosedReason(nextStatus, closedReason)) {
-      res.status(400).json({ message: "กรุณาระบุเหตุผลสั้น ๆ เมื่อปิดเคสสวัสดิการ" });
+      res.status(400).json({ message: "กรุณาระบุเหตุผลสั้น ๆ เมื่อปิดเคส" });
       return;
     }
 
@@ -573,12 +574,12 @@ export const updateStudentDevelopmentReferralStatus = async (
       formatStudentIdForResponse(existingReferral.student.studentId) || existingReferral.student.name;
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
-        ? "งานพัฒนานิสิตรับเคสสวัสดิการแล้ว"
+        ? "งานพัฒนานิสิตรับประสานเคสแล้ว"
         : existingReferral.status === ReferralStatus.PENDING
           ? "งานพัฒนานิสิตปิด/ปฏิเสธคิวส่งต่อ"
           : "งานพัฒนานิสิตปิดเคสแล้ว";
 
-    await notifyUser({
+    if (existingReferral.advisor) await notifyUser({
       recipientUserId: existingReferral.advisor.id,
       recipientEmail: existingReferral.advisor.email,
       channels: { inApp: true, email: Boolean(existingReferral.advisor.email) },
@@ -624,7 +625,7 @@ export const updateStudentDevelopmentReferralStatus = async (
   }
 };
 
-/** รับช่วงเคสสวัสดิการที่กำลังประสานของเพื่อนร่วมทีม — อัปเดต acceptedBy เป็นผู้ล็อกอิน */
+/** รับช่วงเคสประสานการดูแลของเพื่อนร่วมทีมและอัปเดตผู้รับผิดชอบ */
 export const claimStudentDevelopmentReferral = async (
   req: Request,
   res: Response
@@ -744,13 +745,13 @@ export const claimStudentDevelopmentReferral = async (
           studentId: existingReferral.student.id,
           type: AlertType.ADVISOR_FOLLOW_UP,
           priority: AlertPriority.MEDIUM,
-          title: "มีผู้รับช่วงเคสสวัสดิการ",
+          title: "มีผู้รับช่วงประสานการดูแล",
           message: `${existingReferral.student.name} (${studentLabel}) · เพื่อนในทีมรับช่วงประสานต่อ`,
           sourceType: "CaseReferral",
           sourceId: referral.id,
         },
         email: {
-          subject: "NuCare: มีผู้รับช่วงเคสสวัสดิการ",
+          subject: "NuCare: มีผู้รับช่วงประสานการดูแล",
           text: `เรียน ${previousOwner.name}\n\nเคสของ ${existingReferral.student.name} (${studentLabel}) ถูกเพื่อนร่วมทีมรับช่วงประสานต่อแล้ว\n`,
         },
       });
@@ -820,9 +821,9 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
     }
 
     const recipients = pendingCandidates.map((student) => ({
-      id: student.id,
+      userId: student.id,
+      studentId: student.id,
       email: student.email,
-      name: student.name,
     }));
 
     if (recipients.length === 0) {
@@ -837,40 +838,27 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
       return;
     }
 
-    if (sendInApp) {
-      await prisma.alert.createMany({
-        data: recipients.map((student) => ({
-          recipientUserId: student.id,
-          actorUserId: userId,
-          studentId: student.id,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: "โปรดทำแบบประเมินสุขภาพจิตในระบบ NuCare",
-          message: parsed.data.message,
-          sourceType: "StudentDevelopmentReminder",
-        })),
-      });
-    }
-
-    let emailSentCount = 0;
-    if (sendEmail) {
-      const { sendAppEmail } = await import("../lib/email/index.js");
-      const subject = "โปรดทำแบบประเมินสุขภาพจิตในระบบ NuCare";
-      const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:3000";
-      const safeMessage = escapeHtmlForEmail(parsed.data.message);
-      const withEmail = recipients.filter((student) => Boolean(student.email));
-      const results = await Promise.all(
-        withEmail.map((student) =>
-          sendAppEmail({
-            to: student.email as string,
-            subject,
-            text: `${parsed.data.message}\n\nเข้าสู่ระบบ: ${clientOrigin}`,
-            html: `<p>${safeMessage.replace(/\n/g, "<br/>")}</p><p><a href="${clientOrigin}">เข้าสู่ระบบ NuCare</a></p>`,
-          })
-        )
-      );
-      emailSentCount = results.filter((result) => result.ok).length;
-    }
+    const subject = "โปรดทำแบบประเมินสุขภาพจิตในระบบ NuCare";
+    const clientOrigin = process.env.CLIENT_ORIGIN?.split(",")[0].trim() || "http://localhost:3000";
+    const safeMessage = escapeHtmlForEmail(parsed.data.message);
+    const delivery = await notifyManyUsers({
+      recipients,
+      channels: { inApp: sendInApp, email: sendEmail },
+      alert: {
+        actorUserId: userId,
+        type: AlertType.ADVISOR_FOLLOW_UP,
+        priority: AlertPriority.MEDIUM,
+        title: subject,
+        message: parsed.data.message,
+        sourceType: "StudentDevelopmentReminder",
+      },
+      email: {
+        subject,
+        text: `${parsed.data.message}\n\nเข้าสู่ระบบ: ${clientOrigin}`,
+        html: `<p>${safeMessage.replace(/\n/g, "<br/>")}</p><p><a href="${escapeHtmlForEmail(clientOrigin)}">เข้าสู่ระบบ NuCare</a></p>`,
+      },
+    });
+    const sentCount = Math.max(delivery.alertCount, delivery.emailSent);
 
     await writeAuditLog({
       actorUserId: userId,
@@ -879,15 +867,19 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
       description: formatAuditMetadata({
         recipientCount: recipients.length,
         inApp: sendInApp,
-        emailSentCount,
+        inAppSentCount: delivery.alertCount,
+        emailSentCount: delivery.emailSent,
+        emailUnsentCount: delivery.emailSkipped,
       }),
       ipAddress: getRequestIpAddress(req),
     });
 
     res.status(201).json({
-      message: "ส่งแจ้งเตือนสำเร็จ",
-      sentCount: recipients.length,
-      emailSentCount,
+      message: sentCount > 0 ? "ดำเนินการแจ้งเตือนแล้ว" : "ไม่มีรายการที่ส่งได้",
+      sentCount,
+      inAppSentCount: delivery.alertCount,
+      emailSentCount: delivery.emailSent,
+      emailUnsentCount: delivery.emailSkipped,
       channels: { inApp: sendInApp, email: sendEmail },
     });
   } catch (error) {

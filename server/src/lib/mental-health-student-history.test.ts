@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MentalHealthAppointmentStatus } from "@prisma/client";
+import { MentalHealthAppointmentStatus, ReferralStatus } from "@prisma/client";
 import {
   includesClinicalCareContent,
   includesScreeningHistory,
   mergeMentalHealthHistoryActivity,
   shapeTriageStudentCard,
+  summarizeMentalHealthReferralCounts,
 } from "./mental-health-student-history";
 import type { SensitiveStudentCard } from "./sensitive-student-detail";
 
@@ -94,5 +95,21 @@ describe("mergeMentalHealthHistoryActivity", () => {
     assert.equal(activity[1]?.id, "mh-appointment:a1");
     assert.equal(activity[2]?.kind, "ASSESSMENT");
     assert.match(activity[0]?.type ?? "", /ผู้เชี่ยวชาญ/);
+  });
+});
+
+describe("summarizeMentalHealthReferralCounts", () => {
+  it("รวมจำนวนเคสทั้งหมดได้แม้มากกว่าจำนวนแถวในประวัติ", () => {
+    const counts = summarizeMentalHealthReferralCounts([
+      { status: ReferralStatus.PENDING, isUrgent: true, _count: { _all: 21 } },
+      { status: ReferralStatus.ACCEPTED, isUrgent: false, _count: { _all: 49 } },
+      { status: ReferralStatus.CLOSED, isUrgent: true, _count: { _all: 135 } },
+    ]);
+
+    assert.deepEqual(counts, { total: 205, open: 70, closed: 135, urgentOpen: 21 });
+  });
+
+  it("คืนศูนย์เมื่อไม่มีเคสในขอบเขตสิทธิ์", () => {
+    assert.deepEqual(summarizeMentalHealthReferralCounts([]), { total: 0, open: 0, closed: 0, urgentOpen: 0 });
   });
 });

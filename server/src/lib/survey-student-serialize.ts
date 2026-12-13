@@ -6,6 +6,7 @@ type QuestionRow = {
   prompt: string;
   description: string | null;
   isRequired: boolean;
+  retainAnswer?: boolean;
   order: number;
   options: Prisma.JsonValue | null;
   minValue: number | null;
@@ -41,6 +42,7 @@ export function serializeStudentSurveyQuestions(questions: QuestionRow[]) {
     prompt: question.prompt,
     description: question.description,
     isRequired: question.isRequired,
+    retainAnswer: question.retainAnswer ?? false,
     order: question.order,
     options: stripOptionScores(question.options),
     minValue: question.minValue,

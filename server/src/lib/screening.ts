@@ -3,9 +3,11 @@ import {
   AlertType,
   AssessmentInstrument,
   RiskLevel,
+  type Prisma,
 } from "@prisma/client";
-import { notifyHighRiskScreening } from "./high-risk-screening-notify";
+import { notifyHighRiskScreening, recordHighRiskScreening } from "./high-risk-screening-notify";
 import { prisma } from "./prisma";
+import { buildUserHasRoleWhere } from "./roles";
 
 export const getRiskLevelForAssessment = (
   instrument: AssessmentInstrument,
@@ -99,19 +101,20 @@ export const createScreeningAlerts = async (
 /**
  * สร้างแจ้งเตือนทีมจากผลแบบสอบถาม (GHQ/custom) — ข้อความกลาง ๆ ไม่ระบุเหตุผลคัดเลือกกลุ่ม
  */
-export const createSurveyScreeningAlerts = async (input: {
+export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, input: {
   studentId: string;
   responseId: string;
   riskLevel: RiskLevel;
   instrumentLabel?: string | null;
-}): Promise<void> => {
+}): Promise<(() => Promise<void>) | undefined> => {
   const { studentId, responseId, riskLevel } = input;
 
   if (riskLevel === RiskLevel.MEDIUM) {
-    const assignments = await prisma.studentAdvisorAssignment.findMany({
+    const assignments = await tx.studentAdvisorAssignment.findMany({
       where: {
         studentId,
         isActive: true,
+        advisor: { isActive: true, ...buildUserHasRoleWhere("ADVISOR") },
       },
       select: {
         advisorId: true,
@@ -119,7 +122,7 @@ export const createSurveyScreeningAlerts = async (input: {
     });
 
     if (assignments.length > 0) {
-      await prisma.alert.createMany({
+      await tx.alert.createMany({
         data: assignments.map((assignment) => ({
           recipientUserId: assignment.advisorId,
           studentId,
@@ -136,11 +139,12 @@ export const createSurveyScreeningAlerts = async (input: {
   }
 
   if (riskLevel === RiskLevel.HIGH) {
-    await notifyHighRiskScreening({
+    const { sendEmail } = await recordHighRiskScreening({
       studentId,
       sourceLabel: input.instrumentLabel?.trim() || "แบบประเมิน",
       sourceType: "SurveyResponse",
       sourceId: responseId,
-    });
+    }, tx);
+    return sendEmail;
   }
 };

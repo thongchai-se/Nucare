@@ -29,16 +29,15 @@ describe("traffic-log sanitizers", () => {
 });
 
 describe("shouldSkipTrafficLogPath", () => {
-  it("TL-01 ข้าม health / session และเส้นทาง chat ที่โพลบ่อย", () => {
+  it("TL-01 ข้ามหน้าแรก health และ session", () => {
     assert.equal(shouldSkipTrafficLogPath("/api/health"), true);
     assert.equal(shouldSkipTrafficLogPath("/"), true);
     assert.equal(shouldSkipTrafficLogPath("/api/auth/session"), true);
-    assert.equal(shouldSkipTrafficLogPath("/api/chat/unread-count"), true);
-    assert.equal(shouldSkipTrafficLogPath("/api/chat/sessions/abc/messages"), true);
   });
 
   it("TL-02 ไม่ข้าม API ทั่วไป", () => {
     assert.equal(shouldSkipTrafficLogPath("/api/auth/login"), false);
     assert.equal(shouldSkipTrafficLogPath("/api/mental-health/dashboard"), false);
+    assert.equal(shouldSkipTrafficLogPath("/api/chat/unread-count"), false);
   });
 });

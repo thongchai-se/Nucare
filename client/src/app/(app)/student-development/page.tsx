@@ -1,39 +1,37 @@
 "use client";
 
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowRightLeft,
+  BellPlus,
   ClipboardCheck,
+  ClipboardList,
   LayoutDashboard,
   Images,
   Megaphone,
-  MessageCircle,
   Send,
+  SquarePen,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
-import { AppBrand } from "@/components/app-brand";
-import { EphemeralChatPanel } from "@/components/ephemeral-chat/ephemeral-chat-panel";
-import { StaffMessagesView } from "@/components/ephemeral-chat/staff-messages-view";
 import { RoleToast } from "@/components/role-toast";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
 import { resolveActionToastPresentation } from "@/lib/expandable-toast";
-import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
+import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
-import { useEphemeralChatUnread } from "@/hooks/use-ephemeral-chat-unread";
 import api from "@/lib/axios";
+import { getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
 import { getApiErrorMessage } from "@/lib/api-error";
 import {
-  STAFF_SIDEBAR_ASIDE,
-  STAFF_SIDEBAR_HEADER,
-  STAFF_SIDEBAR_MOBILE_HEADER,
-  STAFF_SIDEBAR_MOBILE_NAV_SCROLL,
-  STAFF_SIDEBAR_NAV_SCROLL,
   UI_DIALOG_CANCEL,
   UI_DIALOG_CLOSE,
   UI_DIALOG_PRIMARY,
@@ -41,6 +39,8 @@ import {
 import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { DashboardView } from "@/components/student-development/dashboard-view";
+import { StudentCareView } from "@/components/student-development/student-care-view";
+import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { PublicityView } from "@/components/student-development/publicity-view";
 import { TrackingView } from "@/components/student-development/tracking-view";
 import { WelfareView } from "@/components/student-development/welfare-view";
@@ -55,6 +55,15 @@ import type {
   WelfareReferralStatus,
   WelfareTask,
 } from "@/components/student-development/types";
+
+const SurveyManagementView = dynamic(
+  () => import("@/components/student-development/survey-management-view").then((module) => module.SurveyManagementView),
+  { loading: () => <InlineLoader variant="table" label="กำลังโหลดแบบสอบถาม" /> },
+);
+const AnnouncementSettings = dynamic(
+  () => import("@/components/student-development/announcement-settings").then((module) => module.AnnouncementSettings),
+  { loading: () => <InlineLoader variant="form" label="กำลังโหลดประกาศ" /> },
+);
 
 type ToastState = {
   show: boolean;
@@ -119,8 +128,12 @@ const isStudentDevelopmentView = (value: string | null): value is ActiveView =>
   value === "tracking" ||
   value === "wellness" ||
   value === "welfare" ||
+  value === "care" ||
   value === "publicity" ||
-  value === "messages";
+  value === "announcements" ||
+  value === "surveys" ||
+  value === "evaluations" ||
+  value === "profile";
 
 const emptyScreeningStats: ScreeningStats = {
   totalTarget: 0,
@@ -171,6 +184,7 @@ function StudentDevelopmentDashboardContent() {
   const [reminderMessage, setReminderMessage] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
+  const [initialDashboardReady, setInitialDashboardReady] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [serverError, setServerError] = useState("");
   const [isSendingReminder, setIsSendingReminder] = useState(false);
@@ -186,10 +200,6 @@ function StudentDevelopmentDashboardContent() {
   const [toast, setToast] = useState<ToastState>({ show: false, message: "", tone: "success" });
   const [sendViaAppNotification, setSendViaAppNotification] = useState(true);
   const [sendViaEmail, setSendViaEmail] = useState(false);
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const { unreadCount: chatUnreadCount, refreshUnreadCount } = useEphemeralChatUnread(
-    Boolean(user && isAuthenticated)
-  );
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -218,17 +228,23 @@ function StudentDevelopmentDashboardContent() {
       setServerError(getApiErrorMessage(error, "โหลดแดชบอร์ดไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingData(false);
+      setInitialDashboardReady(true);
     }
   }, []);
 
+  const requestedView = searchParams.get("view");
+  const activeView: ActiveView = isStudentDevelopmentView(requestedView) && (requestedView !== "profile" || !hasRole(user, "ADMIN"))
+    ? requestedView : "dashboard";
+  const evaluationView = activeView === "evaluations";
+  const profileView = activeView === "profile";
+  const needsDashboard = activeView === "dashboard" || activeView === "tracking" ||
+    activeView === "wellness" || activeView === "welfare";
+
   useEffect(() => {
-    if (!loading && hasRole(user, "STUDENT_DEVELOPMENT")) {
+    if (!loading && needsDashboard && hasRole(user, "STUDENT_DEVELOPMENT")) {
       void loadDashboard();
     }
-  }, [loadDashboard, loading, user]);
-
-  const requestedView = searchParams.get("view");
-  const activeView: ActiveView = isStudentDevelopmentView(requestedView) ? requestedView : "dashboard";
+  }, [loadDashboard, loading, needsDashboard, user]);
 
   const screeningStats = dashboardData.screeningStats;
   const screeningMeta = dashboardData.screeningMeta ?? {
@@ -372,7 +388,7 @@ function StudentDevelopmentDashboardContent() {
         return;
       }
 
-      const response = await api.post<{ sentCount: number; emailSentCount?: number }>(
+      const response = await api.post<ReminderDelivery>(
         "/api/student-development/screening-reminders",
         {
           message: reminderMessage.trim(),
@@ -384,19 +400,9 @@ function StudentDevelopmentDashboardContent() {
 
       setShowReminderModal(false);
       setSelectedReminderTarget(emptyPendingStudent);
-      const emailPart =
-        sendViaEmail && typeof response.data.emailSentCount === "number"
-          ? ` · อีเมล ${response.data.emailSentCount} ฉบับ`
-          : "";
       setToast({
         show: true,
-        message:
-          response.data.sentCount > 1
-            ? `ส่งแจ้งเตือนแล้ว ${response.data.sentCount} ราย${emailPart}`
-            : hasSpecificTarget
-              ? `ส่งแจ้งเตือนถึง ${selectedReminderTarget.name} เรียบร้อยแล้ว${emailPart}`
-              : `ส่งแจ้งเตือนเรียบร้อยแล้ว${emailPart}`,
-        tone: "success",
+        ...getReminderDeliveryFeedback(response.data),
       });
       await loadDashboard();
     } catch (error) {
@@ -435,14 +441,14 @@ function StudentDevelopmentDashboardContent() {
         show: true,
         message:
           status === "ACCEPTED"
-            ? "รับประสานสวัสดิการแล้ว"
+            ? "รับประสานเคสแล้ว"
             : status === "CLOSED"
-              ? "ปิดเคสสวัสดิการแล้ว"
-              : "บันทึกสถานะสวัสดิการแล้ว",
+              ? "ปิดเคสแล้ว"
+              : "บันทึกสถานะเคสแล้ว",
         tone: "success",
       });
     } catch (error) {
-      const message = getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะสวัสดิการได้");
+      const message = getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะเคสได้");
       setServerError(message);
       setToast({
         show: true,
@@ -454,7 +460,7 @@ function StudentDevelopmentDashboardContent() {
     }
   };
 
-  /** รับช่วงเคสสวัสดิการจากเพื่อนร่วมทีม */
+  /** รับช่วงเคสประสานการดูแลจากเพื่อนร่วมทีม */
   const handleClaimWelfare = async (referralId: string) => {
     if (isUpdatingWelfare) {
       return;
@@ -468,7 +474,7 @@ function StudentDevelopmentDashboardContent() {
       await loadDashboard();
       setToast({
         show: true,
-        message: "รับช่วงเคสสวัสดิการแล้ว",
+        message: "รับช่วงเคสแล้ว",
         tone: "success",
       });
     } catch (error) {
@@ -485,22 +491,12 @@ function StudentDevelopmentDashboardContent() {
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader label="กำลังตรวจสอบบัญชี" />;
   }
 
-  if (!user || !hasRole(user, "STUDENT_DEVELOPMENT")) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
-  }
+  if (!user || !hasRole(user, "STUDENT_DEVELOPMENT")) return null;
 
-  const NavSections = () => (
+  const navSections = (
     <>
       <StaffSidebarSection title="งานประจำวัน">
         <StaffSidebarNavButton
@@ -510,6 +506,12 @@ function StudentDevelopmentDashboardContent() {
           onClick={() => navigateTo("dashboard")}
         />
         <StaffSidebarNavButton
+          active={activeView === "care"}
+          icon={<BellPlus size={20} />}
+          label="ประสานการดูแลนิสิต"
+          onClick={() => navigateTo("care")}
+        />
+        <StaffSidebarNavButton
           active={activeView === "tracking"}
           icon={<Users size={20} />}
           label="ติดตามการคัดกรอง"
@@ -517,7 +519,7 @@ function StudentDevelopmentDashboardContent() {
         />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="วิเคราะห์และสวัสดิการ">
+      <StaffSidebarSection title="ผลคัดกรองและเคสส่งต่อ">
         <StaffSidebarNavButton
           active={activeView === "wellness"}
           icon={<ClipboardCheck size={20} />}
@@ -527,29 +529,34 @@ function StudentDevelopmentDashboardContent() {
         <StaffSidebarNavButton
           active={activeView === "welfare"}
           icon={<ArrowRightLeft size={20} />}
-          label="ประสานงานสวัสดิการ"
+          label="เคสประสานการดูแล"
           onClick={() => navigateTo("welfare")}
         />
+        <StaffSidebarNavButton active={evaluationView} icon={<ClipboardList size={20} />}
+          label="แบบประเมินความพึงพอใจ" onClick={() => navigateTo("evaluations")} />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="สื่อและประชาสัมพันธ์">
+      <StaffSidebarSection title="เนื้อหาและสื่อ">
+        <StaffSidebarNavButton
+          active={activeView === "surveys"}
+          icon={<SquarePen size={20} />}
+          label="แบบสอบถาม"
+          onClick={() => navigateTo("surveys")}
+        />
         <StaffSidebarNavButton
           active={activeView === "publicity"}
           icon={<Images size={20} />}
-          label="ประชาสัมพันธ์ให้นิสิต"
+          label="สื่อประชาสัมพันธ์"
           onClick={() => navigateTo("publicity")}
+        />
+        <StaffSidebarNavButton
+          active={activeView === "announcements"}
+          icon={<Megaphone size={20} />}
+          label="ป๊อปอัปประกาศ"
+          onClick={() => navigateTo("announcements")}
         />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="ติดต่อ">
-        <StaffSidebarNavButton
-          active={activeView === "messages"}
-          badge={chatUnreadCount || undefined}
-          icon={<MessageCircle size={20} />}
-          label="ข้อความ"
-          onClick={() => navigateTo("messages")}
-        />
-      </StaffSidebarSection>
     </>
   );
 
@@ -560,55 +567,28 @@ function StudentDevelopmentDashboardContent() {
 
   return (
     <div className="flex min-h-screen bg-[#F4F7FB] font-sans text-slate-800">
-      <aside className={STAFF_SIDEBAR_ASIDE}>
-        <div className={STAFF_SIDEBAR_HEADER}>
-          <AppBrand size="compact" subtitle="คณะพยาบาลศาสตร์" />
-        </div>
-
-        <div className={STAFF_SIDEBAR_NAV_SCROLL}>
-          <NavSections />
-        </div>
-
-        <StaffSidebarFooter onLogout={handleLogout} />
-      </aside>
-
-      {isMobileMenuOpen ? (
-        <div className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" onClick={() => setIsMobileMenuOpen(false)}>
-          <div className="flex h-full w-72 flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className={STAFF_SIDEBAR_MOBILE_HEADER}>
-              <AppBrand size="compact" subtitle="คณะพยาบาลศาสตร์" />
-              <button
-                type="button"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className={STAFF_SIDEBAR_MOBILE_NAV_SCROLL}>
-              <NavSections />
-            </div>
-
-            <StaffSidebarFooter
-              onLogout={() => {
-                setIsMobileMenuOpen(false);
-                void handleLogout();
-              }}
-              onRoleSelect={() => setIsMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
-      ) : null}
+      <StaffSidebar
+        mobileOpen={isMobileMenuOpen}
+        onMobileOpenChange={setIsMobileMenuOpen}
+        onLogout={handleLogout}
+        profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
+      >
+        {navSections}
+      </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <StaffTopBar onOpenMenu={() => setIsMobileMenuOpen((current) => !current)} />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl pb-10">
-            {serverError ? <InlineAlert className="mb-6 rounded-2xl">{serverError}</InlineAlert> : null}
+            {serverError && needsDashboard ? <InlineAlert className="mb-6 rounded-2xl">{serverError}</InlineAlert> : null}
+            {profileView ? <AccountProfileSettings /> : null}
+            {activeView === "care" ? <StudentCareView /> : null}
+            {needsDashboard && !initialDashboardReady && (
+              <InlineLoader variant={activeView === "dashboard" ? "dashboard-panels" : "table"} label="กำลังโหลดข้อมูลฝ่ายพัฒนานักศึกษา" />
+            )}
 
-            {activeView === "dashboard" && (
+            {initialDashboardReady && activeView === "dashboard" && (
               <DashboardView
                 alerts={dashboardData.alerts ?? []}
                 pendingStudents={pendingStudents}
@@ -620,7 +600,7 @@ function StudentDevelopmentDashboardContent() {
                 onOpenReminder={openReminderModal}
               />
             )}
-            {activeView === "tracking" && (
+            {initialDashboardReady && activeView === "tracking" && (
               <TrackingView
                 filteredPendingStudents={filteredPendingStudents}
                 searchKeyword={searchKeyword}
@@ -631,47 +611,24 @@ function StudentDevelopmentDashboardContent() {
                 onYearFilterChange={setYearFilter}
               />
             )}
-            {activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} />}
-            {activeView === "welfare" && (
+            {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} />}
+            {initialDashboardReady && activeView === "welfare" && (
               <WelfareView
                 currentUserId={user.id}
                 welfareTasks={welfareTasks}
                 onUpdateStatus={handleUpdateWelfareStatus}
                 onClaimOwnership={handleClaimWelfare}
-                onOpenChat={(studentUserId) => setChatPeerId(studentUserId)}
               />
             )}
             {activeView === "publicity" && <PublicityView />}
-            {activeView === "messages" && (
-              <StaffMessagesView
-                onOpenChat={(peerUserId) => setChatPeerId(peerUserId)}
-                onUnreadCountChange={() => {
-                  void refreshUnreadCount();
-                }}
-              />
-            )}
+            {activeView === "surveys" && <SurveyManagementView />}
+            {activeView === "announcements" && <AnnouncementSettings />}
+            {evaluationView && <EvaluationWorkspace canManage />}
           </div>
         </main>
       </div>
 
-      <EphemeralChatPanel
-        open={Boolean(chatPeerId)}
-        currentUserId={user.id}
-        peerUserId={chatPeerId}
-        onClose={() => {
-          setChatPeerId(null);
-          void refreshUnreadCount();
-        }}
-      />
-
-      {loadingData ? (
-        <div className="pointer-events-none fixed bottom-20 right-6 z-40 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-lg">
-          <div className="flex items-center gap-2">
-            <span className="loader h-4 w-4 text-blue-600"></span>
-            กำลังโหลดข้อมูล...
-          </div>
-        </div>
-      ) : null}
+      {loadingData && needsDashboard && initialDashboardReady && <LoadingStatus />}
 
       <RoleToast
         description={actionToast.description}
@@ -684,7 +641,7 @@ function StudentDevelopmentDashboardContent() {
       {showReminderModal ? (
         <StaffModalOverlay
           panelClassName="max-w-xl"
-          onBackdropClick={() => setShowReminderModal(false)}
+          onEscape={() => setShowReminderModal(false)}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-sky-50 to-white" />
           <button
@@ -718,20 +675,16 @@ function StudentDevelopmentDashboardContent() {
               <p className="text-xs font-semibold text-slate-500">ช่องทาง</p>
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-                  <input
-                    type="checkbox"
+                  <AnimatedCheckbox
                     checked={sendViaAppNotification}
                     onChange={(event) => setSendViaAppNotification(event.target.checked)}
-                    className="rounded border-slate-300 text-[#0057A8] focus:ring-[#0057A8]"
                   />
                   แจ้งเตือนในแอป
                 </label>
                 <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
-                  <input
-                    type="checkbox"
+                  <AnimatedCheckbox
                     checked={sendViaEmail}
                     onChange={(event) => setSendViaEmail(event.target.checked)}
-                    className="rounded border-slate-300 text-[#0057A8] focus:ring-[#0057A8]"
                   />
                   อีเมลมหาวิทยาลัย
                 </label>
@@ -775,13 +728,7 @@ function StudentDevelopmentDashboardContent() {
 
 export default function StudentDevelopmentDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <StudentDevelopmentDashboardContent />
     </Suspense>
   );

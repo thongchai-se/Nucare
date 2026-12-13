@@ -1,5 +1,7 @@
 import type { SiteSettings } from "@prisma/client";
 import { prisma } from "./prisma";
+import { readPilotFeatures } from "./pilot-features";
+import { readPublicAnnouncement, toPublicAnnouncementDto } from "./site-announcements";
 
 export const SITE_SETTINGS_ID = "default";
 
@@ -20,6 +22,9 @@ export const SITE_SETTINGS_DEFAULTS = {
 } as const;
 
 export type SiteSettingsPublicDto = {
+  announcement: ReturnType<typeof toPublicAnnouncementDto>;
+  executiveDetailsEnabled: boolean;
+  studentAiChatEnabled: boolean;
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
   facultyNameTh: string;
@@ -71,6 +76,8 @@ export function deriveFacultyEnglishFullName(banner: string): string {
 /** แปลงแถว SiteSettings เป็น DTO สาธารณะ (ไม่มี secrets) */
 export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDto {
   return {
+    ...readPilotFeatures(),
+    announcement: toPublicAnnouncementDto(readPublicAnnouncement(row.publicAnnouncement)),
     maintenanceEnabled: row.maintenanceEnabled,
     maintenanceMessage: row.maintenanceMessage,
     facultyNameTh: row.facultyNameTh,
@@ -182,7 +189,7 @@ export async function getOrCreateSiteSettings(): Promise<SiteSettings> {
   });
 }
 
-/** อ่านสถานะโหมดปิดปรับปรุงแบบแคชสั้น ๆ สำหรับ middleware */
+/** อ่านเฉพาะสถานะปิดปรับปรุงสำหรับ middleware และแคชผลช่วงสั้น */
 export async function getMaintenanceSnapshot(): Promise<{
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
@@ -197,16 +204,16 @@ export async function getMaintenanceSnapshot(): Promise<{
     };
   }
 
-  const row = await getOrCreateSiteSettings();
-  maintenanceSnapshotCache = {
-    at: Date.now(),
-    maintenanceEnabled: row.maintenanceEnabled,
-    maintenanceMessage: row.maintenanceMessage,
+  const row = await prisma.siteSettings.findUnique({
+    where: { id: SITE_SETTINGS_ID },
+    select: { maintenanceEnabled: true, maintenanceMessage: true },
+  });
+  const snapshot = {
+    maintenanceEnabled: row?.maintenanceEnabled ?? SITE_SETTINGS_DEFAULTS.maintenanceEnabled,
+    maintenanceMessage: row?.maintenanceMessage ?? SITE_SETTINGS_DEFAULTS.maintenanceMessage,
   };
-  return {
-    maintenanceEnabled: row.maintenanceEnabled,
-    maintenanceMessage: row.maintenanceMessage,
-  };
+  maintenanceSnapshotCache = { at: Date.now(), ...snapshot };
+  return snapshot;
 }
 
 /** ตรวจว่า path ของ request ควรข้ามโหมดปิดปรับปรุงหรือไม่ */
@@ -230,9 +237,6 @@ export function isMaintenanceExemptPath(method: string, path: string): boolean {
   if (normalized.startsWith("/api/admin/system")) {
     return true;
   }
-  if (normalized.startsWith("/api/admin/external-directory")) {
-    return true;
-  }
 
   return false;
 }
@@ -254,16 +258,4 @@ export function shouldBlockForMaintenance(input: {
     return false;
   }
   return true;
-}
-
-/** ดึง hostname จาก URL ของ directory โดยไม่เปิดเผย key */
-export function directoryHostFromUrl(url: string | null | undefined): string | null {
-  if (!url?.trim()) {
-    return null;
-  }
-  try {
-    return new URL(url.trim()).host || null;
-  } catch {
-    return null;
-  }
 }

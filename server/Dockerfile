@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 COPY prisma ./prisma
@@ -9,7 +9,7 @@ COPY src ./src
 RUN npm run build
 RUN npm prune --omit=dev
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=5000
@@ -21,4 +21,4 @@ COPY --from=builder /app/dist ./dist
 EXPOSE 5000
 # อ่าน DATABASE_URL จาก Docker secret ก่อน migrate แล้วค่อยสตาร์ท API (ไม่ใช้ db push)
 # Faculty/local Postgres: ถ้าไม่มี DIRECT_URL ให้ใช้ DATABASE_URL (Neon ถึงต้องแยก direct/pooler)
-CMD ["sh", "-c", "set -e; if [ -n \"$DATABASE_URL_FILE\" ]; then if [ ! -f \"$DATABASE_URL_FILE\" ]; then echo \"DATABASE_URL_FILE not found: $DATABASE_URL_FILE\" >&2; exit 1; fi; DATABASE_URL=\"$(tr -d '\\r' < \"$DATABASE_URL_FILE\" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')\"; if [ -z \"$DATABASE_URL\" ]; then echo \"DATABASE_URL_FILE is empty: $DATABASE_URL_FILE\" >&2; exit 1; fi; export DATABASE_URL; fi; if [ -z \"$DATABASE_URL\" ]; then echo \"DATABASE_URL is required\" >&2; exit 1; fi; if [ -z \"$DIRECT_URL\" ]; then export DIRECT_URL=\"$DATABASE_URL\"; fi; npx prisma migrate deploy; exec node dist/index.js"]
+CMD ["sh","-c","set -e; if [ -n \"$DATABASE_URL_FILE\" ]; then if [ ! -f \"$DATABASE_URL_FILE\" ]; then echo \"DATABASE_URL_FILE not found: $DATABASE_URL_FILE\" >&2; exit 1; fi; DATABASE_URL=\"$(tr -d '\\r' < \"$DATABASE_URL_FILE\" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')\"; if [ -z \"$DATABASE_URL\" ]; then echo \"DATABASE_URL_FILE is empty: $DATABASE_URL_FILE\" >&2; exit 1; fi; export DATABASE_URL; fi; if [ -z \"$DATABASE_URL\" ]; then echo \"DATABASE_URL is required\" >&2; exit 1; fi; if [ -z \"$DIRECT_URL\" ]; then export DIRECT_URL=\"$DATABASE_URL\"; fi; node -e \"require('./dist/lib/startup-config').assertRequiredConfiguration()\"; npx prisma migrate deploy; exec node dist/index.js"]

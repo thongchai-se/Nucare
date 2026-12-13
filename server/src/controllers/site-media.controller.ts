@@ -1,4 +1,5 @@
-import { SiteMediaSlot } from "@prisma/client";
+import { activityPhotoFileSelect, deleteActivityPhotoFile, storeActivityPhoto } from "../lib/activity-photo-storage";
+import { Prisma, SiteMediaSlot } from "@prisma/client";
 import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
 import { canManageSiteMediaSlot, getManageableSiteMediaSlots } from "../lib/site-media-access";
@@ -6,6 +7,7 @@ import {
   buildReorderSortAssignments,
   deleteSiteMediaImage,
   parseImageDataUrl,
+  type ParsedDataImage,
   resolveNextSortOrder,
   sanitizeYoutubeWatchUrl,
   saveSiteMediaImage,
@@ -14,10 +16,19 @@ import {
 } from "../lib/site-media";
 import {
   createSiteMediaSchema,
+  getSiteMediaSlotIssue,
+  getSiteMediaValidationMessage,
   listSiteMediaQuerySchema,
+  publicSiteMediaQuerySchema,
   reorderSiteMediaSchema,
   updateSiteMediaSchema,
 } from "../validators/site-media";
+import {
+  getSiteMediaArticleInlineImages,
+  getSiteMediaArticlePhotoIds,
+  getUnreferencedSiteMediaPhotoIds,
+  persistSiteMediaArticleInlineImages,
+} from "../validators/site-media-article";
 
 /** อ่านลำดับถัดไปของช่องสื่อ */
 async function nextSortOrderForSlot(slot: SiteMediaSlot): Promise<number> {
@@ -40,9 +51,7 @@ const actorFromRequest = (req: Request) => {
 
 /** รายการสื่อสาธารณะตามช่อง — เฉพาะรายการที่เปิดใช้งาน */
 export async function listPublicSiteMedia(req: Request, res: Response): Promise<void> {
-  const parsed = listSiteMediaQuerySchema.safeParse({
-    slot: typeof req.query.slot === "string" ? req.query.slot : undefined,
-  });
+  const parsed = publicSiteMediaQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ message: "พารามิเตอร์ไม่ถูกต้อง", errors: parsed.error.flatten() });
     return;
@@ -53,7 +62,10 @@ export async function listPublicSiteMedia(req: Request, res: Response): Promise<
       isActive: true,
       ...(parsed.data.slot ? { slot: parsed.data.slot } : {}),
     },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    orderBy: parsed.data.slot === "HOME_GALLERY"
+      ? [{ sortOrder: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+      : [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    ...(parsed.data.view === "home" ? { take: parsed.data.slot === "HOME_GALLERY" ? 6 : 1 } : {}),
   });
 
   res.status(200).json({ items: items.map(serializeSiteMediaItem) });
@@ -88,25 +100,35 @@ export async function listManagedSiteMedia(req: Request, res: Response): Promise
       slot: parsed.data.slot ? parsed.data.slot : { in: allowedSlots },
       ...(includeInactive ? {} : { isActive: true }),
     },
-    orderBy: [{ slot: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+    orderBy: parsed.data.slot === "HOME_GALLERY"
+      ? [{ sortOrder: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+      : [{ slot: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
 
   res.status(200).json({ items: items.map(serializeSiteMediaItem) });
 }
 
-/** @deprecated ใช้ listManagedSiteMedia */
-export const listAdminSiteMedia = listManagedSiteMedia;
-
 /** เพิ่มสื่อใหม่ — รูปอัปโหลด หรือคลิปจากลิงก์ YouTube */
 export async function createSiteMedia(req: Request, res: Response): Promise<void> {
   const parsed = createSiteMediaSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง", errors: parsed.error.flatten() });
+    res.status(400).json({
+      message: getSiteMediaValidationMessage(parsed.error),
+      errors: parsed.error.flatten(),
+    });
     return;
   }
 
   if (!canManageSiteMediaSlot(actorFromRequest(req), parsed.data.slot)) {
     res.status(403).json({ message: "ไม่มีสิทธิ์เพิ่มสื่อในช่องนี้" });
+    return;
+  }
+
+  if (
+    getSiteMediaArticlePhotoIds(parsed.data.articleContent).length ||
+    getSiteMediaArticleInlineImages(parsed.data.articleContent).length
+  ) {
+    res.status(400).json({ message: "เพิ่มรูปในเนื้อหาได้หลังสร้างกิจกรรมแล้ว" });
     return;
   }
 
@@ -143,7 +165,7 @@ export async function createSiteMedia(req: Request, res: Response): Promise<void
     return;
   }
 
-  const imagePath = await saveSiteMediaImage(image.buffer, image.extension);
+  const imagePath = await saveSiteMediaImage(image.buffer, image.extension, parsed.data.slot);
   try {
     const item = await prisma.siteMediaItem.create({
       data: {
@@ -151,6 +173,7 @@ export async function createSiteMedia(req: Request, res: Response): Promise<void
         title: parsed.data.title,
         altText: parsed.data.altText || parsed.data.title,
         imagePath,
+        articleContent: parsed.data.articleContent ?? Prisma.DbNull,
         href: parsed.data.href,
         ctaLabel: parsed.data.ctaLabel,
         tag: parsed.data.tag,
@@ -197,7 +220,10 @@ export async function reorderSiteMedia(req: Request, res: Response): Promise<voi
     return;
   }
 
-  const assignments = buildReorderSortAssignments(parsed.data.orderedIds);
+  const assignments = buildReorderSortAssignments(
+    parsed.data.orderedIds,
+    slot === SiteMediaSlot.HOME_GALLERY,
+  );
   await prisma.$transaction(
     assignments.map((entry) =>
       prisma.siteMediaItem.update({
@@ -209,13 +235,15 @@ export async function reorderSiteMedia(req: Request, res: Response): Promise<voi
 
   const items = await prisma.siteMediaItem.findMany({
     where: { slot },
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    orderBy: slot === SiteMediaSlot.HOME_GALLERY
+      ? [{ sortOrder: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+      : [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
 
   res.status(200).json({ items: items.map(serializeSiteMediaItem) });
 }
 
-/** แก้ไขเมตาดาตาหรือแทนที่รูป */
+/** แก้ไขข้อมูลสื่อและบทความ หรือแทนที่ไฟล์รูป */
 export async function updateSiteMedia(req: Request, res: Response): Promise<void> {
   const id = typeof req.params.id === "string" ? req.params.id.trim() : "";
   if (!id) {
@@ -225,7 +253,10 @@ export async function updateSiteMedia(req: Request, res: Response): Promise<void
 
   const parsed = updateSiteMediaSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง", errors: parsed.error.flatten() });
+    res.status(400).json({
+      message: getSiteMediaValidationMessage(parsed.error),
+      errors: parsed.error.flatten(),
+    });
     return;
   }
 
@@ -238,6 +269,36 @@ export async function updateSiteMedia(req: Request, res: Response): Promise<void
   if (!canManageSiteMediaSlot(actorFromRequest(req), existing.slot)) {
     res.status(403).json({ message: "ไม่มีสิทธิ์แก้ไขสื่อในช่องนี้" });
     return;
+  }
+
+  const slotIssue = getSiteMediaSlotIssue(existing.slot, parsed.data);
+  if (slotIssue) {
+    res.status(400).json({ message: slotIssue.message });
+    return;
+  }
+
+  const articlePhotoIds = getSiteMediaArticlePhotoIds(parsed.data.articleContent);
+  const inlineImageDataUrls = getSiteMediaArticleInlineImages(parsed.data.articleContent);
+  if (articlePhotoIds.length) {
+    const linkedPhotos = await prisma.activityPhoto.findMany({
+      where: { activityId: id, id: { in: articlePhotoIds } },
+      select: { id: true },
+    });
+    if (linkedPhotos.length !== articlePhotoIds.length) {
+      res.status(400).json({ message: "รูปที่แทรกต้องเป็นภาพของกิจกรรมนี้" });
+      return;
+    }
+  }
+
+  const inlineImages = new Map<string, ParsedDataImage>();
+  for (const imageDataUrl of inlineImageDataUrls) {
+    if (inlineImages.has(imageDataUrl)) continue;
+    const image = parseImageDataUrl(imageDataUrl);
+    if ("error" in image) {
+      res.status(400).json({ message: image.error });
+      return;
+    }
+    inlineImages.set(imageDataUrl, image);
   }
 
   let nextHref = parsed.data.href;
@@ -267,26 +328,63 @@ export async function updateSiteMedia(req: Request, res: Response): Promise<void
       res.status(400).json({ message: image.error });
       return;
     }
-    nextImagePath = await saveSiteMediaImage(image.buffer, image.extension);
+    nextImagePath = await saveSiteMediaImage(image.buffer, image.extension, existing.slot);
     previousImagePath = existing.imagePath;
   }
 
-  try {
-    const item = await prisma.siteMediaItem.update({
-      where: { id },
-      data: {
-        ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
-        ...(parsed.data.altText !== undefined ? { altText: parsed.data.altText } : {}),
-        ...(nextImagePath ? { imagePath: nextImagePath } : {}),
-        ...(parsed.data.href !== undefined ? { href: nextHref } : {}),
-        ...(parsed.data.ctaLabel !== undefined ? { ctaLabel: parsed.data.ctaLabel } : {}),
-        ...(parsed.data.tag !== undefined ? { tag: parsed.data.tag } : {}),
-        ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
-        ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder } : {}),
-        ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
-      },
-    });
+  const updateData = {
+    ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
+    ...(parsed.data.altText !== undefined ? { altText: parsed.data.altText } : {}),
+    ...(nextImagePath ? { imagePath: nextImagePath } : {}),
+    ...(parsed.data.href !== undefined ? { href: nextHref } : {}),
+    ...(parsed.data.ctaLabel !== undefined ? { ctaLabel: parsed.data.ctaLabel } : {}),
+    ...(parsed.data.tag !== undefined ? { tag: parsed.data.tag } : {}),
+    ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
+    ...(parsed.data.sortOrder !== undefined ? { sortOrder: parsed.data.sortOrder } : {}),
+    ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
+  };
+  const articleContentInput = parsed.data.articleContent;
 
+  let removedPhotos: Prisma.ActivityPhotoGetPayload<{ select: typeof activityPhotoFileSelect }>[] = [];
+  try {
+    const item = articleContentInput === undefined
+      ? await prisma.siteMediaItem.update({ where: { id }, data: updateData })
+      : await prisma.$transaction(async (tx) => {
+        const photoIdsByDataUrl = new Map<string, number>();
+        for (const [imageDataUrl, image] of inlineImages) {
+          const photo = await storeActivityPhoto(tx, id, image);
+          photoIdsByDataUrl.set(imageDataUrl, photo.id);
+        }
+
+        const articleContent = articleContentInput === null
+          ? null
+          : persistSiteMediaArticleInlineImages(articleContentInput, photoIdsByDataUrl);
+        const updatedItem = await tx.siteMediaItem.update({
+          where: { id },
+          data: {
+            ...updateData,
+            articleContent: articleContent === null ? Prisma.DbNull : articleContent,
+          },
+        });
+        const existingPhotos = await tx.activityPhoto.findMany({
+          where: { activityId: id },
+          select: activityPhotoFileSelect,
+        });
+        const removedPhotoIds = getUnreferencedSiteMediaPhotoIds(
+          existingPhotos.map(({ id: photoId }) => photoId),
+          articleContent,
+        );
+        if (removedPhotoIds.length) {
+          await tx.activityPhoto.deleteMany({
+            where: { activityId: id, id: { in: removedPhotoIds } },
+          });
+          const removedIds = new Set(removedPhotoIds);
+          removedPhotos = existingPhotos.filter((photo) => removedIds.has(photo.id));
+        }
+        return updatedItem;
+      });
+
+    await Promise.all(removedPhotos.map(deleteActivityPhotoFile));
     if (previousImagePath && previousImagePath !== item.imagePath) {
       await deleteSiteMediaImage(previousImagePath);
     }
@@ -319,7 +417,12 @@ export async function deleteSiteMedia(req: Request, res: Response): Promise<void
     return;
   }
 
-  await prisma.siteMediaItem.delete({ where: { id } });
+  const photos = await prisma.$transaction(async (tx) => {
+    const photos = await tx.activityPhoto.findMany({ where: { activityId: id }, select: activityPhotoFileSelect });
+    await tx.siteMediaItem.delete({ where: { id } });
+    return photos;
+  });
+  await Promise.all(photos.map(deleteActivityPhotoFile));
   await deleteSiteMediaImage(existing.imagePath);
   res.status(200).json({ ok: true });
 }

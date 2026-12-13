@@ -1,9 +1,15 @@
 import { Prisma, RiskLevel, SurveyInstrumentCode, SurveyQuestionType } from "@prisma/client";
 import { z } from "zod";
 
+const scoreBandSchema = z.object({
+  min: z.number().int().min(-2147483648).max(2147483647),
+  max: z.number().int().min(-2147483648).max(2147483647),
+  label: z.string().trim().min(1).max(120),
+  riskLevel: z.nativeEnum(RiskLevel),
+}).strict().refine((band) => band.min <= band.max, { path: ["max"], message: "คะแนนสิ้นสุดต้องไม่น้อยกว่าคะแนนเริ่มต้น" });
+
 /**
- * กฎคะแนนที่แอดมินกำหนดต่อเวอร์ชันแบบประเมิน (ใช้กับ CUSTOM เท่านั้น)
- * riskCutoffs เป็นสัดส่วน 0–1 ของคะแนนเต็ม (เช่น 0.34 / 0.67); maxScore/note เก็บเพื่ออ้างอิง ไม่ใช้คำนวณ
+ * ใช้ช่วงคะแนนรวมก่อน แล้วจึงใช้เกณฑ์สำรองของแบบประเมินเมื่อคะแนนอยู่นอกช่วง
  */
 export const surveyScoringRulesSchema = z
   .object({
@@ -15,14 +21,33 @@ export const surveyScoringRulesSchema = z
       })
       .strict()
       .refine((cutoffs) => cutoffs.medium < cutoffs.high, {
-        message: "medium cutoff must be lower than high cutoff",
+        message: "คะแนนเริ่มต้นของระดับควรติดตามต้องต่ำกว่าระดับควรขอคำปรึกษา",
       })
       .optional(),
     note: z.string().trim().max(500).optional(),
+    scoreBands: z.array(scoreBandSchema).max(20).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ scoreBands }) => {
+    const sorted = [...(scoreBands ?? [])].sort((first, second) => first.min - second.min);
+    return sorted.every((band, index) => index === 0 || band.min > sorted[index - 1].max);
+  }, { path: ["scoreBands"], message: "ช่วงคะแนนซ้อนกัน กรุณาปรับให้แต่ละคะแนนอยู่ในช่วงเดียว" });
 
 export type SurveyScoringRules = z.infer<typeof surveyScoringRulesSchema>;
+export type SurveyScoreBand = z.infer<typeof scoreBandSchema>;
+
+/** จับคู่คะแนนรวมกับช่วงที่รวมค่าขอบทั้งสองด้าน */
+export function findSurveyScoreBand(score: number | null, rules?: SurveyScoringRules | null): SurveyScoreBand | null {
+  if (score === null) return null;
+  return rules?.scoreBands?.find(({ min, max }) => score >= min && score <= max) ?? null;
+}
+
+/** อ่านชื่อผลที่ตรึงไว้ตอนส่งแบบสอบถาม */
+export function readSurveyResultLabel(snapshot: unknown): string | null {
+  if (typeof snapshot !== "object" || snapshot === null || !("resultLabel" in snapshot)) return null;
+  const label = snapshot.resultLabel;
+  return typeof label === "string" && label.length > 0 && label.length <= 120 ? label : null;
+}
 
 /** แปลงค่า JSON จากฐานข้อมูลเป็นกฎคะแนนที่ผ่านการตรวจแล้ว; ค่าไม่ถูกต้องคืน null (ใช้เกณฑ์เริ่มต้น) */
 export function parseSurveyScoringRules(raw: unknown): SurveyScoringRules | null {
@@ -40,6 +65,7 @@ export type SurveyQuestionForScore = {
   options: Prisma.JsonValue | null;
   minValue: number | null;
   maxValue: number | null;
+  pointsWhenAnswered?: number | null;
 };
 
 export type SurveyAnswerForScore = {
@@ -172,8 +198,9 @@ export const getSurveyQuestionMaxScore = (
   question: SurveyQuestionForScore,
   surveyTitle?: string | null
 ): number => {
+  if (!isGhq28SurveyTitle(surveyTitle) && question.pointsWhenAnswered != null) return Math.max(0, question.pointsWhenAnswered);
   if (question.type === SurveyQuestionType.SCALE || question.type === SurveyQuestionType.NUMBER) {
-    return typeof question.maxValue === "number" && question.maxValue > 0 ? question.maxValue : 0;
+    return Math.max(0, question.maxValue ?? (question.type === SurveyQuestionType.SCALE ? 5 : 0));
   }
 
   const options = getChoiceOptions(question);
@@ -202,6 +229,15 @@ export const calculateSurveyMaxScore = (
 ): number =>
   questions.reduce((total, question) => total + getSurveyQuestionMaxScore(question, surveyTitle), 0);
 
+/** คำนวณย้อนหลังให้ข้อมูลเก่าเท่านั้น เพราะผลที่ให้คะแนนแล้วอาจเก็บคำตอบเพียงบางข้อ */
+export function needsLegacySurveyScore({ totalScore, maxScore, scoredAt }: {
+  totalScore: number | null;
+  maxScore: number;
+  scoredAt: Date | null;
+}): boolean {
+  return totalScore === null || (scoredAt === null && maxScore <= 0);
+}
+
 export const calculateSurveyScorePercent = (score: number | null, maxScore: number): number | null => {
   if (score === null || maxScore <= 0) {
     return null;
@@ -221,11 +257,14 @@ export const calculateSurveyResponseScore = (
 
   const total = answers.reduce((score, answer) => {
     const question = questionById.get(answer.questionId);
-    if (!question || getSurveyQuestionMaxScore(question, surveyTitle) <= 0) {
-      return score;
+    if (!question) return score;
+    if (!useGhq28Scoring && question.pointsWhenAnswered != null) {
+      hasScoredAnswer = true;
+      return score + question.pointsWhenAnswered;
     }
 
     if (question.type === SurveyQuestionType.SCALE || question.type === SurveyQuestionType.NUMBER) {
+      if (getSurveyQuestionMaxScore(question, surveyTitle) <= 0) return score;
       const numericValue = Number(answer.value);
       if (!Number.isFinite(numericValue)) {
         return score;
@@ -236,6 +275,7 @@ export const calculateSurveyResponseScore = (
     }
 
     const options = getChoiceOptions(question);
+    if (useGhq28Scoring ? options.length < 2 : !options.some((option) => option.score !== null || getOptionNumericScore(option) !== 0)) return score;
 
     if (question.type === SurveyQuestionType.SINGLE_CHOICE && typeof answer.value === "string") {
       hasScoredAnswer = true;
@@ -264,7 +304,7 @@ export const calculateSurveyResponseScore = (
     return score;
   }, 0);
 
-  return hasScoredAnswer ? total : null;
+  return hasScoredAnswer ? Math.round(total) : null;
 };
 
 const DEFAULT_RISK_CUTOFFS = { medium: 0.34, high: 0.67 } as const;
@@ -288,13 +328,14 @@ export const getSurveyRiskLevel = (
   scoringRules?: SurveyScoringRules | null,
   instrumentCode?: SurveyInstrumentCode | null
 ): RiskLevel => {
-  if (score === null || maxScore <= 0) {
-    return RiskLevel.NORMAL;
+  if (score === null) return RiskLevel.NORMAL;
+  const band = findSurveyScoreBand(score, scoringRules);
+  if (band) return band.riskLevel;
+  if (isGhq28SurveyTitle(surveyTitle) || instrumentCode === SurveyInstrumentCode.GHQ28) {
+    return maxScore > 0 ? getGhq28RiskLevel(score) : RiskLevel.NORMAL;
   }
 
-  if (isGhq28SurveyTitle(surveyTitle) || instrumentCode === SurveyInstrumentCode.GHQ28) {
-    return getGhq28RiskLevel(score);
-  }
+  if (maxScore <= 0) return RiskLevel.NORMAL;
 
   const cutoffs = resolveRiskCutoffs(scoringRules, instrumentCode);
   const ratio = score / maxScore;
@@ -324,20 +365,16 @@ export const enrichSurveyResponseScores = (
   riskLevel: RiskLevel;
   distressLevel: Ghq28DistressLevel | null;
   distressLabel: string | null;
+  resultLabel: string | null;
 } => {
-  const maxScore = calculateSurveyMaxScore(questions, surveyTitle);
-  const totalScore = calculateSurveyResponseScore(questions, answers, surveyTitle);
+  const ghq28 = options?.instrumentCode === SurveyInstrumentCode.GHQ28 || isGhq28SurveyTitle(surveyTitle);
+  const scoringTitle = ghq28 ? "GHQ-28" : surveyTitle;
+  const maxScore = calculateSurveyMaxScore(questions, scoringTitle);
+  const totalScore = calculateSurveyResponseScore(questions, answers, scoringTitle);
   const scorePercent = calculateSurveyScorePercent(totalScore, maxScore);
-  const distress = isGhq28SurveyTitle(surveyTitle) ? getGhq28DistressLevel(totalScore) : null;
-  const riskLevel = isGhq28SurveyTitle(surveyTitle)
-    ? getGhq28RiskLevel(totalScore)
-    : getSurveyRiskLevel(
-        surveyTitle,
-        totalScore,
-        maxScore,
-        options?.scoringRules,
-        options?.instrumentCode
-      );
+  const band = findSurveyScoreBand(totalScore, options?.scoringRules);
+  const distress = ghq28 && !band ? getGhq28DistressLevel(totalScore) : null;
+  const riskLevel = getSurveyRiskLevel(scoringTitle, totalScore, maxScore, options?.scoringRules, options?.instrumentCode);
 
   return {
     totalScore,
@@ -346,6 +383,7 @@ export const enrichSurveyResponseScores = (
     riskLevel,
     distressLevel: distress?.level ?? null,
     distressLabel: distress?.labelTh ?? null,
+    resultLabel: band?.label ?? null,
   };
 };
 
@@ -363,6 +401,7 @@ export function buildStudentFacingSurveyResult(input: {
   maxScore: number;
   surveyTitle: string;
   riskLevel?: RiskLevel | null;
+  resultLabel?: string | null;
 }): {
   id: string;
   submittedAt: string;
@@ -372,7 +411,7 @@ export function buildStudentFacingSurveyResult(input: {
   distressLabel: string | null;
 } {
   const distress =
-    input.totalScore != null && isGhq28SurveyTitle(input.surveyTitle)
+    !input.resultLabel && input.totalScore != null && isGhq28SurveyTitle(input.surveyTitle)
       ? getGhq28DistressLevel(input.totalScore)
       : null;
   const resolvedRisk =
@@ -392,6 +431,6 @@ export function buildStudentFacingSurveyResult(input: {
     totalScore: input.totalScore,
     maxScore: input.maxScore,
     distressLevel: distress?.level ?? null,
-    distressLabel: distress?.labelTh ?? riskLabel,
+    distressLabel: input.resultLabel ?? distress?.labelTh ?? riskLabel,
   };
 }

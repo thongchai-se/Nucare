@@ -1,3 +1,5 @@
+import type { StudentRequestChannel } from "@/lib/student-dashboard";
+
 export type MentalHealthCareSession = {
   id: string;
   sessionDate: string;
@@ -80,6 +82,7 @@ export type MentalHealthCase = {
   riskLevel: "high" | "medium" | "normal";
   advisorName: string;
   reason: string;
+  preferredChannel?: StudentRequestChannel | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   createdAt: string;
@@ -95,8 +98,11 @@ export type MentalHealthCase = {
 
 export type MentalHealthAppointmentStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
 
+export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED">;
+
 export type MentalHealthAppointment = {
   id: string;
+  referralId?: string | null;
   studentId: string;
   studentName: string;
   date: string;

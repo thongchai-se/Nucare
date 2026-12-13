@@ -1,26 +1,24 @@
 "use client";
 
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   AlertTriangle,
   Building2,
+  ClipboardList,
   Clock,
   FileText,
   GitBranch,
   LayoutDashboard,
-  MessageCircle,
   RefreshCw,
   Target,
   TrendingUp,
   Users,
-  X,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
-import { AppBrand } from "@/components/app-brand";
-import { EphemeralChatPanel } from "@/components/ephemeral-chat/ephemeral-chat-panel";
-import { StaffMessagesView } from "@/components/ephemeral-chat/staff-messages-view";
+import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { ExecutiveCommonIssues } from "@/components/executive/executive-common-issues";
 import { ExecutiveDistressHeatmap } from "@/components/executive/executive-distress-heatmap";
 import { ExecutivePageToolbar } from "@/components/executive/executive-page-toolbar";
@@ -32,13 +30,14 @@ import { ExecutiveQuietExport } from "@/components/executive/executive-quiet-exp
 import { ExecutiveReferralCases } from "@/components/executive/executive-referral-cases";
 import { ExecutiveStudentLookup } from "@/components/executive/executive-student-lookup";
 import { MultiSeriesLineChart } from "@/components/executive/multi-series-line-chart";
-import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
+import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { useSiteSettings } from "@/context/site-settings.context";
 import { PageHeader } from "@/components/ui/page-header";
-import { useEphemeralChatUnread } from "@/hooks/use-ephemeral-chat-unread";
 import api from "@/lib/axios";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
 import { EXECUTIVE_STAT_LABEL_CLASS } from "@/lib/executive-ui";
@@ -51,13 +50,6 @@ import {
   type ExecutiveReportsPanel,
 } from "@/lib/executive-year-filter";
 import { ghq28DistressMeta, ghq28DistressOrder } from "@/lib/ghq28-distress";
-import {
-  STAFF_SIDEBAR_ASIDE,
-  STAFF_SIDEBAR_HEADER,
-  STAFF_SIDEBAR_MOBILE_HEADER,
-  STAFF_SIDEBAR_MOBILE_NAV_SCROLL,
-  STAFF_SIDEBAR_NAV_SCROLL,
-} from "@/lib/ui-classes";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import type {
@@ -265,16 +257,17 @@ function ExecutiveDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, isAuthenticated, loading, logout } = useAuth();
+  const { settings, loading: settingsLoading } = useSiteSettings();
+  const { executiveDetailsEnabled } = settings;
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [dashboard, setDashboard] = useState<ExecutiveDashboardResponse | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const { unreadCount: chatUnreadCount, refreshUnreadCount } = useEphemeralChatUnread(
-    Boolean(user && isAuthenticated)
-  );
 
-  const activeView: ExecutiveActiveView = parseExecutiveActiveView(searchParams.get("view"));
+  const requestedView = parseExecutiveActiveView(searchParams.get("view"));
+  const activeView: ExecutiveActiveView = requestedView === "profile" && hasRole(user, "ADMIN") ? "dashboard" : requestedView;
+  const profileView = activeView === "profile";
+  const evaluationView = activeView === "evaluations";
   const yearFilter = parseExecutiveYearFilter(searchParams.get("year"));
   const reportsPanel = parseExecutiveReportsPanel(searchParams.get("panel"));
   const selectedReferralCaseId = searchParams.get("caseId");
@@ -348,10 +341,10 @@ function ExecutiveDashboardContent() {
   // ผูกกับ user.id เท่านั้น — กันรีโหลดทั้งหน้าทุกครั้งที่ session poll คืน object ใหม่
   const executiveUserId = user && hasRole(user, "EXECUTIVE") ? user.id : null;
   useEffect(() => {
-    if (!loading && executiveUserId) {
+    if (!loading && executiveUserId && !evaluationView && !profileView) {
       void fetchDashboard("initial");
     }
-  }, [executiveUserId, fetchDashboard, loading]);
+  }, [evaluationView, executiveUserId, fetchDashboard, loading, profileView]);
 
   const isExecutive = useMemo(() => hasRole(user, "EXECUTIVE"), [user]);
 
@@ -390,18 +383,14 @@ function ExecutiveDashboardContent() {
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user || !isExecutive) {
     return null;
   }
 
-  const NavSections = () => (
+  const navSections = (
     <>
       <StaffSidebarSection title="ภาพรวมและการติดตาม">
         <StaffSidebarNavButton
@@ -410,44 +399,37 @@ function ExecutiveDashboardContent() {
           label="ภาพรวม"
           onClick={() => navigateTo("dashboard")}
         />
-        <StaffSidebarNavButton
+        {executiveDetailsEnabled && <StaffSidebarNavButton
           active={activeView === "referrals"}
           icon={<GitBranch size={20} />}
           label="เคสส่งต่อ"
           onClick={() => navigateTo("referrals")}
-        />
+        />}
         <StaffSidebarNavButton
           active={activeView === "reports"}
           icon={<FileText size={20} />}
           label="รายงานคัดกรอง"
           onClick={() => navigateTo("reports")}
         />
+        <StaffSidebarNavButton active={evaluationView} icon={<ClipboardList size={20} />}
+          label="แบบประเมินความพึงพอใจ" onClick={() => navigateTo("evaluations")} />
       </StaffSidebarSection>
-      <StaffSidebarSection title="ค้นหาและติดต่อ">
-        <StaffSidebarNavButton
-          active={activeView === "students"}
-          icon={<Users size={20} />}
-          label="ค้นหานิสิต"
-          onClick={() => navigateTo("students")}
-        />
-        <StaffSidebarNavButton
-          active={activeView === "messages"}
-          badge={chatUnreadCount || undefined}
-          icon={<MessageCircle size={20} />}
-          label="ข้อความ"
-          onClick={() => navigateTo("messages")}
-        />
-      </StaffSidebarSection>
+      {executiveDetailsEnabled && (
+        <StaffSidebarSection title="ค้นหา">
+          <StaffSidebarNavButton
+            active={activeView === "students"}
+            icon={<Users size={20} />}
+            label="ค้นหานิสิต"
+            onClick={() => navigateTo("students")}
+          />
+        </StaffSidebarSection>
+      )}
     </>
   );
 
   const renderDataState = (children: React.ReactNode) => {
     if (dashboardLoading && !dashboard) {
-      return (
-        <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </div>
-      );
+      return <InlineLoader variant="dashboard-chart" label="กำลังโหลดภาพรวมผู้บริหาร" />;
     }
 
     if (dashboardError && !dashboard) {
@@ -630,13 +612,13 @@ function ExecutiveDashboardContent() {
                   {activeOperations.openSos.toLocaleString()} รายการ
                 </p>
               </div>
-              <button
+              {executiveDetailsEnabled && <button
                 type="button"
                 onClick={() => navigateTo("referrals")}
                 className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
                 <GitBranch size={14} /> เปิดรายการเคสส่งต่อ
-              </button>
+              </button>}
             </div>
           </ExecutiveSectionShell>
 
@@ -655,7 +637,7 @@ function ExecutiveDashboardContent() {
             icon={<Building2 className="text-blue-700" size={20} />}
             title="สถิติรายเซค"
             subtitle="เปรียบเทียบสัดส่วนการประเมินและความเสี่ยงสูงตามเซค (section)"
-            action={<ExecutiveQuietExport onClick={runSummaryExport} label="ส่งออก CSV" />}
+            action={<ExecutiveQuietExport disabled={!dashboard} onClick={runSummaryExport} />}
           >
             {departmentSections.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-6 py-10 text-center">
@@ -749,7 +731,7 @@ function ExecutiveDashboardContent() {
             <ExecutiveSectionShell
               title={`สรุปข้อมูล ${activeBucket.label}`}
               subtitle={`นักศึกษา ${activeBucket.totalStudents.toLocaleString()} คน • ประเมินแล้ว ${activeBucket.screenedPercent}% • เสี่ยงสูง ${activeBucket.highRiskPercent}% — ไม่แสดงรายชื่อ`}
-              action={<ExecutiveQuietExport onClick={runSummaryExport} />}
+              action={<ExecutiveQuietExport disabled={!dashboard} onClick={runSummaryExport} />}
             >
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
                 {ghq28DistressOrder.map((level) => (
@@ -805,83 +787,43 @@ function ExecutiveDashboardContent() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#F4F7FB] font-sans text-slate-800">
-      <aside className={STAFF_SIDEBAR_ASIDE}>
-        <div className={STAFF_SIDEBAR_HEADER}>
-          <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-        </div>
-
-        <div className={STAFF_SIDEBAR_NAV_SCROLL}>
-          <NavSections />
-        </div>
-
-        <StaffSidebarFooter onLogout={handleLogout} />
-      </aside>
-
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" onClick={() => setIsMobileMenuOpen(false)}>
-          <div className="flex h-full w-72 flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className={STAFF_SIDEBAR_MOBILE_HEADER}>
-              <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-              <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                <X size={20} className="text-slate-400" />
-              </button>
-            </div>
-            <div className={STAFF_SIDEBAR_MOBILE_NAV_SCROLL}>
-              <NavSections />
-            </div>
-            <StaffSidebarFooter
-              onLogout={handleLogout}
-              onRoleSelect={() => setIsMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <StaffSidebar
+        mobileOpen={isMobileMenuOpen}
+        onMobileOpenChange={setIsMobileMenuOpen}
+        onLogout={handleLogout}
+        profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
+      >
+        {navSections}
+      </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <StaffTopBar onOpenMenu={() => setIsMobileMenuOpen((current) => !current)} />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
         <main className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl pb-10">
+            {activeView === "dashboard" && dashboard && dashboardLoading && <LoadingStatus />}
+            {settingsLoading && (activeView === "referrals" || activeView === "students") && (
+              <InlineLoader variant="table" label="กำลังโหลดการตั้งค่าพอร์ทัล" />
+            )}
+            {profileView ? <AccountProfileSettings /> : null}
             {activeView === "dashboard" ? renderDashboardView() : null}
-            {activeView === "referrals" ? renderReferralsView() : null}
+            {!settingsLoading && executiveDetailsEnabled && activeView === "referrals" ? renderReferralsView() : null}
             {activeView === "reports" ? renderReportsView() : null}
-            {activeView === "students" ? renderStudentsView() : null}
-            {activeView === "messages" ? (
-              <StaffMessagesView
-                onOpenChat={(peerUserId) => setChatPeerId(peerUserId)}
-                onUnreadCountChange={() => {
-                  void refreshUnreadCount();
-                }}
-              />
+            {evaluationView ? <EvaluationWorkspace canManage={false} /> : null}
+            {!settingsLoading && executiveDetailsEnabled && activeView === "students" ? renderStudentsView() : null}
+            {!settingsLoading && !executiveDetailsEnabled && (activeView === "referrals" || activeView === "students") ? (
+              <InlineAlert tone="info">หน้านี้ยังไม่เปิดให้ใช้งานสำหรับพอร์ทัลผู้บริหาร</InlineAlert>
             ) : null}
           </div>
         </main>
       </div>
-
-      {user ? (
-        <EphemeralChatPanel
-          open={Boolean(chatPeerId)}
-          currentUserId={user.id}
-          peerUserId={chatPeerId}
-          onClose={() => {
-            setChatPeerId(null);
-            void refreshUnreadCount();
-          }}
-        />
-      ) : null}
     </div>
   );
 }
 
 export default function ExecutiveDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <ExecutiveDashboardContent />
     </Suspense>
   );

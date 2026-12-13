@@ -47,12 +47,13 @@ export function isCriticalSecurityRedFlag(action: string): boolean {
   return getSecurityRedFlagSeverity(action) === "CRITICAL";
 }
 
-/** path ที่ถือว่าเป็นโซนแอดมิน/ผู้บริหาร — ใช้ตอน privilege probe */
+/** ตรวจเส้นทางงานสิทธิ์สูงสำหรับบันทึกการเรียก API โดยไม่มีสิทธิ์ */
 export function isSensitiveAdminPath(path: string): boolean {
   const normalized = path.split("?")[0] || path;
   return (
     normalized.startsWith("/api/admin") ||
     normalized.startsWith("/api/executive") ||
+    /^\/api\/student-development\/(?:surveys|site-media|announcements)(?:\/|$)/.test(normalized) ||
     normalized === "/admin" ||
     normalized.startsWith("/admin/") ||
     normalized === "/executive" ||

@@ -36,7 +36,7 @@ export async function writeRateLimitSecurityAudit(input: {
   }
 }
 
-/** บันทึก privilege-probe เมื่อบัญชีที่มีสิทธิ์ต่ำยิงโซนแอดมิน/ผู้บริหาร */
+/** บันทึกการเรียกเส้นทางสิทธิ์สูงโดยบัญชีที่ไม่มีสิทธิ์ */
 export async function writePrivilegeProbeSecurityAudit(input: {
   req: Request;
 }): Promise<void> {

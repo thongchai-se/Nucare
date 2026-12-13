@@ -1,28 +1,30 @@
 import {
   AlertPriority,
+  AlertStatus,
   AlertType,
   AssessmentInstrument,
+  CareTeacherKind,
   ConsultationOfferStatus,
   ConsultationPreferredChannel,
   ConsultationRequestStatus,
   MentalHealthAppointmentStatus,
+  Prisma,
   ReferralStatus,
   ReferralTarget,
   Role,
 } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
-import {
-  ACTIVE_CONSULTATION_STATUSES,
-  activeConsultationConflictMessage,
-} from "../lib/active-consultation";
+import { displayAccountImage, readAccountProfileMetadata } from "../lib/account-profile-storage";
 import { writeAuditLog, getRequestIpAddress } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { consultationTeacherWhere } from "../lib/care-teacher";
 import {
   canStudentCancelConsultation,
   consultationChannelLabel,
   isStudentRequestChannel,
   studentRequestChannelOptions,
+  type StudentRequestChannel,
 } from "../lib/consultation-channels";
 import {
   formatStudentCancelRequestNote,
@@ -32,20 +34,16 @@ import {
   mapConsultationScheduleOffer,
   pickLatestPendingOffer,
 } from "../lib/consultation-schedule-offers";
-import { mergeConsultationTeacherLists } from "../lib/consultation-teachers";
 import { buildStudentCounselingRequestEmail } from "../lib/email/messages";
 import { serializeMentalHealthAppointment } from "../lib/mental-health-appointments";
 import {
   mapMentalHealthScheduleOffer,
   pickLatestPendingMentalHealthOffer,
 } from "../lib/mental-health-schedule-offers";
-import {
-  createSosOpenedAlerts,
-  listSosAlertRecipients,
-} from "../lib/notify-sos-recipients";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
+import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
 import { buildUserHasRoleWhere, hasAssignedRole } from "../lib/roles";
 import {
   createScreeningAlerts,
@@ -54,6 +52,10 @@ import {
 } from "../lib/screening";
 import {
   ACTIVE_REFERRAL_STATUSES,
+  STUDENT_COUNSELING_SOURCE,
+  createCounselingRequestSchema,
+  findOpenAdvisorConsultation,
+  findStudentConsultationConflict,
   planStudentCounselingRequest,
 } from "../lib/student-counseling-request";
 import { parseStudentContactPhones } from "../lib/student-contact-phones";
@@ -69,18 +71,6 @@ export const submitAssessmentSchema = z
   .object({
     instrument: z.nativeEnum(AssessmentInstrument),
     answers: z.array(assessmentAnswerSchema).min(1).max(20),
-  })
-  .strict();
-
-const createSosSchema = z
-  .object({
-    summary: z.string().trim().min(1).max(4000),
-  })
-  .strict();
-
-const createCounselingRequestSchema = z
-  .object({
-    note: z.string().trim().max(2000).optional(),
   })
   .strict();
 
@@ -103,11 +93,13 @@ const consultationTopics = [
 
 const listConsultationTeachersQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
-});
+  group: z.literal("instructors").optional(),
+}).strict();
 
 export const createConsultationRequestSchema = z
   .object({
     teacherId: z.string().trim().min(1),
+    teacherKind: z.nativeEnum(CareTeacherKind).default(CareTeacherKind.ADVISOR),
     topic: z.enum(consultationTopics),
     preferredChannel: z
       .string()
@@ -123,6 +115,7 @@ const consultationRequestParamSchema = z.object({
 });
 
 const consultationTeacherRoleWhere = buildUserHasRoleWhere(Role.ADVISOR);
+const specialistRoleWhere = buildUserHasRoleWhere(Role.MENTAL_HEALTH);
 
 type ConsultationTeacherRecord = {
   id: string;
@@ -145,7 +138,7 @@ const mapConsultationTeacher = (
   id: teacher.id,
   name: teacher.name,
   employeeId: teacher.employeeId,
-  image: teacher.image,
+  image: displayAccountImage(teacher.id, teacher.image),
   initials: getUserInitials(teacher.name, "อจ"),
   roleLabels: [
     hasConsultationTeacherRole(teacher, Role.ADVISOR) ? "อาจารย์ที่ปรึกษา" : null,
@@ -168,6 +161,7 @@ type StudentConsultationOfferRecord = {
 type StudentConsultationRequestRecord = {
   id: string;
   studentId?: string;
+  teacherKind?: CareTeacherKind | null;
   topic: string;
   preferredChannel: ConsultationPreferredChannel;
   note: string | null;
@@ -204,6 +198,35 @@ const consultationOfferSelect = {
   },
 };
 
+const dashboardConsultationSelect = {
+  id: true,
+  teacherKind: true,
+  studentId: true,
+  topic: true,
+  preferredChannel: true,
+  note: true,
+  status: true,
+  advisorNote: true,
+  scheduledAt: true,
+  scheduleLocation: true,
+  acceptedAt: true,
+  closedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  alertId: true,
+  teacher: {
+    select: {
+      id: true,
+      name: true,
+      employeeId: true,
+      image: true,
+      role: true,
+      additionalRoles: true,
+    },
+  },
+  scheduleOffers: consultationOfferSelect,
+} satisfies Prisma.ConsultationRequestSelect;
+
 /** แปลงคำขอปรึกษาของนิสิต พร้อมข้อเสนอนัดที่รอตอบ */
 const mapStudentConsultationRequest = (request: StudentConsultationRequestRecord) => {
   const studentId = request.studentId ?? "";
@@ -227,7 +250,9 @@ const mapStudentConsultationRequest = (request: StudentConsultationRequestRecord
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
     alertId: request.alertId,
-    teacher: mapConsultationTeacher(request.teacher, false),
+    teacher: request.teacherKind === CareTeacherKind.INSTRUCTOR
+      ? { ...mapConsultationTeacher(request.teacher, false), employeeId: null, roleLabels: ["อาจารย์ผู้สอน"] }
+      : mapConsultationTeacher(request.teacher, false),
     latestPendingOffer,
     scheduleOffers: offers,
   };
@@ -279,6 +304,8 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
   }
 
   try {
+    await ensureAppointmentsExpired();
+    await closeUnavailableDirectCounselingRequests(prisma, userId);
     const [
       student,
       latestAssessments,
@@ -286,9 +313,9 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       emergencyCases,
       advisorAssignments,
       consultationRequests,
+      openAdvisorConsultation,
       mentalHealthAppointments,
       openCounselingReferral,
-      hasAssignedAdvisor,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -316,7 +343,8 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       prisma.alert.findMany({
         where: {
           recipientUserId: userId,
-          status: "OPEN",
+          status: AlertStatus.OPEN,
+          type: { not: AlertType.CHAT_MESSAGE },
         },
         orderBy: { createdAt: "desc" },
         take: 10,
@@ -330,6 +358,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         where: {
           studentId: userId,
           isActive: true,
+          advisor: { isActive: true, ...consultationTeacherRoleWhere },
         },
         orderBy: {
           assignedAt: "desc",
@@ -356,41 +385,13 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
           createdAt: "desc",
         },
         take: 10,
-        select: {
-          id: true,
-          studentId: true,
-          topic: true,
-          preferredChannel: true,
-          note: true,
-          status: true,
-          advisorNote: true,
-          scheduledAt: true,
-          scheduleLocation: true,
-          acceptedAt: true,
-          closedAt: true,
-          createdAt: true,
-          updatedAt: true,
-          alertId: true,
-          teacher: {
-            select: {
-              id: true,
-              name: true,
-              employeeId: true,
-              image: true,
-              role: true,
-              additionalRoles: true,
-            },
-          },
-          scheduleOffers: consultationOfferSelect,
-        },
+        select: dashboardConsultationSelect,
       }),
+      findOpenAdvisorConsultation(prisma, userId),
       prisma.mentalHealthAppointment.findMany({
         where: {
           studentId: userId,
           status: MentalHealthAppointmentStatus.SCHEDULED,
-          scheduledAt: {
-            gte: new Date(new Date().setHours(0, 0, 0, 0)),
-          },
         },
         orderBy: {
           scheduledAt: "asc",
@@ -420,12 +421,16 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
           status: true,
           reason: true,
           createdAt: true,
+          advisorId: true,
+          studentRequestChannel: true,
+          sourceType: true,
           acceptedBy: {
             select: {
               id: true,
               name: true,
             },
           },
+          requestedSpecialist: { select: { id: true, name: true } },
           mentalHealthScheduleOffers: {
             where: {
               status: ConsultationOfferStatus.PENDING,
@@ -454,11 +459,15 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         },
         orderBy: { updatedAt: "desc" },
       }),
-      prisma.studentAdvisorAssignment.findFirst({
-        where: { studentId: userId, isActive: true },
-        select: { id: true },
-      }),
     ]);
+
+    if (openAdvisorConsultation && !consultationRequests.some(({ id }) => id === openAdvisorConsultation.id)) {
+      const openRequest = await prisma.consultationRequest.findUnique({
+        where: { id: openAdvisorConsultation.id, studentId: userId },
+        select: dashboardConsultationSelect,
+      });
+      if (openRequest) consultationRequests.unshift(openRequest);
+    }
 
     const mentalHealthScheduleOffers =
       openCounselingReferral?.mentalHealthScheduleOffers.map((offer) =>
@@ -493,19 +502,22 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         };
       }),
       mentalHealthScheduleOffers,
+      openAdvisorConsultation,
       openCounselingReferral: openCounselingReferral
         ? {
             id: openCounselingReferral.id,
             status: openCounselingReferral.status,
             reason: openCounselingReferral.reason,
             createdAt: openCounselingReferral.createdAt,
-            provider: openCounselingReferral.acceptedBy,
+            preferredChannel: openCounselingReferral.studentRequestChannel,
+            provider: openCounselingReferral.acceptedBy ?? openCounselingReferral.requestedSpecialist,
+            canCancel: openCounselingReferral.advisorId === null || openCounselingReferral.sourceType === STUDENT_COUNSELING_SOURCE,
             latestPendingScheduleOffer:
               pickLatestPendingMentalHealthOffer(mentalHealthScheduleOffers),
             scheduleOffers: mentalHealthScheduleOffers,
           }
         : null,
-      canRequestExpertCounseling: Boolean(hasAssignedAdvisor) && !openCounselingReferral,
+      canRequestExpertCounseling: !openAdvisorConsultation && !openCounselingReferral,
       nextRecommendedInstruments: [
         AssessmentInstrument.Q2,
         AssessmentInstrument.ST5,
@@ -628,89 +640,49 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
   const search = parsedQuery.data.search?.trim();
 
   try {
-    const searchFilter = search
-      ? {
-          OR: [
-            { name: { contains: search, mode: "insensitive" as const } },
-            { employeeId: { contains: search, mode: "insensitive" as const } },
-            { email: { contains: search, mode: "insensitive" as const } },
-          ],
-        }
-      : {};
-
-    const teacherSelect = {
-      id: true,
-      name: true,
-      employeeId: true,
-      image: true,
-      role: true,
-      additionalRoles: true,
-      advisorAssignments: {
-        where: {
-          studentId: userId,
-          isActive: true,
-        },
-        take: 1,
-        select: {
-          id: true,
-        },
-      },
-    } as const;
-
-    // ดึงที่ปรึกษาที่ผูกกับนิสิตก่อน — ห้ามถูกตัดด้วย take ก่อนเรียงลำดับ
-    const assignedTeachers = await prisma.user.findMany({
-      where: {
-        AND: [
-          { isActive: true },
-          consultationTeacherRoleWhere,
-          {
-            advisorAssignments: {
-              some: {
-                studentId: userId,
-                isActive: true,
-              },
-            },
-          },
-          searchFilter,
-        ],
-      },
-      orderBy: { name: "asc" },
-      select: teacherSelect,
-    });
-
-    const assignedIds = assignedTeachers.map((teacher) => teacher.id);
-    const remainingSlots = Math.max(20 - assignedTeachers.length, 0);
-    const otherTeachers =
-      remainingSlots === 0
-        ? []
-        : await prisma.user.findMany({
-            where: {
-              AND: [
-                { isActive: true },
-                consultationTeacherRoleWhere,
-                assignedIds.length > 0 ? { id: { notIn: assignedIds } } : {},
-                searchFilter,
-              ],
-            },
-            orderBy: { name: "asc" },
-            take: Math.max(remainingSlots, 20),
-            select: teacherSelect,
-          });
-
-    const teachers = mergeConsultationTeacherLists(assignedTeachers, otherTeachers, 20);
-
-    const mappedTeachers = teachers
-      .map((teacher) => mapConsultationTeacher(teacher, teacher.advisorAssignments.length > 0))
-      .sort((left, right) => {
-        if (left.isAssignedAdvisor !== right.isAssignedAdvisor) {
-          return left.isAssignedAdvisor ? -1 : 1;
-        }
-
-        return left.name.localeCompare(right.name, "th");
+    const searchFilter = search ? { name: { contains: search, mode: "insensitive" as const } } : {};
+    if (parsedQuery.data.group === "instructors") {
+      const instructors = await prisma.user.findMany({
+        where: { AND: [consultationTeacherWhere(userId, CareTeacherKind.INSTRUCTOR), searchFilter] },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        take: 30,
+        select: { id: true, name: true, image: true },
       });
+      res.json({ instructors: instructors.map((teacher) => ({
+        id: teacher.id, name: teacher.name, image: displayAccountImage(teacher.id, teacher.image),
+      })) });
+      return;
+    }
+    const [teachers, specialists] = await Promise.all([
+      prisma.user.findMany({
+        where: { AND: [consultationTeacherWhere(userId, CareTeacherKind.ADVISOR), searchFilter] },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, employeeId: true, image: true, role: true, additionalRoles: true },
+      }),
+      prisma.user.findMany({
+        where: { AND: [{ isActive: true, ...specialistRoleWhere }, searchFilter] },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        select: { id: true, name: true, image: true, role: true, additionalRoles: true },
+      }),
+    ]);
 
+    const contactPhone = async (provider: ConsultationTeacherRecord | Omit<ConsultationTeacherRecord, "employeeId">) =>
+      hasConsultationTeacherRole(provider, Role.ADMIN) ? null : (await readAccountProfileMetadata(provider.id, provider.image)).phone;
+    const [advisorCards, specialistCards] = await Promise.all([
+      Promise.all(teachers.map(async (teacher) => ({
+        ...mapConsultationTeacher(teacher, true),
+        phone: await contactPhone(teacher),
+      }))),
+      Promise.all(specialists.map(async (specialist) => ({
+        id: specialist.id,
+        name: specialist.name,
+        image: displayAccountImage(specialist.id, specialist.image),
+        phone: await contactPhone(specialist),
+      }))),
+    ]);
     res.status(200).json({
-      teachers: mappedTeachers,
+      teachers: advisorCards,
+      specialists: specialistCards,
       topics: consultationTopics,
       preferredChannels: studentRequestChannelOptions(),
     });
@@ -728,6 +700,7 @@ export const listConsultationRequests = async (req: Request, res: Response): Pro
   }
 
   try {
+    await ensureAppointmentsExpired();
     const requests = await prisma.consultationRequest.findMany({
       where: {
         studentId: userId,
@@ -738,6 +711,7 @@ export const listConsultationRequests = async (req: Request, res: Response): Pro
       take: 100,
       select: {
         id: true,
+        teacherKind: true,
         studentId: true,
         topic: true,
         preferredChannel: true,
@@ -791,7 +765,8 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
   }
 
   try {
-    const [student, teacher, openRequest] = await Promise.all([
+    await ensureAppointmentsExpired();
+    const [student, teacher] = await Promise.all([
       prisma.user.findUnique({
         where: {
           id: userId,
@@ -805,8 +780,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
       prisma.user.findFirst({
         where: {
           id: parsed.data.teacherId,
-          isActive: true,
-          ...consultationTeacherRoleWhere,
+          ...consultationTeacherWhere(userId, parsed.data.teacherKind),
         },
         select: {
           id: true,
@@ -815,19 +789,6 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
           image: true,
           role: true,
           additionalRoles: true,
-        },
-      }),
-      prisma.consultationRequest.findFirst({
-        where: {
-          studentId: userId,
-          status: { in: ACTIVE_CONSULTATION_STATUSES },
-        },
-        select: {
-          id: true,
-          status: true,
-        },
-        orderBy: {
-          updatedAt: "desc",
         },
       }),
     ]);
@@ -839,16 +800,6 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
 
     if (!teacher) {
       res.status(404).json({ message: "ไม่พบอาจารย์ที่เลือก หรือบัญชีอาจารย์ไม่พร้อมใช้งาน" });
-      return;
-    }
-
-    if (openRequest) {
-      res.status(409).json({
-        message: activeConsultationConflictMessage(openRequest.status),
-        code: "ACTIVE_CONSULTATION",
-        openRequestId: openRequest.id,
-        openStatus: openRequest.status,
-      });
       return;
     }
 
@@ -865,11 +816,23 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
       .filter(Boolean)
       .join("\n");
 
-    const consultationRequest = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
+      // ล็อกแถวบัญชีนิสิตก่อนตรวจคำขอ เพื่อให้คำขอพร้อมกันเห็นผลที่บันทึกแล้ว
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      const eligibleTeacher = await tx.user.findFirst({
+        where: { id: teacher.id, ...consultationTeacherWhere(userId, parsed.data.teacherKind) },
+        select: { id: true },
+      });
+      if (!eligibleTeacher) return { kind: "unassigned" } as const;
+      await closeUnavailableDirectCounselingRequests(tx, userId);
+      const conflict = await findStudentConsultationConflict(tx, userId, "advisor");
+      if (conflict) return { kind: "conflict", conflict } as const;
+
       const request = await tx.consultationRequest.create({
         data: {
           studentId: userId,
           teacherId: teacher.id,
+          teacherKind: parsed.data.teacherKind,
           topic: parsed.data.topic,
           preferredChannel: parsed.data.preferredChannel,
           note: note || null,
@@ -896,7 +859,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         },
       });
 
-      return tx.consultationRequest.update({
+      const consultationRequest = await tx.consultationRequest.update({
         where: {
           id: request.id,
         },
@@ -905,6 +868,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         },
         select: {
           id: true,
+          teacherKind: true,
           studentId: true,
           topic: true,
           preferredChannel: true,
@@ -931,19 +895,26 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
           scheduleOffers: consultationOfferSelect,
         },
       });
-    });
+      await writeAuditLog({
+        actorUserId: userId,
+        action: "student.consultation-request.create",
+        entityType: "ConsultationRequest",
+        entityId: consultationRequest.id,
+        description: formatAuditMetadata({ teacherId: teacher.id, channel: parsed.data.preferredChannel }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return { kind: "created", consultationRequest } as const;
+    }, { timeout: 15000 });
 
-    await writeAuditLog({
-      actorUserId: userId,
-      action: "student.consultation-request.create",
-      entityType: "ConsultationRequest",
-      entityId: consultationRequest.id,
-      description: formatAuditMetadata({
-        teacherId: teacher.id,
-        channel: parsed.data.preferredChannel,
-      }),
-      ipAddress: getRequestIpAddress(req),
-    });
+    if (outcome.kind === "unassigned") {
+      res.status(404).json({ message: "อาจารย์คนนี้ไม่ได้อยู่ในรายชื่อที่ปรึกษาของคุณแล้ว" });
+      return;
+    }
+    if (outcome.kind === "conflict") {
+      res.status(409).json(outcome.conflict);
+      return;
+    }
+    const { consultationRequest } = outcome;
 
     res.status(201).json({
       message: "ส่งคำขอรับคำปรึกษาสำเร็จ",
@@ -989,6 +960,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
   const cancelNote = formatStudentCancelRequestNote(parsedBody.data.reason);
 
   try {
+    await ensureAppointmentsExpired();
     const existing = await prisma.consultationRequest.findFirst({
       where: {
         id: parsedParams.data.requestId,
@@ -997,6 +969,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       select: {
         id: true,
         status: true,
+        scheduledAt: true,
         teacherId: true,
         topic: true,
         alertId: true,
@@ -1010,12 +983,12 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       return;
     }
 
-    if (!canStudentCancelConsultation(existing.status)) {
+    const now = new Date();
+    const cancelAppointment = existing.status === ConsultationRequestStatus.SCHEDULED;
+    if (!cancelAppointment && !canStudentCancelConsultation(existing.status)) {
       res.status(400).json({
         message:
-          existing.status === ConsultationRequestStatus.SCHEDULED
-            ? "มีนัดที่ยืนยันแล้ว — หากต้องการเปลี่ยนวันให้ใช้ปุ่มขอเปลี่ยนนัด หรือติดต่ออาจารย์"
-            : existing.status === ConsultationRequestStatus.CANCEL_REQUESTED
+          existing.status === ConsultationRequestStatus.CANCEL_REQUESTED
               ? "ส่งคำขอยกเลิกไปแล้ว รออาจารย์ยืนยัน"
               : "ไม่สามารถยกเลิกเคสนี้ได้",
         code: "CANCEL_NOT_ALLOWED",
@@ -1023,7 +996,20 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       return;
     }
 
+    const noticeTitle = cancelAppointment ? "นิสิตยกเลิกนัดหมาย" : "นิสิตขอยกเลิกคำขอปรึกษา";
     const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.consultationRequest.updateMany({
+        where: { id: existing.id, studentId: userId, status: existing.status, scheduledAt: existing.scheduledAt },
+        data: {
+          status: cancelAppointment ? ConsultationRequestStatus.CANCELLED : ConsultationRequestStatus.CANCEL_REQUESTED,
+          scheduledAt: cancelAppointment ? undefined : null,
+          scheduleLocation: cancelAppointment ? undefined : null,
+          closedAt: cancelAppointment ? now : undefined,
+          advisorNote: cancelNote,
+        },
+      });
+      if (!claimed.count) return null;
+
       await tx.consultationScheduleOffer.updateMany({
         where: {
           requestId: existing.id,
@@ -1032,14 +1018,41 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
         data: { status: ConsultationOfferStatus.CANCELLED },
       });
 
-      return tx.consultationRequest.update({
-        where: { id: existing.id },
-        data: {
-          status: ConsultationRequestStatus.CANCEL_REQUESTED,
-          scheduledAt: null,
-          scheduleLocation: null,
-          advisorNote: cancelNote,
+      if (cancelAppointment) {
+        if (existing.alertId) {
+          await tx.alert.updateMany({
+            where: { id: existing.alertId, recipientUserId: existing.teacherId },
+            data: { status: AlertStatus.CLOSED },
+          });
+        }
+      }
+
+      await notifyUser({
+        tx,
+        recipientUserId: existing.teacher.id,
+        channels: { inApp: true },
+        alert: {
+          actorUserId: userId,
+          studentId: userId,
+          type: AlertType.ADVISOR_FOLLOW_UP,
+          priority: AlertPriority.MEDIUM,
+          title: noticeTitle,
+          message: `${existing.student.name} ${cancelAppointment ? "ยกเลิกนัด" : "ขอยกเลิก"}เรื่อง "${existing.topic}" — ${parsedBody.data.reason}`,
+          sourceType: "ConsultationRequest",
+          sourceId: existing.id,
         },
+      });
+      await writeAuditLog({
+        actorUserId: userId,
+        action: cancelAppointment ? "student.consultation-request.cancel-appointment" : "student.consultation-request.cancel-request",
+        entityType: "ConsultationRequest",
+        entityId: existing.id,
+        description: formatAuditMetadata({ reasonCode: parsedBody.data.reason }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+
+      return tx.consultationRequest.findUniqueOrThrow({
+        where: { id: existing.id },
         select: {
           id: true,
           studentId: true,
@@ -1070,39 +1083,25 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       });
     });
 
+    if (!updated) {
+      res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด", code: "CONSULTATION_CHANGED" });
+      return;
+    }
+
     await notifyUser({
       recipientUserId: existing.teacher.id,
       recipientEmail: existing.teacher.email,
-      channels: { inApp: true, email: Boolean(existing.teacher.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: userId,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.MEDIUM,
-        title: `นิสิตขอยกเลิกคำขอปรึกษา`,
-        message: `${existing.student.name} ขอยกเลิกเรื่อง "${existing.topic}" — ${parsedBody.data.reason}`,
-        sourceType: "ConsultationRequest",
-        sourceId: existing.id,
-      },
+      channels: { inApp: false, email: Boolean(existing.teacher.email) },
       email: {
-        subject: `NuCare: นิสิตขอยกเลิกคำขอปรึกษา`,
-        text: `เรียน ${existing.teacher.name}\n\nนิสิต ${existing.student.name} ขอยกเลิกคำขอปรึกษาเรื่อง "${existing.topic}"\nเหตุผล: ${parsedBody.data.reason}\n\nกรุณาเข้าสู่ระบบ NuCare เพื่อกดยืนยันยกเลิก`,
+        subject: `NuCare: ${noticeTitle}`,
+        text: `เรียน ${existing.teacher.name}\n\nนิสิต ${existing.student.name} ${cancelAppointment ? "ยกเลิกนัดหมาย" : "ขอยกเลิกคำขอปรึกษา"} เรื่อง "${existing.topic}"\nเหตุผล: ${parsedBody.data.reason}\n\n${cancelAppointment ? "ดูประวัตินัดได้ใน NuCare" : "กรุณาเข้าสู่ระบบ NuCare เพื่อกดยืนยันยกเลิก"}`,
       },
-    });
-
-    await writeAuditLog({
-      actorUserId: userId,
-      action: "student.consultation-request.cancel-request",
-      entityType: "ConsultationRequest",
-      entityId: existing.id,
-      description: formatAuditMetadata({
-        reasonCode: parsedBody.data.reason,
-      }),
-      ipAddress: getRequestIpAddress(req),
+    }).catch(() => {
+      console.warn("[consultation] cancellation email failed");
     });
 
     res.status(200).json({
-      message: "ส่งคำขอยกเลิกแล้ว รออาจารย์ยืนยัน",
+      message: cancelAppointment ? "ยกเลิกนัดแล้ว" : "ส่งคำขอยกเลิกแล้ว รออาจารย์ยืนยัน",
       request: mapStudentConsultationRequest(updated),
     });
   } catch (error) {
@@ -1110,6 +1109,226 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
     res.status(500).json({ message: "Failed to cancel consultation request" });
   }
 };
+
+/** ให้นิสิตยกเลิกเฉพาะนัดสุขภาพจิตของตน และแจ้งผู้ดูแลเจ้าของนัด */
+export const cancelStudentMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
+  const studentId = req.user?.userId;
+  if (!studentId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const params = z.object({ appointmentId: z.string().trim().min(1).max(100) }).safeParse(req.params);
+  if (!params.success || !z.object({}).strict().safeParse(req.body ?? {}).success) {
+    res.status(400).json({ message: "ข้อมูลนัดไม่ถูกต้อง" });
+    return;
+  }
+  try {
+    await ensureAppointmentsExpired();
+    const cancelled = await prisma.$transaction(async (tx) => {
+      const [appointment] = await tx.mentalHealthAppointment.updateManyAndReturn({
+        where: { id: params.data.appointmentId, studentId, status: MentalHealthAppointmentStatus.SCHEDULED },
+        data: { status: MentalHealthAppointmentStatus.CANCELLED, cancelledAt: new Date() },
+        select: { id: true, mentalHealthUserId: true },
+      });
+      if (!appointment) return false;
+      await tx.alert.create({ data: {
+        recipientUserId: appointment.mentalHealthUserId, studentId, actorUserId: studentId,
+        title: "นิสิตยกเลิกนัดหมาย", message: "ตรวจสอบนัดที่ยกเลิกได้จากประวัตินัดหมาย",
+        type: AlertType.ADVISOR_FOLLOW_UP, sourceType: "MentalHealthAppointment", sourceId: appointment.id,
+      } });
+      await writeAuditLog({ actorUserId: studentId, action: "student.mental-health-appointment.cancel", entityType: "MentalHealthAppointment",
+        entityId: appointment.id, description: formatAuditMetadata({ op: "cancel" }), ipAddress: getRequestIpAddress(req) }, tx);
+      return true;
+    });
+    if (!cancelled) {
+      res.status(404).json({ message: "ไม่พบนัดที่ยกเลิกได้" });
+      return;
+    }
+    res.status(200).json({ message: "ยกเลิกนัดแล้ว" });
+  } catch {
+    res.status(500).json({ message: "ไม่สามารถยกเลิกนัดได้" });
+  }
+};
+
+/** ปิดคำขอที่ยังไม่มีผู้รับเมื่อผู้เชี่ยวชาญที่เลือกออกจากระบบหรือเปลี่ยนบทบาท */
+async function closeUnavailableDirectCounselingRequests(
+  db: Pick<Prisma.TransactionClient, "caseReferral">,
+  studentId: string
+): Promise<void> {
+  await db.caseReferral.updateMany({
+    where: {
+      studentId,
+      advisorId: null,
+      target: ReferralTarget.COUNSELING_CENTER,
+      status: ReferralStatus.PENDING,
+      OR: [
+        { requestedSpecialistId: null },
+        { requestedSpecialist: { is: { NOT: { isActive: true, ...specialistRoleWhere } } } },
+      ],
+    },
+    data: { status: ReferralStatus.CLOSED },
+  });
+}
+
+/** ยกเลิกเคสผู้เชี่ยวชาญที่นิสิตส่งเองและปิดนัดที่ผูกกับเคสในธุรกรรมเดียว */
+export const cancelStudentCounselingRequest = async (req: Request, res: Response): Promise<void> => {
+  const studentId = req.user?.userId;
+  if (!studentId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const params = z.object({ referralId: z.string().trim().min(1).max(100) }).safeParse(req.params);
+  if (!params.success || !z.object({}).strict().safeParse(req.body ?? {}).success) {
+    res.status(400).json({ message: "ข้อมูลคำขอปรึกษาไม่ถูกต้อง" });
+    return;
+  }
+
+  const { referralId } = params.data;
+  try {
+    const closed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${studentId} FOR UPDATE`;
+      const [referral] = await tx.caseReferral.updateManyAndReturn({
+        where: {
+          id: referralId,
+          studentId,
+          target: ReferralTarget.COUNSELING_CENTER,
+          status: { in: ACTIVE_REFERRAL_STATUSES },
+          OR: [{ advisorId: null }, { sourceType: STUDENT_COUNSELING_SOURCE }],
+        },
+        data: { status: ReferralStatus.CLOSED, closedReason: "นิสิตยกเลิกคำขอปรึกษา" },
+        select: { acceptedByUserId: true, requestedSpecialistId: true },
+      });
+      if (!referral) return false;
+
+      const now = new Date();
+      await tx.mentalHealthAppointment.updateMany({
+        where: { referralId, studentId, status: MentalHealthAppointmentStatus.SCHEDULED },
+        data: { status: MentalHealthAppointmentStatus.CANCELLED, cancelledAt: now },
+      });
+      await tx.alert.updateMany({
+        where: {
+          sourceType: "CaseReferral",
+          sourceId: referralId,
+          type: AlertType.REFERRAL_RECEIVED,
+          status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
+        },
+        data: { status: AlertStatus.CLOSED, closedAt: now },
+      });
+      const providerId = referral.acceptedByUserId ?? referral.requestedSpecialistId;
+      if (providerId) {
+        await notifyUser({
+          tx,
+          recipientUserId: providerId,
+          channels: { inApp: true },
+          alert: {
+            actorUserId: studentId,
+            studentId,
+            type: AlertType.ADVISOR_FOLLOW_UP,
+            title: "นิสิตยกเลิกเคสปรึกษา",
+            message: "เคสปรึกษาถูกปิดและนัดหมายของเคสนี้ถูกยกเลิกแล้ว",
+            sourceType: "CaseReferral",
+            sourceId: referralId,
+          },
+        });
+      }
+      await writeAuditLog({
+        actorUserId: studentId,
+        action: "student.counseling-request.cancel",
+        entityType: "CaseReferral",
+        entityId: referralId,
+        description: formatAuditMetadata({ op: "cancel" }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return true;
+    }, { timeout: 15000 });
+    if (!closed) {
+      res.status(404).json({ message: "ไม่พบเคสปรึกษาที่คุณยกเลิกได้" });
+      return;
+    }
+    res.status(200).json({ message: "ยกเลิกเคสปรึกษาแล้ว" });
+  } catch (error) {
+    console.error("Cancel student counseling request failed", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+    });
+    res.status(500).json({ message: "ไม่สามารถยกเลิกเคสปรึกษาได้" });
+  }
+};
+
+/** ส่งคำขอและแจ้งในระบบถึงผู้เชี่ยวชาญที่นิสิตเลือกไว้เท่านั้น */
+async function requestSelectedSpecialist(
+  req: Request,
+  res: Response,
+  studentId: string,
+  { specialistId, note, preferredChannel }: { specialistId: string; note?: string; preferredChannel?: StudentRequestChannel },
+): Promise<void> {
+  const result = await prisma.$transaction(async (tx) => {
+    const students = await tx.$queryRaw<Array<{ id: string; name: string }>>`
+      SELECT "id", "name" FROM "User" WHERE "id" = ${studentId} AND "isActive" = true FOR UPDATE
+    `;
+    const student = students[0];
+    if (!student) return { kind: "missing" } as const;
+
+    const specialist = await tx.user.findFirst({
+      where: { id: specialistId, isActive: true, ...specialistRoleWhere },
+      select: { id: true, name: true },
+    });
+    if (!specialist) return { kind: "unavailable" } as const;
+
+    await closeUnavailableDirectCounselingRequests(tx, student.id);
+    const conflict = await findStudentConsultationConflict(tx, student.id, "specialist");
+    if (conflict) return { kind: "conflict", conflict } as const;
+
+    const title = "นิสิตขอปรึกษาผู้เชี่ยวชาญ";
+    const referral = await tx.caseReferral.create({
+      data: {
+        studentId: student.id,
+        requestedSpecialistId: specialist.id,
+        target: ReferralTarget.COUNSELING_CENTER,
+        status: ReferralStatus.PENDING,
+        reason: title,
+        studentRequestNote: note || null,
+        studentRequestChannel: preferredChannel,
+      },
+      select: { id: true, status: true, reason: true, createdAt: true },
+    });
+    await notifyUser({
+      tx,
+      recipientUserId: specialist.id,
+      channels: { inApp: true },
+      alert: {
+        actorUserId: student.id,
+        studentId: student.id,
+        type: AlertType.REFERRAL_RECEIVED,
+        title,
+        message: student.name,
+        sourceType: "CaseReferral",
+        sourceId: referral.id,
+      },
+    });
+    await writeAuditLog({
+      actorUserId: student.id,
+      action: "student.counseling-request.create",
+      entityType: "CaseReferral",
+      entityId: referral.id,
+      description: formatAuditMetadata({ op: "counseling_request" }),
+      ipAddress: getRequestIpAddress(req),
+    }, tx);
+    return { kind: "created", referral: { ...referral, preferredChannel: preferredChannel ?? null, provider: specialist, canCancel: true } } as const;
+  }, { timeout: 15000 });
+
+  if (result.kind === "missing" || result.kind === "unavailable") {
+    res.status(404).json({
+      message: result.kind === "missing" ? "ไม่พบข้อมูลนิสิต" : "ผู้เชี่ยวชาญที่เลือกไม่พร้อมรับคำขอแล้ว",
+    });
+    return;
+  }
+  if (result.kind === "conflict") {
+    res.status(409).json(result.conflict);
+    return;
+  }
+
+  res.status(201).json({ message: "ส่งคำขอปรึกษาแล้ว", referral: result.referral });
+}
 
 /** นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต — สร้างคิว COUNSELING_CENTER ให้ทีม MH รับเคส */
 export const createStudentCounselingRequest = async (req: Request, res: Response): Promise<void> => {
@@ -1129,7 +1348,14 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
   }
 
   try {
-    const [student, assignment, activeCounseling] = await Promise.all([
+    await ensureAppointmentsExpired();
+    const { specialistId, note, preferredChannel } = parsed.data;
+    if (specialistId) {
+      await requestSelectedSpecialist(req, res, userId, { specialistId, note, preferredChannel });
+      return;
+    }
+
+    const [student, assignment] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: { id: true, name: true, studentId: true },
@@ -1138,15 +1364,6 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
         where: { studentId: userId, isActive: true },
         orderBy: { createdAt: "asc" },
         select: { advisorId: true },
-      }),
-      prisma.caseReferral.findFirst({
-        where: {
-          studentId: userId,
-          target: ReferralTarget.COUNSELING_CENTER,
-          status: { in: ACTIVE_REFERRAL_STATUSES },
-        },
-        select: { id: true, status: true },
-        orderBy: { updatedAt: "desc" },
       }),
     ]);
 
@@ -1157,32 +1374,42 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
 
     const plan = planStudentCounselingRequest({
       assignedAdvisorId: assignment?.advisorId ?? null,
-      hasActiveCounselingReferral: Boolean(activeCounseling),
-      activeStatus: activeCounseling?.status ?? null,
+      hasActiveCounselingReferral: false,
       note: parsed.data.note?.trim() || null,
     });
 
     if (plan.action === "reject") {
-      const status = plan.reason === "active_counseling_referral" ? 409 : 400;
-      res.status(status).json({
+      res.status(400).json({
         message: plan.message,
         code: plan.reason.toUpperCase(),
-        openReferralId: activeCounseling?.id,
       });
       return;
     }
 
-    const referral = await prisma.caseReferral.create({
-      data: {
-        studentId: userId,
-        advisorId: plan.advisorId,
-        target: ReferralTarget.COUNSELING_CENTER,
-        reason: plan.reason,
-        isUrgent: plan.isUrgent,
-        status: ReferralStatus.PENDING,
-      },
-      select: { id: true, reason: true, status: true, createdAt: true },
-    });
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      await closeUnavailableDirectCounselingRequests(tx, userId);
+      const conflict = await findStudentConsultationConflict(tx, userId, "specialist");
+      if (conflict) return { kind: "conflict", conflict } as const;
+      const referral = await tx.caseReferral.create({
+        data: {
+          studentId: userId,
+          advisorId: plan.advisorId,
+          sourceType: STUDENT_COUNSELING_SOURCE,
+          target: ReferralTarget.COUNSELING_CENTER,
+          reason: plan.reason,
+          isUrgent: plan.isUrgent,
+          status: ReferralStatus.PENDING,
+        },
+        select: { id: true, reason: true, status: true, createdAt: true },
+      });
+      return { kind: "created", referral } as const;
+    }, { timeout: 15000 });
+    if (outcome.kind === "conflict") {
+      res.status(409).json(outcome.conflict);
+      return;
+    }
+    const { referral } = outcome;
 
     const mentalHealthUsers = await prisma.user.findMany({
       where: {
@@ -1234,61 +1461,6 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
   } catch (error) {
     console.error("Create student counseling request error:", error);
     res.status(500).json({ message: "Failed to create counseling request" });
-  }
-};
-
-/** นิสิตกด SOS — บันทึกเคสและแจ้งทีมสุขภาพจิต + ที่ปรึกษาที่มอบหมาย */
-export const createSosCase = async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user?.userId;
-  if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
-    res.status(401).json({ message: "Unauthorized" });
-    return;
-  }
-
-  const parsed = createSosSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({
-      message: "Invalid payload",
-      errors: parsed.error.flatten(),
-    });
-    return;
-  }
-
-  try {
-    const emergencyCase = await prisma.emergencyCase.create({
-      data: {
-        studentId: userId,
-        reportedByUserId: userId,
-        summary: parsed.data.summary,
-      },
-    });
-
-    const recipients = await listSosAlertRecipients(userId);
-    const notifiedCount = await createSosOpenedAlerts({
-      studentId: userId,
-      actorUserId: userId,
-      emergencyCaseId: emergencyCase.id,
-      summary: parsed.data.summary,
-      recipients,
-    });
-
-    await writeAuditLog({
-      actorUserId: userId,
-      action: "student.sos.create",
-      entityType: "EmergencyCase",
-      entityId: emergencyCase.id,
-      description: formatAuditMetadata({ notifiedCount }),
-      ipAddress: getRequestIpAddress(req),
-    });
-
-    res.status(201).json({
-      message: "ระบบได้รับคำขอช่วยเหลือแล้ว ทีมดูแลได้รับการแจ้งแล้ว หากฉุกเฉินให้โทร 1323",
-      emergencyCase,
-      notifiedCount,
-    });
-  } catch (error) {
-    console.error("Create SOS case error:", error);
-    res.status(500).json({ message: "Failed to create SOS case" });
   }
 };
 

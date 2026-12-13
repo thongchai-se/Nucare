@@ -1,106 +1,49 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { facultyFullName } from "@/lib/brand";
 import {
   ArrowRight,
-  ChevronDown,
-  ClipboardCheck,
-  ClipboardEdit,
-  HeartHandshake,
-  LayoutDashboard,
-  LogOut,
-  LogIn,
-  Menu,
-  MessageCircle,
   Phone,
   PhoneCall,
-  ShieldCheck,
-  User,
-  Users,
-  X,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
-import AuthPopup, { type AuthPopupView } from "@/components/auth-popup";
-import { AppBrand } from "@/components/app-brand";
+import { useSiteSettings } from "@/context/site-settings.context";
+import AuthPopup from "@/components/auth-popup";
+import { SiteAnnouncementDialog } from "@/components/site-announcement-dialog";
+import { useAnnouncementVisibility } from "@/hooks/use-announcement-visibility";
 import { HomeHeroBanner } from "@/components/home-hero-banner";
 import { HomeMediaSection } from "@/components/home-media-section";
+import { HomeSupportPathways } from "@/components/home-support-pathways";
+import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
-import { PUBLIC_NAV_ITEMS, PUBLIC_NAV_LABELS } from "@/components/public-nav-config";
-import { getNameInitials } from "@/lib/name-prefix";
+import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
+import { getSafeNextPath } from "@/lib/auth-routes";
+import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
 
-const STUDENT_PATHWAYS = [
-  {
-    id: "assessment",
-    href: "/student/assessment",
-    icon: ClipboardEdit,
-    iconWrap: "bg-blue-50 text-blue-700",
-    title: "ทำแบบประเมิน",
-    description: "ใช้เวลาไม่กี่นาที เพื่อดูระดับความเสี่ยงและให้ทีมดูแลติดตามต่อได้",
-    action: "เริ่มทำแบบประเมิน",
-  },
-  {
-    id: "chat",
-    href: "/student/chat",
-    icon: MessageCircle,
-    iconWrap: "bg-cyan-50 text-cyan-700",
-    title: "คุยกับเพื่อนในระบบ",
-    description: "ระบายกับพี่ต้นหรือพี่เมย์ได้ทันที เมื่ออยากมีคนฟังโดยไม่ต้องนัดหมาย",
-    action: "เริ่มคุย",
-  },
-  {
-    id: "advisor",
-    href: "/student/advisor",
-    icon: Users,
-    iconWrap: "bg-emerald-50 text-emerald-700",
-    title: "ติดต่ออาจารย์ที่ปรึกษา",
-    description: "ส่งคำขอปรึกษา หรือคุยสั้นกับทีมดูแลเมื่อต้องการความช่วยเหลือจากคนจริง",
-    action: "ไปหน้าที่ปรึกษา",
-  },
-] as const;
+const SUPPORT_ACTION_CLASS = "inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-lg bg-blue-800 px-2.5 py-2.5 text-center text-sm font-semibold text-white ui-press ui-wave hover:bg-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 sm:gap-2 sm:px-5";
 
-const getUserInitials = (name: string): string => getNameInitials(name, "NU");
+type LoginRequest = { nextPath: string | null };
 
-const getAuthPopupViewFromUrl = (): AuthPopupView | null => {
-  if (typeof window === "undefined") {
-    return null;
-  }
+/** เก็บปลายทางใน URL เพื่อเปิดต่อหลังโหลดใหม่ และล้างเมื่อปิดล็อกอิน */
+function syncLoginQuery(request: LoginRequest | null) {
+  const url = new URL(window.location.href);
+  if (request) url.searchParams.set("auth", "login");
+  else url.searchParams.delete("auth");
 
-  const auth = new URLSearchParams(window.location.search).get("auth");
-  if (auth === "login") {
-    return "login";
-  }
+  if (request?.nextPath) url.searchParams.set("next", request.nextPath);
+  else url.searchParams.delete("next");
 
-  return null;
-};
-
-const formatUserIdentifier = (studentId?: string | null, employeeId?: string | null, email?: string | null): string => {
-  if (studentId) {
-    if (/^\d{9}-\d$/.test(studentId)) {
-      return `รหัสนักศึกษา: ${studentId}`;
-    }
-
-    if (/^\d{10}$/.test(studentId)) {
-      return `รหัสนักศึกษา: ${studentId.slice(0, 9)}-${studentId.slice(9)}`;
-    }
-
-    return `รหัสนักศึกษา: ${studentId}`;
-  }
-
-  if (employeeId) {
-    return `รหัสบุคลากร: ${employeeId}`;
-  }
-
-  return email ?? "-";
-};
+  window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+}
 
 export default function HomePage() {
   const router = useRouter();
-  const { logout, user, isAuthenticated, loading } = useAuth();
-  const showAuthenticatedActions = isAuthenticated;
+  const { user, isAuthenticated, loading } = useAuth();
+  const { settings: { studentAiChatEnabled, announcement }, loading: settingsLoading } = useSiteSettings();
   const showGuestActions = !isAuthenticated;
   const roleHomePath = useMemo(() => {
     const role = getDefaultRole(user);
@@ -108,33 +51,14 @@ export default function HomePage() {
   }, [user]);
   const isStudentUser = Boolean(user?.roles?.includes("STUDENT") || user?.role === "STUDENT");
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isAuthPopupOpen, setIsAuthPopupOpen] = useState(false);
-  const [authPopupView, setAuthPopupView] = useState<AuthPopupView>("login");
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const [loginRequest, setLoginRequest] = useState<LoginRequest | null>(null);
+  const publicAnnouncement = useAnnouncementVisibility("public", announcement?.enabled ? announcement.revision : null, true);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
 
-  const syncAuthPopupQuery = (view: AuthPopupView | null) => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    const url = new URL(window.location.href);
-
-    if (view) {
-      url.searchParams.set("auth", view);
-    } else {
-      url.searchParams.delete("auth");
-    }
-
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  };
-
-  const openAuthPopup = (view: AuthPopupView) => {
-    setAuthPopupView(view);
-    setIsAuthPopupOpen(true);
-    setMobileMenuOpen(false);
-    syncAuthPopupQuery(view);
+  const openAuthPopup = (nextPath?: string) => {
+    const request = { nextPath: getSafeNextPath(nextPath) };
+    setLoginRequest(request);
+    syncLoginQuery(request);
   };
 
   /** พานักศึกษาไปฟีเจอร์จริง หรือเปิดล็อกอินพร้อม next สำหรับผู้เยี่ยมชม */
@@ -149,63 +73,18 @@ export default function HomePage() {
       return;
     }
 
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.set("auth", "login");
-      url.searchParams.set("next", nextPath);
-      window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    }
-    openAuthPopup("login");
+    openAuthPopup(nextPath);
   };
 
-  const handleFacultyEmergencyClick = () => {
-    goToStudentFeature("/student/advisor#emergency-help");
-  };
-
-  const closeAuthPopup = () => {
-    setIsAuthPopupOpen(false);
-    setAuthPopupView("login");
-    syncAuthPopupQuery(null);
-  };
-
-  const handleAuthPopupViewChange = (view: AuthPopupView) => {
-    setAuthPopupView(view);
-    syncAuthPopupQuery(view);
-  };
-
-  useEffect(() => {
-    const nav = document.querySelector("nav");
-    const onScroll = () => {
-      if (!nav) {
-        return;
-      }
-
-      if (window.scrollY > 10) {
-        nav.classList.add("shadow-[0_4px_20px_-10px_rgba(0,0,0,0.14)]");
-      } else {
-        nav.classList.remove("shadow-[0_4px_20px_-10px_rgba(0,0,0,0.14)]");
-      }
-    };
-
-    window.addEventListener("scroll", onScroll);
-    onScroll();
-
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-    };
+  const closeAuthPopup = useCallback(() => {
+    setLoginRequest(null);
+    syncLoginQuery(null);
   }, []);
 
   useEffect(() => {
     const syncPopupFromUrl = () => {
-      const view = getAuthPopupViewFromUrl();
-
-      if (view) {
-        setAuthPopupView(view);
-        setIsAuthPopupOpen(true);
-        return;
-      }
-
-      setIsAuthPopupOpen(false);
+      const query = new URLSearchParams(window.location.search);
+      setLoginRequest(query.get("auth") === "login" ? { nextPath: getSafeNextPath(query.get("next")) } : null);
     };
 
     syncPopupFromUrl();
@@ -217,403 +96,109 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !isAuthPopupOpen) {
-      return;
-    }
-
-    setIsAuthPopupOpen(false);
-    syncAuthPopupQuery(null);
-  }, [isAuthenticated, isAuthPopupOpen]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
-        setProfileMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
-
-  const userInitials = useMemo(() => {
-    if (!user?.name) {
-      return "NU";
-    }
-
-    return getUserInitials(user.name);
-  }, [user?.name]);
-
-  const userMenuSubtitle = useMemo(
-    () => formatUserIdentifier(user?.studentId, user?.employeeId, user?.email),
-    [user?.email, user?.employeeId, user?.studentId]
-  );
-
-  const handleLogout = async () => {
-    await logout();
-    setMobileMenuOpen(false);
-    setProfileMenuOpen(false);
-  };
+    if (isAuthenticated && loginRequest) closeAuthPopup();
+  }, [closeAuthPopup, isAuthenticated, loginRequest]);
 
   return (
     <div className="overflow-x-clip">
       <div className="fixed inset-0 -z-20 bg-[radial-gradient(circle_at_15%_20%,rgba(186,230,253,0.55),transparent_36%),radial-gradient(circle_at_82%_8%,rgba(125,211,252,0.45),transparent_32%),linear-gradient(135deg,#f8fafc_0%,#f0f9ff_40%,#eef2ff_100%)]" />
       <div className="fixed inset-0 -z-10 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.35)_40%,transparent_80%)]" />
 
-      <nav className="fixed z-50 w-full border-b border-white/70 bg-white/85 backdrop-blur-md transition-all duration-300">
-        <div className="mx-auto max-w-[116rem] px-3 sm:px-4 lg:px-5">
-          <div className="flex h-16 items-center justify-between sm:h-20">
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <AppBrand markPriority />
-            </div>
-
-            <div className="hidden items-center gap-5 lg:flex xl:gap-8">
-              {PUBLIC_NAV_ITEMS.map((item) => (
-                <a
-                  key={item.id}
-                  href={`#${item.id}`}
-                  className="whitespace-nowrap text-sm font-semibold text-slate-600 transition-colors hover:text-blue-700"
-                >
-                  {item.label}
-                </a>
-              ))}
-
-              {showGuestActions && (
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => openAuthPopup("login")}
-                    className="flex items-center gap-2 whitespace-nowrap rounded-lg border border-blue-700 px-4 py-2 text-sm font-semibold text-blue-700 transition-all hover:bg-blue-50"
-                  >
-                    <User className="h-4 w-4" /> {PUBLIC_NAV_LABELS.login}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openAuthPopup("login")}
-                    className="flex items-center gap-2 whitespace-nowrap rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all hover:bg-blue-800"
-                  >
-                    <ClipboardCheck className="h-4 w-4" /> {PUBLIC_NAV_LABELS.assessment}
-                  </button>
-                </div>
-              )}
-
-              {showAuthenticatedActions && (
-                <div className="flex items-center border-l border-slate-200 pl-4">
-                  <div className="relative w-[15.5rem]" ref={profileMenuRef}>
-                    <button
-                      type="button"
-                      onClick={() => setProfileMenuOpen((prev) => !prev)}
-                      className={`flex w-full items-center justify-between gap-2.5 border border-slate-200 bg-white px-3 py-1.5 shadow-sm transition-all hover:border-slate-300 hover:bg-slate-50/90 ${
-                        profileMenuOpen ? "rounded-b-none rounded-t-[1.35rem] border-b-transparent" : "rounded-[1.35rem]"
-                      }`}
-                      aria-expanded={profileMenuOpen}
-                      aria-haspopup="menu"
-                    >
-                      <div className="hidden min-w-0 flex-1 overflow-hidden text-right lg:block">
-                        <p className="truncate whitespace-nowrap text-sm font-bold leading-tight text-blue-900" title={user?.name || ""}>{user?.name}</p>
-                        <p className="truncate whitespace-nowrap text-[11px] text-slate-500" title={userMenuSubtitle}>{userMenuSubtitle}</p>
-                      </div>
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cyan-200 bg-cyan-100 font-bold text-cyan-700">
-                        {userInitials}
-                      </div>
-                      <ChevronDown
-                        className={`h-4 w-4 text-slate-400 transition-transform ${profileMenuOpen ? "rotate-180" : ""}`}
-                      />
-                    </button>
-
-                    <div
-                      className={`absolute inset-x-0 top-[calc(100%-1px)] z-50 origin-top overflow-hidden rounded-b-[1.35rem] border border-slate-200/90 border-t-0 bg-white p-1.5 shadow-[0_20px_36px_-28px_rgba(15,23,42,0.32)] transition-all duration-200 ${
-                        profileMenuOpen
-                          ? "pointer-events-auto visible translate-y-0 scale-100 opacity-100"
-                          : "pointer-events-none invisible -translate-y-2 scale-95 opacity-0"
-                      }`}
-                      role="menu"
-                    >
-                      <Link
-                        href={roleHomePath}
-                        className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all hover:bg-slate-50"
-                        onClick={() => setProfileMenuOpen(false)}
-                      >
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                          <LayoutDashboard className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-800">{PUBLIC_NAV_LABELS.dashboard}</p>
-                        </div>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={handleLogout}
-                        className="mt-1 flex w-full items-center gap-3 rounded-xl border-t border-slate-100 px-3 py-2.5 text-left transition-all hover:bg-red-50/80"
-                      >
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
-                          <LogOut className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-red-600">{PUBLIC_NAV_LABELS.logout}</p>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
-                className="rounded-lg p-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-blue-700"
-                aria-label="toggle mobile menu"
-              >
-                {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div
-          className={`overflow-hidden border-t border-slate-100 bg-white transition-all duration-300 lg:hidden ${
-            mobileMenuOpen ? "max-h-[420px] pb-4" : "max-h-0"
-          }`}
-        >
-          <div className="space-y-1 px-4 pt-4">
-            {PUBLIC_NAV_ITEMS.map((item) => (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                {item.label}
-              </a>
-            ))}
-
-            {showGuestActions && (
-              <div className="flex flex-col gap-3 pt-3">
-                <button
-                  type="button"
-                  onClick={() => openAuthPopup("login")}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-3 font-semibold text-[15px] text-white"
-                >
-                  <ClipboardCheck className="h-5 w-5" /> {PUBLIC_NAV_LABELS.assessment}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthPopup("login")}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-blue-700 px-4 py-3 font-semibold text-[15px] text-blue-700"
-                >
-                  <LogIn className="h-5 w-5" /> {PUBLIC_NAV_LABELS.login}
-                </button>
-              </div>
-            )}
-
-            {showAuthenticatedActions && (
-              <div className="space-y-3 pt-3">
-                <div className="flex items-center gap-3 rounded-[1.25rem] border border-slate-200 bg-slate-50 px-4 py-3 shadow-sm">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-cyan-200 bg-cyan-100 font-bold text-cyan-700">
-                    {userInitials}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-base font-bold text-slate-900">{user?.name}</p>
-                    <p className="truncate text-xs font-medium text-slate-500">{userMenuSubtitle}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-3">
-                  <Link
-                    href={roleHomePath}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center justify-center gap-2 rounded-[1.05rem] border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 hover:text-blue-700"
-                  >
-                    <LayoutDashboard className="h-4.5 w-4.5 text-blue-700" />
-                    แดชบอร์ด
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex w-full items-center justify-center gap-2 rounded-[1.05rem] border border-red-200 bg-red-50/60 px-3 py-3 text-sm font-semibold text-red-600 shadow-sm transition-colors hover:bg-red-50"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    ออกจากระบบ
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </nav>
+      <PublicHeader activePath="/" onLogin={openAuthPopup} mobileMenuButtonRef={mobileMenuButtonRef} />
 
       <main className="relative flex min-h-screen flex-col">
         <HomeHeroBanner />
 
         <HomeMediaSection />
 
-        <section id="support" className="relative z-0 border-y border-slate-100 bg-white py-16 sm:py-20">
-          <div className="mx-auto max-w-[102rem] px-4 sm:px-6 lg:px-8">
-            <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-12">
-              <div>
-                <h2 className="mb-4 text-center text-3xl font-bold leading-tight text-slate-900 sm:text-4xl lg:text-left">
-                  ให้ Nucare เป็น
-                  <br className="hidden sm:block" />
-                  <span className="text-blue-600"> Safe Zone ของคุณ</span>
+        <section id="support" aria-labelledby="support-heading" className="border-t border-slate-100 bg-white py-10 sm:py-12 lg:py-16">
+          <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 sm:gap-10 sm:px-6 lg:gap-12 lg:px-8">
+            <div className="grid grid-cols-2 items-center gap-x-3 gap-y-4 md:grid-cols-[minmax(0,0.88fr)_minmax(0,1fr)] md:gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-x-10">
+              <div className="contents md:block lg:w-full lg:max-w-[22rem] lg:justify-self-end">
+                <h2 id="support-heading" className="col-span-2 text-pretty text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">
+                  ช่วงนี้ใจเป็นยังไงบ้าง?
                 </h2>
-                <p className="mb-8 text-center text-sm leading-relaxed text-slate-600 sm:text-base lg:text-left">
-                  การเรียนพยาบาลมีทั้งความกดดันและความเหนื่อยล้า Nucare เป็นพื้นที่ส่วนตัวให้เช็คสุขภาพใจ
-                  คุยระบายได้ทันที และเชื่อมต่อไปยังทีมดูแลของคณะเมื่อต้องการ
-                </p>
 
-                <ul className="space-y-5">
-                  <li className="flex items-start gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 sm:border-transparent sm:bg-transparent sm:p-0">
-                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600 sm:h-8 sm:w-8 sm:bg-blue-50">
-                      <ShieldCheck className="h-5 w-5 sm:h-4 sm:w-4" />
-                    </div>
-                    <div>
-                      <strong className="mb-0.5 block text-sm text-slate-800 sm:text-base">ข้อมูลเป็นความลับ</strong>
-                      <span className="block text-xs leading-relaxed text-slate-500 sm:text-sm">
-                        เก็บรักษาอย่างปลอดภัย และเปิดให้เฉพาะผู้ดูแลที่เกี่ยวข้องตามบทบาทเท่านั้น
-                      </span>
-                    </div>
-                  </li>
-                  <li className="flex items-start gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 sm:border-transparent sm:bg-transparent sm:p-0">
-                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-cyan-100 text-cyan-700 sm:h-8 sm:w-8 sm:bg-cyan-50">
-                      <MessageCircle className="h-5 w-5 sm:h-4 sm:w-4" />
-                    </div>
-                    <div>
-                      <strong className="mb-0.5 block text-sm text-slate-800 sm:text-base">คุยระบายได้ทันที</strong>
-                      <span className="block text-xs leading-relaxed text-slate-500 sm:text-sm">
-                        มีเพื่อนในระบบให้คุยเมื่ออยากมีคนฟัง โดยไม่ต้องรอคิวนัดหมาย
-                      </span>
-                    </div>
-                  </li>
-                  <li className="flex items-start gap-4 rounded-xl border border-slate-100 bg-slate-50 p-4 sm:border-transparent sm:bg-transparent sm:p-0">
-                    <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 sm:h-8 sm:w-8 sm:bg-emerald-50">
-                      <HeartHandshake className="h-5 w-5 sm:h-4 sm:w-4" />
-                    </div>
-                    <div>
-                      <strong className="mb-0.5 block text-sm text-slate-800 sm:text-base">มีทีมดูแลพร้อมช่วย</strong>
-                      <span className="block text-xs leading-relaxed text-slate-500 sm:text-sm">
-                        อาจารย์ที่ปรึกษาและทีมสุขภาพจิตของคณะพร้อมรับเรื่องต่อเมื่อต้องการคนจริง
-                      </span>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-
-              <div className="relative mt-4 overflow-hidden rounded-[2rem] bg-blue-900 p-6 text-white shadow-xl sm:p-10 lg:mt-0">
-                <div className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-white/10 blur-2xl" />
-                <div className="pointer-events-none absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-cyan-300/10 blur-2xl" />
-                <h3 className="relative z-10 mb-3 text-center text-xl font-bold sm:text-left sm:text-2xl">เช็คสุขภาพใจ (9Q)</h3>
-                <p className="relative z-10 mb-8 text-center text-sm leading-relaxed text-blue-100 sm:text-left sm:text-base">
-                  ใช้เวลาประมาณ 3 นาที ทำแบบประเมินสั้นๆ เพื่อดูระดับความเสี่ยง และให้ทีมดูแลติดตามต่อได้เมื่อจำเป็น
-                </p>
-                {showGuestActions ? (
-                  <button
-                    type="button"
-                    onClick={() => goToStudentFeature("/student/assessment")}
-                    className="relative z-10 flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-sm font-bold text-blue-900 transition-colors hover:bg-slate-50 sm:py-4 sm:text-[15px]"
-                  >
-                    <ClipboardEdit className="h-4 w-4 sm:h-5 sm:w-5" /> เริ่มทำแบบประเมิน
-                  </button>
-                ) : isStudentUser ? (
-                  <button
-                    type="button"
-                    onClick={() => goToStudentFeature("/student/assessment")}
-                    className="relative z-10 flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-sm font-bold text-blue-900 transition-colors hover:bg-slate-50 sm:py-4 sm:text-[15px]"
-                  >
-                    <ClipboardEdit className="h-4 w-4 sm:h-5 sm:w-5" /> เริ่มทำแบบประเมิน
-                  </button>
-                ) : (
-                  <Link
-                    href={roleHomePath}
-                    className="relative z-10 flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-sm font-bold text-blue-900 transition-colors hover:bg-slate-50 sm:py-4 sm:text-[15px]"
-                  >
-                    <ClipboardEdit className="h-4 w-4 sm:h-5 sm:w-5" /> ไปที่แดชบอร์ด
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="pathways" className="relative z-0 bg-slate-50 py-16 sm:py-20">
-          <div className="mx-auto max-w-[102rem] px-4 sm:px-6 lg:px-8">
-            <div className="mb-10 text-center sm:mb-12">
-              <h2 className="mb-3 text-2xl font-bold text-slate-900 sm:text-3xl">เริ่มดูแลใจได้จากตรงนี้</h2>
-              <p className="mx-auto max-w-2xl px-2 text-sm text-slate-500 sm:text-base">
-                แบบประเมิน คุยกับเพื่อนในระบบ หรือติดต่ออาจารย์ที่ปรึกษา — เลือกทางที่ใช่สำหรับวันนี้
-              </p>
-            </div>
-
-            <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
-              {STUDENT_PATHWAYS.map((pathway) => {
-                const Icon = pathway.icon;
-                return (
-                  <button
-                    key={pathway.id}
-                    type="button"
-                    onClick={() => goToStudentFeature(pathway.href)}
-                    className="group flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left transition-all hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 sm:p-6"
-                  >
-                    <div
-                      className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl sm:mb-5 sm:h-12 sm:w-12 ${pathway.iconWrap}`}
+                <div className="min-w-0 md:mt-4">
+                  <h3 className="text-pretty text-base font-semibold leading-snug text-slate-900 sm:text-xl">แบบประเมินสุขภาพใจ</h3>
+                  <p className="mb-3 mt-1 text-balance text-sm leading-relaxed text-slate-600 sm:text-base">
+                    เลือกแบบประเมินที่เปิดให้ทำ
+                  </p>
+                  {loading ? (
+                    <SkeletonRegion label="กำลังตรวจสอบบัญชี">
+                      <SkeletonBlock className="h-11 w-36 max-w-full" />
+                    </SkeletonRegion>
+                  ) : showGuestActions || isStudentUser ? (
+                    <button
+                      type="button"
+                      onClick={() => goToStudentFeature("/student/assessment")}
+                      className={SUPPORT_ACTION_CLASS}
                     >
-                      <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
-                    </div>
-                    <h3 className="mb-2 text-base font-bold leading-tight text-slate-800 group-hover:text-blue-700 sm:mb-3 sm:text-lg">
-                      {pathway.title}
-                    </h3>
-                    <p className="text-sm leading-relaxed text-slate-500">{pathway.description}</p>
-                    <span className="mt-auto flex items-center gap-1 pt-4 text-sm font-semibold text-blue-700">
-                      {pathway.action} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </button>
-                );
-              })}
+                      ดูแบบประเมิน <ArrowRight className="ui-arrow size-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <Link href={roleHomePath} className={SUPPORT_ACTION_CLASS}>
+                      ไปที่แดชบอร์ด <ArrowRight className="ui-arrow size-4 shrink-0" aria-hidden="true" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+
+              <Image
+                src="/home-media/assessment-watercolor.webp"
+                alt=""
+                width={840}
+                height={560}
+                sizes="(min-width: 1152px) 640px, (min-width: 1024px) calc(60vw - 4rem), (min-width: 768px) 49vw, min(320px, calc(50vw - 0.75rem))"
+                className="pointer-events-none col-start-2 row-start-2 aspect-[5/3] w-[calc(100%_+_1.25rem)] max-w-xs justify-self-center object-cover md:col-auto md:row-auto md:w-full md:max-w-[40rem] lg:justify-self-start"
+              />
             </div>
+
+            <HomeSupportPathways
+              onOpenAdvisor={() => goToStudentFeature("/student/advisor")}
+              onOpenChat={studentAiChatEnabled ? () => goToStudentFeature("/student/chat") : undefined}
+              accountLoading={loading}
+              chatSettingLoading={settingsLoading}
+            />
           </div>
         </section>
 
-        <section id="emergency" className="relative z-0 mt-auto bg-red-600 py-8 sm:py-10">
-          <div className="mx-auto flex max-w-[102rem] flex-col items-center justify-between gap-6 px-4 sm:gap-8 sm:px-6 lg:flex-row lg:px-8">
-            <div className="flex flex-col items-center gap-4 text-center text-white sm:flex-row sm:items-start sm:text-left lg:items-center">
-              <div className="flex h-14 w-14 shrink-0 animate-pulse items-center justify-center rounded-full bg-white/20 backdrop-blur-sm sm:h-16 sm:w-16">
-                <PhoneCall className="h-6 w-6 sm:h-8 sm:w-8" />
+        <section id="emergency" className="relative z-0 mt-auto bg-red-600 py-6 sm:py-8">
+          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-5 px-4 sm:gap-6 sm:px-6 lg:flex-row lg:items-center lg:px-8">
+            <div className="flex items-start gap-3 text-white sm:gap-4 lg:items-center">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20 sm:size-12">
+                <PhoneCall className="size-5 sm:size-6" aria-hidden="true" />
               </div>
-              <div>
-                <h3 className="mb-1 text-xl font-bold sm:mb-1.5 sm:text-2xl">ต้องการความช่วยเหลือด่วนใช่ไหม?</h3>
-                <p className="text-xs text-red-100 sm:text-sm">หากรู้สึกไม่ปลอดภัย หรือมีความคิดทำร้ายตนเอง อย่าลังเลที่จะติดต่อเรา</p>
-              </div>
+              <h3 className="text-xl font-bold sm:text-2xl">ช่วยเหลือด่วน</h3>
             </div>
             <div className="flex w-full shrink-0 flex-col gap-3 sm:flex-row sm:gap-4 lg:w-auto">
               <a
-                href="tel:1323"
+                href={`tel:${MENTAL_HEALTH_HOTLINE}`}
                 className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-6 py-3 text-center text-sm font-bold text-red-600 shadow-md transition-colors hover:bg-red-50 sm:w-auto sm:px-8 sm:py-3.5 sm:text-[15px]"
               >
-                <Phone className="h-4 w-4 sm:h-5 sm:w-5" /> สายด่วน 1323
+                <Phone className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" /> สายด่วนสุขภาพจิต {MENTAL_HEALTH_HOTLINE}
               </a>
-              <button
-                type="button"
-                onClick={handleFacultyEmergencyClick}
-                className="w-full rounded-lg bg-red-800 px-6 py-3 text-center text-sm font-bold text-white shadow-md transition-colors hover:bg-red-900 sm:w-auto sm:px-8 sm:py-3.5 sm:text-[15px]"
-              >
-                แจ้งเหตุฉุกเฉิน (คณะฯ)
-              </button>
             </div>
           </div>
         </section>
       </main>
 
+      {announcement && publicAnnouncement.visible && !loading && !loginRequest ? (
+        <SiteAnnouncementDialog
+          {...announcement}
+          onClose={() => publicAnnouncement.dismiss()}
+          onSnooze={() => publicAnnouncement.dismiss(announcement.snoozeDays)}
+        />
+      ) : null}
+
       <AuthPopup
-        isOpen={!loading && !isAuthenticated && isAuthPopupOpen}
-        view={authPopupView}
+        isOpen={!loading && !isAuthenticated && loginRequest !== null}
+        nextPath={loginRequest?.nextPath ?? null}
         onClose={closeAuthPopup}
-        onViewChange={handleAuthPopupViewChange}
+        fallbackFocusRef={mobileMenuButtonRef}
       />
 
-      <LegalFooter />
+      <LegalFooter compact />
     </div>
   );
 }

@@ -4,21 +4,26 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus, ShieldAlert, X } from "lucide-react";
+import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
+import { useAdminRoster } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
+import { BodyPortal } from "@/components/ui/body-portal";
+import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
 import {
   RosterSearchInput,
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { UI_ACTION_PRIMARY_COMPACT } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 import {
   MAX_STUDY_YEAR,
   normalizeStudyYear,
@@ -37,6 +42,7 @@ type ApiUser = {
   studyYear: number | null;
   section: string | null;
   role: string;
+  roles?: string[];
   advisorId: string | null;
   advisorName: string | null;
   instructorIds?: string[];
@@ -48,11 +54,6 @@ type ApiUser = {
 
 type ManagedUser = Omit<ApiUser, "role"> & {
   role: "STUDENT";
-};
-
-type UsersResponse = {
-  users: ApiUser[];
-  total: number;
 };
 
 type StaffUser = {
@@ -69,8 +70,6 @@ type StaffResponse = {
 };
 
 type UserMutationResponse = {
-  message: string;
-  user: ManagedUser;
   temporaryPassword?: string;
 };
 
@@ -94,9 +93,6 @@ type FormErrors = {
 };
 
 type BulkStudyYearUpdateResponse = {
-  message: string;
-  fromStudyYear: number;
-  toStudyYear: number;
   updatedCount: number;
 };
 
@@ -120,42 +116,24 @@ const normalizeStudentId = (raw: string): string => {
   return normalized;
 };
 
-const getErrorMessage = (error: unknown): string => {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "response" in error &&
-    typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
-  ) {
-    return (error as { response?: { data?: { message?: string } } }).response?.data?.message || "เกิดข้อผิดพลาด";
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง";
-};
-
 export default function ManageStudentsPage() {
   const router = useRouter();
   const { user, loading, logout } = useAuth();
 
-  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | UserStatus>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const [loadingUsers, setLoadingUsers] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
-  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingManagedUser, setEditingManagedUser] = useState<ManagedUser | null>(null);
+  const editingUserId = editingManagedUser?.id;
 
   const [formStudentId, setFormStudentId] = useState("");
   const [formName, setFormName] = useState("");
@@ -168,7 +146,6 @@ export default function ManageStudentsPage() {
   const [formErrors, setFormErrors] = useState<FormErrors>(emptyErrors);
   const [initialFormSnapshot, setInitialFormSnapshot] = useState<UserFormSnapshot | null>(null);
   const [advisorOptions, setAdvisorOptions] = useState<StaffUser[]>([]);
-  const [instructorOptions, setInstructorOptions] = useState<StaffUser[]>([]);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [bulkFromStudyYear, setBulkFromStudyYear] = useState("1");
   const [bulkToStudyYear, setBulkToStudyYear] = useState("2");
@@ -192,12 +169,6 @@ export default function ManageStudentsPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!loading && user?.role === "ADMIN") {
-      void fetchUsers();
-    }
-  }, [loading, user?.role]);
-
-  useEffect(() => {
     const updateRowsPerPage = () => {
       const viewportHeight = window.innerHeight;
       const isMobileViewport = window.innerWidth < 768;
@@ -216,65 +187,20 @@ export default function ManageStudentsPage() {
 
   const isAdmin = useMemo(() => user?.role === "ADMIN", [user]);
 
-  const yearOptions = useMemo(() => {
-    const years = users
-      .map((managedUser) => managedUser.studyYear)
-      .filter((year): year is number => typeof year === "number" && year > 0);
-    return Array.from(new Set(years)).sort((left, right) => left - right);
-  }, [users]);
-
-  const filteredUsers = useMemo(() => {
-    const keyword = searchKeyword.trim().toLowerCase();
-
-    return users.filter((managedUser) => {
-      if (yearFilter !== "ALL" && String(managedUser.studyYear ?? "") !== yearFilter) {
-        return false;
-      }
-      if (statusFilter !== "ALL" && managedUser.status !== statusFilter) {
-        return false;
-      }
-      if (!keyword) {
-        return true;
-      }
-
-      return [managedUser.name, managedUser.email || "", managedUser.studentId || "", managedUser.studyYear || "", managedUser.section || "", managedUser.advisorName || "", ...(managedUser.instructorNames || [])]
-        .join(" ")
-        .toLowerCase()
-        .includes(keyword);
-    });
-  }, [searchKeyword, statusFilter, users, yearFilter]);
-
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(filteredUsers.length / rowsPerPage)), [filteredUsers.length, rowsPerPage]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchKeyword, statusFilter, yearFilter]);
-
-  useEffect(() => {
-    setCurrentPage((prev) => Math.min(prev, totalPages));
-  }, [totalPages]);
-
-  const paginatedUsers = useMemo(() => {
-    const start = (currentPage - 1) * rowsPerPage;
-    return filteredUsers.slice(start, start + rowsPerPage);
-  }, [currentPage, filteredUsers, rowsPerPage]);
-
-  const startItemIndex = filteredUsers.length === 0 ? 0 : (currentPage - 1) * rowsPerPage;
-  const endItemIndex = filteredUsers.length === 0 ? 0 : Math.min(startItemIndex + paginatedUsers.length, filteredUsers.length);
-  const canGoPrev = currentPage > 1;
-  const canGoNext = currentPage < totalPages;
-  const studentCountsByStudyYear = useMemo(
-    () =>
-      STUDY_YEAR_OPTIONS.map((studyYear) => ({
-        count: users.filter((managedUser) => managedUser.studyYear === studyYear).length,
-        studyYear,
-      })),
-    [users]
-  );
-  const bulkPromotionMatchCount = useMemo(
-    () => users.filter((managedUser) => managedUser.studyYear === Number.parseInt(bulkFromStudyYear, 10)).length,
-    [bulkFromStudyYear, users]
-  );
+  const {
+    users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,
+    endIndex: endItemIndex, yearCounts, loading: loadingUsers, hasRequestedPage, error: rosterError, refresh: refreshRoster,
+  } = useAdminRoster<ManagedUser>(!loading && isAdmin, {
+    directory: "students", search: searchKeyword, status: statusFilter, year: yearFilter,
+  }, currentPage, rowsPerPage);
+  const canGoPrev = visiblePage > 1;
+  const canGoNext = visiblePage < totalPages;
+  const yearOptions = yearCounts.flatMap(({ studyYear }) => studyYear !== null && studyYear > 0 ? [studyYear] : []);
+  const studentCountsByStudyYear = STUDY_YEAR_OPTIONS.map((studyYear) => ({
+    count: yearCounts.find((item) => item.studyYear === studyYear)?.count ?? 0,
+    studyYear,
+  }));
+  const bulkPromotionMatchCount = studentCountsByStudyYear.find((item) => String(item.studyYear) === bulkFromStudyYear)?.count ?? 0;
   const bulkPromotionHasChanges = bulkFromStudyYear !== bulkToStudyYear;
 
   useEffect(() => {
@@ -331,25 +257,17 @@ export default function ManageStudentsPage() {
     );
   }, [formAdvisorId, formEmail, formInstructorIds, formName, formSection, formStatus, formStudentId, formStudyYear, initialFormSnapshot, modalMode]);
 
-  const fetchUsers = async () => {
-    setLoadingUsers(true);
-    setServerError("");
-
-    try {
-      const [usersResponse, staffResponse] = await Promise.all([
-        api.get<UsersResponse>("/api/admin/users"),
-        api.get<StaffResponse>("/api/admin/staff"),
-      ]);
-
-      setUsers(usersResponse.data.users.filter((managedUser): managedUser is ManagedUser => managedUser.role === "STUDENT"));
-      setAdvisorOptions(staffResponse.data.staff.filter((staffUser) => (staffUser.roles || [staffUser.role]).includes("ADVISOR")));
-      setInstructorOptions(staffResponse.data.staff.filter((staffUser) => (staffUser.roles || [staffUser.role]).includes("INSTRUCTOR")));
-    } catch (error) {
-      setServerError(getErrorMessage(error));
-    } finally {
-      setLoadingUsers(false);
-    }
-  };
+  useEffect(() => {
+    if (loading || !isAdmin) return;
+    const controller = new AbortController();
+    void api.get<StaffResponse>("/api/admin/staff", {
+      params: { role: "ADVISOR" },
+      signal: controller.signal,
+    }).then((response) => setAdvisorOptions(response.data.staff)).catch(() => {
+      if (!controller.signal.aborted) setServerError("โหลดรายชื่ออาจารย์ที่ปรึกษาไม่สำเร็จ");
+    });
+    return () => controller.abort();
+  }, [loading, isAdmin]);
 
   const handleLogout = async () => {
     await logout();
@@ -370,7 +288,7 @@ export default function ManageStudentsPage() {
 
   const openAddModal = () => {
     setModalMode("add");
-    setEditingUserId(null);
+    setEditingManagedUser(null);
     setInitialFormSnapshot(null);
     resetForm();
     setModalOpen(true);
@@ -378,7 +296,7 @@ export default function ManageStudentsPage() {
 
   const openEditModal = (managedUser: ManagedUser) => {
     setModalMode("edit");
-    setEditingUserId(managedUser.id);
+    setEditingManagedUser(managedUser);
     setFormStudentId(managedUser.studentId || "");
     setFormName(managedUser.name);
     setFormEmail(managedUser.email || "");
@@ -496,28 +414,21 @@ export default function ManageStudentsPage() {
     try {
       if (modalMode === "add") {
         const response = await api.post<UserMutationResponse>("/api/admin/users", payload);
-        showSuccess(response.data.message || "เพิ่มนักศึกษาสำเร็จ", response.data.temporaryPassword || "");
+        showSuccess("เพิ่มนักศึกษาแล้ว", response.data.temporaryPassword);
       } else {
         if (!editingUserId) {
           setServerError("ไม่พบข้อมูลที่ต้องการแก้ไข");
           return;
         }
 
-        const response = await api.put<UserMutationResponse>(`/api/admin/users/${editingUserId}`, payload);
-        showSuccess(response.data.message || "อัปเดตข้อมูลนักศึกษาสำเร็จ");
+        await api.put(`/api/admin/users/${editingUserId}`, payload);
+        showSuccess("บันทึกข้อมูลนักศึกษาแล้ว");
       }
 
       closeModal();
-      await fetchUsers();
+      refreshRoster();
     } catch (error) {
-      const message = getErrorMessage(error);
-      if (message.toLowerCase().includes("student id")) {
-        setFormErrors((current) => ({ ...current, studentId: "รหัสนักศึกษาซ้ำในระบบ" }));
-      } else if (message.toLowerCase().includes("email")) {
-        setFormErrors((current) => ({ ...current, email: "อีเมลซ้ำในระบบ" }));
-      } else {
-        setServerError(message);
-      }
+      setServerError(getApiErrorMessage(error, "บันทึกข้อมูลนักศึกษาไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
       setSubmitting(false);
     }
@@ -531,10 +442,7 @@ export default function ManageStudentsPage() {
     setPendingDeleteUser(managedUser);
   };
 
-  const editingManagedUser = useMemo(
-    () => users.find((managedUser) => managedUser.id === editingUserId) ?? null,
-    [editingUserId, users]
-  );
+
 
   const confirmDeleteUser = async () => {
     if (!pendingDeleteUser) {
@@ -546,10 +454,10 @@ export default function ManageStudentsPage() {
 
     try {
       await api.delete(`/api/admin/users/${pendingDeleteUser.id}`);
-      showSuccess("ลบข้อมูลสำเร็จ");
-      await fetchUsers();
+      showSuccess("ลบข้อมูลนักศึกษาแล้ว");
+      refreshRoster();
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "ลบข้อมูลนักศึกษาไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
       setDeletingId(null);
       setPendingDeleteUser(null);
@@ -587,22 +495,21 @@ export default function ManageStudentsPage() {
         fromStudyYear: Number.parseInt(bulkFromStudyYear, 10),
         toStudyYear: Number.parseInt(bulkToStudyYear, 10),
       });
-      showSuccess(response.data.message || "เลื่อนชั้นปีสำเร็จ");
+      const { updatedCount } = response.data;
+      showSuccess(updatedCount > 0 ? `เลื่อนชั้นปีให้ ${updatedCount} คนแล้ว` : "ไม่มีนักศึกษาในชั้นปีนี้");
       setBulkModalOpen(false);
-      await fetchUsers();
+      refreshRoster();
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "เลื่อนชั้นปีไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
       setBulkUpdating(false);
     }
   };
 
+  const showRosterPreview = loadingUsers && !hasRequestedPage;
+
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -637,9 +544,7 @@ export default function ManageStudentsPage() {
         open={showSuccessPopup}
         title={successMessage}
         description={
-          successTemporaryPassword
-            ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}`
-            : "ระบบบันทึกการเปลี่ยนแปลงข้อมูลนักศึกษาเรียบร้อยแล้ว"
+          successTemporaryPassword ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}` : undefined
         }
         tone="success"
         onClose={() => {
@@ -696,20 +601,26 @@ export default function ManageStudentsPage() {
         </div>
 
         {serverError ? <InlineAlert className="p-4">{serverError}</InlineAlert> : null}
+        {rosterError ? (
+          <InlineAlert className="p-4">
+            {rosterError} <button type="button" className="font-semibold underline" onClick={refreshRoster}>ลองใหม่</button>
+          </InlineAlert>
+        ) : null}
 
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
             <RosterSearchInput
               value={searchKeyword}
-              onChange={setSearchKeyword}
+              onChange={(value) => { setSearchKeyword(value); setCurrentPage(1); }}
               placeholder="ค้นหาชื่อ, อีเมล, รหัสนักศึกษา, เซค..."
               aria-label="ค้นหานักศึกษา"
             />
             <RosterToolbarEnd>
               <RosterSelectFilter
                 value={yearFilter}
-                onChange={setYearFilter}
+                onChange={(value) => { setYearFilter(value); setCurrentPage(1); }}
                 aria-label="กรองชั้นปี"
+                selectClassName="w-[133px]"
               >
                 <option value="ALL">ทุกชั้นปี</option>
                 {yearOptions.map((year) => (
@@ -720,7 +631,7 @@ export default function ManageStudentsPage() {
               </RosterSelectFilter>
               <RosterSelectFilter
                 value={statusFilter}
-                onChange={(value) => setStatusFilter(value as "ALL" | UserStatus)}
+                onChange={(value) => { setStatusFilter(value as "ALL" | UserStatus); setCurrentPage(1); }}
                 aria-label="กรองสถานะ"
               >
                 <option value="ALL">ทุกสถานะ</option>
@@ -730,21 +641,15 @@ export default function ManageStudentsPage() {
             </RosterToolbarEnd>
           </div>
 
-          <div className="overflow-hidden">
-            <div className="divide-y divide-slate-100 md:hidden">
-              {paginatedUsers.length === 0 && (
-                <div className="flex items-center justify-center gap-2 px-5 py-10 text-center text-sm text-slate-500">
-                  {loadingUsers ? (
-                    <>
-                      <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                      กำลังโหลดข้อมูลนักศึกษา...
-                    </>
-                  ) : (
-                    "ไม่พบนักศึกษา"
-                  )}
-                </div>
-              )}
-              {!loadingUsers && paginatedUsers.map((managedUser, index) => {
+          {loadingUsers && hasRequestedPage && <LoadingStatus />}
+          <div className="relative overflow-hidden" aria-busy={loadingUsers && hasRequestedPage || undefined}>
+            {showRosterPreview ? (
+              <InlineLoader variant="table" label="กำลังโหลดข้อมูลนักศึกษา" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+            ) : !rosterError && paginatedUsers.length === 0 ? (
+              <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบนักศึกษา</p>
+            ) : null}
+            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
+              {paginatedUsers.map((managedUser, index) => {
                 return (
                   <div key={managedUser.id} className="min-h-[152px] space-y-3 px-4 py-4">
                     <div className="min-w-0">
@@ -796,9 +701,9 @@ export default function ManageStudentsPage() {
                   </div>
                 );
               })}
-            </div>
+            </div>}
 
-            <div className="hidden overflow-x-auto md:block">
+            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนนักศึกษา" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${showRosterPreview ? "invisible" : ""}`}>
               <table className="w-full min-w-[920px] table-fixed text-left text-sm">
                 <colgroup>
                   <col className="w-20" />
@@ -823,23 +728,7 @@ export default function ManageStudentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {paginatedUsers.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="px-6 py-10 text-center text-slate-500">
-                        {loadingUsers ? (
-                          <span className="inline-flex items-center justify-center gap-2">
-                            <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                            กำลังโหลดข้อมูลนักศึกษา...
-                          </span>
-                        ) : (
-                          "ไม่พบนักศึกษา"
-                        )}
-                      </td>
-                    </tr>
-                  )}
-
-                  {!loadingUsers &&
-                    paginatedUsers.map((managedUser, index) => {
+                  {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
                         <td className="px-6 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
@@ -875,38 +764,40 @@ export default function ManageStudentsPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
           </div>
 
           <ListPaginationFooter
-            total={filteredUsers.length}
-            rangeStart={filteredUsers.length === 0 ? 0 : startItemIndex + 1}
+            total={total}
+            rangeStart={startItemIndex + 1}
             rangeEnd={endItemIndex}
-            currentPage={currentPage}
+            currentPage={visiblePage}
+            pending={loadingUsers}
             canGoPrev={canGoPrev}
             canGoNext={canGoNext}
-            onPrev={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+            onPrev={() => setCurrentPage(Math.max(1, visiblePage - 1))}
+            onNext={() => setCurrentPage(Math.min(totalPages, visiblePage + 1))}
           />
         </div>
       </div>
 
-      <div
+      <BodyPortal>
+      <>
+      <DialogBackdrop
         className={`fixed inset-0 z-[220] bg-slate-900/40 transition-opacity duration-200 ${
           modalOpen ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
-        onClick={closeModal}
       />
-      <div className={`fixed inset-0 z-[230] flex items-center justify-center overflow-hidden p-4 sm:p-6 ${modalOpen ? "" : "pointer-events-none"}`}>
+      <div className="pointer-events-none fixed inset-0 z-[230] flex items-center justify-center overflow-hidden p-4 sm:p-6">
         <div
           className={`flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] transition-all duration-200 ${
-            modalOpen ? "scale-100 opacity-100" : "scale-95 opacity-0"
+            modalOpen ? "pointer-events-auto scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <div className="relative flex items-center justify-between border-b border-slate-100 bg-gradient-to-b from-sky-50/80 to-white px-6 py-4">
+          <div className="relative shrink-0 border-b border-slate-100 bg-white px-6 py-4 pr-16">
             <h3 className="text-lg font-bold tracking-tight text-slate-900">{modalMode === "add" ? "เพิ่มบัญชีนักศึกษาใหม่" : "แก้ไขข้อมูลนักศึกษา"}</h3>
-            <button type="button" onClick={closeModal} className="flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700" aria-label="ปิด">
-              <X className="h-4 w-4" strokeWidth={2} />
+            <button type="button" onClick={closeModal} className={UI_DIALOG_CLOSE} aria-label="ปิด">
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
@@ -1095,26 +986,29 @@ export default function ManageStudentsPage() {
           </form>
         </div>
       </div>
+      </>
+      </BodyPortal>
 
-      <div
+      <BodyPortal>
+      <>
+      <DialogBackdrop
         className={`fixed inset-0 z-[240] bg-slate-900/40 transition-opacity duration-200 ${
           bulkModalOpen ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
-        onClick={closeBulkPromotionModal}
       />
-      <div className={`fixed inset-0 z-[250] flex items-center justify-center overflow-hidden p-4 sm:p-6 ${bulkModalOpen ? "" : "pointer-events-none"}`}>
+      <div className="pointer-events-none fixed inset-0 z-[250] flex items-center justify-center overflow-hidden p-4 sm:p-6">
         <div
           className={`flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] transition-all duration-200 ${
-            bulkModalOpen ? "scale-100 opacity-100" : "scale-95 opacity-0"
+            bulkModalOpen ? "pointer-events-auto scale-100 opacity-100" : "scale-95 opacity-0"
           }`}
         >
-          <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 bg-gradient-to-b from-sky-50/80 to-white px-6 py-4">
+          <div className="relative shrink-0 border-b border-slate-100 bg-white px-6 py-4 pr-16">
             <div className="min-w-0 pr-2">
               <h3 className="text-lg font-bold tracking-tight text-slate-900">เลื่อนชั้นปีแบบกลุ่ม</h3>
               <p className="mt-1 text-sm leading-6 text-slate-600">เลือกชั้นปีก่อนหน้าและชั้นปีเป้าหมายเพื่ออัปเดตทีเดียวหลายคน</p>
             </div>
-            <button type="button" onClick={closeBulkPromotionModal} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700" aria-label="ปิด">
-              <X className="h-4 w-4" strokeWidth={2} />
+            <button type="button" onClick={closeBulkPromotionModal} className={UI_DIALOG_CLOSE} aria-label="ปิด">
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
@@ -1176,6 +1070,8 @@ export default function ManageStudentsPage() {
           </form>
         </div>
       </div>
+      </>
+      </BodyPortal>
 
       <style jsx>{`
         .checkmark {

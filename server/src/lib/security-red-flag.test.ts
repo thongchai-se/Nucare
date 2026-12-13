@@ -29,6 +29,10 @@ describe("security red flag", () => {
   it("SRF-03 path อ่อนไหวและ sanitize", () => {
     assert.equal(isSensitiveAdminPath("/api/admin/users"), true);
     assert.equal(isSensitiveAdminPath("/api/executive/overview"), true);
+    assert.equal(isSensitiveAdminPath("/api/student-development/surveys/example/responses/export"), true);
+    assert.equal(isSensitiveAdminPath("/api/student-development/site-media/example/photos"), true);
+    assert.equal(isSensitiveAdminPath("/api/student-development/announcements?view=public"), true);
+    assert.equal(isSensitiveAdminPath("/api/student-development/dashboard"), false);
     assert.equal(isSensitiveAdminPath("/api/student/dashboard"), false);
     assert.equal(sanitizeAuditPath("/api/admin/users?x=1#y"), "/api/admin/users");
   });

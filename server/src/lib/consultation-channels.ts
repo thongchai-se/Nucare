@@ -1,6 +1,6 @@
 import { ConsultationPreferredChannel, ConsultationRequestStatus } from "@prisma/client";
 
-/** ช่องทางที่นิสิตเลือกตอนส่งคำขอ — แค่ออนไลน์หรือออนไซต์ (ทักสั้นแยกเมนูข้อความ) */
+/** ช่องทางที่นิสิตเลือกตอนส่งคำขอ — แค่ออนไลน์หรือออนไซต์ */
 export const STUDENT_REQUEST_CHANNELS = [
   ConsultationPreferredChannel.ONLINE,
   ConsultationPreferredChannel.IN_PERSON,
@@ -12,7 +12,7 @@ const channelLabels: Record<ConsultationPreferredChannel, string> = {
   ONLINE: "ออนไลน์",
   IN_PERSON: "ออนไซต์",
   PHONE: "โทรศัพท์",
-  MESSAGE: "ข้อความในระบบ",
+  MESSAGE: "ข้อความในระบบ (เดิม)",
 };
 
 /** ป้ายช่องทางสำหรับแสดงผล (รองรับค่าเก่าในฐานข้อมูล รวม MESSAGE) */
@@ -36,14 +36,14 @@ export function isStudentRequestChannel(value: string): value is StudentRequestC
   );
 }
 
-/** คำใบ้ช่องกรอกสถานที่ตอนอาจารย์เสนอนัด */
+/** คำใบ้ช่องกรอกสถานที่ตอนอาจารย์นัดหมาย */
 export function scheduleLocationPlaceholder(channel: ConsultationPreferredChannel): string {
   if (channel === ConsultationPreferredChannel.ONLINE) {
     return "เช่น Microsoft Teams / Zoom พร้อมลิงก์";
   }
   if (channel === ConsultationPreferredChannel.MESSAGE) {
     // ค่าเก่าในฐานข้อมูล — ไม่เปิดเลือกใหม่แล้ว
-    return "แชทในระบบ NUCare (ไม่ต้องกรอกลิงก์)";
+    return "เช่น ห้องที่ปรึกษาหรือลิงก์ประชุมออนไลน์";
   }
   return "เช่น ห้องที่ปรึกษาชั้น 2";
 }

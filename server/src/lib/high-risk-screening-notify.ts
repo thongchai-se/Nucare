@@ -1,4 +1,4 @@
-import { AlertPriority, AlertType, Role } from "@prisma/client";
+import { AlertPriority, AlertType, Role, type Prisma } from "@prisma/client";
 import {
   buildHighRiskAdvisorEmail,
   buildHighRiskUnassignedEmail,
@@ -46,21 +46,31 @@ export function planHighRiskScreeningNotify(input: {
  * แจ้งที่ปรึกษา (หรือ SD/ADMIN ถ้ายังไม่มอบหมาย) เมื่อผลคัดกรอง HIGH
  * — ไม่สร้าง CaseReferral / ไม่แจ้งทีม MH โดยตรง
  */
-export async function notifyHighRiskScreening(input: {
+type HighRiskScreeningInput = {
   studentId: string;
   sourceLabel: string;
   sourceType: "SurveyResponse" | "StudentAssessment";
   sourceId?: string | null;
-}): Promise<{ notified: number; mode: HighRiskNotifyPlan["action"] }> {
+};
+
+/** บันทึกแจ้งเตือนในระบบ และเตรียมอีเมลให้เรียกหลัง commit */
+export async function recordHighRiskScreening(
+  input: HighRiskScreeningInput,
+  db: Prisma.TransactionClient = prisma,
+): Promise<{ notified: number; mode: HighRiskNotifyPlan["action"]; sendEmail?: () => Promise<void> }> {
   const [student, assignments] = await Promise.all([
-    prisma.user.findUnique({
+    db.user.findUnique({
       where: { id: input.studentId },
       select: { id: true, name: true, studentId: true },
     }),
-    prisma.studentAdvisorAssignment.findMany({
-      where: { studentId: input.studentId, isActive: true },
+    db.studentAdvisorAssignment.findMany({
+      where: {
+        studentId: input.studentId,
+        isActive: true,
+        advisor: { isActive: true, ...buildUserHasRoleWhere(Role.ADVISOR) },
+      },
       orderBy: { createdAt: "asc" },
-      select: { advisorId: true },
+      select: { advisor: { select: { id: true, email: true } } },
     }),
   ]);
 
@@ -68,63 +78,33 @@ export async function notifyHighRiskScreening(input: {
     return { notified: 0, mode: "notify_staff_unassigned" };
   }
 
+  const advisors = new Map(assignments.map(({ advisor }) => [advisor.id, advisor]));
   const plan = planHighRiskScreeningNotify({
-    assignedAdvisorIds: assignments.map((row) => row.advisorId),
+    assignedAdvisorIds: [...advisors.keys()],
     sourceLabel: input.sourceLabel,
   });
 
   const studentIdLabel = formatStudentIdForResponse(student.studentId);
 
-  if (plan.action === "notify_advisors") {
-    const advisors = await prisma.user.findMany({
-      where: { id: { in: plan.advisorIds }, isActive: true },
-      select: { id: true, email: true },
-    });
-    const emailCopy = buildHighRiskAdvisorEmail({
-      studentName: student.name,
-      studentIdLabel,
-      sourceLabel: input.sourceLabel,
-    });
-
-    const result = await notifyManyUsers({
-      recipients: advisors.map((advisor) => ({
-        userId: advisor.id,
-        email: advisor.email,
-      })),
-      channels: { inApp: true, email: true },
-      alert: {
-        studentId: student.id,
-        type: AlertType.HIGH_RISK_SCREENING,
-        priority: AlertPriority.CRITICAL,
-        title: plan.title,
-        message: plan.message,
-        sourceType: input.sourceType,
-        sourceId: input.sourceId ?? null,
-      },
-      email: emailCopy,
-    });
-    return { notified: result.alertCount, mode: plan.action };
-  }
-
-  const staff = await prisma.user.findMany({
+  const users = plan.action === "notify_advisors" ? [...advisors.values()] : await db.user.findMany({
     where: {
       isActive: true,
       OR: [buildUserHasRoleWhere(Role.STUDENT_DEVELOPMENT), buildUserHasRoleWhere(Role.ADMIN)],
     },
     select: { id: true, email: true },
   });
-  const emailCopy = buildHighRiskUnassignedEmail({
+  const buildEmail = plan.action === "notify_advisors" ? buildHighRiskAdvisorEmail : buildHighRiskUnassignedEmail;
+  const emailCopy = buildEmail({
     studentName: student.name,
     studentIdLabel,
     sourceLabel: input.sourceLabel,
   });
 
+  const recipients = users.map((user) => ({ userId: user.id, email: user.email }));
   const result = await notifyManyUsers({
-    recipients: staff.map((user) => ({
-      userId: user.id,
-      email: user.email,
-    })),
-    channels: { inApp: true, email: true },
+    recipients,
+    channels: { inApp: true },
+    tx: db,
     alert: {
       studentId: student.id,
       type: AlertType.HIGH_RISK_SCREENING,
@@ -134,8 +114,20 @@ export async function notifyHighRiskScreening(input: {
       sourceType: input.sourceType,
       sourceId: input.sourceId ?? null,
     },
-    email: emailCopy,
   });
 
-  return { notified: result.alertCount, mode: plan.action };
+  return {
+    notified: result.alertCount,
+    mode: plan.action,
+    sendEmail: async () => {
+      await notifyManyUsers({ recipients, channels: { inApp: false, email: true }, email: emailCopy });
+    },
+  };
+}
+
+/** แจ้งเตือนผลประเมินเดิมผ่านทั้งสองช่องทาง */
+export async function notifyHighRiskScreening(input: HighRiskScreeningInput) {
+  const { notified, mode, sendEmail } = await recordHighRiskScreening(input);
+  await sendEmail?.();
+  return { notified, mode };
 }

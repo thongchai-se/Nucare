@@ -32,6 +32,8 @@ const ENTITY_KIND_MAP: Record<string, OfficialRefKind> = {
   Survey: "SUR",
   SurveyWave: "WAV",
   SurveyResponse: "SUR",
+  SurveyQuestion: "SUR",
+  SurveyVersion: "SUR",
   EmergencyCase: "CAS",
   CaseReferral: "CAS",
   BehaviorRecord: "OBS",
@@ -109,7 +111,8 @@ export function isInternalOpaqueId(value: string | null | undefined): boolean {
   if (trimmed.length < 16) {
     return false;
   }
-  return /^c[a-z0-9]{20,}$/i.test(trimmed) || /^[0-9a-f]{24,}$/i.test(trimmed);
+  return /^c[a-z0-9]{20,}$/i.test(trimmed) || /^[0-9a-f]{24,}$/i.test(trimmed) ||
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(trimmed) || /^[0-7][0-9a-hjkmnp-tv-z]{25}$/i.test(trimmed);
 }
 
 /** เลือกรหัสชนิดตาม entityType */

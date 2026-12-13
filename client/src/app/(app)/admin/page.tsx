@@ -1,8 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Activity, Server, ShieldAlert, Users } from "lucide-react";
+import { useAdminRoster } from "@/hooks/use-admin-roster";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { useAuth } from "@/context/auth.context";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
@@ -43,16 +46,6 @@ import type { Role } from "@/types/auth";
 
 type AdminRootView = "dashboard" | "audit" | "reports" | "settings";
 
-type ManagedStudent = {
-  id: string;
-  studentId: string;
-  name: string;
-  email: string | null;
-  status: "active" | "inactive";
-  createdAt: string;
-  updatedAt: string;
-};
-
 type StaffUser = {
   id: string;
   name: string;
@@ -78,14 +71,7 @@ type AuditLogItem = {
   } | null;
 };
 
-type StudentsResponse = {
-  students: ManagedStudent[];
-  total: number;
-};
-
-type StaffResponse = {
-  staff: StaffUser[];
-};
+type RosterSummary = { students: number; staff: number; activeAccounts: number; activeStudents: number };
 
 type AuditLogsResponse = {
   logs: AuditLogItem[];
@@ -95,7 +81,6 @@ type AdminSystemHealthResponse = {
   ok: boolean;
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
-  directory: { configured: boolean; host: string | null };
   timestamp: string;
 };
 
@@ -299,7 +284,6 @@ const getAuditTargetReference = (log: AuditLogItem): string =>
   formatAuditTargetRef({
     entityId: log.entityId,
     entityType: log.entityType,
-    createdAt: log.createdAt,
     studentId: log.targetStudentId,
     employeeId: log.targetEmployeeId,
   });
@@ -380,22 +364,23 @@ function AdminDashboardContent() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [auditStatusFilter, setAuditStatusFilter] = useState<"ALL" | AuditDisplayStatus>("ALL");
-  const [auditCurrentPage, setAuditCurrentPage] = useState(1);
-  const [auditRowsPerPage, setAuditRowsPerPage] = useState(8);
-  const [students, setStudents] = useState<ManagedStudent[]>([]);
-  const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
+  const [rosterSummary, setRosterSummary] = useState<RosterSummary>({ students: 0, staff: 0, activeAccounts: 0, activeStudents: 0 });
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [dashboardAuditLogs, setDashboardAuditLogs] = useState<AuditLogItem[]>([]);
   const [auditFromDate, setAuditFromDate] = useState("");
   const [auditToDate, setAuditToDate] = useState("");
-  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditLoading, setAuditLoading] = useState(true);
+  const [requestedAuditQuery, setRequestedAuditQuery] = useState("");
+  const [loadedAuditQuery, setLoadedAuditQuery] = useState<string>();
+  const [auditError, setAuditError] = useState("");
+  const auditRequest = useRef<AbortController | null>(null);
   const [systemHealth, setSystemHealth] = useState({
     apiOk: true,
     databaseOk: true,
     databaseLatencyMs: null as number | null,
-    directoryConfigured: false,
-    directoryHost: null as string | null,
   });
   const systemOnline = systemHealth.apiOk && systemHealth.databaseOk;
+  const [initialDashboardReady, setInitialDashboardReady] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [serverError, setServerError] = useState("");
   const [reportsSummary, setReportsSummary] = useState<AdminReportsSummary | null>(null);
@@ -430,24 +415,6 @@ function AdminDashboardContent() {
   }, [router]);
 
   useEffect(() => {
-    const updateAuditRowsPerPage = () => {
-      const viewportHeight = window.innerHeight;
-      const isMobileViewport = window.innerWidth < 768;
-      const reservedHeight = isMobileViewport ? 540 : 420;
-      const estimatedRowHeight = isMobileViewport ? 136 : 88;
-      const minRows = isMobileViewport ? 4 : 5;
-      const maxRows = isMobileViewport ? 8 : 10;
-      const computedRows = Math.max(minRows, Math.floor((viewportHeight - reservedHeight) / estimatedRowHeight));
-
-      setAuditRowsPerPage(Math.min(maxRows, computedRows));
-    };
-
-    updateAuditRowsPerPage();
-    window.addEventListener("resize", updateAuditRowsPerPage);
-    return () => window.removeEventListener("resize", updateAuditRowsPerPage);
-  }, []);
-
-  useEffect(() => {
     if (loading || user?.role !== "ADMIN") {
       return;
     }
@@ -457,27 +424,24 @@ function AdminDashboardContent() {
       setServerError("");
 
       try {
-        const [studentsResponse, staffResponse, auditResponse, healthResponse] = await Promise.all([
-          api.get<StudentsResponse>("/api/admin/students"),
-          api.get<StaffResponse>("/api/admin/staff"),
+        const [rosterResponse, auditResponse, healthResponse] = await Promise.all([
+          api.get<RosterSummary>("/api/admin/roster/summary"),
           api.get<AuditLogsResponse>("/api/admin/audit-logs?limit=60"),
           api.get<AdminSystemHealthResponse>("/api/admin/system/health"),
         ]);
 
-        setStudents(studentsResponse.data.students);
-        setStaffUsers(staffResponse.data.staff);
-        setAuditLogs(auditResponse.data.logs);
+        setRosterSummary(rosterResponse.data);
+        setDashboardAuditLogs(auditResponse.data.logs);
         setSystemHealth({
           apiOk: Boolean(healthResponse.data.api?.ok),
           databaseOk: Boolean(healthResponse.data.database?.ok),
           databaseLatencyMs: healthResponse.data.database?.latencyMs ?? null,
-          directoryConfigured: Boolean(healthResponse.data.directory?.configured),
-          directoryHost: healthResponse.data.directory?.host ?? null,
         });
       } catch (error) {
         setServerError(getErrorMessage(error));
       } finally {
         setLoadingData(false);
+        setInitialDashboardReady(true);
       }
     };
 
@@ -504,28 +468,33 @@ function AdminDashboardContent() {
     void loadReportsSummary();
   }, [activeView, loading, user?.role]);
 
-  const loadAuditLogs = async (options?: { forDashboardPreview?: boolean }) => {
-    const params = new URLSearchParams();
-    if (options?.forDashboardPreview) {
-      params.set("limit", "60");
-    } else {
-      params.set("limit", "500");
-      if (auditFromDate) {
-        params.set("from", new Date(`${auditFromDate}T00:00:00.000`).toISOString());
-      }
-      if (auditToDate) {
-        params.set("to", new Date(`${auditToDate}T23:59:59.999`).toISOString());
-      }
-    }
-
+  /** โหลดบันทึกตามช่วงวันที่ที่ยืนยันและยกเลิกคำขอเดิมเมื่อออกจากหน้า */
+  const loadAuditLogs = async () => {
+    auditRequest.current?.abort();
+    const controller = new AbortController();
+    auditRequest.current = controller;
     setAuditLoading(true);
+    setAuditError("");
     try {
-      const response = await api.get<AuditLogsResponse>(`/api/admin/audit-logs?${params.toString()}`);
-      setAuditLogs(response.data.logs);
-    } catch (error) {
-      setServerError(getErrorMessage(error));
+      const params = new URLSearchParams({ limit: "500" });
+      if (auditFromDate) params.set("from", new Date(`${auditFromDate}T00:00:00.000`).toISOString());
+      if (auditToDate) params.set("to", new Date(`${auditToDate}T23:59:59.999`).toISOString());
+      const query = params.toString();
+      setRequestedAuditQuery(query);
+      const response = await api.get<AuditLogsResponse>(`/api/admin/audit-logs?${query}`, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        setAuditLogs(response.data.logs);
+        setLoadedAuditQuery(query);
+        auditPagination.setCurrentPage(1);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setAuditLogs([]);
+        setLoadedAuditQuery(undefined);
+        setAuditError("โหลดบันทึกระบบไม่สำเร็จ กรุณาตรวจช่วงวันที่แล้วลองใหม่");
+      }
     } finally {
-      setAuditLoading(false);
+      if (!controller.signal.aborted) setAuditLoading(false);
     }
   };
 
@@ -534,6 +503,7 @@ function AdminDashboardContent() {
       return;
     }
     void loadAuditLogs();
+    return () => auditRequest.current?.abort();
     // โหลดเมื่อเข้าหน้า audit ครั้งแรกของชุดตัวกรองวัน — กดปุ่มเพื่อรีโหลดหลังเปลี่ยนวัน
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeView, loading, user?.role]);
@@ -556,49 +526,20 @@ function AdminDashboardContent() {
     });
   }, [auditLogs, auditStatusFilter, searchQuery]);
 
-  const auditTotalPages = useMemo(
-    () => Math.max(1, Math.ceil(filteredAuditLogs.length / auditRowsPerPage)),
-    [filteredAuditLogs.length, auditRowsPerPage]
-  );
+  const auditPagination = useListPagination(filteredAuditLogs, `${activeView}:${auditStatusFilter}:${searchQuery}`, {
+    reservedHeightMobile: 540, reservedHeightDesktop: 420,
+    estimatedRowHeightMobile: 136, estimatedRowHeightDesktop: 88,
+    minRowsMobile: 4, minRowsDesktop: 5, maxRowsDesktop: 10,
+  });
 
-  useEffect(() => {
-    setAuditCurrentPage(1);
-  }, [activeView, auditStatusFilter, searchQuery]);
-
-  useEffect(() => {
-    setAuditCurrentPage((prev) => Math.min(prev, auditTotalPages));
-  }, [auditTotalPages]);
-
-  const paginatedAuditLogs = useMemo(() => {
-    const start = (auditCurrentPage - 1) * auditRowsPerPage;
-    return filteredAuditLogs.slice(start, start + auditRowsPerPage);
-  }, [auditCurrentPage, auditRowsPerPage, filteredAuditLogs]);
-
-  const auditStartItemIndex = filteredAuditLogs.length === 0 ? 0 : (auditCurrentPage - 1) * auditRowsPerPage;
-  const auditEndItemIndex =
-    filteredAuditLogs.length === 0 ? 0 : Math.min(auditStartItemIndex + paginatedAuditLogs.length, filteredAuditLogs.length);
-  const canGoPrevAudit = auditCurrentPage > 1;
-  const canGoNextAudit = auditCurrentPage < auditTotalPages;
-
-  const filteredStaffUsers = useMemo(() => {
-    const normalized = searchQuery.trim().toLowerCase();
-    if (!normalized) {
-      return staffUsers;
-    }
-
-    return staffUsers.filter((item) =>
-      [item.name, item.email || "", item.employeeId || "", roleLabelMap[item.role]].join(" ").toLowerCase().includes(normalized)
-    );
-  }, [searchQuery, staffUsers]);
-
-  const activeStudentsCount = useMemo(
-    () => students.filter((student) => student.status === "active").length,
-    [students]
-  );
+  const { users: staffPreview, error: staffPreviewError, refresh: refreshStaffPreview } =
+    useAdminRoster<StaffUser>(!loading && user?.role === "ADMIN" && activeView === "dashboard", {
+      directory: "staff", search: "", status: "ALL",
+    }, 1, 4);
 
   const securityRedFlagLogs = useMemo(
-    () => auditLogs.filter((log) => isSecurityRedFlagAction(log.action)),
-    [auditLogs]
+    () => dashboardAuditLogs.filter((log) => isSecurityRedFlagAction(log.action)),
+    [dashboardAuditLogs]
   );
 
   const abnormalEventsCount = securityRedFlagLogs.length;
@@ -618,13 +559,13 @@ function AdminDashboardContent() {
     () => [
       {
         title: "นักศึกษาทั้งหมด",
-        value: students.length.toLocaleString(),
+        value: rosterSummary.students.toLocaleString(),
         icon: Users,
         tone: "blue" as const,
       },
       {
         title: "บัญชีผู้ใช้งานที่เปิดใช้",
-        value: (activeStudentsCount + staffUsers.length).toLocaleString(),
+        value: rosterSummary.activeAccounts.toLocaleString(),
         icon: Activity,
         tone: "emerald" as const,
       },
@@ -641,11 +582,10 @@ function AdminDashboardContent() {
         tone: "slate" as const,
       },
     ],
-    [abnormalEventsCount, activeStudentsCount, staffUsers.length, students.length, systemOnline]
+    [abnormalEventsCount, rosterSummary, systemOnline]
   );
 
   const latestAuditLogs = securityRedFlagLogs.slice(0, 4);
-  const staffPreview = filteredStaffUsers.slice(0, 4);
 
   const [criticalPopupOpen, setCriticalPopupOpen] = useState(false);
 
@@ -673,11 +613,7 @@ function AdminDashboardContent() {
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user || user.role !== "ADMIN") {
@@ -716,20 +652,21 @@ function AdminDashboardContent() {
         }}
       />
 
-      {serverError ? <InlineAlert className="mb-6 rounded-2xl p-4">{serverError}</InlineAlert> : null}
+      {activeView === "dashboard" && serverError ? <InlineAlert className="mb-6 rounded-2xl p-4">{serverError}</InlineAlert> : null}
 
-      {loadingData ? (
-        <div className="flex min-h-[50vh] items-center justify-center">
-          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-500 shadow-sm">
-            <span className="loader h-5 w-5 text-blue-600"></span>
-            กำลังโหลดข้อมูลแดชบอร์ด...
-          </div>
-        </div>
+      {activeView === "dashboard" && !initialDashboardReady ? (
+        <InlineLoader variant="dashboard" label="กำลังโหลดแดชบอร์ดผู้ดูแลระบบ" />
       ) : (
         <>
+          {activeView === "dashboard" && loadingData && <LoadingStatus />}
+          {activeView === "dashboard" && staffPreviewError && (
+            <InlineAlert className="p-4">
+              {staffPreviewError} <button type="button" className="font-semibold underline" onClick={refreshStaffPreview}>ลองใหม่</button>
+            </InlineAlert>
+          )}
           {activeView === "dashboard" && (
             <DashboardView
-              activeStudentsCount={activeStudentsCount}
+              activeStudentsCount={rosterSummary.activeStudents}
               formatThaiDateTime={formatThaiDateTime}
               getAuditActionLabel={getAuditActionLabel}
               getAuditActorName={getAuditActorName}
@@ -739,22 +676,24 @@ function AdminDashboardContent() {
               quickStats={quickStats}
               roleBadgeMap={roleBadgeMap}
               roleLabelMap={roleLabelMap}
-              staffCount={staffUsers.length}
+              staffCount={rosterSummary.staff}
               staffPreview={staffPreview}
               systemHealth={systemHealth}
             />
           )}
           {activeView === "audit" && (
             <AuditLogView
-              auditCurrentPage={auditCurrentPage}
-              auditEndItemIndex={auditEndItemIndex}
+              auditCurrentPage={auditPagination.currentPage}
+              auditEndItemIndex={auditPagination.rangeEnd}
+              auditError={auditError}
               auditFromDate={auditFromDate}
               auditLoading={auditLoading}
-              auditStartItemIndex={auditStartItemIndex}
+              showAuditPreview={auditLoading && requestedAuditQuery !== loadedAuditQuery}
+              auditStartItemIndex={auditPagination.rangeStart}
               auditStatusFilter={auditStatusFilter}
               auditToDate={auditToDate}
-              canGoNextAudit={canGoNextAudit}
-              canGoPrevAudit={canGoPrevAudit}
+              canGoNextAudit={auditPagination.canGoNext}
+              canGoPrevAudit={auditPagination.canGoPrev}
               filteredAuditLogs={filteredAuditLogs}
               formatThaiDate={formatThaiDate}
               formatThaiTime={formatThaiTime}
@@ -771,14 +710,14 @@ function AdminDashboardContent() {
               onAuditFromDateChange={setAuditFromDate}
               onAuditStatusFilterChange={setAuditStatusFilter}
               onAuditToDateChange={setAuditToDate}
-              onExport={() => exportAuditLogsCsv(filteredAuditLogs)}
-              onNextPage={() => setAuditCurrentPage((prev) => Math.min(auditTotalPages, prev + 1))}
-              onPrevPage={() => setAuditCurrentPage((prev) => Math.max(1, prev - 1))}
+              onExport={exportAuditLogsCsv}
+              onNextPage={() => auditPagination.setCurrentPage(auditPagination.currentPage + 1)}
+              onPrevPage={() => auditPagination.setCurrentPage(auditPagination.currentPage - 1)}
               onReloadAudit={() => {
                 void loadAuditLogs();
               }}
               onSearchQueryChange={setSearchQuery}
-              paginatedAuditLogs={paginatedAuditLogs}
+              paginatedAuditLogs={auditPagination.pageItems}
               roleLabelMap={roleLabelMap}
               searchQuery={searchQuery}
             />
@@ -800,13 +739,7 @@ function AdminDashboardContent() {
 
 export default function AdminDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <AdminDashboardContent />
     </Suspense>
   );

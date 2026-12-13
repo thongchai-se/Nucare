@@ -1,4 +1,5 @@
 import { Request } from "express";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   resolveLogRetentionCutoff,
@@ -20,8 +21,11 @@ export const getRequestIpAddress = (req: Request): string | null => {
 };
 
 /** บันทึก audit event ระดับธุรกิจ (ไม่เก็บ password / เนื้อหาข้อความ) */
-export const writeAuditLog = async (input: WriteAuditLogInput): Promise<void> => {
-  await prisma.auditLog.create({
+export const writeAuditLog = async (
+  input: WriteAuditLogInput,
+  db: Pick<Prisma.TransactionClient, "auditLog"> = prisma
+): Promise<void> => {
+  await db.auditLog.create({
     data: {
       actorUserId: input.actorUserId || null,
       action: input.action,

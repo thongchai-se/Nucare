@@ -1,67 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ImageIcon, PlayCircle, X } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { useState } from "react";
+import { ArrowRight, Clock, Play, PlayCircle } from "lucide-react";
+import { HomeGalleryDialog } from "@/components/site-media/home-gallery-dialog";
+import { InlineLoader, SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { useListPagination } from "@/hooks/use-list-pagination";
+import { filterMediaCategory } from "@/lib/media-category";
 import { usePublicSiteMedia } from "@/hooks/use-public-site-media";
-import { facultyFullName } from "@/lib/brand";
-import {
-  getYoutubeEmbedId,
-  homeGalleryItems,
-  homeYoutube,
-  type HomeGalleryItem,
-} from "@/lib/home-media";
+import { getYoutubeEmbedId, type HomeGalleryItem } from "@/lib/home-media";
+import type { SiteMediaItemDto } from "@/lib/site-media-api";
 
-type HomeVideoClip = {
-  id: string;
-  title: string;
-  url: string;
-};
-
-/** แถบชื่อใต้สื่อ — เตี้ย พื้นขาว ตัวเข้ม ตัดด้วย … */
-function MediaCaption({
-  title,
-  asButton = false,
-  onClick,
-}: {
-  title: string;
-  asButton?: boolean;
-  onClick?: () => void;
-}) {
-  const className =
-    "w-full border-t border-slate-100 bg-white px-3 py-2 text-center";
-  const label = (
-    <span className="block truncate text-xs font-semibold leading-snug text-slate-700 sm:text-sm">
-      {title}
-    </span>
-  );
-
-  if (asButton && onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`${className} transition-colors hover:bg-slate-50`}
-        title={title}
-        aria-label={`ดูชื่อเต็ม: ${title}`}
-      >
-        {label}
-      </button>
-    );
-  }
-
-  return (
-    <div className={className} title={title}>
-      {label}
-    </div>
-  );
-}
+const MEDIA_PAGE_SIZE = 9;
+const HOME_ACTIVITY_CARD_VISIBILITY = ["flex", "hidden sm:flex", "hidden lg:flex"] as const;
 
 function YoutubePlayerCard({
   title,
   url,
+  library,
 }: {
   title: string;
   url: string;
+  library: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   const youtubeId = getYoutubeEmbedId(url);
@@ -73,7 +35,7 @@ function YoutubePlayerCard({
         <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white">
           <PlayCircle className="h-8 w-8" />
         </span>
-        <p className="text-base font-semibold text-white">{title}</p>
+        {title ? <p className="text-base font-semibold text-white">{title}</p> : null}
       </div>
     );
   }
@@ -82,7 +44,7 @@ function YoutubePlayerCard({
     <div className="relative aspect-video w-full">
       {playing ? (
         <iframe
-          title={title}
+          title={title || "วิดีโอประชาสัมพันธ์"}
           src={`https://www.youtube-nocookie.com/embed/${youtubeId}?autoplay=1&rel=0&modestbranding=1`}
           className="absolute inset-0 h-full w-full"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
@@ -94,7 +56,7 @@ function YoutubePlayerCard({
           type="button"
           onClick={() => setPlaying(true)}
           className="group absolute inset-0 flex items-center justify-center"
-          aria-label={`เล่นวิดีโอ ${title}`}
+          aria-label={title ? `เล่นวิดีโอ ${title}` : "เล่นวิดีโอ"}
         >
           {youtubePoster ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -106,9 +68,9 @@ function YoutubePlayerCard({
           ) : (
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(59,130,246,0.35),transparent_42%),linear-gradient(160deg,#0f172a_0%,#1e293b_100%)]" />
           )}
-          <span className="absolute inset-0 bg-slate-950/30 transition-colors group-hover:bg-slate-950/40" />
-          <span className="relative text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)] transition-transform group-hover:scale-110">
-            <PlayCircle className="h-14 w-14 sm:h-16 sm:w-16" strokeWidth={1.35} />
+          {!library && <span className="absolute inset-0 bg-slate-950/20 transition-colors group-hover:bg-slate-950/30" />}
+          <span className="relative grid size-14 place-items-center rounded-full bg-white text-blue-800 shadow-sm transition-colors group-hover:bg-blue-50 group-focus-visible:ring-2 group-focus-visible:ring-blue-600 group-focus-visible:ring-offset-2">
+            <Play aria-hidden="true" className="size-6 fill-current" />
           </span>
         </button>
       )}
@@ -116,230 +78,208 @@ function YoutubePlayerCard({
   );
 }
 
-function MediaSectionSkeleton({ galleryCount }: { galleryCount: number }) {
+function CollectionHeading({ title, href, linkText }: { title: string; href?: string; linkText?: string }) {
   return (
-    <div aria-busy="true" aria-label="กำลังโหลดสื่อประชาสัมพันธ์">
-      <div className="mx-auto flex max-w-6xl flex-wrap justify-center gap-4 sm:gap-5">
-        {Array.from({ length: galleryCount }, (_, index) => (
-          <div
-            key={`gallery-skel-${index}`}
-            className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)]"
-          >
-            <div className="aspect-[16/10] animate-pulse bg-slate-100" />
-            <div className="border-t border-slate-100 bg-white px-3 py-2">
-              <div className="mx-auto h-3.5 w-2/3 max-w-[10rem] animate-pulse rounded bg-slate-100" />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="mx-auto mt-12 max-w-4xl sm:mt-14">
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md">
-          <div className="aspect-video animate-pulse bg-slate-200" />
-          <div className="border-t border-slate-100 bg-white px-3 py-2">
-            <div className="mx-auto h-3.5 w-40 animate-pulse rounded bg-slate-100" />
-          </div>
-        </div>
-      </div>
+    <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+      {href ? <h2 className="text-2xl font-semibold text-slate-900">{title}</h2>
+        : <h1 className="text-3xl font-semibold text-slate-900 sm:text-4xl">{title}</h1>}
+      {href && <Link href={href} className="inline-flex items-center gap-2 py-1 text-sm font-semibold text-blue-800 hover:underline">
+        {linkText}<ArrowRight className="ui-arrow h-4 w-4" aria-hidden="true" />
+      </Link>}
     </div>
   );
 }
 
-export function HomeMediaSection() {
-  const galleryMedia = usePublicSiteMedia("HOME_GALLERY");
-  const videoMedia = usePublicSiteMedia("HOME_VIDEO");
-  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
-  const [lightboxTitle, setLightboxTitle] = useState("");
-  const [titleModal, setTitleModal] = useState<string | null>(null);
+const cardStyle = "overflow-hidden rounded-xl border border-slate-200 bg-white";
+const activityDate = new Intl.DateTimeFormat("th-TH", {
+  dateStyle: "long",
+  timeZone: "Asia/Bangkok",
+});
 
-  const isLoading = galleryMedia.isLoading || videoMedia.isLoading;
+function useMediaCategory<T extends { tag: string | null }>(items: T[]) {
+  const [choice, setChoice] = useState("");
+  return { ...filterMediaCategory(items, choice), setChoice };
+}
 
-  const galleryItems = useMemo<HomeGalleryItem[]>(() => {
-    if (galleryMedia.isLoading) {
-      return [];
-    }
-    if (galleryMedia.items.length > 0) {
-      return galleryMedia.items.map((item) => ({
-        id: item.id,
-        src: item.imageUrl,
-        title: item.title,
-        alt: item.altText || item.title,
-      }));
-    }
-    return homeGalleryItems;
-  }, [galleryMedia.isLoading, galleryMedia.items]);
-
-  const videoClips = useMemo<HomeVideoClip[]>(() => {
-    if (videoMedia.isLoading) {
-      return [];
-    }
-    const mappedVideos = videoMedia.items
-      .filter((item) => Boolean(item.href && getYoutubeEmbedId(item.href)))
-      .map((item) => ({
-        id: item.id,
-        title: item.title,
-        url: item.href as string,
-      }));
-    if (mappedVideos.length > 0) {
-      return mappedVideos;
-    }
-    return [
-      {
-        id: "fallback-youtube",
-        title: homeYoutube.title,
-        url: homeYoutube.url,
-      },
-    ];
-  }, [videoMedia.isLoading, videoMedia.items]);
-
-  const openGalleryLightbox = (src: string, title: string) => {
-    setLightboxSrc(src);
-    setLightboxTitle(title);
-  };
-
+function CategoryButtons({ label, categories, selected, setChoice }: {
+  label: string; categories: string[]; selected: string; setChoice: (value: string) => void;
+}) {
+  if (!categories.length) return null;
   return (
-    <section id="media" className="relative z-0 border-y border-slate-100 bg-white py-16 sm:py-20">
-      <div className="mx-auto max-w-[102rem] px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto mb-10 max-w-2xl text-center sm:mb-12">
-          <h2 className="text-2xl font-bold text-slate-900 sm:text-3xl">กิจกรรมและสื่อประชาสัมพันธ์</h2>
-          <p className="mt-3 text-sm leading-relaxed text-slate-500 sm:text-base">
-            ภาพกิจกรรมของ{facultyFullName} และคลิปแนะนำระบบ Nucare
-          </p>
-        </div>
+    <div role="group" aria-label={label} className="mb-6 flex flex-wrap gap-2">
+      {["", ...categories].map(category => (
+        <button key={category} type="button" aria-pressed={category === selected}
+          onClick={() => setChoice(category)}
+          className="min-h-11 max-w-full break-words bg-slate-100 px-5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-200 focus-visible:outline-offset-2 aria-pressed:bg-[#176fa9] aria-pressed:text-white sm:px-7 sm:text-base">
+          {category || "ทั้งหมด"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-        {isLoading ? (
-          <MediaSectionSkeleton galleryCount={homeGalleryItems.length} />
-        ) : (
-          <>
-            <div className="mx-auto flex max-w-6xl flex-wrap justify-center gap-4 sm:gap-5">
-              {galleryItems.map((item) => {
-                const hasImage = Boolean(item.src.trim());
-
-                return (
-                  <article
-                    key={item.id}
-                    className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:w-[calc((100%-1.25rem)/2)] lg:w-[calc((100%-2.5rem)/3)]"
-                  >
-                    {hasImage ? (
-                      <button
-                        type="button"
-                        onClick={() => openGalleryLightbox(item.src, item.title)}
-                        className="group block w-full text-center"
-                        aria-label={`ดูภาพ ${item.title}`}
-                      >
-                        <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={item.src}
-                            alt={item.alt}
-                            className="h-full w-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
-                          />
-                        </div>
-                        <MediaCaption title={item.title} />
-                      </button>
-                    ) : (
-                      <div className="flex aspect-[16/10] flex-col items-center justify-center gap-2 bg-slate-50 px-4 text-center">
-                        <span className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm">
-                          <ImageIcon className="h-5 w-5" />
-                        </span>
-                        <p className="truncate px-2 text-xs font-semibold leading-snug text-slate-600 sm:text-sm">
-                          {item.title}
-                        </p>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+function ActivityCollectionSkeleton({ preview }: { preview: boolean }) {
+  return (
+    <SkeletonRegion label="กำลังโหลดกิจกรรม">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {HOME_ACTIVITY_CARD_VISIBILITY.map((visibility) => (
+          <div key={visibility} className={`${cardStyle} ${preview ? visibility : "flex"} flex-col`}>
+            <SkeletonBlock className="aspect-video w-full rounded-none" />
+            <div className={`space-y-3 px-4 pb-4 pt-5 ${preview ? "sm:min-h-32" : "min-h-44"}`}>
+              <SkeletonBlock className="mx-auto h-4 w-3/4" />
+              <SkeletonBlock className="mx-auto h-4 w-1/2" />
+              <SkeletonBlock className="h-3 w-24" />
             </div>
-
-            <div
-              className={`mx-auto mt-12 flex flex-wrap justify-center gap-5 sm:mt-14 sm:gap-6 ${
-                videoClips.length <= 1 ? "max-w-4xl" : "max-w-6xl"
-              }`}
-            >
-              {videoClips.map((clip) => (
-                <article
-                  key={clip.id}
-                  className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md ${
-                    videoClips.length <= 1
-                      ? "w-full"
-                      : "w-full lg:w-[calc((100%-1.5rem)/2)]"
-                  }`}
-                >
-                  <YoutubePlayerCard title={clip.title} url={clip.url} />
-                  {clip.title ? (
-                    <MediaCaption
-                      title={clip.title}
-                      asButton
-                      onClick={() => setTitleModal(clip.title)}
-                    />
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          </>
-        )}
+          </div>
+        ))}
       </div>
+    </SkeletonRegion>
+  );
+}
 
-      {lightboxSrc ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/80 p-4">
-          <button
-            type="button"
-            aria-label="ปิดภาพขยาย"
-            className="absolute inset-0"
-            onClick={() => setLightboxSrc(null)}
-          />
-          <div className="relative z-10 w-full max-w-5xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
-              <p className="min-w-0 flex-1 text-center text-sm font-semibold leading-snug text-slate-800">
-                {lightboxTitle}
-              </p>
-              <button
-                type="button"
-                onClick={() => setLightboxSrc(null)}
-                className="shrink-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-                aria-label="ปิด"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="bg-slate-100">
+/** หน้าแรกและหน้ากิจกรรมใช้แหล่งข้อมูลเดียวกัน โดย API จำกัดจำนวนเฉพาะหน้าแรก */
+export function ActivityCollection({ preview = false }: { preview?: boolean }) {
+  const { items, isLoading } = usePublicSiteMedia("HOME_GALLERY", preview);
+  const [selected, setSelected] = useState<HomeGalleryItem | null>(null);
+  const filter = useMediaCategory(items);
+  const pagination = useListPagination(filter.visible, filter.selected, {
+    fixedRowsPerPage: MEDIA_PAGE_SIZE,
+  });
+  const pageItems = preview
+    ? pagination.pageItems.slice(0, HOME_ACTIVITY_CARD_VISIBILITY.length)
+    : pagination.pageItems;
+  return (
+    <section>
+      {preview && <CollectionHeading title="กิจกรรมล่าสุด" href="/activities" linkText="ดูกิจกรรมทั้งหมด" />}
+      {!preview && <CategoryButtons label="หมวดกิจกรรม" {...filter} />}
+      {isLoading ? <ActivityCollectionSkeleton preview={preview} /> : pagination.total ? (
+        <div className="flex flex-wrap justify-center gap-[var(--activity-gap)] [--activity-gap:1.25rem]">
+          {pageItems.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`${cardStyle} ${preview ? HOME_ACTIVITY_CARD_VISIBILITY[index] : "flex"} group w-full min-w-0 flex-none flex-col text-left shadow-sm transition-colors hover:border-blue-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-[calc((100%_-_var(--activity-gap))/2)] lg:w-[calc((100%_-_2*var(--activity-gap))/3)]`}
+              onClick={() => setSelected({ ...item, src: item.imageUrl, alt: item.altText || item.title })}
+              aria-label={`ดูรายละเอียดกิจกรรม ${item.title || item.altText || `กิจกรรมลำดับที่ ${index + 1}`}`}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={lightboxSrc}
-                alt={lightboxTitle}
-                className="mx-auto max-h-[75vh] w-full object-contain object-center"
-              />
-            </div>
-          </div>
+              <img loading="lazy" src={item.imageUrl} alt={item.altText || item.title}
+                className="aspect-video w-full shrink-0 bg-slate-100 object-cover" />
+              <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-5">
+                <span className={`${preview ? "line-clamp-2 sm:min-h-12" : "line-clamp-4 h-24"} break-words text-center text-base font-medium leading-6 text-slate-800`}>
+                  {item.title || item.altText || "กิจกรรม"}
+                </span>
+                <span className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
+                  <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                  <time dateTime={item.createdAt}>{activityDate.format(new Date(item.createdAt))}</time>
+                </span>
+                <span className="mt-1 self-start text-sm font-semibold leading-5 text-blue-800 underline underline-offset-2 group-hover:text-blue-950">
+                  อ่านต่อ
+                </span>
+              </span>
+            </button>
+          ))}
+          {!preview && (
+            <ListPaginationFooter
+              total={pagination.total}
+              rangeStart={pagination.rangeStart}
+              rangeEnd={pagination.rangeEnd}
+              currentPage={pagination.currentPage}
+              canGoPrev={pagination.canGoPrev}
+              canGoNext={pagination.canGoNext}
+              onPrev={() => pagination.setCurrentPage((page) => Math.max(1, page - 1))}
+              onNext={() => pagination.setCurrentPage((page) => page + 1)}
+              className="w-full"
+            />
+          )}
         </div>
-      ) : null}
-
-      {titleModal ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/80 p-4">
-          <button
-            type="button"
-            aria-label="ปิดชื่อคลิป"
-            className="absolute inset-0"
-            onClick={() => setTitleModal(null)}
-          />
-          <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
-              <p className="text-sm font-semibold text-slate-500">ชื่อคลิป</p>
-              <button
-                type="button"
-                onClick={() => setTitleModal(null)}
-                className="shrink-0 rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-                aria-label="ปิด"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="px-5 py-5 text-center">
-              <p className="text-base font-semibold leading-snug text-slate-800">{titleModal}</p>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      ) : <p className="text-slate-600">ยังไม่มีกิจกรรมที่เผยแพร่</p>}
+      {selected && <HomeGalleryDialog item={selected} onClose={() => setSelected(null)} />}
     </section>
   );
+}
+
+function VideoMediaCard({ item, library }: { item: SiteMediaItemDto; library: boolean }) {
+  return (
+    <article className={library ? cardStyle : "min-w-0"}>
+      <div className={library ? undefined : "overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 shadow-md"}>
+        <YoutubePlayerCard title={item.title} url={item.href || ""} library={library} />
+      </div>
+      {item.title && (library
+        ? <h3 className="break-words px-4 py-3 font-semibold text-slate-900">{item.title}</h3>
+        : <h2 className="mt-3 break-words font-semibold text-slate-900">{item.title}</h2>)}
+    </article>
+  );
+}
+
+function HomeFeaturedVideo() {
+  const { items, isLoading } = usePublicSiteMedia("HOME_VIDEO", true);
+  const video = items[0];
+  if (!isLoading && !video) return null;
+
+  return (
+    <section
+      aria-label="คลิปประจำหน้าแรก"
+      className="grid items-center gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6 lg:gap-10"
+    >
+      <div className="relative mx-auto aspect-[3/2] w-full max-w-56 sm:max-w-none">
+        <Image
+          src="/home-media/student-cat-watercolor.webp"
+          alt="ภาพวาดนักศึกษานั่งพักกับหนังสือและแมวสีส้ม"
+          fill
+          sizes="(min-width: 1280px) 470px, (min-width: 640px) 40vw, 224px"
+          className="object-contain"
+        />
+      </div>
+      <div className="min-w-0">
+        {isLoading ? (
+          <SkeletonRegion label="กำลังโหลดคลิปประจำหน้าแรก">
+            <SkeletonBlock className="aspect-video w-full rounded-2xl" />
+            <SkeletonBlock className="mt-3 h-4 w-3/4" />
+          </SkeletonRegion>
+        ) : video ? <VideoMediaCard key={video.id} item={video} library={false} /> : null}
+      </div>
+    </section>
+  );
+}
+
+/** แสดงคลังวิดีโอพร้อมตัวกรองหมวดของรายการที่เผยแพร่ */
+export function VideoCollection() {
+  const { items, isLoading } = usePublicSiteMedia("HOME_VIDEO");
+  const filter = useMediaCategory(items);
+  const pagination = useListPagination(filter.visible, filter.selected, {
+    fixedRowsPerPage: MEDIA_PAGE_SIZE,
+  });
+  return (
+    <section>
+      <CategoryButtons label="หมวดวิดีโอ" {...filter} />
+      {isLoading ? <InlineLoader variant="media" label="กำลังโหลดคลังวิดีโอ" /> : pagination.total ? (
+        <div className={pagination.total === 1 ? "mx-auto max-w-4xl" : "grid items-start gap-6 sm:grid-cols-2 lg:grid-cols-3"}>
+          {pagination.pageItems.map((item) => (
+            <VideoMediaCard key={item.id} item={item} library />
+          ))}
+          <ListPaginationFooter
+            total={pagination.total}
+            rangeStart={pagination.rangeStart}
+            rangeEnd={pagination.rangeEnd}
+            currentPage={pagination.currentPage}
+            canGoPrev={pagination.canGoPrev}
+            canGoNext={pagination.canGoNext}
+            onPrev={() => pagination.setCurrentPage((page) => Math.max(1, page - 1))}
+            onNext={() => pagination.setCurrentPage((page) => page + 1)}
+            className="col-span-full"
+          />
+        </div>
+      ) : <p className="text-slate-600">ยังไม่มีวิดีโอที่เผยแพร่</p>}
+    </section>
+  );
+}
+
+export function HomeMediaSection() {
+  return <div id="media" className="bg-white">
+    <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-8 sm:gap-10 sm:px-6 sm:py-10 lg:gap-12 lg:px-8 lg:py-14">
+      <ActivityCollection preview />
+      <HomeFeaturedVideo />
+    </div>
+  </div>;
 }

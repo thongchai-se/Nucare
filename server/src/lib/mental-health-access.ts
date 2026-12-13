@@ -1,10 +1,21 @@
 import {
   ReferralStatus,
   ReferralTarget,
+  type Prisma,
   type PrismaClient,
 } from "@prisma/client";
 
 export type MentalHealthAccessLevel = "none" | "triage" | "clinical";
+
+/** ให้เฉพาะผู้เชี่ยวชาญที่ถูกเลือกเห็นคำขอตรง และคงคิวกลางที่มีผู้ส่งต่อไว้ */
+export function mentalHealthReferralQueueScope(actorUserId: string): Prisma.CaseReferralWhereInput {
+  return {
+    OR: [
+      { requestedSpecialistId: actorUserId },
+      { requestedSpecialistId: null, advisorId: { not: null } },
+    ],
+  };
+}
 
 export type MentalHealthAccessDb = Pick<PrismaClient, "caseReferral">;
 
@@ -69,7 +80,10 @@ export async function resolveMentalHealthStudentAccess(
     where: {
       studentId,
       target: ReferralTarget.COUNSELING_CENTER,
-      status: { in: [ReferralStatus.PENDING, ReferralStatus.ACCEPTED] },
+      OR: [
+        { status: ReferralStatus.ACCEPTED, acceptedByUserId: actorUserId },
+        { status: ReferralStatus.PENDING, ...mentalHealthReferralQueueScope(actorUserId) },
+      ],
     },
     select: {
       id: true,
@@ -101,6 +115,7 @@ export async function listMentalHealthAccessibleStudentIds(
         },
         {
           status: ReferralStatus.PENDING,
+          ...mentalHealthReferralQueueScope(staffId),
           declines: { none: { userId: staffId } },
         },
       ],

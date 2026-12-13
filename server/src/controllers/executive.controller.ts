@@ -16,14 +16,9 @@ import {
 import { buildExecutiveScreeningOverview } from "../lib/executive-screening-overview";
 import { prisma } from "../lib/prisma";
 import { getExecutiveStudentDossier } from "../lib/executive-student-dossier";
-import { listSensitiveStudentCards } from "../lib/sensitive-student-detail";
+import { executiveStudentRosterQuery, listExecutiveStudentRoster } from "../lib/sensitive-student-detail";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "../lib/study-year";
 import { hasAssignedRole } from "../lib/roles";
-
-const listStudentsQuerySchema = z.object({
-  /** ค้นหาไม่บังคับ — ว่าง = รายชื่อในขอบเขตสิทธิ์ (จำกัดจำนวนฝั่ง lib) */
-  search: z.string().trim().min(2).max(120).optional(),
-});
 
 const studentParamSchema = z.object({
   studentUserId: z.string().trim().min(1),
@@ -133,28 +128,23 @@ export const listExecutiveStudents = async (req: Request, res: Response): Promis
     return;
   }
 
-  const parsedQuery = listStudentsQuerySchema.safeParse(req.query);
+  const parsedQuery = executiveStudentRosterQuery.safeParse(req.method === "POST" ? req.body : req.query);
   if (!parsedQuery.success) {
     res.status(400).json({ message: "Invalid query", errors: parsedQuery.error.flatten() });
     return;
   }
 
   try {
-    const students = await listSensitiveStudentCards(
-      prisma,
-      Role.EXECUTIVE,
-      userId,
-      parsedQuery.data.search
-    );
-    res.status(200).json({ students, total: students.length });
-  } catch (error) {
-    console.error("List executive students error:", error);
+    const roster = await listExecutiveStudentRoster(prisma, userId, parsedQuery.data);
+    res.status(200).json(roster);
+  } catch {
     res.status(500).json({ message: "Failed to list students" });
   }
 };
 
 const referralListQuerySchema = z
   .object({
+    page: z.coerce.number().int().min(1).max(100000).optional(),
     studyYear: z.union([z.literal("ALL"), z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)]).optional(),
     status: z.nativeEnum(ReferralStatus).optional(),
     target: z.nativeEnum(ReferralTarget).optional(),
@@ -176,7 +166,7 @@ export const listExecutiveReferrals = async (req: Request, res: Response): Promi
     return;
   }
 
-  const parsedQuery = referralListQuerySchema.safeParse(req.query);
+  const parsedQuery = referralListQuerySchema.safeParse(req.method === "POST" ? req.body : req.query);
   if (!parsedQuery.success) {
     res.status(400).json({ message: "พารามิเตอร์ไม่ถูกต้อง", errors: parsedQuery.error.flatten() });
     return;
@@ -185,6 +175,7 @@ export const listExecutiveReferrals = async (req: Request, res: Response): Promi
   try {
     const urgentRaw = parsedQuery.data.urgentOnly;
     const payload = await listExecutiveReferralCases(prisma, {
+      page: parsedQuery.data.page,
       studyYear: parseExecutiveReferralStudyYear(parsedQuery.data.studyYear),
       status: parsedQuery.data.status,
       target: parsedQuery.data.target,
@@ -192,8 +183,7 @@ export const listExecutiveReferrals = async (req: Request, res: Response): Promi
       search: parsedQuery.data.search,
     });
     res.status(200).json(payload);
-  } catch (error) {
-    console.error("List executive referrals error:", error);
+  } catch {
     res.status(500).json({ message: "โหลดเคสส่งต่อไม่สำเร็จ กรุณาลองใหม่" });
   }
 };

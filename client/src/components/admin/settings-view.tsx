@@ -12,7 +12,8 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
-import { PageLoader } from "@/components/ui/page-loader";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import {
@@ -29,7 +30,6 @@ type SystemHealth = {
   ok: boolean;
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
-  directory: { configured: boolean; host: string | null };
   timestamp: string;
 };
 
@@ -46,13 +46,6 @@ type SiteSettingsAdmin = {
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
   updatedAt: string;
-};
-
-type DirectoryStatus = {
-  configured: boolean;
-  host: string | null;
-  faculty: string;
-  programs: string[];
 };
 
 type BrandFormState = {
@@ -72,7 +65,7 @@ const inputClassName =
 
 const labelClassName = "block text-xs font-semibold text-slate-600";
 
-/** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง directory และข้อมูลคณะ */
+/** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง และข้อมูลคณะ */
 export function SettingsView() {
   const { pushToast } = useDashboardToast();
   const [loading, setLoading] = useState(true);
@@ -81,9 +74,6 @@ export function SettingsView() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SiteSettingsAdmin | null>(null);
-  const [directory, setDirectory] = useState<DirectoryStatus | null>(null);
-  const [catalogTesting, setCatalogTesting] = useState(false);
-  const [catalogResult, setCatalogResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
@@ -112,9 +102,8 @@ export function SettingsView() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [settingsRes, directoryRes, healthRes] = await Promise.all([
+      const [settingsRes, healthRes] = await Promise.all([
         api.get<SiteSettingsAdmin>("/api/admin/system/settings"),
-        api.get<DirectoryStatus>("/api/admin/external-directory/status"),
         api.get<SystemHealth>("/api/admin/system/health"),
       ]);
 
@@ -133,7 +122,6 @@ export function SettingsView() {
         contactOfficeHoursLabel: nextSettings.contactOfficeHoursLabel,
         contactOfficeHours: nextSettings.contactOfficeHours,
       });
-      setDirectory(directoryRes.data);
       setHealth(healthRes.data);
     } catch (err) {
       setLoadError(getApiErrorMessage(err, "โหลดการตั้งค่าระบบไม่สำเร็จ"));
@@ -231,25 +219,8 @@ export function SettingsView() {
     }
   };
 
-  const testCatalog = async () => {
-    setCatalogTesting(true);
-    setCatalogResult(null);
-    try {
-      const response = await api.get<{ faculties: unknown[] }>("/api/admin/external-directory/catalog");
-      const count = Array.isArray(response.data.faculties) ? response.data.faculties.length : 0;
-      setCatalogResult({ ok: true, text: `เชื่อมต่อสำเร็จ · พบคณะ ${count} รายการ` });
-    } catch (err) {
-      setCatalogResult({
-        ok: false,
-        text: getApiErrorMessage(err, "ทดสอบ catalog ไม่สำเร็จ"),
-      });
-    } finally {
-      setCatalogTesting(false);
-    }
-  };
-
   if (loading) {
-    return <PageLoader label="กำลังโหลดการตั้งค่าระบบ" fullScreen={false} className="py-16" />;
+    return <InlineLoader label="กำลังโหลดการตั้งค่าระบบ" variant="form" className="py-16" />;
   }
 
   return (
@@ -278,7 +249,7 @@ export function SettingsView() {
           describedBy="maintenance-confirm-description"
           panelClassName="max-w-md"
           zIndexClassName="z-[10001]"
-          onBackdropClick={
+          onEscape={
             savingMaintenance
               ? undefined
               : () => {
@@ -337,12 +308,12 @@ export function SettingsView() {
       <div>
         <h2 className="text-2xl font-bold text-slate-800">ตั้งค่าระบบ</h2>
         <p className="mt-1 text-sm text-slate-500">
-          สถานะระบบ โหมดปิดปรับปรุง การเชื่อมต่อคลังรายชื่อ และข้อมูลติดต่อคณะ
+          สถานะระบบ โหมดปิดปรับปรุง และข้อมูลติดต่อคณะ
         </p>
       </div>
 
       {loadError ? (
-        <p className="text-sm font-medium text-red-600">{loadError}</p>
+        <InlineAlert tone="error">{loadError}</InlineAlert>
       ) : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -357,15 +328,13 @@ export function SettingsView() {
             onClick={() => void loadHealth()}
             disabled={healthLoading}
           >
-            {healthLoading ? (
-              <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
+            <RefreshCw className="h-4 w-4" aria-hidden />
             รีเฟรช
           </button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        {healthLoading && health && <LoadingStatus label="กำลังอัปเดตสถานะระบบ" />}
+        {healthLoading && !health ? <InlineLoader variant="cards" rows={2} label="กำลังโหลดสถานะระบบ" /> : (
+        <div className="grid gap-3 sm:grid-cols-2">
           <StatusCard
             icon={<Server className="h-4 w-4" />}
             label="API"
@@ -384,23 +353,16 @@ export function SettingsView() {
             }
             ok={Boolean(health?.database.ok)}
           />
-          <StatusCard
-            icon={<Building2 className="h-4 w-4" />}
-            label="Directory"
-            value={
-              health?.directory.configured
-                ? health.directory.host || "ตั้งค่าแล้ว"
-                : "ยังไม่ตั้งค่า"
-            }
-            ok={Boolean(health?.directory.configured)}
-          />
         </div>
+        )}
         {health?.timestamp ? (
           <p className="mt-3 text-xs text-slate-500">
             ตรวจล่าสุด {new Date(health.timestamp).toLocaleString("th-TH")}
           </p>
         ) : null}
-        {healthError ? <p className="mt-2 text-sm font-medium text-red-600">{healthError}</p> : null}
+        {healthError ? (
+          <InlineAlert tone="error" className="mt-3">{healthError}</InlineAlert>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -448,41 +410,7 @@ export function SettingsView() {
           </button>
         </div>
         {maintenanceError ? (
-          <p className="mt-2 text-sm font-medium text-red-600">{maintenanceError}</p>
-        ) : null}
-      </section>
-
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-sky-600" />
-            <h3 className="font-bold text-slate-800">คลังรายชื่อภายนอก (Directory)</h3>
-          </div>
-          <button
-            type="button"
-            className={UI_BUTTON_SECONDARY}
-            onClick={() => void testCatalog()}
-            disabled={catalogTesting || !directory?.configured}
-          >
-            {catalogTesting ? (
-              <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
-            ) : null}
-            ทดสอบ catalog
-          </button>
-        </div>
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <InfoRow label="สถานะการตั้งค่า" value={directory?.configured ? "ตั้งค่าแล้ว" : "ยังไม่ได้ตั้ง DIRECTORY_*"} />
-          <InfoRow label="โฮสต์" value={directory?.host || "—"} />
-          <InfoRow label="คณะ (env)" value={directory?.faculty || "—"} />
-          <InfoRow label="สาขา (env)" value={directory?.programs?.join(", ") || "—"} />
-        </dl>
-        <p className="mt-3 text-xs text-slate-500">
-          API key เก็บใน env เท่านั้น ไม่แก้ผ่านหน้านี้
-        </p>
-        {catalogResult ? (
-          <p className={`mt-2 text-sm font-medium ${catalogResult.ok ? "text-emerald-700" : "text-red-600"}`}>
-            {catalogResult.text}
-          </p>
+          <InlineAlert tone="error" className="mt-3">{maintenanceError}</InlineAlert>
         ) : null}
       </section>
 
@@ -562,7 +490,9 @@ export function SettingsView() {
             </p>
           ) : null}
         </div>
-        {brandError ? <p className="mt-2 text-sm font-medium text-red-600">{brandError}</p> : null}
+        {brandError ? (
+          <InlineAlert tone="error" className="mt-3">{brandError}</InlineAlert>
+        ) : null}
       </section>
     </div>
   );
@@ -586,15 +516,6 @@ function StatusCard({
         {label}
       </div>
       <p className={`mt-1 text-sm font-bold ${ok ? "text-emerald-700" : "text-amber-700"}`}>{value}</p>
-    </div>
-  );
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs font-semibold text-slate-500">{label}</dt>
-      <dd className="mt-0.5 font-medium text-slate-800">{value}</dd>
     </div>
   );
 }

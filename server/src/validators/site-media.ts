@@ -1,6 +1,45 @@
 import { SiteMediaSlot } from "@prisma/client";
 import { z } from "zod";
 import { sanitizeMediaHref, sanitizeYoutubeWatchUrl } from "../lib/site-media";
+import { siteMediaArticleSchema } from "./site-media-article";
+
+const mediaTitleSchema = z.string().trim().max(120);
+
+/** แปลง validation issue เป็นข้อความที่ระบุฟิลด์ให้ผู้ใช้แก้ไขได้ */
+export function getSiteMediaValidationMessage(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return "ข้อมูลไม่ถูกต้อง";
+
+  const fieldLabels: Record<string, string> = {
+    slot: "หมวด",
+    title: "ชื่อ",
+    articleContent: "เนื้อหากิจกรรม",
+    altText: "คำอธิบายภาพ",
+    imageDataUrl: "รูปภาพ",
+    href: "ลิงก์",
+    ctaLabel: "ข้อความปุ่ม",
+    tag: "ป้ายกำกับ",
+    summary: "คำอธิบาย",
+    isActive: "สถานะ",
+  };
+  const field = typeof issue.path[0] === "string" ? issue.path[0] : "";
+  const label = fieldLabels[field] ?? "ข้อมูล";
+  return `${label}: ${issue.message}`;
+}
+
+/** ตรวจข้อมูลที่ขึ้นกับช่องเดิมทั้งตอนสร้างและแก้ไข */
+export function getSiteMediaSlotIssue(
+  slot: SiteMediaSlot,
+  data: { title?: string; articleContent?: unknown },
+) {
+  if (slot === SiteMediaSlot.STUDENT_ACTIVITY && data.title === "") {
+    return { path: ["title"], message: "กรุณาระบุชื่อภาพกิจกรรมนิสิต" };
+  }
+  if (slot !== SiteMediaSlot.HOME_GALLERY && data.articleContent != null) {
+    return { path: ["articleContent"], message: "เพิ่มบทความได้เฉพาะภาพในแกลเลอรีหน้าแรก" };
+  }
+  return null;
+}
 
 const optionalHref = z
   .string()
@@ -35,7 +74,8 @@ export const siteMediaSlotSchema = z.enum([
 export const createSiteMediaSchema = z
   .object({
     slot: siteMediaSlotSchema,
-    title: z.string().trim().min(1).max(120),
+    title: mediaTitleSchema.default(""),
+    articleContent: siteMediaArticleSchema.nullish(),
     altText: z.string().trim().max(200).optional().default(""),
     imageDataUrl: z.string().min(32).max(3_500_000).optional(),
     href: z.string().trim().max(500).optional().nullable(),
@@ -77,6 +117,9 @@ export const createSiteMediaSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    const slotIssue = getSiteMediaSlotIssue(data.slot, data);
+    if (slotIssue) ctx.addIssue({ code: "custom", ...slotIssue });
+
     if (data.slot === SiteMediaSlot.HOME_VIDEO) {
       const youtube = sanitizeYoutubeWatchUrl(data.href);
       if (!youtube) {
@@ -128,7 +171,8 @@ export const createSiteMediaSchema = z
 
 export const updateSiteMediaSchema = z
   .object({
-    title: z.string().trim().min(1).max(120).optional(),
+    title: mediaTitleSchema.optional(),
+    articleContent: siteMediaArticleSchema.nullish(),
     altText: z.string().trim().max(200).optional(),
     imageDataUrl: z.string().min(32).max(3_500_000).optional(),
     href: optionalHref,
@@ -173,6 +217,13 @@ export const updateSiteMediaSchema = z
   })
   .strict()
   .refine((body) => Object.keys(body).length > 0, { message: "ไม่มีข้อมูลให้อัปเดต" });
+
+export const publicSiteMediaQuerySchema = z.object({
+  slot: siteMediaSlotSchema.optional(),
+  view: z.literal("home").optional(),
+}).strict().refine(({ view, slot }) => !view || slot === "HOME_GALLERY" || slot === "HOME_VIDEO", {
+  message: "ตัวอย่างหน้าแรกรองรับเฉพาะกิจกรรมและวิดีโอ",
+});
 
 export const listSiteMediaQuerySchema = z
   .object({

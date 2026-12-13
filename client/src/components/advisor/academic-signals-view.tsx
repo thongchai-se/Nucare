@@ -10,6 +10,8 @@ import {
   RosterTable,
   RosterTd,
 } from "@/components/ui/roster-table";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
@@ -31,7 +33,7 @@ export type AcademicAdviseeSignal = {
 
 type AcademicSignalsViewProps = {
   students: AcademicAdviseeSignal[];
-  behaviorAlerts: AdvisorAlertItem[];
+  incomingAlerts: AdvisorAlertItem[];
   updatingAlertId: string | null;
   studentsWithActiveReferral: ReadonlySet<string>;
   formatThaiDateTime: (value: string | null) => string;
@@ -41,10 +43,10 @@ type AcademicSignalsViewProps = {
   onReferStudent: (studentId: string, alertId: string) => void;
 };
 
-/** สรุปนิสิตที่มีบันทึกข้อสังเกตจากผู้สอน และคิวรับเรื่อง / ปิดเรื่อง / ส่งต่อ */
+/** แสดงคิวดูแลจากผู้สอนและงานพัฒนานิสิตพร้อมข้อสังเกตของผู้สอน */
 export function AcademicSignalsView({
   students,
-  behaviorAlerts,
+  incomingAlerts,
   updatingAlertId,
   studentsWithActiveReferral,
   formatThaiDateTime,
@@ -53,11 +55,11 @@ export function AcademicSignalsView({
   onCloseAlert,
   onReferStudent,
 }: AcademicSignalsViewProps) {
-  const flaggedStudents = [...students]
-    .filter((student) => student.behaviorRecordCount > 0)
+  const flaggedStudents = students.filter((student) => student.behaviorRecordCount > 0)
     .sort((left, right) => right.behaviorRecordCount - left.behaviorRecordCount);
+  const pagination = useListPagination(flaggedStudents, "academic-signals", { fixedRowsPerPage: 10 });
 
-  const openOrAckAlerts = behaviorAlerts.filter((alert) => alert.status !== "CLOSED");
+  const openOrAckAlerts = incomingAlerts.filter((alert) => alert.status !== "CLOSED");
   const studentNameById = new Map(students.map((student) => [student.id, student.name]));
 
   return (
@@ -65,15 +67,15 @@ export function AcademicSignalsView({
       <div>
         <h2 className="text-2xl font-bold text-slate-900">สัญญาณเข้า</h2>
         <p className="mt-1 text-sm text-slate-600">
-          ข้อสังเกตจากอาจารย์ท่านอื่นเกี่ยวกับนิสิตในดูแลของคุณ
+          ข้อสังเกตและคำขอให้ติดตามนิสิตในความดูแลของคุณ
         </p>
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-6 py-5">
-          <h3 className="text-lg font-bold text-slate-800">คิวรับเรื่องจากอาจารย์</h3>
+          <h3 className="text-lg font-bold text-slate-800">รายการที่ต้องติดตาม</h3>
           <p className="mt-1 text-sm text-slate-500">
-            รับเรื่อง → พูดคุยแล้วกดบันทึกและปิดเคส หรือส่งต่อผู้เชี่ยวชาญได้ตามดุลพินิจ (ไม่จำเป็นต้องเป็นเคสวิกฤต)
+            รับเรื่องและบันทึกผลหลังติดตาม หรือส่งต่อเมื่อจำเป็น
           </p>
         </div>
         {openOrAckAlerts.length === 0 ? (
@@ -84,6 +86,7 @@ export function AcademicSignalsView({
               const busy = updatingAlertId === alert.id;
               const linkedStudentId = alert.studentId;
               const studentName = linkedStudentId ? studentNameById.get(linkedStudentId) : null;
+              const fromDevelopment = alert.sourceType === "StudentCareCoordination";
               const hasOpenReferral = Boolean(
                 linkedStudentId && studentsWithActiveReferral.has(linkedStudentId)
               );
@@ -98,7 +101,7 @@ export function AcademicSignalsView({
                 : titleHasStudentName
                   ? rawTitle
                   : rawTitle || "ข้อสังเกตจากอาจารย์";
-              const subLabel =
+              const subLabel = fromDevelopment ? "ขอให้ติดตามจากงานพัฒนานิสิต" :
                 studentName && !titleHasStudentName && rawTitle && rawTitle !== studentName
                   ? rawTitle
                   : studentName
@@ -108,7 +111,7 @@ export function AcademicSignalsView({
               return (
                 <li key={alert.id} className="px-6 py-4">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
                         <span
                           className={`${STATUS_BADGE_COMPACT} ${
@@ -122,18 +125,23 @@ export function AcademicSignalsView({
                         ) : null}
                       </div>
                       <p className="text-sm font-bold text-[#0057A8]">{heading}</p>
-                      <p className="mt-1 text-sm text-slate-600">
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600 [overflow-wrap:anywhere]">
                         {stripSeedMarkers(alert.message) || alert.message}
                       </p>
                       <p className="mt-2 text-[11px] text-slate-400">{formatThaiDateTime(alert.createdAt)}</p>
                     </div>
                     <div className="flex flex-wrap gap-2 sm:justify-end">
+                      {fromDevelopment && studentName && linkedStudentId ? (
+                        <button type="button" onClick={() => onOpenAdvisee(linkedStudentId)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
+                          ดูข้อมูลนิสิต
+                        </button>
+                      ) : null}
                       {alert.status === "OPEN" ? (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() => onAcknowledgeAlert(alert.id)}
-                          className={UI_ACTION_PRIMARY_COMPACT}
+                          className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11`}
                         >
                           รับเรื่อง
                         </button>
@@ -144,7 +152,7 @@ export function AcademicSignalsView({
                             type="button"
                             disabled={busy}
                             onClick={() => onCloseAlert(alert.id)}
-                            className={UI_ACTION_SECONDARY_COMPACT}
+                            className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}
                           >
                             บันทึกและปิดเคส
                           </button>
@@ -158,7 +166,7 @@ export function AcademicSignalsView({
                                   : "ส่งต่อได้ตามดุลพินิจ — ต้องเขียนข้อมูลให้ผู้เชี่ยวชาญอ่าน"
                               }
                               onClick={() => onReferStudent(linkedStudentId, alert.id)}
-                              className={UI_ACTION_PRIMARY_COMPACT}
+                              className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11`}
                             >
                               <Send className="h-3.5 w-3.5" />
                               ส่งต่อ
@@ -193,6 +201,7 @@ export function AcademicSignalsView({
           <h3 className="text-base font-semibold text-slate-900">รายชื่อที่มีบันทึกจากผู้สอน</h3>
         </div>
         <RosterTable
+          scrollLabel="รายชื่อที่มีบันทึกจากผู้สอน"
           columns={[
             { key: "student", label: "ชื่อ-นามสกุล", width: "36%" },
             { key: "year", label: "ชั้นปี", width: "12%", align: "center" },
@@ -207,7 +216,7 @@ export function AcademicSignalsView({
             </span>
           }
         >
-          {flaggedStudents.map((student) => (
+          {pagination.pageItems.map((student) => (
             <RosterRow key={student.id}>
               <RosterTd>
                 <RosterPersonCell name={student.name} meta={student.studentId || "-"} />
@@ -248,7 +257,7 @@ export function AcademicSignalsView({
             </span>
           }
         >
-          {flaggedStudents.map((student) => (
+          {pagination.pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
               <RosterPersonCell
                 name={student.name}
@@ -279,6 +288,18 @@ export function AcademicSignalsView({
             </RosterMobileCard>
           ))}
         </RosterMobileList>
+        {pagination.totalPages > 1 ? (
+          <ListPaginationFooter
+            total={pagination.total}
+            rangeStart={pagination.rangeStart}
+            rangeEnd={pagination.rangeEnd}
+            currentPage={pagination.currentPage}
+            canGoPrev={pagination.canGoPrev}
+            canGoNext={pagination.canGoNext}
+            onPrev={() => pagination.setCurrentPage(pagination.currentPage - 1)}
+            onNext={() => pagination.setCurrentPage(pagination.currentPage + 1)}
+          />
+        ) : null}
       </section>
     </div>
   );

@@ -1,13 +1,11 @@
 import { Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
-import { readEnv } from "../lib/env";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import {
   SITE_SETTINGS_ID,
   buildSiteSettingsUpdateData,
-  directoryHostFromUrl,
   getOrCreateSiteSettings,
   invalidateSiteSettingsCache,
   toAdminSiteSettingsDto,
@@ -116,18 +114,10 @@ export const getAdminSystemHealth = async (req: Request, res: Response): Promise
       databaseOk = false;
     }
 
-    const directoryUrl = readEnv("DIRECTORY_API_URL");
-    const directoryKey = readEnv("DIRECTORY_API_KEY");
-    const directoryConfigured = Boolean(directoryUrl?.trim() && directoryKey?.trim());
-
     res.status(200).json({
       ok: databaseOk,
       api: { ok: true },
       database: { ok: databaseOk, latencyMs },
-      directory: {
-        configured: directoryConfigured,
-        host: directoryHostFromUrl(directoryUrl),
-      },
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

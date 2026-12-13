@@ -37,11 +37,7 @@ const studentMobileNavItems = [
   },
 ] as const;
 
-type StudentMobileBottomNavProps = {
-  advisorUnreadCount?: number;
-};
-
-export function StudentMobileBottomNav({ advisorUnreadCount = 0 }: StudentMobileBottomNavProps) {
+export function StudentMobileBottomNav() {
   const pathname = usePathname();
 
   return (
@@ -54,17 +50,16 @@ export function StudentMobileBottomNav({ advisorUnreadCount = 0 }: StudentMobile
           const Icon = item.icon;
           const active =
             (item.match === "home" && pathname === "/student") ||
-            (item.match === "survey" && pathname === "/student/assessment") ||
-            (item.match === "consultation" && pathname === "/student/advisor") ||
+            (item.match === "survey" && (pathname === item.href || pathname.startsWith(`${item.href}/`))) ||
+            (item.match === "consultation" && (pathname === item.href || pathname.startsWith(`${item.href}/`))) ||
             (item.match === "profile" && pathname === "/student/profile");
-          const showChatBadge = item.match === "consultation" && advisorUnreadCount > 0;
 
           return (
             <Link
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`relative flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-1 text-[10px] font-bold leading-none transition-colors ${
+              className={`relative flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 py-1 text-[10px] font-bold leading-none ui-press ${
                 active
                   ? "bg-blue-50 text-blue-700"
                   : "text-slate-500 hover:bg-slate-50 hover:text-blue-700"
@@ -72,11 +67,6 @@ export function StudentMobileBottomNav({ advisorUnreadCount = 0 }: StudentMobile
             >
               <span className="relative">
                 <Icon className="h-5 w-5 shrink-0" />
-                {showChatBadge ? (
-                  <span className="absolute -right-2 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold text-white">
-                    {advisorUnreadCount > 9 ? "9+" : advisorUnreadCount}
-                  </span>
-                ) : null}
               </span>
               <span className="max-w-full truncate">{item.label}</span>
             </Link>

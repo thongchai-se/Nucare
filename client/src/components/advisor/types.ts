@@ -63,6 +63,7 @@ export type AdvisorReferralItem = {
   reason: string;
   isUrgent: boolean;
   status: ReferralStatus;
+  hospitalReferredAt?: string | null;
   createdAt: string;
   updatedAt: string;
   currentOwnerName: string | null;
@@ -89,6 +90,7 @@ export type ConsultationTab = "pending" | "accepted" | "scheduled" | "closed";
 
 export type AdvisorConsultationRequestItem = {
   id: string;
+  teacherKind?: "ADVISOR" | "INSTRUCTOR" | null;
   studentId: string;
   studentName: string;
   studentCode: string | null;

@@ -33,6 +33,7 @@ export function UiChipGroup<T extends string>({
             <button
               key={option.value}
               type="button"
+              aria-pressed={isActive}
               onClick={() => onChange(option.value)}
               className={isActive ? UI_CHIP_ACTIVE : UI_CHIP_INACTIVE}
             >

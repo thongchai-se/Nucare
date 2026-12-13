@@ -536,7 +536,7 @@ export async function getExecutiveStudentDossier(
     target: row.target,
     status: row.status,
     isUrgent: row.isUrgent,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     createdAt: row.createdAt,
   }));
 

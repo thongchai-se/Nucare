@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { ArrowLeft, ChevronRight, ClipboardList, Flag, Send } from "lucide-react";
 import { AssessmentTimelinePanel } from "@/components/assessment/assessment-timeline-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
@@ -31,6 +32,7 @@ type AdviseeQueueSummary = {
 };
 
 type AdviseeDetailViewProps = {
+  backLabel: string;
   student: AdvisorStudent;
   historyItems: AdvisorHistoryItem[];
   loadingHistory: boolean;
@@ -67,6 +69,7 @@ function historyKindClass(kind: AdvisorHistoryItem["kind"]): string {
 
 /** หน้ารายละเอียดนิสิต — ฮับสรุปคิวของคนนี้ + ประวัติติดตาม */
 export function AdviseeDetailView({
+  backLabel,
   student,
   historyItems,
   loadingHistory,
@@ -102,20 +105,21 @@ export function AdviseeDetailView({
         onClick={onBack}
         className="inline-flex min-h-10 items-center gap-2 rounded-xl px-1 text-sm font-bold text-slate-600 transition-colors hover:text-[#0057A8]"
       >
-        <ArrowLeft className="h-4 w-4" />
-        กลับรายชื่อ
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        {backLabel}
       </button>
 
       <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-4 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-start gap-4 border-b border-slate-100 p-4 sm:p-6">
+          <div className="flex min-w-0 flex-[1_1_18rem] items-start gap-3 sm:gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#278ACA]/15 text-base font-bold text-[#0057A8] sm:h-14 sm:w-14 sm:text-lg">
               {student.image}
             </div>
             <div className="min-w-0">
               <h2 className="break-words text-lg font-bold text-slate-800 sm:text-xl">{student.name}</h2>
-              <p className="mt-0.5 text-sm text-slate-500">
-                รหัส {formatStudentIdDisplay(student.studentId)} • ชั้นปีที่ {student.year || "-"}
+              <p className="mt-0.5 flex flex-wrap gap-x-1 text-sm text-slate-500">
+                <span className="whitespace-nowrap">รหัส {formatStudentIdDisplay(student.studentId)}</span>
+                <span className="whitespace-nowrap">• ชั้นปีที่ {student.year || "-"}</span>
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${studentRiskMeta.badgeClassName}`}>
@@ -132,7 +136,7 @@ export function AdviseeDetailView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 lg:w-80 lg:shrink-0">
+          <div className="flex max-w-full flex-wrap gap-2">
             <button type="button" onClick={onOpenSoap} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:text-sm`}>
               บันทึกดูแล
             </button>
@@ -250,6 +254,7 @@ export function AdviseeDetailView({
 
         <div className="space-y-4 p-4 sm:p-6">
           <AssessmentTimelinePanel
+            key={student.id}
             endpoint={`/api/advisor/students/${student.id}/assessment-history`}
             formatThaiDate={formatThaiDate}
           />
@@ -288,12 +293,12 @@ export function AdviseeDetailView({
                 <ClipboardList className="h-4 w-4 text-[#0057A8]" />
                 ประวัติการติดตามล่าสุด
               </h3>
-              {loadingHistory ? (
-                <span className="loader h-3.5 w-3.5 text-blue-600" aria-label="กำลังโหลด" />
-              ) : null}
+              {loadingHistory && historyItems.length > 0 && <LoadingStatus />}
             </div>
 
-            {visibleHistory.length > 0 ? (
+            {loadingHistory && historyItems.length === 0 ? (
+              <InlineLoader label="กำลังโหลดประวัติการติดตาม" />
+            ) : visibleHistory.length > 0 ? (
               <div className="max-h-[min(28rem,60vh)] space-y-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
                 {visibleHistory.map((item) => {
                   const topicRaw = stripSeedMarkers(item.topic) || item.topic;

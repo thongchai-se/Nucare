@@ -3,6 +3,7 @@ import {
   AlertStatus,
   AlertType,
   BehaviorSeverity,
+  CareTeacherKind,
   ConsultationOfferStatus,
   ConsultationPreferredChannel,
   ConsultationRequestStatus,
@@ -17,6 +18,7 @@ import { z } from "zod";
 import { canAccessStudent, getStudentScopeWhere, isAdvisorRole } from "../lib/access-control";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { resolveReferralSenderKind } from "../lib/care-teacher";
 import {
   assertObservationReportTarget,
   createStudentObservation,
@@ -25,6 +27,8 @@ import {
 } from "../lib/behavior-observation";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
+import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
+import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
 import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
@@ -38,11 +42,6 @@ import {
   canAdvisorDirectCancelConsultation,
   consultationChannelLabel,
 } from "../lib/consultation-channels";
-import {
-  assertStaffMayOpenChatWithStudent,
-  findOrCreateEphemeralChatSession,
-  purgeEphemeralChatForConsultationRequest,
-} from "../lib/ephemeral-chat/sessions";
 import { referralTargetLabel as mapReferralTargetLabel } from "../lib/referral-labels";
 import {
   CANCELLED_CASE_LABEL,
@@ -117,7 +116,9 @@ export const updateConsultationRequestStatusSchema = z
       ConsultationRequestStatus.CLOSED,
       ConsultationRequestStatus.CANCELLED,
     ]),
-    scheduledAt: z.string().trim().optional(),
+    scheduledAt: z.string().trim().datetime({ offset: true }).optional(),
+    scheduleLocation: z.string().trim().min(1).max(2048).optional(),
+    noShow: z.literal(true).optional(),
     advisorNote: z.string().trim().max(1200).optional(),
     /** เหตุผลยกเลิกเมื่ออาจารย์ยกเลิกเองจาก PENDING/ACCEPTED */
     cancelReason: z.string().trim().max(200).optional(),
@@ -159,6 +160,7 @@ type AdvisorConsultationOfferRecord = {
 
 type AdvisorConsultationRequestRecord = {
   id: string;
+  teacherKind?: CareTeacherKind | null;
   topic: string;
   preferredChannel: ConsultationPreferredChannel;
   note: string | null;
@@ -190,6 +192,7 @@ const mapAdvisorConsultationRequest = (request: AdvisorConsultationRequestRecord
 
   return {
     id: request.id,
+    teacherKind: request.teacherKind ?? null,
     studentId: request.student.id,
     studentName: request.student.name,
     studentCode: formatStudentIdForResponse(request.student.studentId),
@@ -444,6 +447,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         reason: true,
         isUrgent: true,
         status: true,
+        hospitalReferredAt: true,
         createdAt: true,
         updatedAt: true,
         student: {
@@ -503,6 +507,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           reason: referral.reason,
           isUrgent: referral.isUrgent,
           status: referral.status,
+          hospitalReferredAt: referral.hospitalReferredAt,
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
           currentOwnerName,
@@ -512,7 +517,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           roadmap: buildReferralRoadmap({
             createdAt: referral.createdAt,
             status: referral.status,
-            advisorName: referral.advisor.name,
+            advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
             targetLabel: mapReferralTargetLabel(referral.target),
             reason: referral.reason,
             isUrgent: referral.isUrgent,
@@ -541,6 +546,7 @@ export const listAdvisorConsultationRequests = async (req: Request, res: Respons
   }
 
   try {
+    await ensureAppointmentsExpired();
     const requests = await prisma.consultationRequest.findMany({
       where: {
         teacherId: advisorId,
@@ -557,6 +563,7 @@ export const listAdvisorConsultationRequests = async (req: Request, res: Respons
       select: {
         id: true,
         teacherId: true,
+        teacherKind: true,
         topic: true,
         preferredChannel: true,
         note: true,
@@ -637,15 +644,18 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
     return;
   }
 
-  if (parsedBody.data.status === ConsultationRequestStatus.SCHEDULED) {
-    res.status(400).json({
-      message: "กรุณาใช้ปุ่มเสนอนัดแล้วให้นิสิตยอมรับ — ไม่สามารถตั้งนัดตรงได้",
-      code: "USE_SCHEDULE_OFFER",
-    });
+  const { status: nextStatus, scheduleLocation, noShow } = parsedBody.data;
+  if (nextStatus === ConsultationRequestStatus.SCHEDULED && (!scheduledAt || scheduledAt <= new Date() || !scheduleLocation)) {
+    res.status(400).json({ message: "กรุณาระบุวันเวลาในอนาคตและสถานที่นัด" });
+    return;
+  }
+  if (noShow && nextStatus !== ConsultationRequestStatus.CANCELLED) {
+    res.status(400).json({ message: "สถานะไม่ถูกต้องสำหรับการบันทึกว่าไม่มาตามนัด" });
     return;
   }
 
   try {
+    await ensureAppointmentsExpired();
     const existingRequest = await prisma.consultationRequest.findFirst({
       where: {
         id: parsedParams.data.requestId,
@@ -655,6 +665,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         id: true,
         alertId: true,
         status: true,
+        scheduledAt: true,
         advisorNote: true,
         preferredChannel: true,
         studentId: true,
@@ -668,16 +679,27 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
     }
 
     const now = new Date();
-    // Cast restores full schema union after early SCHEDULED reject (CFA otherwise drops it).
-    const nextStatus = parsedBody.data.status as z.infer<
-      typeof updateConsultationRequestStatusSchema
-    >["status"];
     const rawAdvisorNote = parsedBody.data.advisorNote?.trim();
+
+    if (nextStatus === ConsultationRequestStatus.ACCEPTED && existingRequest.status !== ConsultationRequestStatus.PENDING) {
+      res.status(409).json({ message: "รับได้เฉพาะคำขอที่ยังรอรับ" });
+      return;
+    }
+
+    if (nextStatus === ConsultationRequestStatus.SCHEDULED &&
+      existingRequest.status !== ConsultationRequestStatus.PENDING && existingRequest.status !== ConsultationRequestStatus.ACCEPTED) {
+      res.status(409).json({ message: "หากมีนัดอยู่แล้ว ให้ยกเลิกนัดเดิมก่อน" });
+      return;
+    }
+    if (noShow && (existingRequest.status !== ConsultationRequestStatus.SCHEDULED || !existingRequest.scheduledAt || existingRequest.scheduledAt > now)) {
+      res.status(409).json({ message: "บันทึกว่าไม่มาตามนัดได้เมื่อถึงเวลานัดแล้ว" });
+      return;
+    }
 
     let cancelAdvisorNote: string | null = null;
     if (nextStatus === ConsultationRequestStatus.CANCELLED) {
       const confirmingStudentCancel = canAdvisorConfirmCancelConsultation(existingRequest.status);
-      const directCancel = canAdvisorDirectCancelConsultation(existingRequest.status);
+      const directCancel = canAdvisorDirectCancelConsultation(existingRequest.status) || existingRequest.status === ConsultationRequestStatus.SCHEDULED;
       if (!confirmingStudentCancel && !directCancel) {
         res.status(400).json({
           message: "ยกเลิกได้เมื่อคิวยังไม่ยืนยันนัด หรือเมื่อนิสิตขอยกเลิกแล้วเท่านั้น",
@@ -686,7 +708,9 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         return;
       }
 
-      if (directCancel) {
+      if (noShow) {
+        cancelAdvisorNote = "ไม่มาตามนัด";
+      } else if (directCancel) {
         const reasonError = validateAdvisorCancelReasonInput(
           parsedBody.data.cancelReason,
           parsedBody.data.cancelDetail
@@ -731,31 +755,34 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         : rawAdvisorNote || null;
 
     const updatedRequest = await prisma.$transaction(async (tx) => {
-      if (nextStatus === ConsultationRequestStatus.CANCELLED) {
-        await tx.consultationScheduleOffer.updateMany({
-          where: {
-            requestId: existingRequest.id,
-            status: ConsultationOfferStatus.PENDING,
-          },
-          data: { status: ConsultationOfferStatus.CANCELLED },
+      if (nextStatus === ConsultationRequestStatus.SCHEDULED && scheduledAt) {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1314210626, hashtext(${advisorId}))`;
+        if (scheduledAt <= new Date()) return null;
+        const scheduled = await tx.consultationRequest.findMany({
+          where: { teacherId: advisorId, status: ConsultationRequestStatus.SCHEDULED,
+            scheduledAt: { gt: new Date(scheduledAt.getTime() - CONSULTATION_SLOT_BUFFER_MS), lt: new Date(scheduledAt.getTime() + CONSULTATION_SLOT_BUFFER_MS) } },
+          select: { id: true, scheduledAt: true },
         });
+        if (findConsultationScheduleConflict(scheduledAt, buildAdvisorBusySlots({
+          excludeRequestId: existingRequest.id, scheduled, pendingOffers: [],
+        })).conflict) return null;
       }
-
       const request = await tx.consultationRequest.update({
         where: {
           id: existingRequest.id,
+          teacherId: advisorId,
+          status: existingRequest.status,
+          scheduledAt: existingRequest.scheduledAt,
         },
         data: {
           status: nextStatus,
           advisorNote,
           scheduledAt:
-            nextStatus === ConsultationRequestStatus.CANCELLED
-              ? null
-              : nextStatus === ConsultationRequestStatus.SCHEDULED
+            nextStatus === ConsultationRequestStatus.SCHEDULED
                 ? scheduledAt
                 : undefined,
           scheduleLocation:
-            nextStatus === ConsultationRequestStatus.CANCELLED ? null : undefined,
+            nextStatus === ConsultationRequestStatus.SCHEDULED ? scheduleLocation : undefined,
           acceptedAt:
             nextStatus === ConsultationRequestStatus.ACCEPTED ||
             nextStatus === ConsultationRequestStatus.SCHEDULED
@@ -770,6 +797,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         select: {
           id: true,
           teacherId: true,
+          teacherKind: true,
           topic: true,
           preferredChannel: true,
           note: true,
@@ -808,6 +836,16 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         },
       });
 
+      if (nextStatus !== ConsultationRequestStatus.ACCEPTED) {
+        await tx.consultationScheduleOffer.updateMany({
+          where: { requestId: request.id, status: ConsultationOfferStatus.PENDING },
+          data: { status: ConsultationOfferStatus.CANCELLED },
+        });
+        request.scheduleOffers = request.scheduleOffers.map((offer) => offer.status === ConsultationOfferStatus.PENDING
+          ? { ...offer, status: ConsultationOfferStatus.CANCELLED }
+          : offer);
+      }
+
       if (existingRequest.alertId) {
         await tx.alert.updateMany({
           where: {
@@ -824,42 +862,20 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         });
       }
 
+      await writeAuditLog({
+        actorUserId: advisorId,
+        action: "advisor.consultation-request.update",
+        entityType: "ConsultationRequest",
+        entityId: request.id,
+        description: formatAuditMetadata({ status: nextStatus }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
       return request;
-    });
+    }, { timeout: 15000 });
 
-    if (
-      nextStatus === ConsultationRequestStatus.CLOSED ||
-      nextStatus === ConsultationRequestStatus.CANCELLED
-    ) {
-      try {
-        await purgeEphemeralChatForConsultationRequest(prisma, existingRequest.id);
-      } catch (chatError) {
-        console.error("Purge ephemeral chat for consultation failed:", chatError);
-      }
-    }
-
-    if (
-      nextStatus === ConsultationRequestStatus.ACCEPTED &&
-      existingRequest.preferredChannel === ConsultationPreferredChannel.MESSAGE
-    ) {
-      try {
-        await assertStaffMayOpenChatWithStudent(
-          prisma,
-          {
-            id: existingRequest.teacherId,
-            role: Role.ADVISOR,
-            isActive: true,
-          },
-          existingRequest.studentId
-        );
-        await findOrCreateEphemeralChatSession(prisma, {
-          studentId: existingRequest.studentId,
-          staffId: existingRequest.teacherId,
-          consultationRequestId: existingRequest.id,
-        });
-      } catch (chatError) {
-        console.error("Open ephemeral chat on MESSAGE accept failed:", chatError);
-      }
+    if (!updatedRequest) {
+      res.status(409).json({ message: "เวลานี้ไม่ว่าง กรุณาเลือกเวลาอื่น" });
+      return;
     }
 
     if (
@@ -877,10 +893,10 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
               ? CANCELLED_CASE_LABEL
               : consultationClosedStatusLabel(updatedRequest.status, updatedRequest.advisorNote);
       const whenLabel = updatedRequest.scheduledAt
-        ? updatedRequest.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })
+        ? updatedRequest.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" })
         : null;
       const detail = whenLabel ? `${statusLabel} · ${whenLabel}` : statusLabel;
-      await notifyUser({
+      void notifyUser({
         recipientUserId: updatedRequest.student.id,
         recipientEmail: updatedRequest.student.email,
         channels: { inApp: true, email: Boolean(updatedRequest.student.email) },
@@ -898,23 +914,18 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
           subject: `NuCare: คำขอปรึกษา${statusLabel}`,
           text: `เรียน ${updatedRequest.student.name}\n\nคำขอปรึกษาเรื่อง "${updatedRequest.topic}" ${statusLabel}${whenLabel ? `\nวันเวลานัด: ${whenLabel}` : ""}\n\nเข้าสู่ระบบ NuCare เพื่อดูรายละเอียด`,
         },
-      });
+      }).catch(() => console.error("Consultation status notification delivery failed"));
     }
-
-    await writeAuditLog({
-      actorUserId: advisorId,
-      action: "advisor.consultation-request.update",
-      entityType: "ConsultationRequest",
-      entityId: updatedRequest.id,
-      description: formatAuditMetadata({ status: nextStatus }),
-      ipAddress: getRequestIpAddress(req),
-    });
 
     res.status(200).json({
       message: "อัปเดตคำขอปรึกษาสำเร็จ",
       request: mapAdvisorConsultationRequest(updatedRequest),
     });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(409).json({ message: "สถานะคำขอเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
+      return;
+    }
     console.error("Update advisor consultation request error:", error);
     res.status(500).json({ message: "Failed to update consultation request" });
   }
@@ -976,6 +987,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       prisma.caseReferral.findMany({
         where: {
           studentId: student.id,
+          advisorId: { not: null },
         },
         select: {
           id: true,
@@ -1120,7 +1132,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           topic: `ส่งต่อไปยัง ${mapReferralTargetLabel(record.target)}`,
           action: stripSeedMarkers(record.reason) || record.reason,
           outcome: formatReferralHistoryOutcome(record.status),
-          actorName: record.advisor.name,
+          actorName: record.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           isUrgent: record.isUrgent,
         })
       ),
@@ -1296,8 +1308,9 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
     return;
   }
 
+  const consultationParams = consultationRequestParamSchema.safeParse(req.params);
   const parsedParams = studentParamSchema.safeParse(req.params);
-  if (!parsedParams.success) {
+  if (!parsedParams.success && !consultationParams.success) {
     res.status(400).json({
       message: "Invalid student id",
       errors: parsedParams.error.flatten(),
@@ -1315,13 +1328,27 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
   }
 
   try {
-    const canView = await canAccessStudent(Role.ADVISOR, advisorId, parsedParams.data.studentUserId);
-    if (!canView) {
+    const eligibleConsultation = consultationParams.success ? {
+      id: consultationParams.data.requestId,
+      teacherId: advisorId,
+      teacherKind: CareTeacherKind.INSTRUCTOR,
+      status: { in: [ConsultationRequestStatus.ACCEPTED, ConsultationRequestStatus.SCHEDULED] },
+    } : null;
+    const consultation = eligibleConsultation ? await prisma.consultationRequest.findFirst({
+      where: eligibleConsultation,
+      select: { studentId: true },
+    }) : null;
+    if (eligibleConsultation && !consultation) {
+      res.status(404).json({ message: "ไม่พบคำขอปรึกษาที่ส่งต่อได้" });
+      return;
+    }
+    const studentId = consultation?.studentId ?? (parsedParams.success ? parsedParams.data.studentUserId : "");
+    if (!eligibleConsultation && !await canAccessStudent(Role.ADVISOR, advisorId, studentId)) {
       res.status(403).json({ message: "Forbidden" });
       return;
     }
 
-    const student = await resolveStudent(parsedParams.data.studentUserId);
+    const student = await resolveStudent(studentId);
     if (!student) {
       res.status(404).json({ message: "ไม่พบข้อมูลนักศึกษา" });
       return;
@@ -1337,12 +1364,15 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
       isUrgent: boolean;
       status: ReferralStatus;
       createdAt: Date;
-    };
+    } | null;
 
     try {
       referral = await prisma.$transaction(
         async (tx) => {
-          // บล็อกซ้ำเฉพาะ target เดียวกัน — สวัสดิการกับศูนย์ให้คำปรึกษาเปิดพร้อมกันได้
+          if (eligibleConsultation && !await tx.consultationRequest.findFirst({
+            where: eligibleConsultation, select: { id: true },
+          })) return null;
+          // ตรวจเคสซ้ำเฉพาะปลายทางเดียวกัน
           const openReferral = await tx.caseReferral.findFirst({
             where: {
               studentId: student.id,
@@ -1369,6 +1399,8 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
             data: {
               studentId: student.id,
               advisorId,
+              senderTeacherKind: await resolveReferralSenderKind(tx, advisorId),
+              ...(eligibleConsultation ? { sourceType: "ConsultationRequest", sourceId: eligibleConsultation.id } : {}),
               target: parsedBody.data.target,
               reason,
               isUrgent,
@@ -1386,6 +1418,10 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       );
     } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
+        res.status(409).json({ message: "มีการส่งต่อหรืออัปเดตเคสนี้แล้ว กรุณาตรวจสอบรายการก่อนลองใหม่" });
+        return;
+      }
       if (
         error instanceof Error &&
         ((error as Error & { code?: string }).code === "ACTIVE_REFERRAL" ||
@@ -1397,6 +1433,11 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
         return;
       }
       throw error;
+    }
+
+    if (!referral) {
+      res.status(409).json({ message: "คำขอปรึกษานี้ส่งต่อไม่ได้แล้ว" });
+      return;
     }
 
     const recipientRole =
@@ -1423,7 +1464,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
           priority: isUrgent ? AlertPriority.HIGH : AlertPriority.MEDIUM,
           title:
             referral.target === ReferralTarget.STUDENT_DEVELOPMENT
-              ? "เคสสวัสดิการใหม่"
+              ? "เคสประสานการดูแลใหม่"
               : "มีเคสส่งต่อใหม่",
           message: reason,
           sourceType: "CaseReferral",

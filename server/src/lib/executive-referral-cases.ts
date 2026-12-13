@@ -1,9 +1,9 @@
 import {
   ReferralStatus,
   ReferralTarget,
+  type Prisma,
   type PrismaClient,
 } from "@prisma/client";
-import { normalizeStudyYearKey } from "./executive-analytics";
 import { referralHistoryStatusLabel, stripSeedMarkers } from "./history-display";
 import { referralTargetLabel } from "./referral-labels";
 import { getAcceptedReferralOwners } from "./referral-ownership";
@@ -11,7 +11,9 @@ import { buildReferralRoadmap, type ReferralRoadmapStep } from "./referral-roadm
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 import { formatStudentIdForResponse, inferStudyYear } from "./user-format";
 
-const LIST_TAKE = 300;
+const SEARCH_BATCH_SIZE = 300;
+const PAGE_SIZE = 10;
+const LEGACY_PAGE_SIZE = 300;
 
 export type ExecutiveReferralStudyYearFilter = "ALL" | number;
 
@@ -21,6 +23,7 @@ export type ExecutiveReferralListFilters = {
   target?: ReferralTarget;
   urgentOnly?: boolean;
   search?: string;
+  page?: number;
 };
 
 export type ExecutiveReferralCareNote = {
@@ -83,13 +86,11 @@ type ReferralRow = {
     studentId: string | null;
     studyYear: number | null;
   };
-  advisor: { name: string };
+  advisor: { name: string } | null;
   acceptedBy: { name: string } | null;
   specializedCareRecords: Array<{
     id: string;
     sessionDate: Date;
-    summary: string;
-    interventionPlan: string;
     mentalHealthUser: { name: string };
   }>;
   _count: { specializedCareRecords: number };
@@ -111,10 +112,13 @@ export function parseExecutiveReferralStudyYear(
   return parsed;
 }
 
+type ReferralStatsRow = Pick<ExecutiveReferralCaseListItem, "status" | "target" | "isUrgent"> & { count?: number };
+
 /** นับสรุปสถานะ/ปลายทางจากรายการเคส — O(n) */
 export function summarizeExecutiveReferralStats(
-  items: Array<Pick<ExecutiveReferralCaseListItem, "status" | "target" | "isUrgent">>
+  items: Iterable<ReferralStatsRow>
 ): ExecutiveReferralStats {
+  let total = 0;
   let pending = 0;
   let accepted = 0;
   let closed = 0;
@@ -122,19 +126,21 @@ export function summarizeExecutiveReferralStats(
   const targetCounts = new Map<ReferralTarget, number>();
 
   for (const item of items) {
+    const count = item.count ?? 1;
+    total += count;
     if (item.status === ReferralStatus.PENDING) {
-      pending += 1;
+      pending += count;
     } else if (item.status === ReferralStatus.ACCEPTED) {
-      accepted += 1;
+      accepted += count;
     } else if (item.status === ReferralStatus.CLOSED) {
-      closed += 1;
+      closed += count;
     }
 
     if (item.isUrgent && item.status !== ReferralStatus.CLOSED) {
-      urgentOpen += 1;
+      urgentOpen += count;
     }
 
-    targetCounts.set(item.target, (targetCounts.get(item.target) ?? 0) + 1);
+    targetCounts.set(item.target, (targetCounts.get(item.target) ?? 0) + count);
   }
 
   const byTarget = [...targetCounts.entries()]
@@ -146,7 +152,7 @@ export function summarizeExecutiveReferralStats(
     .sort((left, right) => right.count - left.count);
 
   return {
-    total: items.length,
+    total,
     pending,
     accepted,
     closed,
@@ -228,7 +234,7 @@ export function mapExecutiveReferralListItem(
     statusLabel: referralHistoryStatusLabel(row.status),
     isUrgent: row.isUrgent,
     reason,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     acceptedByName: acceptedByName ?? row.acceptedBy?.name ?? null,
     currentOwnerName,
     careSessionCount: row._count.specializedCareRecords,
@@ -239,7 +245,7 @@ export function mapExecutiveReferralListItem(
     roadmap: buildExecutiveReferralRoadmap({
       createdAt: row.createdAt,
       status: row.status,
-      advisorName: row.advisor.name,
+      advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
       target: row.target,
       reason,
       isUrgent: row.isUrgent,
@@ -293,8 +299,6 @@ const referralInclude = {
     select: {
       id: true,
       sessionDate: true,
-      summary: true,
-      interventionPlan: true,
       mentalHealthUser: { select: { name: true } },
     },
     orderBy: { sessionDate: "desc" as const },
@@ -304,48 +308,89 @@ const referralInclude = {
 } as const;
 
 /** โหลดรายการเคสส่งต่อทั้งคณะสำหรับผู้บริหาร (อ่านอย่างเดียว) */
-export async function listExecutiveReferralCases(
-  db: PrismaClient,
-  filters: ExecutiveReferralListFilters
-): Promise<{ items: ExecutiveReferralCaseListItem[]; stats: ExecutiveReferralStats }> {
-  const rows = (await db.caseReferral.findMany({
-    where: {
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.target ? { target: filters.target } : {}),
-      ...(filters.urgentOnly ? { isUrgent: true } : {}),
-    },
-    include: referralInclude,
-    orderBy: [{ isUrgent: "desc" }, { createdAt: "desc" }],
-    take: LIST_TAKE,
-  })) as ReferralRow[];
+const listInclude = {
+  ...referralInclude,
+  specializedCareRecords: { ...referralInclude.specializedCareRecords, take: 1 },
+};
+const referralOrder: Prisma.CaseReferralOrderByWithRelationInput[] = [
+  { isUrgent: "desc" }, { createdAt: "desc" }, { id: "desc" },
+];
 
-  const owners = await getAcceptedReferralOwners(rows.map((row) => row.id));
-
-  const items: ExecutiveReferralCaseListItem[] = [];
-  for (const row of rows) {
-    const yearKey = normalizeStudyYearKey(row.student.studyYear);
-    if (filters.studyYear !== "ALL" && yearKey !== filters.studyYear) {
-      continue;
-    }
-
-    const owner = owners.get(row.id) ?? null;
-    const mapped = mapExecutiveReferralListItem(
+/** ดึงผู้รับเคสเดิมจาก audit log เป็นชุดเพื่อแสดงผลและค้นหา */
+async function mapReferralRows(rows: ReferralRow[], db: PrismaClient): Promise<ExecutiveReferralCaseListItem[]> {
+  const owners = await getAcceptedReferralOwners(rows.map((row) => row.id), db);
+  return rows.map((row) => {
+    const owner = owners.get(row.id);
+    return mapExecutiveReferralListItem(
       row,
       owner?.createdAt ?? (row.status === ReferralStatus.PENDING ? null : row.updatedAt),
       owner?.actorName ?? row.acceptedBy?.name ?? null
     );
+  });
+}
 
-    if (!matchesSearch(mapped, filters.search)) {
-      continue;
-    }
-
-    items.push(mapped);
+/** โหลดรายการเคสที่ตรงกับตัวกรองพร้อมยอดรวมก่อนแบ่งหน้า */
+export async function listExecutiveReferralCases(
+  db: PrismaClient,
+  filters: ExecutiveReferralListFilters
+): Promise<{ items: ExecutiveReferralCaseListItem[]; stats: ExecutiveReferralStats }> {
+  const { studyYear, status, target, urgentOnly, search, page } = filters;
+  const where: Prisma.CaseReferralWhereInput = {
+    status,
+    target,
+    isUrgent: urgentOnly ? true : undefined,
+    student: studyYear === "ALL" ? undefined : {
+      // ข้อมูลเก่าที่เกินชั้นปีสูงสุดยังแสดงในกลุ่มชั้นปีสุดท้าย
+      studyYear: studyYear === MAX_STUDY_YEAR ? { gte: MAX_STUDY_YEAR } : studyYear,
+    },
+  };
+  const pageSize = page === undefined ? LEGACY_PAGE_SIZE : PAGE_SIZE;
+  const offset = ((page ?? 1) - 1) * pageSize;
+  if (!search || search.trim().length < 2) {
+    const counts = db.caseReferral.groupBy({
+      where,
+      by: ["status", "target", "isUrgent"],
+      _count: { _all: true },
+    });
+    const [rows, groups] = await db.$transaction([
+      db.caseReferral.findMany({ where, include: listInclude, orderBy: referralOrder, skip: offset, take: pageSize }),
+      counts,
+    ], { isolationLevel: "RepeatableRead" });
+    return {
+      items: await mapReferralRows(rows, db),
+      stats: summarizeExecutiveReferralStats(groups.map((group) => ({ ...group, count: group._count._all }))),
+    };
   }
 
-  return {
-    items,
-    stats: summarizeExecutiveReferralStats(items),
-  };
+  const items: ExecutiveReferralCaseListItem[] = [];
+  const groups = new Map<string, ReferralStatsRow & { count: number }>();
+  let matched = 0;
+  let cursor: string | undefined;
+  // ค้นจากชื่อใน audit log เดิมด้วย จึงอ่านเป็นชุดหลังกรองข้อมูลในฐาน
+  for (;;) {
+    const rows: ReferralRow[] = await db.caseReferral.findMany({
+      where,
+      include: listInclude,
+      orderBy: referralOrder,
+      take: SEARCH_BATCH_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const item of await mapReferralRows(rows, db)) {
+      if (!matchesSearch(item, search)) continue;
+      if (matched >= offset && items.length < pageSize) items.push(item);
+      matched += 1;
+
+      const { status, target, isUrgent } = item;
+      const key = `${status}:${target}:${isUrgent}`;
+      const group = groups.get(key);
+      if (group) group.count += 1;
+      else groups.set(key, { status, target, isUrgent, count: 1 });
+    }
+    if (rows.length < SEARCH_BATCH_SIZE) break;
+    cursor = rows[rows.length - 1].id;
+  }
+
+  return { items, stats: summarizeExecutiveReferralStats(groups.values()) };
 }
 
 /** โหลดรายละเอียดเคสส่งต่อ + บันทึกดูแล (ไม่รวมหมายเหตุคลินิกลับ) */
@@ -362,7 +407,7 @@ export async function getExecutiveReferralCaseDetail(
     return "not_found";
   }
 
-  const owners = await getAcceptedReferralOwners([row.id]);
+  const owners = await getAcceptedReferralOwners([row.id], db);
   const owner = owners.get(row.id) ?? null;
   const base = mapExecutiveReferralListItem(
     row,
@@ -375,8 +420,8 @@ export async function getExecutiveReferralCaseDetail(
     careNotes: row.specializedCareRecords.map((care) => ({
       id: care.id,
       sessionDate: care.sessionDate.toISOString(),
-      summary: cleanNote(care.summary) ?? care.summary,
-      interventionPlan: cleanNote(care.interventionPlan) ?? care.interventionPlan,
+      summary: "มีบันทึกเฉพาะทาง (เนื้อหาจำกัดสิทธิ์)",
+      interventionPlan: "",
       providerName: care.mentalHealthUser.name,
     })),
   };

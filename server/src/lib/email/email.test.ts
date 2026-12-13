@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import nodemailer from "nodemailer";
 import {
   assertEmailReadyForEnvironment,
   createEmailProvider,
@@ -8,6 +9,7 @@ import {
   sendAppEmail,
 } from "./index";
 import { ConsoleEmailProvider, HttpApiEmailProvider, SmtpEmailProvider } from "./providers";
+import { assertRequiredConfiguration } from "../startup-config";
 
 describe("email provider factory", () => {
   it("defaults to console provider kind", () => {
@@ -76,16 +78,61 @@ describe("email provider factory", () => {
     assert.equal(result.skipped, true);
   });
 
-  it("console provider accepts a valid message", async () => {
+  it("console skips delivery and does not log recipient or message", async (t) => {
     resetEmailProviderCache();
     process.env.EMAIL_PROVIDER = "console";
+    const log = t.mock.method(console, "info", () => undefined);
     const result = await sendAppEmail({
       to: "student.test@nucare.local",
       subject: "เตือนทำแบบประเมิน",
       text: "กรุณาเข้าสู่ระบบ NuCare",
     });
-    assert.equal(result.ok, true);
-    assert.equal(result.provider, "console");
+    assert.deepEqual(result, { ok: false, provider: "console", skipped: true });
+    assert.equal(log.mock.callCount(), 0);
+  });
+
+  it("counts SMTP only when the provider accepted a recipient", async (t) => {
+    const previous = process.env;
+    process.env = { ...previous, NODE_ENV: "production", SMTP_USER: "fixture", SMTP_PASS: "fixture", SMTP_SECURE: "false" };
+    t.after(() => { process.env = previous; });
+    let accepted: string[] = [];
+    t.mock.method(nodemailer, "createTransport", (options: { requireTLS: boolean }) => {
+      assert.equal(options.requireTLS, true);
+      return { sendMail: async () => ({ accepted }) };
+    });
+    const provider = new SmtpEmailProvider();
+    const message = { to: "student@test.invalid", subject: "Fixture", text: "Fixture" };
+    assert.equal((await provider.send(message)).ok, false);
+    accepted = [message.to];
+    assert.equal((await provider.send(message)).ok, true);
+  });
+
+  it("validates the selected real providers even when simulation was allowed", (t) => {
+    const previous = process.env;
+    t.after(() => { process.env = previous; });
+    process.env = {
+      NODE_ENV: "production",
+      DATABASE_URL: "postgresql://fixture@127.0.0.1:1/nucare_test",
+      JWT_ACCESS_SECRET: "access-fixture".repeat(3),
+      JWT_REFRESH_SECRET: "refresh-fixture".repeat(3),
+      EMAIL_PROVIDER: "smtp",
+      ALLOW_CONSOLE_EMAIL: "true",
+      CHAT_PROVIDER: "kku",
+      STUDENT_AI_CHAT_ENABLED: "true",
+      ALLOW_MOCK_CHAT: "true",
+    };
+    assert.throws(assertRequiredConfiguration, /SMTP_USER/);
+    process.env.SMTP_USER = "fixture";
+    process.env.SMTP_PASS = "fixture";
+    process.env.SMTP_PORT = "0";
+    assert.throws(assertRequiredConfiguration, /SMTP_PORT/);
+    process.env.SMTP_PORT = "587";
+    assert.throws(assertRequiredConfiguration, /AI_API_KEY/);
+    process.env.AI_API_KEY = "fixture";
+    assert.doesNotThrow(assertRequiredConfiguration);
+    delete process.env.AI_API_KEY;
+    process.env.STUDENT_AI_CHAT_ENABLED = "false";
+    assert.doesNotThrow(assertRequiredConfiguration);
   });
 
   it("smtp provider skips when credentials missing", async () => {

@@ -23,16 +23,28 @@ const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_URL);
 
 let refreshPromise: Promise<void> | null = null;
 
-const refreshAccessToken = async (): Promise<void> => {
-  if (!refreshPromise) {
-    refreshPromise = api
-      .post("/api/auth/refresh")
-      .then(() => undefined)
-      .finally(() => {
-        refreshPromise = null;
-      });
+const requestSessionRefresh = async (): Promise<void> => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await api.post("/api/auth/refresh");
+      return;
+    } catch (error) {
+      if (!axios.isAxiosError(error) || error.response?.status !== 409 || attempt === 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+    }
   }
+};
 
+const refreshAcrossTabs = async (): Promise<void> => {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks) await locks.request("nucare-auth-refresh", requestSessionRefresh);
+  else await requestSessionRefresh();
+};
+
+const refreshAccessToken = (): Promise<void> => {
+  refreshPromise ??= refreshAcrossTabs().finally(() => {
+    refreshPromise = null;
+  });
   return refreshPromise;
 };
 

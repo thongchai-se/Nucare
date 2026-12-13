@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -53,11 +54,10 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
       </div>
 
       {error ? <InlineAlert className="rounded-2xl">{error}</InlineAlert> : null}
+      {loading && summary && <LoadingStatus />}
 
       {loading && !summary ? (
-        <div className="flex min-h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white">
-          <span className="loader h-6 w-6 text-blue-600" />
-        </div>
+        <InlineLoader variant="dashboard" label="กำลังโหลดรายงานระบบ" />
       ) : null}
 
       {summary ? (
@@ -118,7 +118,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
           <FileSpreadsheet className="h-5 w-5 text-slate-700" />
           <h3 className="font-bold text-slate-800">ส่งออกและเครื่องมือที่เกี่ยวข้อง</h3>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2">
           <button
             type="button"
             onClick={onOpenAudit}
@@ -127,13 +127,6 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
             <p className="text-sm font-bold text-slate-800">บันทึกตรวจสอบ (Audit)</p>
             <p className="mt-1 text-xs text-slate-500">ดูและส่งออก CSV จากหน้า audit</p>
           </button>
-          <Link
-            href="/admin/surveys"
-            className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"
-          >
-            <p className="text-sm font-bold text-slate-800">แบบประเมินและผลตอบ</p>
-            <p className="mt-1 text-xs text-slate-500">จัดการแบบสอบถามและส่งออกผล</p>
-          </Link>
           <Link
             href="/executive?view=reports"
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"

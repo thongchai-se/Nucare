@@ -3,12 +3,14 @@ import bcrypt from "bcryptjs";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
-import { formatAuditMetadata } from "../lib/audit-metadata";
+import { deleteAdminManagedAccount } from "../lib/admin-account-deletion";
+import { isLastActiveAdmin, lockActiveAdminChanges } from "../lib/active-admin-lock";
+import { adminRosterQuerySchema, buildAdminRosterWhere } from "../lib/admin-roster";
+import { formatAuditMetadata, getAdminUserAuditMetadata } from "../lib/audit-metadata";
 import { buildExecutiveDashboardStats } from "../lib/executive-analytics";
 import { normalizePersonNameForRole } from "../lib/name-prefix";
 import { prisma } from "../lib/prisma";
 import {
-  buildActiveAdminCountWhere,
   buildUserHasRoleWhere,
   getAssignedRoles,
   hasAssignedRole,
@@ -341,20 +343,6 @@ const staffEmployeeIdPrefixMap: Record<ManagedStaffRole | typeof Role.INSTRUCTOR
 };
 
 const EMPLOYEE_ID_SEQUENCE_PAD_LENGTH = 3;
-
-const getAdminUserAuditMetadata = (role: Role) => {
-  if (role === Role.STUDENT) {
-    return {
-      actionPrefix: "admin.student",
-      entityType: "StudentAccount",
-    } as const;
-  }
-
-  return {
-    actionPrefix: "admin.user",
-    entityType: "StaffAccount",
-  } as const;
-};
 
 const normalizeAdvisorId = (raw?: string | null): string | null => {
   const trimmed = raw?.trim() || "";
@@ -729,47 +717,6 @@ const parseManagedUserPayload = (
   };
 };
 
-const countActiveAdmins = async (): Promise<number> =>
-  prisma.user.count({
-    where: buildActiveAdminCountWhere(),
-  });
-
-const getStudentDependencyCount = async (studentUserId: string): Promise<number> => {
-  const [
-    assessments,
-    careRecords,
-    referrals,
-    behaviors,
-    emergencyCases,
-    specializedCareRecords,
-    advisorAssignments,
-    alerts,
-    auditLogs,
-  ] = await Promise.all([
-    prisma.studentAssessment.count({ where: { studentId: studentUserId } }),
-    prisma.careRecord.count({ where: { studentId: studentUserId } }),
-    prisma.caseReferral.count({ where: { studentId: studentUserId } }),
-    prisma.behaviorRecord.count({ where: { studentId: studentUserId } }),
-    prisma.emergencyCase.count({ where: { studentId: studentUserId } }),
-    prisma.specializedCareRecord.count({ where: { studentId: studentUserId } }),
-    prisma.studentAdvisorAssignment.count({ where: { studentId: studentUserId } }),
-    prisma.alert.count({ where: { studentId: studentUserId } }),
-    prisma.auditLog.count({ where: { actorUserId: studentUserId } }),
-  ]);
-
-  return (
-    assessments +
-    careRecords +
-    referrals +
-    behaviors +
-    emergencyCases +
-    specializedCareRecords +
-    advisorAssignments +
-    alerts +
-    auditLogs
-  );
-};
-
 export const listStudents = async (req: Request, res: Response): Promise<void> => {
   const parsed = listStudentsQuerySchema.safeParse(req.query);
 
@@ -820,6 +767,101 @@ export const listStudents = async (req: Request, res: Response): Promise<void> =
   } catch (error) {
     console.error("List students error:", error);
     res.status(500).json({ message: "Failed to list students" });
+  }
+};
+
+const managedUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  studentId: true,
+  employeeId: true,
+  studyYear: true,
+  section: true,
+  role: true,
+  additionalRoles: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true,
+  studentAssignments: {
+    where: {
+      isActive: true,
+    },
+    take: 1,
+    select: {
+      advisor: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+    },
+  },
+  studentInstructorAssignments: activeInstructorAssignmentSelect,
+} satisfies Prisma.UserSelect;
+
+/** ส่งทะเบียนทีละหน้า พร้อมจำนวนจริงและยอดชั้นปีสำหรับการเลื่อนชั้น */
+export const listAdminRoster = async (req: Request, res: Response): Promise<void> => {
+  const parsed = adminRosterQuerySchema.safeParse(req.query);
+  const actorUserId = req.user?.userId;
+  if (!actorUserId) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  if (!parsed.success) {
+    res.status(400).json({ message: "Invalid query", errors: parsed.error.flatten() });
+    return;
+  }
+
+  const query = parsed.data;
+  const where = buildAdminRosterWhere(query, actorUserId);
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const total = await tx.user.count({ where });
+      const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.pageSize)));
+      const rows = await tx.user.findMany({
+        where,
+        select: managedUserSelect,
+        orderBy: [{ role: "asc" }, { name: "asc" }, { id: "asc" }],
+        skip: (page - 1) * query.pageSize,
+        take: query.pageSize,
+      });
+      const years = query.directory === "students" ? await tx.user.groupBy({
+        by: ["studyYear"],
+        where: { role: Role.STUDENT, studyYear: { not: null } },
+        _count: { _all: true },
+        orderBy: { studyYear: "asc" },
+      }) : [];
+      return { users: rows.map(mapManagedUser), total, page, yearCounts: years.map((year) => ({
+        studyYear: year.studyYear,
+        count: year._count._all,
+      })) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    res.json(result);
+  } catch {
+    res.status(500).json({ message: "Failed to list directory" });
+  }
+};
+
+/** นับจำนวนบัญชีทั้งระบบจากฐานข้อมูลโดยตรงสำหรับหน้าแรกของแอดมิน */
+export const getAdminRosterSummary = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const groups = await prisma.user.groupBy({ by: ["role", "isActive"], _count: { _all: true } });
+    let students = 0;
+    let staff = 0;
+    let activeAccounts = 0;
+    let activeStudents = 0;
+    for (const group of groups) {
+      const count = group._count._all;
+      if (group.role === Role.STUDENT) {
+        students += count;
+        if (group.isActive) activeStudents += count;
+      } else staff += count;
+      if (group.isActive) activeAccounts += count;
+    }
+    res.json({ students, staff, activeAccounts, activeStudents });
+  } catch {
+    res.status(500).json({ message: "Failed to count accounts" });
   }
 };
 
@@ -880,35 +922,7 @@ export const listUsers = async (req: Request, res: Response): Promise<void> => {
 
     const users = await prisma.user.findMany({
       where,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        studentId: true,
-        employeeId: true,
-        studyYear: true,
-        section: true,
-        role: true,
-        additionalRoles: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-        studentAssignments: {
-          where: {
-            isActive: true,
-          },
-          take: 1,
-          select: {
-            advisor: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-          },
-        },
-        studentInstructorAssignments: activeInstructorAssignmentSelect,
-      },
+      select: managedUserSelect,
       orderBy: [{ role: "asc" }, { name: "asc" }],
       take: ADMIN_LIST_MAX_RESULTS,
     });
@@ -976,7 +990,7 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
         section,
         role: Role.STUDENT,
         password: passwordHash,
-        mustChangePassword: false,
+        mustChangePassword: true,
         isActive: parsed.data.status === "active",
       },
       select: {
@@ -1007,6 +1021,7 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
       ipAddress: getRequestIpAddress(req),
     });
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(201).json({
       message: "Student created successfully",
       student: mapStudent(created),
@@ -1093,7 +1108,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               section: payload.section,
               isActive: payload.isActive,
               password: passwordHash,
-              mustChangePassword: false,
+              mustChangePassword: true,
             },
             select: {
               id: true,
@@ -1177,6 +1192,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
       ipAddress: getRequestIpAddress(req),
     });
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(201).json({
       message: "User created successfully",
       user: mapManagedUser(created),
@@ -1228,77 +1244,96 @@ export const updateStudent = async (req: Request, res: Response): Promise<void> 
   const section = normalizeSection(parsed.data.section);
 
   try {
-    const existing = await prisma.user.findFirst({
-      where: {
-        id: studentUserId,
-        role: Role.STUDENT,
-      },
-      select: {
-        id: true,
-      },
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      await lockActiveAdminChanges(tx);
+      const existing = await tx.user.findFirst({
+        where: {
+          id: studentUserId,
+          role: Role.STUDENT,
+        },
+        select: {
+          id: true,
+          role: true,
+          additionalRoles: true,
+          isActive: true,
+        },
+      });
 
-    if (!existing) {
-      res.status(404).json({ message: "Student not found" });
+      if (!existing) {
+        return { status: 404, message: "Student not found" } as const;
+      }
+
+      if (parsed.data.status !== "active" && existing.isActive && hasAssignedRole(existing, Role.ADMIN)) {
+        if (actorUserId === studentUserId) {
+          return { status: 409, message: "เปลี่ยนสิทธิ์ผู้ดูแลหรือปิดใช้งานบัญชีที่กำลังใช้อยู่ไม่ได้" } as const;
+        }
+        if (await isLastActiveAdmin(tx, existing)) {
+          return { status: 409, message: "ระบบต้องมีบัญชีผู้ดูแลที่เปิดใช้งานอย่างน้อย 1 บัญชี" } as const;
+        }
+      }
+
+      const conflict = await tx.user.findFirst({
+        where: {
+          id: { not: studentUserId },
+          OR: [{ studentId }, ...(email ? [{ email }] : [])],
+        },
+        select: {
+          id: true,
+        },
+      });
+
+      if (conflict) {
+        return { status: 409, message: "Student ID or email already exists" } as const;
+      }
+
+      const updated = await tx.user.update({
+        where: { id: studentUserId },
+        data: {
+          studentId,
+          name: normalizePersonNameForRole(parsed.data.name, Role.STUDENT),
+          email,
+          studyYear,
+          section,
+          isActive: parsed.data.status === "active",
+        },
+        select: {
+          id: true,
+          studentId: true,
+          name: true,
+          email: true,
+          studyYear: true,
+          section: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+
+      const auditMetadata = getAdminUserAuditMetadata(Role.STUDENT);
+
+      await writeAuditLog({
+        actorUserId,
+        action: `${auditMetadata.actionPrefix}.update`,
+        entityType: auditMetadata.entityType,
+        entityId: updated.id,
+        description: formatAuditMetadata({
+          op: "update",
+          role: Role.STUDENT,
+          studentId,
+        }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return { status: 200, updated } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+
+    if (result.status !== 200) {
+      res.status(result.status).json({ message: result.message });
       return;
     }
-
-    const conflict = await prisma.user.findFirst({
-      where: {
-        id: { not: studentUserId },
-        OR: [{ studentId }, ...(email ? [{ email }] : [])],
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (conflict) {
-      res.status(409).json({ message: "Student ID or email already exists" });
-      return;
-    }
-
-    const updated = await prisma.user.update({
-      where: { id: studentUserId },
-      data: {
-        studentId,
-        name: normalizePersonNameForRole(parsed.data.name, Role.STUDENT),
-        email,
-        studyYear,
-        section,
-        isActive: parsed.data.status === "active",
-      },
-      select: {
-        id: true,
-        studentId: true,
-        name: true,
-        email: true,
-        studyYear: true,
-        section: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
-
-    const auditMetadata = getAdminUserAuditMetadata(Role.STUDENT);
-
-    await writeAuditLog({
-      actorUserId,
-      action: `${auditMetadata.actionPrefix}.update`,
-      entityType: auditMetadata.entityType,
-      entityId: updated.id,
-      description: formatAuditMetadata({
-        op: "update",
-        role: Role.STUDENT,
-        studentId,
-      }),
-      ipAddress: getRequestIpAddress(req),
-    });
 
     res.status(200).json({
       message: "Student updated successfully",
-      student: mapStudent(updated),
+      student: mapStudent(result.updated),
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1335,62 +1370,43 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
   }
 
   try {
-    const existing = await prisma.user.findFirst({
-      where: {
-        id: userId,
-      },
-      select: {
-        id: true,
-        role: true,
-        additionalRoles: true,
-        isActive: true,
-      },
-    });
-
-    if (!existing) {
-      res.status(404).json({ message: "User not found" });
-      return;
-    }
-
-    const existingHasAdmin = hasAssignedRole(existing, Role.ADMIN);
     const payloadHasAdmin = hasAssignedRole(
       { role: payload.role, additionalRoles: payload.additionalRoles },
       Role.ADMIN
     );
 
-    if (actorUserId === userId && (!payloadHasAdmin || !payload.isActive)) {
-      res.status(409).json({ message: "Cannot demote or deactivate the current admin account" });
-      return;
-    }
-
-    if (existingHasAdmin && existing.isActive && (!payloadHasAdmin || !payload.isActive)) {
-      const activeAdminCount = await countActiveAdmins();
-      if (activeAdminCount <= 1) {
-        res.status(409).json({ message: "At least one active admin account is required" });
-        return;
+    const result = await prisma.$transaction(async (tx) => {
+      await lockActiveAdminChanges(tx);
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        select: { role: true, additionalRoles: true, isActive: true },
+      });
+      if (!existing) {
+        return { status: 404, message: "User not found" } as const;
       }
-    }
+      if (!payloadHasAdmin || !payload.isActive) {
+        if (actorUserId === userId) {
+          return { status: 409, message: "เปลี่ยนสิทธิ์ผู้ดูแลหรือปิดใช้งานบัญชีที่กำลังใช้อยู่ไม่ได้" } as const;
+        }
+        if (await isLastActiveAdmin(tx, existing)) {
+          return { status: 409, message: "ระบบต้องมีบัญชีผู้ดูแลที่เปิดใช้งานอย่างน้อย 1 บัญชี" } as const;
+        }
+      }
+      const conflict = await tx.user.findFirst({
+        where: {
+          id: { not: userId },
+          OR: [
+            ...(payload.studentId ? [{ studentId: payload.studentId }] : []),
+            ...(payload.employeeId ? [{ employeeId: payload.employeeId }] : []),
+            ...(payload.email ? [{ email: payload.email }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        return { status: 409, message: "Student ID, employee ID or email already exists" } as const;
+      }
 
-    const conflict = await prisma.user.findFirst({
-      where: {
-        id: { not: userId },
-        OR: [
-          ...(payload.studentId ? [{ studentId: payload.studentId }] : []),
-          ...(payload.employeeId ? [{ employeeId: payload.employeeId }] : []),
-          ...(payload.email ? [{ email: payload.email }] : []),
-        ],
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (conflict) {
-      res.status(409).json({ message: "Student ID, employee ID or email already exists" });
-      return;
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: {
           id: userId,
@@ -1416,7 +1432,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
         await syncStudentInstructorAssignments(tx, userId, payload.instructorIds);
       }
 
-      return tx.user.findUniqueOrThrow({
+      const updated = await tx.user.findUniqueOrThrow({
         where: {
           id: userId,
         },
@@ -1450,27 +1466,31 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           studentInstructorAssignments: activeInstructorAssignmentSelect,
         },
       });
-    });
+      const auditMetadata = getAdminUserAuditMetadata(payload.role);
+      await writeAuditLog({
+        actorUserId,
+        action: `${auditMetadata.actionPrefix}.update`,
+        entityType: auditMetadata.entityType,
+        entityId: updated.id,
+        description: formatAuditMetadata({
+          op: "update",
+          role: payload.role,
+          studentId: payload.studentId || undefined,
+          employeeId: payload.employeeId || undefined,
+        }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return { status: 200, updated } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
-    const auditMetadata = getAdminUserAuditMetadata(payload.role);
-
-    await writeAuditLog({
-      actorUserId,
-      action: `${auditMetadata.actionPrefix}.update`,
-      entityType: auditMetadata.entityType,
-      entityId: updated.id,
-      description: formatAuditMetadata({
-        op: "update",
-        role: payload.role,
-        studentId: payload.studentId || undefined,
-        employeeId: payload.employeeId || undefined,
-      }),
-      ipAddress: getRequestIpAddress(req),
-    });
+    if (result.status !== 200) {
+      res.status(result.status).json({ message: result.message });
+      return;
+    }
 
     res.status(200).json({
       message: "User updated successfully",
-      user: mapManagedUser(updated),
+      user: mapManagedUser(result.updated),
     });
   } catch (error) {
     if (error instanceof Error && (error.message === "Advisor not found" || error.message === "Instructor not found")) {
@@ -1488,141 +1508,69 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
   }
 };
 
-export const deleteStudent = async (req: Request, res: Response): Promise<void> => {
+const deleteAccountParamsSchema = z.object({ id: z.string().min(1).max(128) }).strict();
+
+/** ??????????????????? audit ?????????????????????????? */
+const deleteAccount = (studentOnly: boolean) => async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  const studentUserId = req.params.id;
-
-  try {
-    const existing = await prisma.user.findFirst({
-      where: {
-        id: studentUserId,
-        role: Role.STUDENT,
-      },
-      select: {
-        id: true,
-        studentId: true,
-      },
-    });
-
-    if (!existing) {
-      res.status(404).json({ message: "Student not found" });
-      return;
-    }
-
-    const dependencyCount = await getStudentDependencyCount(studentUserId);
-    if (dependencyCount > 0) {
-      res.status(409).json({
-        message:
-          "This student already has related records in the system. Set the account to inactive instead of deleting it.",
-      });
-      return;
-    }
-
-    await prisma.user.delete({
-      where: {
-        id: studentUserId,
-      },
-    });
-
-    const auditMetadata = getAdminUserAuditMetadata(Role.STUDENT);
-
-    await writeAuditLog({
-      actorUserId,
-      action: `${auditMetadata.actionPrefix}.delete`,
-      entityType: auditMetadata.entityType,
-      entityId: studentUserId,
-      description: formatAuditMetadata({
-        op: "delete",
-        role: Role.STUDENT,
-        studentId: existing.studentId || undefined,
-      }),
-      ipAddress: getRequestIpAddress(req),
-    });
-
-    res.status(200).json({
-      message: "Student deleted successfully",
-      deletedId: studentUserId,
-    });
-  } catch (error) {
-    console.error("Delete student error:", error);
-    res.status(500).json({ message: "Failed to delete student" });
+  if (!actorUserId) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
   }
-};
 
-export const deleteUser = async (req: Request, res: Response): Promise<void> => {
-  const actorUserId = req.user?.userId;
-  const userId = req.params.id;
-
-  if (actorUserId === userId) {
-    res.status(409).json({ message: "Cannot delete the current admin account" });
+  const params = deleteAccountParamsSchema.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ message: "Invalid user ID" });
     return;
   }
 
   try {
-    const existing = await prisma.user.findFirst({
-      where: {
-        id: userId,
-      },
-      select: {
-        id: true,
-        role: true,
-        isActive: true,
-        studentId: true,
-        employeeId: true,
-      },
-    });
-
-    if (!existing) {
-      res.status(404).json({ message: "User not found" });
-      return;
-    }
-
-    if (hasAssignedRole(existing, Role.ADMIN) && existing.isActive) {
-      const activeAdminCount = await countActiveAdmins();
-      if (activeAdminCount <= 1) {
-        res.status(409).json({ message: "At least one active admin account is required" });
-        return;
-      }
-    }
-
-    await prisma.user.delete({
-      where: {
-        id: userId,
-      },
-    });
-
-    const auditMetadata = getAdminUserAuditMetadata(existing.role);
-
-    await writeAuditLog({
+    const result = await deleteAdminManagedAccount(prisma, {
+      userId: params.data.id,
       actorUserId,
-      action: `${auditMetadata.actionPrefix}.delete`,
-      entityType: auditMetadata.entityType,
-      entityId: userId,
-      description: formatAuditMetadata({
-        op: "delete",
-        role: existing.role,
-        studentId: existing.studentId || undefined,
-        employeeId: existing.employeeId || undefined,
-      }),
+      studentOnly,
       ipAddress: getRequestIpAddress(req),
     });
-
-    res.status(200).json({
-      message: "User deleted successfully",
-      deletedId: userId,
-    });
+    switch (result.outcome) {
+      case "not-found":
+        res.status(404).json({ message: studentOnly ? "Student not found" : "User not found" });
+        return;
+      case "self":
+        res.status(409).json({ message: "ลบบัญชีผู้ดูแลที่กำลังใช้งานอยู่ไม่ได้" });
+        return;
+      case "last-admin":
+        res.status(409).json({ message: "ระบบต้องมีบัญชีผู้ดูแลที่เปิดใช้งานอย่างน้อย 1 บัญชี" });
+        return;
+      case "has-records":
+        res.status(409).json({
+          message: "บัญชีนี้มีข้อมูลที่เชื่อมโยงอยู่ กรุณาปิดใช้งานบัญชีเพื่อเก็บข้อมูลเดิมไว้",
+        });
+        return;
+      case "deleted":
+        res.status(200).json({
+          message: studentOnly ? "Student deleted successfully" : "User deleted successfully",
+          deletedId: result.deletedId,
+        });
+    }
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2003" || error.code === "P2014")) {
       res.status(409).json({
-        message: "This user already has related records in the system. Set the account to inactive instead of deleting it.",
+        message: "บัญชีนี้มีข้อมูลที่เชื่อมโยงอยู่ กรุณาปิดใช้งานบัญชีเพื่อเก็บข้อมูลเดิมไว้",
       });
       return;
     }
 
-    console.error("Delete user error:", error);
-    res.status(500).json({ message: "Failed to delete user" });
+    console.error("Delete account error:", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+    });
+    res.status(500).json({ message: studentOnly ? "Failed to delete student" : "Failed to delete user" });
   }
 };
+
+/** ??????????????????????????????????????????? */
+export const deleteStudent = deleteAccount(true);
+/** ??????????????????????????????????????????????? */
+export const deleteUser = deleteAccount(false);
 
 export const checkExistingStudents = async (req: Request, res: Response): Promise<void> => {
   const parsed = checkExistingStudentsSchema.safeParse(req.body);
@@ -1896,7 +1844,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
             section: row.section,
             role: Role.STUDENT,
             password: passwordHash,
-            mustChangePassword: false,
+            mustChangePassword: true,
             isActive: true,
           },
         });
@@ -1943,6 +1891,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
       console.error("Write audit log after student import error:", auditError);
     }
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
       message: "Student import completed",
       summary: {
@@ -2217,19 +2166,35 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
             continue;
           }
 
-          const updatedUser = await prisma.$transaction(async (tx) => {
+          const result = await prisma.$transaction(async (tx) => {
+            await lockActiveAdminChanges(tx);
+            const current = await tx.user.findUnique({
+              where: { id: existing.id },
+              select: { role: true, additionalRoles: true, employeeId: true, isActive: true },
+            });
+            if (!current || current.role === Role.STUDENT) {
+              return { failure: "Staff account changed during import" } as const;
+            }
             const nextRoles = splitPrimaryAndAdditionalStaffRoles(row.roles);
-            const existingRoles = getAssignedRoles(existing);
+            if (!nextRoles.assignedRoles.includes(Role.ADMIN)) {
+              if (existing.id === actorUserId) {
+                return { failure: "เปลี่ยนสิทธิ์ผู้ดูแลหรือปิดใช้งานบัญชีที่กำลังใช้อยู่ไม่ได้" } as const;
+              }
+              if (await isLastActiveAdmin(tx, current)) {
+                return { failure: "ระบบต้องมีบัญชีผู้ดูแลที่เปิดใช้งานอย่างน้อย 1 บัญชี" } as const;
+              }
+            }
+            const existingRoles = getAssignedRoles(current);
             const roleChanged =
-              existing.role !== nextRoles.primaryRole ||
+              current.role !== nextRoles.primaryRole ||
               existingRoles.length !== nextRoles.assignedRoles.length ||
               existingRoles.some((role, index) => role !== nextRoles.assignedRoles[index]);
             const employeeId =
-              roleChanged || !existing.employeeId
+              roleChanged || !current.employeeId
                 ? await generateNextStaffEmployeeId(tx, nextRoles.primaryRole)
-                : existing.employeeId;
+                : current.employeeId;
 
-            return tx.user.update({
+            const updatedUser = await tx.user.update({
               where: {
                 id: existing.id,
               },
@@ -2251,7 +2216,13 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
                 isActive: true,
               },
             });
-          });
+            return { updatedUser } as const;
+          }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+          if (result.failure !== undefined) {
+            failures.push({ email: row.email, reason: result.failure });
+            continue;
+          }
+          const { updatedUser } = result;
 
           updated += 1;
           updatedUsers.push({
@@ -2281,7 +2252,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
               additionalRoles: nextRoles.additionalRoles,
               employeeId,
               password: passwordHash,
-              mustChangePassword: false,
+              mustChangePassword: true,
               isActive: true,
             },
             select: {
@@ -2343,6 +2314,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       console.error("Write audit log after staff import error:", auditError);
     }
 
+    res.setHeader("Cache-Control", "no-store");
     res.status(200).json({
       message: "Staff import completed",
       summary: {
@@ -2385,6 +2357,11 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
 
 export const listStaffUsers = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
+  const role = req.query.role;
+  if (role !== undefined && role !== Role.ADVISOR) {
+    res.status(400).json({ message: "Invalid staff lookup role" });
+    return;
+  }
 
   try {
     const staffUsers = await prisma.user.findMany({
@@ -2399,6 +2376,7 @@ export const listStaffUsers = async (req: Request, res: Response): Promise<void>
         role: {
           not: Role.STUDENT,
         },
+        ...(role === Role.ADVISOR ? { AND: [buildUserHasRoleWhere(role)] } : {}),
       },
       select: {
         id: true,
@@ -2409,7 +2387,7 @@ export const listStaffUsers = async (req: Request, res: Response): Promise<void>
         additionalRoles: true,
       },
       orderBy: [{ role: "asc" }, { name: "asc" }],
-      take: ADMIN_LIST_MAX_RESULTS,
+      take: role === Role.ADVISOR ? undefined : ADMIN_LIST_MAX_RESULTS,
     });
 
     res.status(200).json({
@@ -2449,25 +2427,18 @@ export const assignAdvisorStudents = async (req: Request, res: Response): Promis
       return;
     }
 
-    const students = await prisma.user.findMany({
-      where: {
-        id: {
-          in: parsed.data.studentIds,
-        },
-        role: Role.STUDENT,
-      },
-      select: {
-        id: true,
-      },
-    });
+    const assigned = await prisma.$transaction(async (tx) => {
+      // ล็อกบัญชีนิสิตตามลำดับเดียวกันเพื่อให้การเปลี่ยนที่ปรึกษาและการส่งคำร้องรอกัน
+      const students = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id"
+        FROM "User"
+        WHERE "id" IN (${Prisma.join(parsed.data.studentIds)}) AND "role" = ${Role.STUDENT}::"Role"
+        ORDER BY "id"
+        FOR UPDATE
+      `;
+      if (students.length !== parsed.data.studentIds.length) return false;
 
-    if (students.length !== parsed.data.studentIds.length) {
-      res.status(400).json({ message: "One or more student ids are invalid" });
-      return;
-    }
-
-    await prisma.$transaction([
-      prisma.studentAdvisorAssignment.updateMany({
+      await tx.studentAdvisorAssignment.updateMany({
         where: {
           studentId: {
             in: parsed.data.studentIds,
@@ -2477,15 +2448,22 @@ export const assignAdvisorStudents = async (req: Request, res: Response): Promis
         data: {
           isActive: false,
         },
-      }),
-      prisma.studentAdvisorAssignment.createMany({
+      });
+      // เปลี่ยนเฉพาะความสัมพันธ์ปัจจุบัน คำร้องเดิมยังอยู่กับอาจารย์ผู้รับคำร้อง
+      await tx.studentAdvisorAssignment.createMany({
         data: parsed.data.studentIds.map((studentId) => ({
           studentId,
           advisorId: parsed.data.advisorId,
           isActive: true,
         })),
-      }),
-    ]);
+      });
+      return true;
+    });
+
+    if (!assigned) {
+      res.status(400).json({ message: "One or more student ids are invalid" });
+      return;
+    }
 
     await writeAuditLog({
       actorUserId,

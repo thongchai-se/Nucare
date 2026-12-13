@@ -1,0 +1,171 @@
+.canvas,
+.dialog {
+  --advisor-paper: #f3f6fa;
+  --advisor-surface: #fff;
+  --advisor-ink: #0f172a;
+  --advisor-muted: #475569;
+  --advisor-line: #dce4ee;
+  --advisor-border: #70849c;
+  --advisor-tint: #e9f3ff;
+  --advisor-action: #0057a8;
+  --advisor-action-hover: #00468a;
+  --advisor-hero-accent: #d5e9fb;
+  color: var(--advisor-ink);
+}
+
+.canvas {
+  background-color: var(--advisor-paper);
+}
+
+.layout {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .layout {
+    gap: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-areas: "history calendar";
+  }
+
+  .appointments { grid-area: calendar; }
+  .history { grid-area: history; }
+}
+
+@media (min-width: 1280px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+  }
+}
+
+.secondaryAction,
+.dangerAction,
+.filledButton,
+.quietButton,
+.choice {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.panel {
+  border: 1px solid var(--advisor-line);
+  background-color: var(--advisor-surface);
+}
+
+.statusActions {
+  border-top: 1px solid var(--advisor-line);
+  background-color: var(--advisor-paper);
+}
+
+.pathwayIcon {
+  background-color: #dcecff;
+  color: var(--advisor-action-hover);
+}
+
+.softSurface {
+  background-color: var(--advisor-paper);
+}
+
+.muted {
+  color: var(--advisor-muted);
+}
+
+.secondaryAction {
+  border: 1px solid var(--advisor-border);
+  background-color: var(--advisor-surface);
+  color: var(--advisor-action-hover);
+}
+
+.secondaryAction:hover:not([aria-disabled="true"]) {
+  border-color: var(--advisor-action);
+  background-color: var(--advisor-tint);
+}
+
+.dangerAction {
+  color: #a12429;
+}
+
+.dangerAction:hover:not(:disabled) {
+  background-color: #fdefef;
+}
+
+.choice:hover {
+  background-color: var(--advisor-tint);
+}
+
+.filledButton {
+  background-color: var(--advisor-action);
+  color: var(--advisor-surface);
+}
+
+.filledButton:hover:not(:disabled) {
+  background-color: var(--advisor-action-hover);
+}
+
+.dialog,
+.field,
+.choice {
+  background-color: var(--advisor-surface);
+}
+
+.field,
+.choice {
+  border: 1px solid var(--advisor-border);
+  color: var(--advisor-ink);
+}
+
+.quietButton {
+  color: var(--advisor-ink);
+  background-color: #e9eef4;
+}
+
+.quietButton:hover:not(:disabled) {
+  background-color: #dce6f1;
+}
+
+.field::placeholder {
+  color: var(--advisor-muted);
+}
+
+.channelInput:checked + .choice {
+  background-color: var(--advisor-tint);
+  color: var(--advisor-ink);
+  border-color: var(--advisor-action);
+  box-shadow: inset 0 0 0 1px var(--advisor-action);
+}
+
+.field:focus-visible,
+.secondaryAction:focus-visible,
+.dangerAction:focus-visible,
+.filledButton:focus-visible,
+.quietButton:focus-visible,
+.channelInput:focus-visible + .choice {
+  outline: 2px solid var(--advisor-action);
+  outline-offset: 2px;
+}
+
+.secondaryAction:focus-visible {
+  outline-offset: -3px;
+}
+
+.canvas ::selection,
+.dialog ::selection {
+  background-color: var(--advisor-hero-accent);
+  color: var(--advisor-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .secondaryAction,
+  .dangerAction,
+  .filledButton,
+  .quietButton,
+  .choice {
+    transition: none;
+  }
+}

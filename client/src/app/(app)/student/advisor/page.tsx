@@ -1,35 +1,47 @@
 "use client";
 
+import { useAppointmentDay } from "@/hooks/use-appointment-day";
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { useRouter, useSearchParams } from "next/navigation";
+import { ConsultationTeacherCardRow } from "@/components/consultation-teacher-card";
+import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { ConsultationImageChoice } from "@/components/student/consultation-image-choice";
+import { StudentTaskHeader } from "@/components/student/student-task-header";
+import { STUDENT_CHAT_PORTRAITS } from "@/components/student-chat/types";
+import { useSearchParams } from "next/navigation";
+import { isAxiosError } from "axios";
+import { z } from "zod";
 import {
-  CalendarClock,
-  CalendarX2,
-  MessageCircle,
-  MessageSquare,
-  Plus,
+  CircleEllipsis,
+  ClipboardList,
+  HeartHandshake,
+  RefreshCw,
   Search,
   Send,
-  Users,
   X,
 } from "lucide-react";
-import { ConsultationTeacherCardRow } from "@/components/consultation-teacher-card";
-import { EphemeralChatPanel } from "@/components/ephemeral-chat/ephemeral-chat-panel";
-import type { EphemeralChatPeer, EphemeralChatSession } from "@/components/ephemeral-chat/types";
+import { getNameInitials } from "@/lib/name-prefix";
+import { useSiteSettings } from "@/context/site-settings.context";
 import { RoleToast, type RoleToastTone } from "@/components/role-toast";
-import { ConsultationScheduleActions } from "@/components/student/consultation-schedule-actions";
-import { StudentEmergencyHelpCard } from "@/components/student-emergency-help-card";
+import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
-import { InlineLoader } from "@/components/ui/page-loader";
+import { InlineLoader, SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
-import { useAuth } from "@/context/auth.context";
-import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
-import { setVisibleInterval } from "@/lib/visible-interval";
+import { studentConsultationPath } from "@/lib/open-consultation";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
+import {
+  UI_STATUS_ACTIVE,
+  UI_STATUS_NEUTRAL,
+  UI_STATUS_SCHEDULED,
+  UI_DIALOG_CLOSE,
+} from "@/lib/ui-classes";
+import styles from "./advisor.module.css";
+import { StudentAppointmentsCalendar } from "@/components/student/student-appointments-calendar";
 import {
   STUDENT_CANCEL_REASONS,
   consultationClosedBadgeClassName,
@@ -37,27 +49,19 @@ import {
   presentCloseNoteForStudent,
 } from "@/lib/consultation-close";
 import {
-  countUnreadChatPeers,
-  indexChatSessionsByPeer,
-  listUnreadChatPeers,
-  sortPeersByChatAttention,
-} from "@/lib/ephemeral-chat-attention";
-import {
-  STUDENT_HOME_UPCOMING_LIMIT,
   STUDENT_LIST_PREVIEW_LIMIT,
-  buildUpcomingAppointmentPreview,
-  countStudentDashboardActions,
+  getAppointmentMeetingUrl,
   hasOpenStudentConsultation,
-  listAwaitingStudentResponses,
   resolveAppointmentLocation,
   sanitizeStudentFacingNote,
-  splitChatPeersByCareTeam,
   type StudentMentalHealthAppointmentPreview,
 } from "@/lib/student-consultation-inbox";
 import {
   type ConsultationTeachersResponse,
   type StudentCareTeamMember,
   type StudentConsultationRequest,
+  type StudentCounselingRequest,
+  type StudentSpecialist,
   canStudentCancelConsultation,
   consultationStatusMeta,
   defaultConsultationTopics,
@@ -65,6 +69,7 @@ import {
   formatThaiDateTime,
   getApiErrorMessage,
   normalizePreferredChannelOptions,
+  resolvePreferredChannelLabel,
 } from "@/lib/student-dashboard";
 
 type StudentToastState = {
@@ -74,16 +79,108 @@ type StudentToastState = {
   tone: RoleToastTone;
 };
 
+const appointmentChannelSchema = z.enum(["ONLINE", "IN_PERSON"]);
+
+const advisorRequestFormSchema = z.strictObject({
+  teacherId: z.string().trim().min(1),
+  teacherKind: z.enum(["ADVISOR", "INSTRUCTOR"]),
+  topic: z.string().trim().min(1),
+  preferredChannel: appointmentChannelSchema,
+  note: z.string().trim().max(1200).optional(),
+});
+
+const specialistRequestFormSchema = z.strictObject({
+  specialistId: z.string().trim().min(1).max(100),
+  preferredChannel: appointmentChannelSchema,
+  note: z.string().trim().max(2000).optional(),
+});
+
+type ConsultationChannel = "advisor" | "instructor" | "specialist";
+type ConsultationDialog = { channel: ConsultationChannel; directoryOnly: boolean };
+
+const consultationPathways = {
+  advisor: {
+    chooseLabel: "อาจารย์ที่ปรึกษา",
+    directoryLabel: "ดูรายชื่ออาจารย์ที่ปรึกษา",
+    emptyLabel: "ยังไม่มีรายชื่ออาจารย์ที่ปรึกษาของคุณในระบบ",
+    description: "เรื่องเรียน ฝึกงาน และการใช้ชีวิตในคณะ",
+    image: "/student-advisor/appointment-advisor.webp",
+  },
+  specialist: {
+    chooseLabel: "ผู้เชี่ยวชาญ",
+    directoryLabel: "ดูรายชื่อทีมสุขภาพจิต",
+    emptyLabel: "ยังไม่มีผู้เชี่ยวชาญเปิดรับคำขอในระบบ",
+    description: "เรื่องความเครียด ความรู้สึก และความสัมพันธ์",
+    image: "/student-advisor/appointment-specialist.webp",
+  },
+} as const;
+
+const aiPersonas = [
+  { id: "peer-male", name: "พี่ต้น", description: "คุยสั้น ๆ แบบเพื่อนที่ใจเย็น" },
+  { id: "peer-female", name: "พี่เมย์", description: "ค่อย ๆ ฟังและชวนเล่าต่อ" },
+] as const;
+
+const advisorPath = "/student/advisor";
+
+const overviewChoices = [
+  {
+    title: "แชทข้อความกับ AI",
+    description: "พิมพ์คุยกับพี่ต้นหรือพี่เมย์",
+    image: STUDENT_CHAT_PORTRAITS["peer-male"],
+    imagePosition: "center 18%",
+    href: `${advisorPath}?choose=ai`,
+  },
+  {
+    title: "แชทข้อความกับผู้เชี่ยวชาญ",
+    description: "เข้าคิวแชทแบบระบุหรือไม่ระบุตัวตน",
+    image: "/student-advisor/mode-identified.webp",
+    href: studentConsultationPath,
+  },
+  {
+    title: "ขอนัดหมาย",
+    description: "พบตัวหรือคอลออนไลน์ตามวันเวลาที่นัด",
+    image: "/student-advisor/consultation-room.webp",
+    imagePosition: "center 60%",
+    href: `${advisorPath}?choose=appointment`,
+  },
+] as const;
+
+function ConsultationProviderOption({
+  channel,
+  providers,
+  directoryOnly,
+  onChoose,
+}: {
+  channel: Exclude<ConsultationChannel, "instructor">;
+  providers: readonly StudentSpecialist[];
+  directoryOnly: boolean;
+  onChoose: (providerId: string | undefined, trigger: HTMLButtonElement) => void;
+}) {
+  const pathway = consultationPathways[channel];
+  const unavailable = providers.length === 0;
+
+  return (
+    <ConsultationImageChoice
+      title={directoryOnly ? pathway.directoryLabel : pathway.chooseLabel}
+      description={unavailable ? pathway.emptyLabel : pathway.description}
+      image={pathway.image}
+      disabled={unavailable}
+      onClick={(event) => onChoose(providers.length === 1 ? providers[0].id : undefined, event.currentTarget)}
+    />
+  );
+}
+
 function StudentAdvisorContent() {
-  const { user } = useAuth();
-  const router = useRouter();
+  const appointmentDay = useAppointmentDay();
+  const { settings: { studentAiChatEnabled } } = useSiteSettings();
   const searchParams = useSearchParams();
   const teacherFromQuery = searchParams.get("teacher")?.trim() || "";
-  const peerFromQuery = searchParams.get("peer")?.trim() || "";
-  const openedPeerFromQueryRef = useRef<string | null>(null);
-  /** กัน ?peer= เดิมเปิดแชทซ้ำระหว่างรอ router ลบ query หลังปิด */
-  const suppressPeerAutoOpenRef = useRef(false);
+  const choice = searchParams.get("choose");
+  const showingAppointmentOptions = choice === "appointment" || Boolean(teacherFromQuery);
+  const showingAiOptions = choice === "ai" && !showingAppointmentOptions;
+  const showingOverview = !showingAiOptions && !showingAppointmentOptions;
   const [loadingData, setLoadingData] = useState(true);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [serverError, setServerError] = useState("");
   const [toast, setToast] = useState<StudentToastState>({
     open: false,
@@ -93,227 +190,191 @@ function StudentAdvisorContent() {
   });
   const [careTeam, setCareTeam] = useState<StudentCareTeamMember[]>([]);
   const [consultationRequests, setConsultationRequests] = useState<StudentConsultationRequest[]>([]);
+  const [openAdvisorConsultation, setOpenAdvisorConsultation] = useState<Pick<StudentConsultationRequest, "id" | "status"> | null>(null);
   const [mentalHealthAppointments, setMentalHealthAppointments] = useState<
     StudentMentalHealthAppointmentPreview[]
   >([]);
-  const [consultationTeachers, setConsultationTeachers] = useState<StudentCareTeamMember[]>([]);
+  const [specialists, setSpecialists] = useState<StudentSpecialist[]>([]);
+  const [loadingProviders, setLoadingProviders] = useState(true);
+  const [providerError, setProviderError] = useState("");
+  const [specialistRequest, setSpecialistRequest] = useState<StudentCounselingRequest | null>(null);
+  const [pendingSpecialistCancelId, setPendingSpecialistCancelId] = useState<string | null>(null);
+  const [cancellingSpecialistRequest, setCancellingSpecialistRequest] = useState(false);
   const [consultationTopics, setConsultationTopics] = useState(defaultConsultationTopics);
   const [preferredChannels, setPreferredChannels] = useState(defaultPreferredChannels);
-  const [teacherSearchQuery, setTeacherSearchQuery] = useState("");
-  const [selectedTeacherId, setSelectedTeacherId] = useState("");
+  const [selectedProviderId, setSelectedProviderId] = useState("");
+  const [providerSearch, setProviderSearch] = useState("");
+  const [instructors, setInstructors] = useState<StudentSpecialist[]>([]);
+  const [instructorSearchState, setInstructorSearchState] = useState<"loading" | "ready" | "error">("loading");
+  const [instructorSearchRetry, setInstructorSearchRetry] = useState(0);
   const [selectedConsultationTopic, setSelectedConsultationTopic] = useState(defaultConsultationTopics[0]);
-  const [preferredConsultationChannel, setPreferredConsultationChannel] = useState("ONLINE");
+  const [preferredConsultationChannel, setPreferredConsultationChannel] = useState("");
   const [consultationNote, setConsultationNote] = useState("");
-  const [consultationModalOpen, setConsultationModalOpen] = useState(false);
+  const [consultationDialog, setConsultationDialog] = useState<ConsultationDialog | null>(null);
+  const consultationTrigger = useRef<HTMLButtonElement | null>(null);
   const [isSubmittingConsultation, setIsSubmittingConsultation] = useState(false);
-  const [isLoadingConsultationTeachers, setIsLoadingConsultationTeachers] = useState(false);
+  const [consultationError, setConsultationError] = useState("");
   const [didAutoOpenTeacher, setDidAutoOpenTeacher] = useState(false);
   const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
   const [pendingCancelRequestId, setPendingCancelRequestId] = useState<string | null>(null);
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const [chatPeers, setChatPeers] = useState<EphemeralChatPeer[]>([]);
-  const [chatSessions, setChatSessions] = useState<EphemeralChatSession[]>([]);
-  const [loadingChatPeers, setLoadingChatPeers] = useState(false);
-  const chatOpen = Boolean(chatPeerId);
 
-  useEffect(() => {
-    if (!peerFromQuery) {
-      suppressPeerAutoOpenRef.current = false;
-      return;
-    }
-    if (suppressPeerAutoOpenRef.current) {
-      return;
-    }
-    if (openedPeerFromQueryRef.current === peerFromQuery) {
-      return;
-    }
-    openedPeerFromQueryRef.current = peerFromQuery;
-    setChatPeerId(peerFromQuery);
-  }, [peerFromQuery]);
-
-  /** หลังปิดแชท — ไล่ลบ ?peer= จนหมด รวมกรณี replace จากเปิดค้างหลังปิด */
-  useEffect(() => {
-    if (!suppressPeerAutoOpenRef.current || chatPeerId) {
-      return;
-    }
-    if (!peerFromQuery) {
-      suppressPeerAutoOpenRef.current = false;
-      return;
-    }
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("peer");
-    const query = params.toString();
-    router.replace(query ? `/student/advisor?${query}` : "/student/advisor", {
-      scroll: false,
-    });
-  }, [chatPeerId, peerFromQuery, router, searchParams]);
-
-  /** โหลดสถานะ unread ของห้องแชทชั่วคราวเพื่อโชว์ว่ามีข้อความต้องดู */
-  const refreshChatSessions = useCallback(async () => {
-    try {
-      const response = await api.get<{ sessions: EphemeralChatSession[] }>("/api/chat/sessions");
-      setChatSessions(response.data.sessions || []);
-    } catch {
-      setChatSessions([]);
-    }
-  }, []);
-
-  /** เปิดแชทและ sync ?peer= ให้แชร์ลิงก์/รีเฟรชแล้วยังอยู่ห้องเดิม */
-  const openChatWithPeer = (peerId: string) => {
-    suppressPeerAutoOpenRef.current = false;
-    setChatPeerId(peerId);
-    openedPeerFromQueryRef.current = peerId;
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("peer", peerId);
-    router.replace(`/student/advisor?${params.toString()}`, { scroll: false });
-  };
-
-  const closeChatPanel = () => {
-    setChatPeerId(null);
-    openedPeerFromQueryRef.current = null;
-    suppressPeerAutoOpenRef.current = true;
-    void refreshChatSessions();
-    const params = new URLSearchParams(searchParams.toString());
-    if (!params.has("peer")) {
-      return;
-    }
-    params.delete("peer");
-    const query = params.toString();
-    // ไม่ให้ Next รีเซ็ตสกอลล์ตอนลบ ?peer=
-    router.replace(query ? `/student/advisor?${query}` : "/student/advisor", {
-      scroll: false,
-    });
-  };
-
-  useEffect(() => {
-    const loadAdvisorPage = async () => {
+  const loadAdvisorPage = useCallback(async (showLoader: boolean) => {
+    if (showLoader) {
       setLoadingData(true);
       setServerError("");
+    }
+    try {
+      const { data } = await api.get<{
+        openAdvisorConsultation?: Pick<StudentConsultationRequest, "id" | "status"> | null;
+        openCounselingReferral?: StudentCounselingRequest | null;
+        consultationRequests?: StudentConsultationRequest[];
+        mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
+      }>("/api/student/dashboard");
 
-      try {
-        const response = await api.get<{
-          careTeam?: StudentCareTeamMember[];
-          consultationRequests?: StudentConsultationRequest[];
-          mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
-        }>("/api/student/dashboard");
+      setOpenAdvisorConsultation(data.openAdvisorConsultation ?? null);
+      setSpecialistRequest(data.openCounselingReferral ?? null);
+      setConsultationRequests(data.consultationRequests ?? []);
+      setMentalHealthAppointments(data.mentalHealthAppointments ?? []);
+      return true;
+    } catch (error) {
+      setServerError(getApiErrorMessage(error, "ไม่สามารถโหลดข้อมูลที่ปรึกษาได้"));
+      return false;
+    } finally {
+      if (showLoader) setLoadingData(false);
+    }
+  }, []);
 
-        setCareTeam(response.data.careTeam || []);
-        setConsultationRequests(response.data.consultationRequests || []);
-        setMentalHealthAppointments(response.data.mentalHealthAppointments || []);
-      } catch (error) {
-        setServerError(getApiErrorMessage(error, "ไม่สามารถโหลดข้อมูลที่ปรึกษาได้"));
-      } finally {
-        setLoadingData(false);
-      }
-    };
+  /** โหลดสถานะล่าสุดโดยคงข้อมูลบนหน้า และแจ้งผลทันทีหลังโหลดเสร็จ */
+  const handleRefreshStatus = async () => {
+    if (refreshingStatus) return;
+    setRefreshingStatus(true);
+    setServerError("");
+    const loaded = await loadAdvisorPage(false);
+    setRefreshingStatus(false);
+    setToast({
+      open: true,
+      tone: loaded ? "success" : "error",
+      title: loaded ? "อัปเดตสถานะแล้ว" : "อัปเดตสถานะไม่สำเร็จ",
+      description: loaded ? "" : "ลองอัปเดตอีกครั้ง",
+    });
+  };
 
-    void loadAdvisorPage();
+  useEffect(() => {
+    if (showingAiOptions) return;
+    void loadAdvisorPage(true);
+  }, [appointmentDay, loadAdvisorPage, showingAiOptions]);
+
+  const hasOpenConsultation = Boolean(openAdvisorConsultation) || hasOpenStudentConsultation(consultationRequests);
+  const consultationBlocked = hasOpenConsultation || Boolean(specialistRequest);
+  const specialistAccepted = specialistRequest?.status === "ACCEPTED";
+  const specialistName = specialistRequest?.provider?.name;
+
+  const loadProviders = useCallback(async (signal?: AbortSignal) => {
+    setLoadingProviders(true);
+    setProviderError("");
+    try {
+      const { data } = await api.get<ConsultationTeachersResponse>("/api/student/consultation-teachers", { signal });
+      setCareTeam((data.teachers ?? []).filter((teacher) => teacher.isAssignedAdvisor));
+      setSpecialists(data.specialists ?? []);
+      setConsultationTopics(data.topics?.length ? data.topics : defaultConsultationTopics);
+      setPreferredChannels(normalizePreferredChannelOptions(data.preferredChannels));
+    } catch (error) {
+      if (!signal?.aborted) setProviderError(getApiErrorMessage(error, "โหลดรายชื่อผู้ให้คำปรึกษาไม่สำเร็จ"));
+    } finally {
+      if (!signal?.aborted) setLoadingProviders(false);
+    }
   }, []);
 
   useEffect(() => {
-    const loadChatPeers = async () => {
-      setLoadingChatPeers(true);
-      try {
-        const response = await api.get<{ peers: EphemeralChatPeer[] }>("/api/chat/peers");
-        setChatPeers(response.data.peers || []);
-      } catch {
-        setChatPeers([]);
-      } finally {
-        setLoadingChatPeers(false);
-      }
-    };
-    void loadChatPeers();
-    void refreshChatSessions();
-    const clearPoll = setVisibleInterval(() => {
-      void refreshChatSessions();
-    }, 30_000);
-    const onFocus = () => {
-      void refreshChatSessions();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => {
-      clearPoll();
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refreshChatSessions]);
-
-  useEffect(() => {
-    if (!consultationModalOpen) {
+    if (!showingAppointmentOptions) {
+      setConsultationDialog(null);
       return;
     }
+    const controller = new AbortController();
+    void loadProviders(controller.signal);
+    return () => controller.abort();
+  }, [loadProviders, showingAppointmentOptions]);
 
-    let isCurrent = true;
-    const timer = window.setTimeout(() => {
-      const loadTeachers = async () => {
-        try {
-          const response = await api.get<ConsultationTeachersResponse>("/api/student/consultation-teachers", {
-            params: {
-              search: teacherSearchQuery.trim() || undefined,
-            },
-          });
-
-          if (!isCurrent) {
-            return;
-          }
-
-          setConsultationTeachers(response.data.teachers);
-          setConsultationTopics(response.data.topics.length > 0 ? response.data.topics : defaultConsultationTopics);
-          setPreferredChannels(normalizePreferredChannelOptions(response.data.preferredChannels));
-        } catch (error) {
-          if (isCurrent) {
-            setServerError(getApiErrorMessage(error, "ไม่สามารถค้นหาอาจารย์ได้"));
-          }
-        } finally {
-          if (isCurrent) {
-            setIsLoadingConsultationTeachers(false);
-          }
-        }
-      };
-
-      void loadTeachers();
-    }, 250);
-
-    return () => {
-      isCurrent = false;
-      window.clearTimeout(timer);
-    };
-  }, [consultationModalOpen, teacherSearchQuery]);
-
-  useBodyScrollLock(consultationModalOpen);
+  const openConsultationRequestModal = useCallback((channel: ConsultationChannel, providerId = "", trigger?: HTMLButtonElement) => {
+    consultationTrigger.current = trigger ?? null;
+    setSelectedProviderId(providerId);
+    setProviderSearch("");
+    setSelectedConsultationTopic(consultationTopics[0]);
+    setPreferredConsultationChannel("");
+    setConsultationNote("");
+    setConsultationError("");
+    if (channel === "instructor") setInstructorSearchState("loading");
+    setConsultationDialog({ channel, directoryOnly: consultationBlocked });
+    setServerError("");
+  }, [consultationBlocked, consultationTopics]);
 
   useEffect(() => {
-    if (loadingData || didAutoOpenTeacher || !teacherFromQuery) {
-      return;
-    }
+    if (loadingData || loadingProviders || providerError || didAutoOpenTeacher || !teacherFromQuery) return;
+    // ใช้ลิงก์เปิดเพียงครั้งเดียว เพื่อให้ปิดฟอร์มได้แม้ query เดิมยังอยู่
     setDidAutoOpenTeacher(true);
-    if (hasOpenStudentConsultation(consultationRequests)) {
-      setServerError("คุณมีคำขอหรือนัดที่ยังไม่ปิดอยู่แล้ว กรุณาทำให้รอบนี้เสร็จก่อนส่งคำขอใหม่");
+    if (!careTeam.some((teacher) => teacher.id === teacherFromQuery)) {
+      setServerError("อาจารย์คนนี้ไม่ได้อยู่ในรายชื่อที่ปรึกษาของคุณ");
       return;
     }
-    setSelectedTeacherId(teacherFromQuery);
-    setIsLoadingConsultationTeachers(true);
-    setConsultationModalOpen(true);
-  }, [consultationRequests, didAutoOpenTeacher, loadingData, teacherFromQuery]);
+    if (consultationBlocked) {
+      setServerError("กรุณาจบหรือยกเลิกเคสปรึกษาเดิมก่อนส่งคำขอใหม่");
+      return;
+    }
+    openConsultationRequestModal("advisor", teacherFromQuery);
+  }, [careTeam, consultationBlocked, didAutoOpenTeacher, loadingData, loadingProviders, openConsultationRequestModal, providerError, teacherFromQuery]);
 
-  const selectedConsultationTeacher =
-    consultationTeachers.find((teacher) => teacher.id === selectedTeacherId) ||
-    careTeam.find((teacher) => teacher.id === selectedTeacherId) ||
-    null;
+  const isSpecialistRequest = consultationDialog?.channel === "specialist";
+  const isInstructorRequest = consultationDialog?.channel === "instructor";
+  const providerLabel = isSpecialistRequest ? "ผู้เชี่ยวชาญ" : isInstructorRequest ? "อาจารย์ผู้สอน" : "อาจารย์ที่ปรึกษา";
+  const directoryOnly = Boolean(consultationDialog?.directoryOnly) || consultationBlocked;
+  const searchLabel = `ค้นหา${providerLabel}`;
+  const consultationNoteLimit = isSpecialistRequest ? 2000 : 1200;
+  useEffect(() => {
+    if (!isInstructorRequest) return;
+    const controller = new AbortController();
+    setInstructorSearchState("loading");
+    const timer = window.setTimeout(() => {
+      void api.get<{ instructors: StudentSpecialist[] }>("/api/student/consultation-teachers", {
+        params: { group: "instructors", search: providerSearch.trim() }, signal: controller.signal, timeout: 15_000,
+      }).then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setInstructors(data.instructors);
+        setInstructorSearchState("ready");
+      }).catch(() => { if (!controller.signal.aborted) setInstructorSearchState("error"); });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isInstructorRequest, providerSearch, instructorSearchRetry]);
 
-  const actionCounts = countStudentDashboardActions(consultationRequests, mentalHealthAppointments);
-  const awaitingResponses = listAwaitingStudentResponses(consultationRequests);
-  const upcomingPreviewBundle = buildUpcomingAppointmentPreview(
-    consultationRequests,
-    mentalHealthAppointments
-  );
-  const upcomingPreview = upcomingPreviewBundle.items;
-  const upcomingTotal = upcomingPreviewBundle.total;
-  const hasOpenConsultation = hasOpenStudentConsultation(consultationRequests);
+  const visibleConsultationProviders = useMemo(() => {
+    const roster = isSpecialistRequest || isInstructorRequest
+      ? (isInstructorRequest ? instructors : specialists).map((specialist) => ({
+          ...specialist,
+          image: specialist.image ?? null,
+          employeeId: null,
+          initials: getNameInitials(specialist.name),
+          roleLabels: [isInstructorRequest ? "อาจารย์ผู้สอน" : "ผู้เชี่ยวชาญด้านสุขภาพจิต"],
+          isAssignedAdvisor: false,
+        }))
+      : careTeam;
+    const query = providerSearch.trim().toLocaleLowerCase("th");
+    return query && !isInstructorRequest
+      ? roster.filter((provider) =>
+          provider.name.toLocaleLowerCase("th").includes(query) ||
+          provider.employeeId?.toLowerCase().includes(query)
+        )
+      : roster;
+  }, [careTeam, instructors, isInstructorRequest, isSpecialistRequest, providerSearch, specialists]);
+  const selectedProvider = isInstructorRequest && instructorSearchState !== "ready"
+    ? undefined : visibleConsultationProviders.find(({ id }) => id === selectedProviderId);
+
+  const pendingCancellation = consultationRequests.find(({ id }) => id === pendingCancelRequestId);
+  const cancellingAppointment = pendingCancellation?.status === "SCHEDULED";
   /** ประวัติแยกจากคิวต้องตอบ — เรียงอัปเดตล่าสุด O(n log n) */
   const historyRequests = useMemo(() => {
-    const awaitingIds = new Set(listAwaitingStudentResponses(consultationRequests).map((item) => item.id));
-    return consultationRequests
-      .filter((request) => !awaitingIds.has(request.id))
+    return [...consultationRequests]
       .sort(
         (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
       );
@@ -322,102 +383,45 @@ function StudentAdvisorContent() {
     fixedRowsPerPage: STUDENT_LIST_PREVIEW_LIMIT,
   });
   const visibleHistory = historyPagination.pageItems;
-  const { chatableCareTeamIds, otherPeers } = useMemo(
-    () => splitChatPeersByCareTeam(
-      careTeam.map((member) => member.id),
-      chatPeers
-    ),
-    [careTeam, chatPeers]
-  );
-  const chatAttentionByPeerId = useMemo(
-    () => indexChatSessionsByPeer(chatSessions),
-    [chatSessions]
-  );
-  const unreadChatCount = useMemo(
-    () => countUnreadChatPeers(chatAttentionByPeerId),
-    [chatAttentionByPeerId]
-  );
-  const unreadPeerIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const [peerId, attention] of chatAttentionByPeerId) {
-      if (attention.unread) {
-        ids.add(peerId);
-      }
-    }
-    return ids;
-  }, [chatAttentionByPeerId]);
-  const sortedOtherPeers = useMemo(
-    () => sortPeersByChatAttention(otherPeers, chatAttentionByPeerId),
-    [otherPeers, chatAttentionByPeerId]
-  );
-  const unreadChatPeers = useMemo(
-    () => listUnreadChatPeers(chatPeers, chatAttentionByPeerId),
-    [chatPeers, chatAttentionByPeerId]
-  );
-
-  const scrollToSection = (sectionId: string) => {
-    document.getElementById(sectionId)?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-      inline: "nearest",
-    });
-  };
-
-  const openConsultationRequestModal = (teacherId = "") => {
-    if (hasOpenConsultation) {
-      setServerError("คุณมีคำขอหรือนัดที่ยังไม่ปิดอยู่แล้ว กรุณาทำให้รอบนี้เสร็จก่อนส่งคำขอใหม่");
-      const target =
-        document.getElementById("action-needed") || document.getElementById("consultation-history");
-      target?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
-      return;
-    }
-    setSelectedTeacherId(teacherId);
-    setIsLoadingConsultationTeachers(true);
-    setConsultationModalOpen(true);
-    setServerError("");
-  };
 
   const handleSubmitConsultationRequest = async () => {
-    if (isSubmittingConsultation) {
+    if (isSubmittingConsultation || !consultationDialog || consultationDialog.directoryOnly || !selectedProvider) return;
+    if (consultationBlocked) {
+      setConsultationError("กรุณาจบหรือยกเลิกเคสปรึกษาเดิมก่อนส่งคำขอใหม่");
       return;
     }
 
-    if (!selectedTeacherId) {
-      setServerError("กรุณาเลือกอาจารย์ที่ต้องการปรึกษา");
-      return;
-    }
-
-    if (!selectedConsultationTopic) {
-      setServerError("กรุณาเลือกประเด็นที่จะปรึกษา");
+    const note = consultationNote.trim() || undefined;
+    const request = isSpecialistRequest
+      ? specialistRequestFormSchema.safeParse({ specialistId: selectedProvider.id, preferredChannel: preferredConsultationChannel, note })
+      : advisorRequestFormSchema.safeParse({
+          teacherId: selectedProvider.id,
+          teacherKind: isInstructorRequest ? "INSTRUCTOR" : "ADVISOR",
+          topic: selectedConsultationTopic,
+          preferredChannel: preferredConsultationChannel,
+          note,
+        });
+    if (!request.success) {
+      setConsultationError("กรุณาตรวจสอบข้อมูลคำขอปรึกษา");
       return;
     }
 
     setIsSubmittingConsultation(true);
-    setServerError("");
+    setConsultationError("");
 
     try {
-      const response = await api.post<{ request: StudentConsultationRequest }>("/api/student/consultation-requests", {
-        teacherId: selectedTeacherId,
-        topic: selectedConsultationTopic,
-        preferredChannel: preferredConsultationChannel,
-        note: consultationNote.trim() || undefined,
-      });
-
-      setConsultationModalOpen(false);
-      setTeacherSearchQuery("");
-      setConsultationNote("");
-      setConsultationRequests((current) => [
-        response.data.request,
-        ...current.filter((item) => item.id !== response.data.request.id),
-      ]);
-      setToast({
-        open: true,
-        tone: "success",
-        title: "ส่งคำขอปรึกษาสำเร็จ",
-        description: "อาจารย์ที่เลือกจะได้รับแจ้งแล้ว กรุณารอตอบกลับ",
-      });
+      if ("specialistId" in request.data) {
+        const { data } = await api.post<{ referral: StudentCounselingRequest }>("/api/student/counseling-requests", request.data);
+        setSpecialistRequest(data.referral);
+      } else {
+        const { data } = await api.post<{ request: StudentConsultationRequest }>("/api/student/consultation-requests", request.data);
+        setConsultationRequests((current) => [data.request, ...current.filter((item) => item.id !== data.request.id)]);
+      }
+      setConsultationDialog(null);
+      setToast({ open: true, tone: "success", title: "ส่งคำขอปรึกษาแล้ว", description: selectedProvider.name });
     } catch (error) {
-      setServerError(getApiErrorMessage(error, "ไม่สามารถส่งคำขอรับคำปรึกษาได้"));
+      setConsultationError(getApiErrorMessage(error, "ส่งคำขอปรึกษาไม่สำเร็จ"));
+      if (isAxiosError(error) && error.response?.status === 409) void loadAdvisorPage(false);
     } finally {
       setIsSubmittingConsultation(false);
     }
@@ -438,11 +442,14 @@ function StudentAdvisorContent() {
       setConsultationRequests((current) =>
         current.map((item) => (item.id === response.data.request.id ? response.data.request : item))
       );
+      if (response.data.request.status === "CANCELLED") {
+        setOpenAdvisorConsultation((current) => current?.id === requestId ? null : current);
+      }
       setToast({
         open: true,
-        tone: "warning",
-        title: "ส่งคำขอยกเลิกแล้ว",
-        description: "รออาจารย์ยืนยัน เมื่อยืนยันแล้วจึงส่งคำขอใหม่ได้",
+        tone: response.data.request.status === "CANCELLED" ? "success" : "warning",
+        title: response.data.request.status === "CANCELLED" ? "ยกเลิกนัดแล้ว" : "ส่งคำขอยกเลิกแล้ว",
+        description: response.data.request.status === "CANCELLED" ? "ดูนัดที่ยกเลิกได้ในประวัติ" : "รออาจารย์ยืนยัน เมื่อยืนยันแล้วจึงส่งคำขอใหม่ได้",
       });
     } catch (error) {
       setServerError(getApiErrorMessage(error, "ไม่สามารถส่งคำขอยกเลิกได้"));
@@ -459,17 +466,23 @@ function StudentAdvisorContent() {
     setPendingCancelRequestId(requestId);
   };
 
-  /** ส่งเคส SOS — โยน error ต่อเพื่อไม่ให้การ์ดปิด dialog แบบสำเร็จปลอม */
-  const handleCreateSosCase = async () => {
-    await api.post("/api/student/sos", {
-      summary: "นักศึกษาร้องขอความช่วยเหลือด่วนผ่านหน้าที่ปรึกษา",
-    });
-    setToast({
-      open: true,
-      tone: "success",
-      title: "ส่งคำขอช่วยเหลือสำเร็จ",
-      description: "บันทึกคำขอแล้ว หากฉุกเฉินโทร 1323 ได้ทันที",
-    });
+  const cancelSpecialistRequest = async () => {
+    if (!pendingSpecialistCancelId || cancellingSpecialistRequest) return;
+    setCancellingSpecialistRequest(true);
+    setServerError("");
+    try {
+      await api.post(`/api/student/counseling-requests/${encodeURIComponent(pendingSpecialistCancelId)}/cancel`);
+      setPendingSpecialistCancelId(null);
+      setSpecialistRequest(null);
+      await loadAdvisorPage(false);
+      setToast({ open: true, tone: "success", title: "ยกเลิกเคสปรึกษาแล้ว", description: "" });
+    } catch (error) {
+      setPendingSpecialistCancelId(null);
+      setServerError(getApiErrorMessage(error, "ไม่สามารถยกเลิกเคสปรึกษาได้"));
+      void loadAdvisorPage(false);
+    } finally {
+      setCancellingSpecialistRequest(false);
+    }
   };
 
   return (
@@ -477,17 +490,32 @@ function StudentAdvisorContent() {
       <RoleToast
         description={toast.description}
         open={toast.open}
+        onClose={() => setToast((current) => ({ ...current, open: false }))}
         title={toast.title}
         tone={toast.tone}
         zIndexClassName="z-[300]"
       />
 
+      <ConfirmDialog
+        open={Boolean(pendingSpecialistCancelId)}
+        loading={cancellingSpecialistRequest}
+        title="ยกเลิกเคสปรึกษาผู้เชี่ยวชาญ"
+        description="ระบบจะปิดเคสนี้และยกเลิกนัดที่ยังอยู่ในคิว จากนั้นคุณจะส่งคำขอใหม่ได้"
+        confirmLabel="ยืนยันยกเลิกเคส"
+        cancelLabel="เก็บเคสไว้"
+        onCancel={() => setPendingSpecialistCancelId(null)}
+        onConfirm={() => void cancelSpecialistRequest()}
+      />
+
       <PromptDialog
         open={Boolean(pendingCancelRequestId)}
         loading={Boolean(pendingCancelRequestId && cancellingRequestId === pendingCancelRequestId)}
-        title="ขอยกเลิกคำขอ"
-        description="เลือกเหตุผลแล้วส่งให้อาจารย์ยืนยัน"
-        confirmLabel="ส่งคำขอยกเลิก"
+        centerTitle={!cancellingAppointment}
+        title={cancellingAppointment ? "ยกเลิกนัด" : "ขอยกเลิกคำขอ"}
+        description={cancellingAppointment
+          ? "เลือกเหตุผลและยืนยันเพื่อยกเลิกนัด"
+          : "เลือกเหตุผลแล้วส่งให้อาจารย์ยืนยัน"}
+        confirmLabel={cancellingAppointment ? "ยืนยันยกเลิกนัด" : "ส่งคำขอยกเลิก"}
         cancelLabel="เก็บคำขอไว้"
         selectPlaceholder="เลือกเหตุผลที่ตรงที่สุด"
         options={STUDENT_CANCEL_REASONS.map((reason) => ({
@@ -508,690 +536,334 @@ function StudentAdvisorContent() {
 
       {serverError ? <InlineAlert className="shadow-sm">{serverError}</InlineAlert> : null}
 
-      <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_21rem]">
-          <div className="bg-[linear-gradient(135deg,#f8fafc_0%,#eef6ff_58%,#ecfeff_100%)] p-5 sm:p-7 lg:p-8">
-            <div className="max-w-3xl">
-              <h1 className="font-display text-3xl font-semibold leading-tight text-slate-950 sm:text-4xl">
-                ที่ปรึกษา
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
-                ขอนัดปรึกษา หรือทักถามสั้น ๆ กับทีมดูแล
-              </p>
-            </div>
+      {showingOverview ? (
+        <>
+          <header className="space-y-2">
+            <h1 id="advisor-heading" className="font-display text-3xl font-medium text-slate-950 sm:text-5xl">ขอคำปรึกษา</h1>
+            <p className={`${styles.muted} text-sm leading-6 sm:text-base`}>เลือกพิมพ์แชทในระบบ หรือขอนัดผู้ให้คำปรึกษาที่คุณต้องการ</p>
+          </header>
+          <section aria-labelledby="advisor-heading" className="grid gap-3 md:grid-cols-3 md:gap-4">
+            {overviewChoices.map((item) => <ConsultationImageChoice key={item.href} {...item} overview />)}
+          </section>
+        </>
+      ) : showingAiOptions ? (
+        <>
+          <StudentTaskHeader href={advisorPath} backLabel="กลับหน้าปรึกษา" title="เลือกเพื่อน AI เพื่อแชทข้อความ" />
+          {!studentAiChatEnabled ? <InlineAlert tone="info">แชทกับ AI ยังไม่เปิดใช้งาน</InlineAlert> : null}
+          <div className="grid grid-cols-2 gap-3 sm:gap-5">
+            {aiPersonas.map(({ id, name, description }) => (
+              <ConsultationImageChoice key={id} title={name} description={description}
+                image={STUDENT_CHAT_PORTRAITS[id]} imagePosition="center 25%" portrait
+                {...(studentAiChatEnabled ? { href: `/student/chat?persona=${id}` } : { disabled: true })} />
+            ))}
           </div>
-
-          <div className="grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-200 bg-white lg:border-l lg:border-t-0">
-            <button
-              type="button"
-              onClick={() => scrollToSection("contact-team")}
-              className="p-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-300 sm:p-5"
-            >
-              <p className="text-xs font-semibold text-slate-500">ทีมดูแล</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-slate-950">{careTeam.length}</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection("action-needed")}
-              className={`p-4 text-left transition-colors hover:bg-amber-50/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300 sm:p-5 ${
-                actionCounts.awaitingStudent > 0 ? "bg-amber-50/50" : ""
-              }`}
-            >
-              <p className="text-xs font-semibold text-slate-500">ต้องตอบ</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-slate-950">
-                {actionCounts.awaitingStudent}
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSection("upcoming-appointments")}
-              className="p-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-300 sm:p-5"
-            >
-              <p className="text-xs font-semibold text-slate-500">นัดใกล้ถึง</p>
-              <p className="mt-1 text-xl font-bold tabular-nums text-slate-950">{actionCounts.upcoming}</p>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {loadingData ? (
-        <div className="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <span className="loader mx-auto h-6 w-6 text-blue-600"></span>
-          <p className="mt-3 text-sm font-medium text-slate-500">กำลังโหลดข้อมูลที่ปรึกษา...</p>
-        </div>
+        </>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
-          <aside className="order-1 space-y-4 lg:order-2 lg:space-y-6">
-            <StudentEmergencyHelpCard
-              id="emergency-help"
-              onConfirmSos={handleCreateSosCase}
-            />
-
-            <div
-              id="upcoming-appointments"
-              className="scroll-mt-24 rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-start gap-4">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-cyan-50 text-cyan-700">
-                  <CalendarClock className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-[15px] font-bold text-slate-900">นัดใกล้ถึง</h3>
-                  <p className="mt-1 text-sm leading-6 text-slate-500">ยืนยันแล้ว · ภายใน 7 วัน</p>
-                </div>
-              </div>
-              {upcomingTotal > 0 ? (
-                <div className="mt-4 space-y-2">
-                  {upcomingPreview.map((item) => {
-                    if (item.kind === "mh") {
-                      const appointment = item.appointment;
-                      return (
-                        <div
-                          key={appointment.id}
-                          className="rounded-lg border border-cyan-100 bg-cyan-50/40 px-3 py-2.5"
-                        >
-                          <p className="text-sm font-bold tabular-nums text-slate-900">
-                            {formatThaiDateTime(appointment.scheduledAt)}
-                          </p>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            {[appointment.location?.trim(), appointment.providerName]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </p>
-                        </div>
-                      );
-                    }
-                    const request = item.request;
-                    const location = resolveAppointmentLocation(request);
-                    return (
-                      <div key={request.id} className="rounded-lg border border-blue-100 bg-blue-50/40 px-3 py-2.5">
-                        <p className="text-sm font-bold tabular-nums text-slate-900">
-                          {formatThaiDateTime(request.scheduledAt)}
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {[location, request.teacher.name].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                    );
-                  })}
-                  {upcomingTotal > STUDENT_HOME_UPCOMING_LIMIT ? (
-                    <p className="text-xs text-slate-500">
-                      แสดง {STUDENT_HOME_UPCOMING_LIMIT} จาก {upcomingTotal} นัด
-                    </p>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="mt-4 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-500">
-                  <CalendarX2 className="h-4 w-4" />
-                  ยังไม่มีนัดใน 7 วันข้างหน้า
-                </div>
-              )}
-            </div>
-          </aside>
-
-          <div className="order-2 space-y-6 lg:order-1">
-            <section
-              id="action-needed"
-              className="scroll-mt-24 rounded-lg border border-amber-200 bg-white shadow-sm"
-            >
-              <div className="border-b border-amber-100 bg-amber-50/50 p-5 sm:p-6">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 sm:text-base">
-                      <MessageSquare className="h-5 w-5 text-amber-700" />
-                      ต้องตอบจากคุณ
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">ข้อเสนอนัดที่รอคุณยอมรับหรือขอเปลี่ยน</p>
-                  </div>
-                  {awaitingResponses.length > 0 ? (
-                    <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-                      {awaitingResponses.length} รายการ
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-              {awaitingResponses.length > 0 ? (
-                <div className="divide-y divide-amber-100">
-                  {awaitingResponses.map((request) => {
-                    const statusMeta = consultationStatusMeta[request.status];
-                    const studentNote = sanitizeStudentFacingNote(request.note);
-                    const advisorNote = sanitizeStudentFacingNote(request.advisorNote);
-                    const location = resolveAppointmentLocation(request);
-                    const statusLabel =
-                      request.status === "CLOSED"
-                        ? consultationClosedStatusLabel(request.advisorNote)
-                        : statusMeta.label;
-                    return (
-                      <div
-                        key={request.id}
-                        id={`request-${request.id}`}
-                        className="bg-amber-50/30 p-5 transition-colors hover:bg-amber-50/60"
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900">
-                              {request.topic}
-                              {location ? ` · ${location}` : ""}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">ถึง {request.teacher.name}</p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <span className="inline-flex w-fit rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
-                              รอคุณตอบ
-                            </span>
-                            <span
-                              className={`inline-flex w-fit rounded-full border px-3 py-1 text-xs font-bold ${statusMeta.className}`}
-                            >
-                              {statusLabel}
-                            </span>
-                          </div>
-                        </div>
-                        {studentNote ? (
-                          <p className="mt-3 line-clamp-3 whitespace-pre-line rounded-lg bg-white/80 px-3 py-2 text-sm text-slate-600">
-                            {studentNote}
-                          </p>
-                        ) : null}
-                        {advisorNote ? (
-                          <p className="mt-2 line-clamp-2 text-xs text-slate-500">
-                            หมายเหตุจากอาจารย์: {advisorNote}
-                          </p>
-                        ) : null}
-                        <ConsultationScheduleActions
-                          request={request}
-                          onUpdated={(updated) => {
-                            setConsultationRequests((current) =>
-                              current.map((item) => (item.id === updated.id ? updated : item))
-                            );
-                          }}
-                          onError={setServerError}
-                          onToast={(title, description) =>
-                            setToast({ open: true, tone: "success", title, description })
-                          }
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="px-5 py-6 text-sm text-slate-500 sm:px-6">
-                  ไม่มีข้อเสนอที่รอคุณตอบในตอนนี้
-                </p>
-              )}
-            </section>
-
-            <section
-              id="contact-team"
-              className="scroll-mt-24 rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-            >
-              <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900">
-                    <Users className="h-5 w-5 text-blue-600" />
-                    ติดต่อทีมดูแล
-                    {unreadChatCount > 0 ? (
-                      <span className="inline-flex rounded-full bg-red-500 px-2 py-0.5 text-xs font-bold text-white">
-                        {unreadChatCount > 9 ? "9+" : unreadChatCount} ข้อความใหม่
-                      </span>
-                    ) : null}
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    ขอนัดได้จากปุ่มด้านล่าง หรือทักถามสั้นได้ตลอด
-                  </p>
-                </div>
-                {hasOpenConsultation ? (
-                  <InlineAlert tone="warning" className="rounded-lg px-3 py-2 text-xs font-semibold">
-                    มีคำขอที่ยังไม่ปิด — ส่งคำขอใหม่ได้เมื่อรอบนี้เสร็จ
-                  </InlineAlert>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => openConsultationRequestModal()}
-                    className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100"
-                  >
-                    <Plus className="h-4 w-4" />
-                    ส่งคำขอใหม่
-                  </button>
-                )}
-              </div>
-
-              {unreadChatPeers.length > 0 ? (
-                <div
-                  id="chat-needs-attention"
-                  className="mb-5 scroll-mt-24 rounded-lg border border-blue-200 bg-blue-50/70 p-3 sm:p-4"
-                >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-bold text-blue-900">มีข้อความถึงคุณ</p>
-                    <span className="text-xs font-semibold text-blue-700">
-                      {unreadChatPeers.length} คนรอให้อ่าน
-                    </span>
-                  </div>
-                  <ul className="space-y-2">
-                    {unreadChatPeers.map((peer) => {
-                      const attention = chatAttentionByPeerId.get(peer.id);
-                      return (
-                        <li key={peer.id}>
-                          <button
-                            type="button"
-                            onClick={() => openChatWithPeer(peer.id)}
-                            className="flex w-full items-center gap-3 rounded-lg border border-blue-100 bg-white px-3 py-2.5 text-left transition hover:border-blue-200 hover:bg-blue-50/40"
-                          >
-                            <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-700 ring-1 ring-blue-100">
-                              {peer.initials}
-                              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-bold text-slate-900">{peer.name}</p>
-                              <p className="truncate text-xs text-slate-500">
-                                {peer.roleLabels.join(" · ") || peer.employeeId || "บุคลากร"}
-                              </p>
-                              {attention?.previewBody ? (
-                                <p className="mt-0.5 truncate text-sm text-slate-700">
-                                  {attention.previewBody}
-                                </p>
-                              ) : null}
-                            </div>
-                            <span className="shrink-0 text-xs font-bold text-blue-700">เปิด</span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                {careTeam.length > 0 ? (
-                  careTeam.map((member) => {
-                    const canChat = chatableCareTeamIds.has(member.id);
-                    const hasUnreadChat = unreadPeerIds.has(member.id);
-                    return (
-                      <div
-                        key={member.id}
-                        className={`rounded-lg border p-4 ${
-                          hasUnreadChat
-                            ? "border-blue-200 bg-blue-50/40"
-                            : "border-slate-200 bg-slate-50"
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                            {member.initials}
-                            {hasUnreadChat ? (
-                              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" />
-                            ) : null}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-blue-700">
-                              {member.roleLabels.join(" / ") || "อาจารย์"}
-                            </p>
-                            <p className="truncate text-sm font-bold text-slate-900">{member.name}</p>
-                            <p className="mt-0.5 text-xs text-slate-500">
-                              {member.employeeId || "ไม่มีรหัสบุคลากร"}
-                            </p>
-                          </div>
-                        </div>
-                        <div className={`mt-4 grid gap-2 ${canChat ? "grid-cols-2" : "grid-cols-1"}`}>
-                          <button
-                            type="button"
-                            onClick={() => openConsultationRequestModal(member.id)}
-                            disabled={hasOpenConsultation}
-                            className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-2 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            <CalendarClock className="h-4 w-4" />
-                            {hasOpenConsultation ? "มีคำขอเปิดอยู่" : "ขอปรึกษา"}
-                          </button>
-                          {canChat ? (
-                            <button
-                              type="button"
-                              onClick={() => openChatWithPeer(member.id)}
-                              className={`relative inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-bold transition-colors ${
-                                hasUnreadChat
-                                  ? "border-blue-600 bg-white text-blue-800 ring-2 ring-blue-100"
-                                  : "border-blue-200 bg-white text-blue-700 hover:bg-blue-50"
-                              }`}
-                            >
-                              <MessageCircle className="h-4 w-4" />
-                              {hasUnreadChat ? "มีข้อความ" : "ทักหา"}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })
-                ) : (
-                  <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-5 text-sm text-slate-500 sm:col-span-2">
-                    ยังไม่มีข้อมูลอาจารย์ที่ปรึกษาในระบบ สามารถค้นหาอาจารย์เพื่อส่งคำขอปรึกษาได้
-                    <button
-                      type="button"
-                      onClick={() => openConsultationRequestModal()}
-                      className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-50"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                      ค้นหาอาจารย์
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div id="quick-chat" className="mt-5 scroll-mt-24 border-t border-slate-100 pt-5">
-                <div className="mb-3 flex flex-wrap items-center gap-2">
-                  <MessageCircle className="h-4 w-4 text-blue-600" />
-                  <h3 className="text-sm font-bold text-slate-900">ทักหาคนอื่นในทีม</h3>
-                  {sortedOtherPeers.some((peer) => unreadPeerIds.has(peer.id)) ? (
-                    <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">
-                      มีข้อความใหม่
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mb-3 text-xs text-slate-500">
-                  ทักถามบุคลากรอื่นได้ที่นี่ ข้อความจะถูกลบทุกวัน
-                </p>
-                {loadingChatPeers ? (
-                  <InlineLoader label="กำลังโหลดรายชื่อ" className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-6" />
-                ) : sortedOtherPeers.length > 0 ? (
-                  <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-                    {sortedOtherPeers.map((peer) => {
-                      const attention = chatAttentionByPeerId.get(peer.id);
-                      const unread = Boolean(attention?.unread);
-                      return (
-                        <li key={peer.id}>
-                          <button
-                            type="button"
-                            onClick={() => openChatWithPeer(peer.id)}
-                            className={`flex w-full items-start gap-3 px-3 py-3 text-left transition hover:bg-slate-50 ${
-                              unread ? "bg-blue-50/40" : ""
-                            }`}
-                          >
-                            <div
-                              className={`relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ring-1 ${
-                                unread
-                                  ? "bg-blue-50 text-blue-700 ring-blue-100"
-                                  : "bg-slate-50 text-slate-600 ring-slate-100"
-                              }`}
-                            >
-                              {peer.initials}
-                              {unread ? (
-                                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" />
-                              ) : null}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p
-                                className={`truncate text-sm ${
-                                  unread ? "font-bold text-slate-900" : "font-semibold text-slate-900"
-                                }`}
-                              >
-                                {peer.name}
-                              </p>
-                              <p className="truncate text-xs text-slate-500">
-                                {peer.roleLabels.join(" · ") || peer.employeeId || "บุคลากร"}
-                              </p>
-                              {attention?.previewBody ? (
-                                <p
-                                  className={`mt-0.5 truncate text-sm ${
-                                    unread ? "font-medium text-slate-800" : "text-slate-500"
-                                  }`}
-                                >
-                                  {attention.previewBody}
-                                </p>
-                              ) : null}
-                            </div>
-                            {unread ? (
-                              <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-red-500 px-2.5 py-1 text-[11px] font-bold text-white">
-                                ใหม่
-                              </span>
-                            ) : (
-                              <span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700">
-                                <Send className="h-3 w-3" />
-                                ทักหา
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : chatPeers.length > 0 ? (
-                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-500">
-                    ทักหาทีมดูแลได้จากปุ่มบนการ์ดด้านบน
-                  </p>
-                ) : (
-                  <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                    ยังไม่มีผู้ที่ทักหาได้ในตอนนี้
-                  </div>
-                )}
-              </div>
-            </section>
-
-            <section
-              id="consultation-history"
-              className="scroll-mt-24 rounded-lg border border-slate-200 bg-white shadow-sm"
-            >
-              <div className="border-b border-slate-100 p-5 sm:p-6">
-                <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 sm:text-base">
-                  <MessageSquare className="h-5 w-5 text-blue-600" />
-                  ประวัติคำขอปรึกษา
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">คำขอที่กำลังดำเนินการและที่ปิดแล้ว</p>
-              </div>
-
-              {historyRequests.length > 0 ? (
-                <div className="divide-y divide-slate-100">
-                  {visibleHistory.map((request) => {
-                    const statusMeta = consultationStatusMeta[request.status];
-                    const studentNote = sanitizeStudentFacingNote(request.note);
-                    const advisorNote = sanitizeStudentFacingNote(request.advisorNote);
-                    const location = resolveAppointmentLocation(request);
-                    const statusLabel =
-                      request.status === "CLOSED" ||
-                      request.status === "CANCELLED" ||
-                      request.status === "CANCEL_REQUESTED"
-                        ? consultationClosedStatusLabel(request.status, request.advisorNote)
-                        : statusMeta.label;
-                    const statusClassName =
-                      request.status === "CLOSED" ||
-                      request.status === "CANCELLED" ||
-                      request.status === "CANCEL_REQUESTED"
-                        ? `border-transparent ${consultationClosedBadgeClassName(request.status, request.advisorNote)}`
-                        : statusMeta.className;
-                    const closeNoteLabel =
-                      request.status === "CLOSED" ||
-                      request.status === "CANCELLED" ||
-                      request.status === "CANCEL_REQUESTED"
-                        ? presentCloseNoteForStudent(advisorNote) || advisorNote
-                        : advisorNote;
-
-                    return (
-                      <div
-                        key={request.id}
-                        id={`request-${request.id}`}
-                        className="p-5 transition-colors hover:bg-slate-50/80"
-                      >
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0">
-                            {request.status === "SCHEDULED" && request.scheduledAt ? (
-                              <p className="text-sm font-bold tabular-nums text-slate-900">
-                                {formatThaiDateTime(request.scheduledAt)}
-                              </p>
-                            ) : null}
-                            <p
-                              className={`${
-                                request.status === "SCHEDULED" && request.scheduledAt
-                                  ? "mt-0.5 text-xs text-slate-500"
-                                  : "text-sm font-bold text-slate-900"
-                              }`}
-                            >
-                              {request.topic}
-                              {location ? ` · ${location}` : ""}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">ถึง {request.teacher.name}</p>
-                            {request.status === "CLOSED" && request.scheduledAt ? (
-                              <p className="mt-1 text-xs text-slate-400">
-                                นัดที่เคยยืนยัน: {formatThaiDateTime(request.scheduledAt)} ({statusLabel})
-                              </p>
-                            ) : null}
-                          </div>
-                          <span
-                            className={`inline-flex w-fit rounded-full border px-3 py-1 text-xs font-bold ${statusClassName}`}
-                          >
-                            {statusLabel}
-                          </span>
-                        </div>
-                        {studentNote ? (
-                          <p className="mt-3 line-clamp-3 whitespace-pre-line rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-                            {studentNote}
-                          </p>
-                        ) : null}
-                        <div className="mt-3 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
-                          <p>ส่งคำขอ: {formatThaiDateTime(request.createdAt)}</p>
-                          <p>อัปเดตล่าสุด: {formatThaiDateTime(request.updatedAt)}</p>
-                          {closeNoteLabel ? (
-                            <p className="line-clamp-2 sm:col-span-2">
-                              {request.status === "CANCELLED" || request.status === "CANCEL_REQUESTED"
-                                ? "เหตุผลการยกเลิก"
-                                : request.status === "CLOSED"
-                                  ? "หมายเหตุการปิด"
-                                  : "หมายเหตุจากอาจารย์"}
-                              : {closeNoteLabel}
-                            </p>
-                          ) : null}
-                        </div>
-                        <ConsultationScheduleActions
-                          request={request}
-                          onUpdated={(updated) => {
-                            setConsultationRequests((current) =>
-                              current.map((item) => (item.id === updated.id ? updated : item))
-                            );
-                          }}
-                          onError={setServerError}
-                          onToast={(title, description) =>
-                            setToast({ open: true, tone: "success", title, description })
-                          }
-                        />
-                        {canStudentCancelConsultation(request.status) ? (
-                          <div className="mt-3">
-                            <button
-                              type="button"
-                              disabled={cancellingRequestId === request.id}
-                              onClick={() => void handleCancelConsultationRequest(request.id)}
-                              className="text-xs font-semibold text-slate-500 underline-offset-2 hover:text-red-600 hover:underline disabled:opacity-60"
-                            >
-                              {cancellingRequestId === request.id ? "กำลังส่งคำขอยกเลิก..." : "ยกเลิก"}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                  {historyPagination.total > 0 ? (
-                    <ListPaginationFooter
-                      total={historyPagination.total}
-                      rangeStart={historyPagination.rangeStart}
-                      rangeEnd={historyPagination.rangeEnd}
-                      currentPage={historyPagination.currentPage}
-                      canGoPrev={historyPagination.canGoPrev}
-                      canGoNext={historyPagination.canGoNext}
-                      onPrev={() => historyPagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-                      onNext={() => historyPagination.setCurrentPage((prev) => prev + 1)}
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <div className="p-8 text-center">
-                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                    <MessageSquare className="h-5 w-5" />
-                  </div>
-                  <p className="text-sm font-bold text-slate-900">ยังไม่มีประวัติคำขอปรึกษา</p>
-                  <p className="mt-1 text-sm text-slate-500">เมื่อส่งคำขอแล้ว สถานะจะปรากฏในส่วนนี้</p>
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
-
-      {consultationModalOpen &&
-        createPortal(
-          <div className="fixed inset-0" style={{ inset: 0, position: "fixed", zIndex: 10000 }}>
-          <button
-            type="button"
-            aria-label="close consultation request popup"
-            className="fixed inset-0 bg-slate-900/60"
-            style={{ inset: 0, position: "fixed" }}
-            onClick={() => setConsultationModalOpen(false)}
-          />
-
-          <div
-            className="fixed inset-0 flex items-center justify-center overflow-hidden p-3 sm:p-4"
-            style={{ inset: 0, position: "fixed", zIndex: 1 }}
-          >
-            <div className="flex min-h-0 max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
-              <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 p-5">
-                <div>
-                  <h2 className="text-xl font-bold text-slate-950 sm:text-2xl">ส่งคำขอปรึกษา</h2>
-                  <p className="mt-1 text-sm text-slate-500">เลือกอาจารย์และระบุช่องทางที่สะดวก</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setConsultationModalOpen(false)}
-                  className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="close consultation modal"
-                >
-                  <X className="h-5 w-5" />
+        <>
+          <StudentTaskHeader href={advisorPath} backLabel="กลับหน้าปรึกษา" title="ขอนัดหมาย" />
+          <section id="contact-team" aria-label="เลือกผู้ให้คำปรึกษา" className="min-w-0">
+            <p className={`${styles.muted} mb-3 text-sm leading-6 sm:mb-4`}>เลือกคนที่ต้องการนัด แล้วระบุว่าสะดวกพบตัวหรือคอลออนไลน์</p>
+            {loadingData || loadingProviders ? (
+              <InlineLoader variant="cards" label="กำลังโหลดรายชื่อผู้ให้คำปรึกษา" className="px-3 py-4" />
+            ) : providerError ? (
+              <div>
+                <InlineAlert>{providerError}</InlineAlert>
+                <button type="button" className={`${styles.secondaryAction} mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold`} onClick={() => void loadProviders()}>
+                  <RefreshCw className="size-4" aria-hidden="true" /> โหลดรายชื่ออีกครั้ง
                 </button>
               </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 sm:gap-5">
+                <ConsultationProviderOption channel="advisor" providers={careTeam} directoryOnly={consultationBlocked}
+                  onChoose={(providerId, trigger) => openConsultationRequestModal("advisor", providerId, trigger)} />
+                <ConsultationProviderOption channel="specialist" providers={specialists} directoryOnly={consultationBlocked}
+                  onChoose={(providerId, trigger) => openConsultationRequestModal("specialist", providerId, trigger)} />
+                <button type="button" className={`col-span-2 ${styles.secondaryAction} min-h-11 justify-self-start rounded-full px-4 py-2 text-sm font-semibold`}
+                  aria-haspopup="dialog" onClick={(event) => openConsultationRequestModal("instructor", "", event.currentTarget)}>
+                  {consultationBlocked ? "ดูรายชื่ออาจารย์ผู้สอน" : "ขอนัดอาจารย์ผู้สอน"}
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-slate-50 p-4 sm:p-5">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <label htmlFor="teacher-search" className="mb-2 block text-sm font-bold text-slate-800">
-                    ค้นหาอาจารย์
-                  </label>
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="teacher-search"
-                      value={teacherSearchQuery}
-                      onChange={(event) => setTeacherSearchQuery(event.target.value)}
-                      placeholder="พิมพ์ชื่อหรือรหัสบุคลากร"
-                      type="search"
-                      className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-3 text-sm font-medium text-slate-800 outline-none transition-colors placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-                    />
-                  </div>
+      {!showingAiOptions && !loadingData && consultationBlocked ? (
+        <section aria-label="คำขอปรึกษาของคุณ">
+          <div className={`${styles.panel} overflow-hidden rounded-2xl`}>
+            <div role="status" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 p-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-4 sm:p-5">
+              <span className={`${styles.pathwayIcon} grid size-11 place-items-center rounded-xl sm:size-12`} aria-hidden="true">
+                {specialistAccepted && specialistName ? (
+                  <span className="text-xs font-bold">{getNameInitials(specialistName)}</span>
+                ) : specialistRequest ? (
+                  <HeartHandshake className="size-5" />
+                ) : <CircleEllipsis className="size-5" />}
+              </span>
+              <div className="min-w-0">
+                <h3 className="break-words font-display text-base font-medium leading-snug sm:text-lg">
+                  {specialistRequest ? "คำขอปรึกษาสุขภาพจิต" : "มีคำขอปรึกษาที่กำลังดำเนินการ"}
+                </h3>
+                {specialistRequest ? specialistName && (
+                  <p className={`${styles.muted} mt-1 text-sm leading-6 [overflow-wrap:anywhere]`}>
+                    {specialistAccepted ? "ผู้ดูแลคำขอ" : "ส่งถึง"}{" "}
+                    <span className="font-semibold text-slate-900">{specialistName}</span>
+                  </p>
+                ) : (
+                  <p className={`${styles.muted} mt-1 text-sm leading-6`}>ส่งคำขอใหม่ได้เมื่อการปรึกษาครั้งนี้สิ้นสุดหรือถูกยกเลิก</p>
+                )}
+                {specialistRequest?.preferredChannel ? (
+                  <p className={`${styles.muted} mt-1 text-sm leading-6`}>รูปแบบที่ขอ · {resolvePreferredChannelLabel(specialistRequest.preferredChannel)}</p>
+                ) : null}
+              </div>
+              {specialistRequest ? (
+                <span className={`${STATUS_BADGE_COMPACT} ${specialistAccepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL} col-start-2 justify-self-start px-2 py-1 !text-xs sm:col-start-3 sm:mt-0.5`}>
+                  {specialistAccepted ? "ผู้เชี่ยวชาญรับคำขอแล้ว" : "รอผู้เชี่ยวชาญตอบรับ"}
+                </span>
+              ) : null}
+            </div>
+            <div className={`${styles.statusActions} flex flex-col items-stretch gap-2 px-4 py-2.5 min-[360px]:flex-row min-[360px]:flex-wrap min-[360px]:items-center sm:justify-end sm:px-5`}>
+              <button
+                type="button"
+                onClick={() => void handleRefreshStatus()}
+                aria-disabled={refreshingStatus}
+                className={`${styles.secondaryAction} inline-flex min-h-11 flex-1 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm font-semibold aria-disabled:cursor-wait min-[360px]:justify-center sm:flex-none`}
+              >
+                <RefreshCw className="size-4 shrink-0" aria-hidden />
+                {refreshingStatus ? "กำลังอัปเดต…" : "อัปเดตสถานะ"}
+              </button>
+              {specialistRequest?.canCancel ? (
+                <button type="button" onClick={() => setPendingSpecialistCancelId(specialistRequest.id)} className={`${styles.dangerAction} min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 text-left text-sm font-semibold min-[360px]:text-center sm:flex-none`}>
+                  ยกเลิกเคส
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
-                  <div className="mt-3">
-                    {isLoadingConsultationTeachers ? (
-                      <div className="flex items-center justify-center rounded-xl border border-slate-100 bg-slate-50 px-4 py-10 text-sm font-medium text-slate-500">
-                        <span className="loader mr-2 h-4 w-4"></span>
-                        กำลังค้นหาอาจารย์...
+      {showingOverview && loadingData ? (
+        <SkeletonRegion label="กำลังโหลดนัดหมายและประวัติการปรึกษา">
+          <div className={styles.layout}>
+            <SkeletonBlock className={`${styles.appointments} h-80`} />
+            <div className={`${styles.history} space-y-4 rounded-2xl border border-slate-200 bg-white p-5`}>
+              <SkeletonBlock className="h-5 w-48 max-w-full" />
+              <SkeletonBlock className="h-16 w-full" />
+              <SkeletonBlock className="h-16 w-full" />
+            </div>
+          </div>
+        </SkeletonRegion>
+      ) : null}
+      {showingOverview && !loadingData ? (
+        <div className={styles.layout}>
+          <StudentAppointmentsCalendar
+            today={appointmentDay}
+            consultations={consultationRequests}
+            mentalHealthAppointments={mentalHealthAppointments}
+            className={`${styles.appointments} scroll-mt-28`}
+          />
+          <section
+            id="consultation-history"
+            aria-labelledby="consultation-history-heading"
+            tabIndex={-1}
+            className={`${styles.panel} ${styles.history} min-w-0 scroll-mt-28 rounded-2xl`}
+          >
+            <div className="border-b border-[var(--advisor-line)] px-4 py-4 sm:px-5 sm:py-5">
+              <h2 id="consultation-history-heading" className="flex items-center justify-between gap-2 font-display text-lg font-medium sm:text-xl">
+                ประวัติคำขอปรึกษาอาจารย์ <ClipboardList className="size-5 shrink-0" aria-hidden="true" />
+              </h2>
+            </div>
+
+            {historyRequests.length > 0 ? (
+              <div className="divide-y divide-[var(--advisor-line)]">
+                {visibleHistory.map((request) => {
+                  const statusMeta = consultationStatusMeta[request.status];
+                  const studentNote = sanitizeStudentFacingNote(request.note);
+                  const advisorNote = sanitizeStudentFacingNote(request.advisorNote);
+                  const location = resolveAppointmentLocation(request);
+                  const meetingUrl = request.status === "SCHEDULED" ? getAppointmentMeetingUrl(location) : null;
+                  const statusLabel =
+                    request.status === "CLOSED" ||
+                    request.status === "CANCELLED" ||
+                    request.status === "CANCEL_REQUESTED"
+                      ? consultationClosedStatusLabel(request.status, request.advisorNote)
+                      : statusMeta.label;
+                  const statusClassName =
+                    request.status === "CLOSED" ||
+                    request.status === "CANCELLED" ||
+                    request.status === "CANCEL_REQUESTED"
+                      ? consultationClosedBadgeClassName(request.status, request.advisorNote)
+                      : request.status === "SCHEDULED" ? UI_STATUS_SCHEDULED
+                      : request.status === "ACCEPTED" ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL;
+                  const closeNoteLabel =
+                    request.status === "CLOSED" ||
+                    request.status === "CANCELLED" ||
+                    request.status === "CANCEL_REQUESTED"
+                      ? presentCloseNoteForStudent(advisorNote) || advisorNote
+                      : advisorNote;
+
+                  return (
+                    <div key={request.id} id={`request-${request.id}`} className="p-4 sm:p-5">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          {request.status === "SCHEDULED" && request.scheduledAt ? (
+                            <p className="text-sm font-bold tabular-nums">
+                              {formatThaiDateTime(request.scheduledAt, "Asia/Bangkok")}
+                            </p>
+                          ) : null}
+                          <p
+                            className={`${
+                              request.status === "SCHEDULED" && request.scheduledAt
+                                ? `mt-0.5 text-xs ${styles.muted}`
+                                : "text-sm font-bold"
+                            } break-words`}
+                          >
+                            {request.topic}
+                            {location && !meetingUrl ? ` · ${location}` : ""}
+                          </p>
+                          <p className={`${styles.muted} mt-1 text-xs`}>ถึง {request.teacher.name}</p>
+                          {meetingUrl ? (
+                            <a href={meetingUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-blue-800 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-800">
+                              เข้าร่วมนัดออนไลน์<span className="sr-only">กับ {request.teacher.name} (เปิดแท็บใหม่)</span>
+                            </a>
+                          ) : null}
+                          {(request.status === "CLOSED" || request.status === "CANCELLED") && request.scheduledAt ? (
+                            <p className={`${styles.muted} mt-1 text-xs`}>
+                              นัดที่เคยยืนยัน: {formatThaiDateTime(request.scheduledAt, "Asia/Bangkok")} ({statusLabel})
+                            </p>
+                          ) : null}
+                        </div>
+                        <span className={`${STATUS_BADGE_COMPACT} w-fit ${statusClassName}`}>
+                          {statusLabel}
+                        </span>
                       </div>
-                    ) : consultationTeachers.length > 0 ? (
-                      <ConsultationTeacherCardRow
-                        teachers={consultationTeachers}
-                        selectedId={selectedTeacherId}
-                        onSelect={setSelectedTeacherId}
-                      />
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                        ไม่พบอาจารย์ที่ตรงกับคำค้นหา
+                      {studentNote ? (
+                        <p className={`${styles.softSurface} mt-3 line-clamp-3 max-w-3xl whitespace-pre-line break-words rounded-lg px-3 py-2 text-sm`}>
+                          {studentNote}
+                        </p>
+                      ) : null}
+                      <div className={`${styles.muted} mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs leading-5`}>
+                        <p>ส่งคำขอ: {formatThaiDateTime(request.createdAt)}</p>
+                        <p>อัปเดตล่าสุด: {formatThaiDateTime(request.updatedAt)}</p>
+                        {closeNoteLabel ? (
+                          <p className="line-clamp-2 min-w-0 basis-full break-words">
+                            {request.status === "CANCELLED" || request.status === "CANCEL_REQUESTED"
+                              ? "เหตุผลการยกเลิก"
+                              : request.status === "CLOSED"
+                                ? "หมายเหตุการปิด"
+                                : "หมายเหตุจากอาจารย์"}
+                            : {closeNoteLabel}
+                          </p>
+                        ) : null}
                       </div>
-                    )}
-                  </div>
 
-                  {selectedConsultationTeacher ? (
-                    <p className="mt-2 text-xs font-semibold text-blue-700">
-                      เลือก: {selectedConsultationTeacher.name}
-                    </p>
-                  ) : null}
+                      {canStudentCancelConsultation(request.status) ? (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            disabled={cancellingRequestId === request.id}
+                            onClick={() => void handleCancelConsultationRequest(request.id)}
+                            className={`${styles.dangerAction} inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-semibold disabled:opacity-60`}
+                          >
+                            {cancellingRequestId === request.id ? "กำลังยกเลิก..." : "ยกเลิก"}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+                {historyPagination.total > 0 ? (
+                  <ListPaginationFooter
+                    total={historyPagination.total}
+                    rangeStart={historyPagination.rangeStart}
+                    rangeEnd={historyPagination.rangeEnd}
+                    currentPage={historyPagination.currentPage}
+                    canGoPrev={historyPagination.canGoPrev}
+                    canGoNext={historyPagination.canGoNext}
+                    onPrev={() => historyPagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
+                    onNext={() => historyPagination.setCurrentPage((prev) => prev + 1)}
+                  />
+                ) : null}
+              </div>
+            ) : (
+              <p className={`${styles.muted} p-4 text-sm sm:p-5`}>ยังไม่มีคำขอปรึกษาอาจารย์</p>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {showingAppointmentOptions && consultationDialog ? (
+        <AppDialogShell
+          labelledBy="consultation-request-title"
+          describedBy={directoryOnly ? "consultation-request-restriction" : undefined}
+          panelClassName={`${styles.dialog} max-w-xl`}
+          fallbackFocusRef={consultationTrigger}
+          onEscape={isSubmittingConsultation ? undefined : () => setConsultationDialog(null)}
+        >
+          <div className="relative shrink-0 border-b border-[var(--advisor-line)] p-5 pr-16">
+            <h2 id="consultation-request-title" className="self-center font-display text-lg font-medium sm:text-2xl">
+              {directoryOnly ? `รายชื่อ${isSpecialistRequest ? "ทีมสุขภาพจิต" : providerLabel}` : `ขอนัด${providerLabel}`}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setConsultationDialog(null)}
+              disabled={isSubmittingConsultation}
+              className={UI_DIALOG_CLOSE}
+              aria-label={directoryOnly ? "ปิดรายชื่อ" : "ปิดคำขอปรึกษา"}
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+            <fieldset disabled={isSubmittingConsultation} className="min-w-0 space-y-5">
+              {directoryOnly ? (
+                <InlineAlert tone="warning" role="status" className="leading-6">
+                  <p id="consultation-request-restriction">ส่งคำขอใหม่ได้เมื่อคำขอเดิมสิ้นสุดหรือถูกยกเลิก</p>
+                </InlineAlert>
+              ) : null}
+              <fieldset className="min-w-0">
+                <legend className="mb-2 text-sm font-bold">
+                  {directoryOnly ? "ค้นหารายชื่อ" : `เลือก${providerLabel}`}
+                </legend>
+                <div className="relative mb-2">
+                  <Search className={`${styles.muted} pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2`} aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label={searchLabel}
+                    value={providerSearch}
+                    onChange={(event) => {
+                      setProviderSearch(event.target.value);
+                      if (isInstructorRequest) setSelectedProviderId("");
+                    }}
+                    placeholder={isSpecialistRequest || isInstructorRequest ? "พิมพ์ชื่อเพื่อค้นหา" : "พิมพ์ชื่อหรือรหัสบุคลากร"}
+                    className={`${styles.field} w-full rounded-xl py-3 pl-10 pr-3 text-sm font-medium`}
+                  />
                 </div>
+                {isInstructorRequest && instructorSearchState === "loading" ? (
+                  <InlineLoader variant="list" label="กำลังค้นหาอาจารย์ผู้สอน" />
+                ) : isInstructorRequest && instructorSearchState === "error" ? (
+                  <InlineAlert>โหลดรายชื่อไม่สำเร็จ <button type="button" className="font-semibold underline" onClick={() => setInstructorSearchRetry((n) => n + 1)}>ลองอีกครั้ง</button></InlineAlert>
+                ) : visibleConsultationProviders.length === 0 ? (
+                  <InlineAlert tone="info" className="leading-6">ไม่พบชื่อที่ตรงกับคำค้นหา</InlineAlert>
+                ) : (
+                  <ConsultationTeacherCardRow
+                    teachers={visibleConsultationProviders}
+                    selectedId={directoryOnly ? "" : selectedProviderId}
+                    onSelect={directoryOnly ? undefined : setSelectedProviderId}
+                  />
+                )}
+              </fieldset>
 
+              {!directoryOnly && !isSpecialistRequest ? (
                 <div className="min-w-0">
-                  <label htmlFor="consultation-topic" className="mb-2 block text-sm font-bold text-slate-800">
-                    ประเด็นที่จะปรึกษา
+                  <label htmlFor="consultation-topic" className="mb-2 block text-sm font-bold">
+                    เรื่องที่ต้องการปรึกษา
                   </label>
                   <select
                     id="consultation-topic"
                     value={selectedConsultationTopic}
                     onChange={(event) => setSelectedConsultationTopic(event.target.value)}
-                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-medium text-slate-800 outline-none transition-colors focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                    className={`${styles.field} w-full min-w-0 rounded-xl px-3 py-3 text-sm font-medium`}
                   >
                     {consultationTopics.map((topic) => (
                       <option key={topic} value={topic}>
@@ -1201,110 +873,100 @@ function StudentAdvisorContent() {
                   </select>
                 </div>
 
-                <div>
-                  <p className="mb-2 text-sm font-bold text-slate-800">รูปแบบที่สะดวก</p>
-                  <p className="mb-3 text-xs text-slate-500">
-                    เลือกแค่ออนไลน์หรือออนไซต์ — อาจารย์จะแจ้งห้อง/ลิงก์เมื่อเสนอนัด
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(preferredChannels).map(([value, label]) => {
-                      const selected = preferredConsultationChannel === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          onClick={() => setPreferredConsultationChannel(value)}
-                          className={`rounded-xl border px-3 py-3 text-sm font-bold transition-colors ${
-                            selected
-                              ? "border-blue-600 bg-blue-50 text-blue-800 ring-2 ring-blue-200"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-blue-200"
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
+              ) : null}
+
+              {!directoryOnly ? (
+                <>
+                  <fieldset aria-describedby="appointment-channel-hint" className="min-w-0">
+                    <legend className="mb-2 text-sm font-bold">รูปแบบนัดหมาย</legend>
+                    <p id="appointment-channel-hint" className={`${styles.muted} mb-3 text-sm leading-6`}>
+                      ผู้ให้คำปรึกษาจะแจ้งวันเวลา พร้อมสถานที่นัดหรือลิงก์สำหรับคอลในปฏิทิน
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {Object.entries(preferredChannels).map(([value, label]) => (
+                        <label key={value} className="block cursor-pointer">
+                          <input
+                            type="radio"
+                            name="appointment-channel"
+                            value={value}
+                            checked={preferredConsultationChannel === value}
+                            onChange={() => setPreferredConsultationChannel(value)}
+                            className={`${styles.channelInput} sr-only`}
+                          />
+                          <span className={`${styles.choice} flex min-h-11 items-center justify-center rounded-xl px-2 py-2 text-sm font-bold`}>
+                            {value === "ONLINE" ? `${label} (คอลเสียงหรือวิดีโอ)` : `พบตัว (${label})`}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div>
+                    <label htmlFor="consultation-note" className="mb-2 block text-sm font-bold">
+                      ข้อความถึงผู้ให้คำปรึกษา <span className={`${styles.muted} font-normal`}>(ไม่บังคับ)</span>
+                    </label>
+                    <textarea
+                      id="consultation-note"
+                      value={consultationNote}
+                      onChange={(event) => setConsultationNote(event.target.value)}
+                      maxLength={consultationNoteLimit}
+                      rows={3}
+                      className={`${styles.field} w-full resize-y rounded-xl px-3 py-3 text-sm font-medium`}
+                    />
+                    <p className={`${styles.muted} mt-1 text-right text-xs`}>{consultationNote.length}/{consultationNoteLimit}</p>
                   </div>
-                </div>
+                </>
+              ) : null}
+            </fieldset>
+          </div>
 
-                <div>
-                  <label htmlFor="consultation-note" className="mb-2 block text-sm font-bold text-slate-800">
-                    รายละเอียดเพิ่มเติม
-                  </label>
-                  <textarea
-                    id="consultation-note"
-                    value={consultationNote}
-                    onChange={(event) => setConsultationNote(event.target.value)}
-                    maxLength={1200}
-                    rows={4}
-                    placeholder="เล่ารายละเอียดสั้น ๆ เพื่อให้อาจารย์เตรียมตัวก่อนให้คำปรึกษา"
-                    className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-medium text-slate-800 outline-none transition-colors placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-                  />
-                  <p className="mt-1 text-right text-xs text-slate-400">{consultationNote.length}/1200</p>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-slate-200 bg-white p-5 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={() => setConsultationModalOpen(false)}
-                  className="w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-200 sm:w-1/3"
-                >
-                  ยกเลิก
-                </button>
+          <div className="shrink-0 border-t border-[var(--advisor-line)] p-5">
+            {consultationError ? <InlineAlert className="mb-3">{consultationError}</InlineAlert> : null}
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setConsultationDialog(null)}
+                disabled={isSubmittingConsultation}
+                className={`${styles.quietButton} min-h-11 w-full rounded-full px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${directoryOnly ? "sm:ml-auto sm:w-auto" : "sm:w-1/3"}`}
+              >
+                {directoryOnly ? "ปิด" : "ยกเลิก"}
+              </button>
+              {!directoryOnly ? (
                 <button
                   type="button"
                   onClick={handleSubmitConsultationRequest}
-                  disabled={isSubmittingConsultation || !selectedTeacherId}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-70 sm:w-2/3"
+                  disabled={isSubmittingConsultation || consultationBlocked || !selectedProvider || !preferredConsultationChannel}
+                  className={`${styles.filledButton} flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60 sm:w-2/3`}
                 >
                   {isSubmittingConsultation ? (
                     <>
-                      <span className="loader h-4 w-4"></span>
+                      <span className="loader size-4" />
                       กำลังส่งคำขอ...
                     </>
                   ) : (
                     <>
-                      <Send className="h-4 w-4" />
-                      ส่งคำขอปรึกษา
+                      <Send className="size-4" aria-hidden="true" />
+                      ส่งคำขอนัด
                     </>
                   )}
                 </button>
-              </div>
+              ) : null}
             </div>
           </div>
-          </div>,
-          document.body
-        )}
-
-      {user ? (
-        <EphemeralChatPanel
-          open={chatOpen}
-          currentUserId={user.id}
-          peerUserId={chatPeerId}
-          peers={chatPeers}
-          unreadPeerIds={unreadPeerIds}
-          onSelectPeer={openChatWithPeer}
-          onClose={closeChatPanel}
-        />
+        </AppDialogShell>
       ) : null}
+      <StudentEmergencyHelp />
     </>
   );
 }
 
 export default function StudentAdvisorPage() {
   return (
-    <StudentPageShell activePage="advisor">
-      {() => (
+    <StudentPageShell activePage="advisor" canvasClassName={styles.canvas} contentClassName="mx-auto max-w-7xl space-y-4 pb-16 sm:space-y-6 xl:pb-12">
+      {({ user }) => (
         <Suspense
-          fallback={
-            <div className="rounded-lg border border-slate-200 bg-white p-8 text-center shadow-sm">
-              <span className="loader mx-auto h-6 w-6 text-blue-600"></span>
-              <p className="mt-3 text-sm font-medium text-slate-500">กำลังโหลดหน้าที่ปรึกษา...</p>
-            </div>
-          }
+          fallback={<InlineLoader label="กำลังโหลดหน้าปรึกษา" />}
         >
-          <StudentAdvisorContent />
+          <StudentAdvisorContent key={user.id} />
         </Suspense>
       )}
     </StudentPageShell>

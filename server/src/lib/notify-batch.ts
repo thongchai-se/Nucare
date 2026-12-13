@@ -12,6 +12,7 @@ const DEFAULT_EMAIL_CONCURRENCY = 5;
 export type NotifyRecipient = {
   userId: string;
   email?: string | null;
+  studentId?: string;
 };
 
 /** แบ่งรายการเป็นชุดย่อยขนาดคงที่ — O(n) */
@@ -58,7 +59,7 @@ export async function notifyManyUsers(input: {
       data: recipients.map((recipient) => ({
         recipientUserId: recipient.userId,
         actorUserId: input.alert?.actorUserId ?? null,
-        studentId: input.alert?.studentId ?? null,
+        studentId: recipient.studentId ?? input.alert?.studentId ?? null,
         type: input.alert!.type,
         priority: input.alert!.priority ?? AlertPriority.MEDIUM,
         title: input.alert!.title,
@@ -88,7 +89,7 @@ export async function notifyManyUsers(input: {
       for (const result of results) {
         if (result.status !== "fulfilled") {
           emailSkipped += 1;
-          console.error("[notifyManyUsers:email]", result.reason);
+          console.error("[notifyManyUsers:email] Provider did not return a result");
           continue;
         }
         if (result.value.ok) {

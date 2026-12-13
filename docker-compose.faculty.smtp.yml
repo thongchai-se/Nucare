@@ -1,0 +1,15 @@
+# ใช้คู่กับ docker-compose.faculty.yml เฉพาะเมื่อ SMTP ของคณะพร้อม
+services:
+  server:
+    environment:
+      EMAIL_PROVIDER: smtp
+      ALLOW_CONSOLE_EMAIL: "false"
+      SMTP_HOST: ${NUCARE_SMTP_HOST:?NUCARE_SMTP_HOST is required}
+      SMTP_USER: ${NUCARE_SMTP_USER:?NUCARE_SMTP_USER is required}
+      SMTP_PASS_FILE: /run/secrets/smtp_password
+    secrets:
+      - smtp_password
+
+secrets:
+  smtp_password:
+    file: ${NUCARE_SMTP_PASSWORD_SECRET_FILE:?NUCARE_SMTP_PASSWORD_SECRET_FILE is required}

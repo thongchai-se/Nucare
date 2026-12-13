@@ -87,7 +87,7 @@ export const makeListScreeningReviews =
     }
   };
 
-/** รายละเอียดผลคัดกรองพร้อมคำตอบ (ละเอียดอ่อน) เฉพาะผู้ตรวจที่มีสิทธิ์ต่อนิสิตคนนั้น */
+/** รายละเอียดคะแนนและผลคัดกรองสำหรับผู้ตรวจที่มีสิทธิ์ต่อนิสิตคนนั้น */
 export const makeGetScreeningReviewDetail =
   (viewer: ScreeningReviewViewer) =>
   async (req: Request, res: Response): Promise<void> => {
@@ -112,7 +112,7 @@ export const makeGetScreeningReviewDetail =
         res.status(result.code === "NOT_ELIGIBLE" ? 400 : 404).json({ message: "ไม่พบผลคัดกรอง" });
         return;
       }
-      res.status(200).json({ detail: result.detail });
+      res.set("Cache-Control", "private, no-store").status(200).json({ detail: result.detail });
     } catch (error) {
       console.error("Get screening review detail error:", error);
       res.status(500).json({ message: "Failed to fetch screening review" });

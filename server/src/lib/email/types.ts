@@ -6,6 +6,7 @@ export type EmailMessage = {
 };
 
 export type EmailSendResult = {
+  /** true เมื่อผู้ให้บริการภายนอกรับข้อความเข้าส่งต่อ */
   ok: boolean;
   provider: string;
   skipped?: boolean;

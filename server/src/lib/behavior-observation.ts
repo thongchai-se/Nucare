@@ -283,6 +283,7 @@ export async function listReporterObservations(reporterUserId: string) {
       ? prisma.caseReferral.findMany({
           where: {
             studentId: { in: studentIds },
+            advisorId: { not: null },
             createdAt: { gte: earliestCreatedAt },
           },
           select: {
@@ -352,7 +353,7 @@ export async function listReporterObservations(reporterUserId: string) {
         createdAt: referral.createdAt,
         targetLabel: referralTargetLabel(referral.target),
         reason: referral.reason,
-        advisorName: referral.advisor.name,
+        advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
         status: referral.status,
       }));
 

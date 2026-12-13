@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
+import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const testEnvPath = path.join(__dirname, "../.env.test");
 
@@ -10,13 +11,8 @@ if (!fs.existsSync(testEnvPath)) {
   );
 }
 
-dotenv.config({ path: testEnvPath, override: true });
+const testEnv = dotenv.parse(fs.readFileSync(testEnvPath));
+validateTestDatabaseEnvironment(testEnv);
+Object.assign(process.env, testEnv);
 
-export const assertTestDatabaseUrl = (): void => {
-  const databaseUrl = process.env.DATABASE_URL?.trim() || "";
-  if (!databaseUrl.includes("5433") && process.env.SQA_ALLOW_NON_TEST_DB !== "1") {
-    throw new Error(
-      "Refusing to run SQA against non-test database. DATABASE_URL must use port 5433 or set SQA_ALLOW_NON_TEST_DB=1."
-    );
-  }
-};
+export const assertTestDatabaseUrl = (): void => validateTestDatabaseEnvironment(process.env);

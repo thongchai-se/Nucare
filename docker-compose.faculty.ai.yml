@@ -1,0 +1,11 @@
+services:
+  server:
+    environment:
+      STUDENT_AI_CHAT_ENABLED: "true"
+      AI_API_KEY_FILE: /run/secrets/ai_api_key
+    secrets:
+      - ai_api_key
+
+secrets:
+  ai_api_key:
+    file: ${NUCARE_AI_API_KEY_SECRET_FILE:?NUCARE_AI_API_KEY_SECRET_FILE is required to enable student AI chat}

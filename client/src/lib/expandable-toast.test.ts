@@ -89,8 +89,8 @@ describe("expandable toast helpers", () => {
       message: "ไม่พบรายการ",
       tone: "error",
     });
-    assert.equal(err.title, "ดำเนินการไม่สำเร็จ");
-    assert.equal(err.description, "ไม่พบรายการ");
+    assert.equal(err.title, "ไม่พบรายการ");
+    assert.equal(err.description, undefined);
 
     assert.equal(consultationStatusToastMessage("ACCEPTED"), "รับคำขอปรึกษาแล้ว");
     assert.equal(consultationStatusToastMessage("CANCELLED"), "ยกเลิกคำขอปรึกษาแล้ว");
@@ -98,5 +98,22 @@ describe("expandable toast helpers", () => {
     assert.equal(consultationStatusToastTone("ACCEPTED"), "success");
     assert.equal(consultationStatusToastTone("CANCELLED"), "warning");
     assert.equal(consultationStatusToastTone("CANCEL_REQUESTED"), "warning");
+  });
+
+  it("แปลข้อความจาก API เดิมก่อนแสดงหรือแยกหัวข้อของ toast", () => {
+    const legacy = resolveExpandableToastContent({ title: " User updated successfully. ", tone: "success" });
+    assert.equal(legacy.title, "บันทึกข้อมูลผู้ใช้แล้ว");
+    assert.equal(resolveActionToastPresentation({ message: "Survey response submitted successfully" }).title, "ส่งแบบสอบถามแล้ว");
+    assert.equal(resolveActionToastPresentation({ message: "User not found", tone: "error" }).title, "ไม่พบบัญชีนี้");
+  });
+
+  it("ใช้ข้อความไทยเมื่อไม่รู้จักข้อความระบบ และยังเก็บชื่อกับรหัสที่อยู่ในรายละเอียด", () => {
+    const failure = resolveExpandableToastContent({ title: "Mutation rejected", description: "Identifier conflict detected", tone: "error" });
+    assert.equal(failure.title, "ทำรายการไม่สำเร็จ");
+    assert.equal(failure.hasDetail, false);
+    const confirmation = resolveExpandableToastContent({ title: "Request stored", description: "John Smith", tone: "success" });
+    assert.equal(confirmation.title, "เรียบร้อยแล้ว");
+    assert.equal(confirmation.description, "John Smith");
+    assert.equal(resolveExpandableToastContent({ title: "เพิ่มบัญชีแล้ว", description: "รหัสผ่านชั่วคราว: TestA1!" }).description, "รหัสผ่านชั่วคราว: TestA1!");
   });
 });

@@ -19,12 +19,15 @@ export function assertEmailReadyForEnvironment(): void {
   if (process.env.NODE_ENV !== "production") {
     return;
   }
-  if (`${process.env.ALLOW_CONSOLE_EMAIL || ""}`.trim().toLowerCase() === "true") {
-    return;
+  const configured = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
+  if (configured && !["smtp", "http", "console"].includes(configured)) {
+    throw new Error("Invalid EMAIL_PROVIDER: expected smtp, http, or console");
   }
-
   const kind = resolveEmailProviderKind();
   if (kind === "console") {
+    if (process.env.ALLOW_CONSOLE_EMAIL?.trim().toLowerCase() === "true") {
+      return;
+    }
     throw new Error(
       "Production requires EMAIL_PROVIDER=smtp|http (or set ALLOW_CONSOLE_EMAIL=true for a controlled exception)"
     );
@@ -36,6 +39,10 @@ export function assertEmailReadyForEnvironment(): void {
     const from = `${process.env.SMTP_FROM || process.env.SMTP_USER || ""}`.trim();
     if (!user || !pass || !from) {
       throw new Error("Production SMTP requires SMTP_USER, SMTP_PASS, and SMTP_FROM (or SMTP_USER as from)");
+    }
+    const port = Number(process.env.SMTP_PORT?.trim() || "587");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error("Production SMTP requires a valid SMTP_PORT");
     }
   }
 

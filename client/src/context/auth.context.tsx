@@ -28,23 +28,25 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const getErrorMessage = (error: unknown): string => {
-  const axiosError = error as AxiosError<{ message?: string }>;
-  return axiosError.response?.data?.message || "เกิดข้อผิดพลาดในการยืนยันตัวตน";
-};
-
 const isTransientSessionError = (error: unknown): boolean => {
   const axiosError = error as AxiosError | undefined;
   if (!axiosError?.response) {
     return true;
   }
 
-  return axiosError.response.status >= 500;
+  return axiosError.response.status === 409 || axiosError.response.status >= 500;
 };
 
 const getSessionUser = async (): Promise<User | null> => {
-  const response = await api.get<{ user: User | null }>("/api/auth/session");
-  return response.data.user;
+  try {
+    const response = await api.get<{ user: User | null }>("/api/auth/session", { timeout: 15_000 });
+    return response.data.user;
+  } catch (error) {
+    if ((error as AxiosError | undefined)?.response?.status !== 409) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const response = await api.get<{ user: User | null }>("/api/auth/session", { timeout: 15_000 });
+    return response.data.user;
+  }
 };
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -72,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           previous.email === currentUser.email &&
           previous.phone === currentUser.phone &&
           previous.guardianPhone === currentUser.guardianPhone &&
+          previous.image === currentUser.image &&
           previous.roles.join("|") === currentUser.roles.join("|")
         ) {
           return previous;
@@ -137,16 +140,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user, refreshAuth]);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    try {
-      const response = await api.post<{ user: User }>("/api/auth/login", {
-        identifier,
-        password,
-      });
-      setUser(response.data.user);
-      return response.data.user;
-    } catch (error) {
-      throw new Error(getErrorMessage(error));
-    }
+    const { data } = await api.post<{ user: User }>("/api/auth/login", { identifier, password }, { timeout: 15_000 });
+    if (!data?.user) throw new Error("Login response missing user");
+    setUser(data.user);
+    return data.user;
   }, []);
 
   const logout = useCallback(async () => {

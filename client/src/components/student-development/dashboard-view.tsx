@@ -24,6 +24,7 @@ import {
   UI_TEXT_LINK,
 } from "@/lib/ui-classes";
 import { RiskSummaryCards } from "./risk-summary-cards";
+import { CareOverviewPanel } from "./care-overview-panel";
 import type {
   PendingStudent,
   RiskInsightCard,
@@ -41,7 +42,7 @@ type DashboardViewProps = {
   welfareTasks: WelfareTask[];
   alerts?: StudentDevelopmentAlert[];
   onOpenReminder: (student: PendingStudent | null) => void;
-  onNavigate: (view: "tracking" | "wellness" | "welfare") => void;
+  onNavigate: (view: "care" | "tracking" | "wellness" | "welfare") => void;
 };
 
 export function DashboardView({
@@ -123,11 +124,19 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold text-slate-950">งานพัฒนานิสิต</h1>
+        <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => onNavigate("care")}>
+          <Users className="size-4" aria-hidden />
+          ประสานการดูแลนิสิต
+        </button>
+      </div>
+      <CareOverviewPanel />
       <DashboardAlert tone="rose" icon={ShieldCheck} title={alertTitle} description={alertDescription} />
 
       {alerts.length > 0 ? (
         <DashboardPanel
-          title="เคสสวัสดิการใหม่"
+          title="เคสส่งต่อใหม่"
           description="มีรายการส่งมายังงานพัฒนานิสิต"
           icon={Bell}
           action={
@@ -136,7 +145,7 @@ export function DashboardView({
               onClick={() => onNavigate("welfare")}
               className={UI_ACTION_PRIMARY_COMPACT}
             >
-              ไปงานสวัสดิการ
+              ดูเคสส่งต่อ
             </button>
           }
           flush
@@ -153,11 +162,11 @@ export function DashboardView({
                     <ArrowRightLeft className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-900">{alert.title || "เคสสวัสดิการใหม่"}</p>
+                    <p className="text-sm font-semibold text-slate-900">เคสประสานการดูแล</p>
                     {note ? (
                       <p className="mt-0.5 line-clamp-2 text-sm leading-5 text-slate-600">{note}</p>
                     ) : (
-                      <p className="mt-0.5 text-sm text-slate-500">มีรายละเอียดในงานสวัสดิการ</p>
+                      <p className="mt-0.5 text-sm text-slate-500">เปิดเคสเพื่อดูรายละเอียด</p>
                     )}
                   </div>
                 </li>
@@ -307,11 +316,11 @@ export function DashboardView({
       </div>
 
       <DashboardPanel
-        title="เคสสวัสดิการ"
+        title="เคสประสานการดูแล"
         description="ที่ต้องติดตาม"
         action={
           <button type="button" onClick={() => onNavigate("welfare")} className={UI_TEXT_LINK}>
-            เปิดงานสวัสดิการ
+            ดูเคสส่งต่อ
           </button>
         }
       >
@@ -368,7 +377,7 @@ export function DashboardView({
         ) : (
           <EmptyState
             icon={ClipboardCheck}
-            title="ยังไม่มีเคสสวัสดิการ"
+            title="ยังไม่มีเคสส่งต่อ"
             description="เมื่ออาจารย์ส่งต่อมายังงานพัฒนานิสิต จะแสดงที่นี่"
           />
         )}

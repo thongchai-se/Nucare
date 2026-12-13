@@ -3,14 +3,16 @@
 #   ./scripts/check-faculty-deploy.sh
 #   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --build
 #
-# Public surface: host port 89 → client:3000 only
+# Faculty HTTPS reverse proxy → host loopback port 89 → client:3000
 # Backend + PostgreSQL stay on internal Docker networks (not published)
-# Names use nucare_* prefix to avoid colliding with faculty train_nu_*/wp_*/nu_alumni_* services
+# Set NUCARE_RESOURCE_PREFIX=nucare-staging to isolate a staging installation
+
+name: nucare
 
 services:
   db:
     image: postgres:15-alpine
-    container_name: nucare-db
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-db
     environment:
       POSTGRES_DB: ${NUCARE_POSTGRES_DB:?NUCARE_POSTGRES_DB is required}
       POSTGRES_USER: ${NUCARE_POSTGRES_USER:?NUCARE_POSTGRES_USER is required}
@@ -36,7 +38,7 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
-    container_name: nucare-server
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-server
     depends_on:
       db:
         condition: service_healthy
@@ -46,17 +48,17 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url
       JWT_ACCESS_SECRET_FILE: /run/secrets/jwt_access_secret
       JWT_REFRESH_SECRET_FILE: /run/secrets/jwt_refresh_secret
-      AI_API_KEY_FILE: /run/secrets/ai_api_key
       ADMIN_SEED_PASSWORD_FILE: /run/secrets/admin_seed_password
       # Browser Origin ต้องตรงรายการนี้ (คั่นด้วย comma ได้) — ไม่ใช่แค่ health check ผ่าน 127.0.0.1
+      FACULTY_PUBLIC_APP_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
+      FACULTY_CLIENT_BIND_ADDRESS: ${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}
       CLIENT_ORIGIN: ${NUCARE_CLIENT_ORIGIN:-${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}}
-      TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-0}
+      TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-1}
       TRAFFIC_LOG_RETENTION_DAYS: ${NUCARE_TRAFFIC_LOG_RETENTION_DAYS:-90}
       AUDIT_LOG_RETENTION_DAYS: ${NUCARE_AUDIT_LOG_RETENTION_DAYS:-90}
-      # HTTP ชั่วคราว: SECURE=false ต้องคู่กับ ALLOW_INSECURE ไม่งั้น production จะบังคับ Secure cookie แล้วเบราว์เซอร์ทิ้งคุกกี้
-      AUTH_COOKIE_SECURE: ${NUCARE_AUTH_COOKIE_SECURE:-false}
-      AUTH_COOKIE_ALLOW_INSECURE: ${NUCARE_AUTH_COOKIE_ALLOW_INSECURE:-true}
-      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-1mb}
+      AUTH_COOKIE_SECURE: ${NUCARE_AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_ALLOW_INSECURE: ${NUCARE_AUTH_COOKIE_ALLOW_INSECURE:-false}
+      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-4mb}
       API_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_RATE_LIMIT_WINDOW_MS:-60000}
       API_RATE_LIMIT_MAX: ${NUCARE_API_RATE_LIMIT_MAX:-5000}
       API_WRITE_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_WRITE_RATE_LIMIT_WINDOW_MS:-60000}
@@ -83,6 +85,8 @@ services:
       SMTP_USER: ${NUCARE_SMTP_USER:-}
       SMTP_FROM: ${NUCARE_SMTP_FROM:-}
       CHAT_PROVIDER: ${NUCARE_CHAT_PROVIDER:-kku}
+      EXECUTIVE_DETAILS_ENABLED: ${NUCARE_EXECUTIVE_DETAILS_ENABLED:-false}
+      STUDENT_AI_CHAT_ENABLED: "false"
       KKU_GEN_BASE_URL: ${NUCARE_KKU_GEN_BASE_URL:-https://gen.ai.kku.ac.th/api/v1}
       KKU_GEN_CHAT_MODEL: ${NUCARE_KKU_GEN_CHAT_MODEL:-gemini-3.8-flash}
       # ห้าม seed ผู้ใช้ตัวอย่างบนเซิร์ฟเวอร์คณะ
@@ -94,13 +98,22 @@ services:
     # No host ports — reachable only via client rewrite on the Docker network
     expose:
       - "5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
     restart: unless-stopped
     mem_limit: 512m
+    volumes:
+      - site_media:/app/uploads/site-media
+      - profiles:/app/uploads/profiles
+      - activity_photos:/app/uploads/activity-photos
     secrets:
       - database_url
       - jwt_access_secret
       - jwt_refresh_secret
-      - ai_api_key
       - admin_seed_password
 
   client:
@@ -112,24 +125,32 @@ services:
         NEXT_PUBLIC_API_URL: ""
         NEXT_PUBLIC_SITE_URL: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
         NUCARE_API_PROXY_URL: http://server:5000
-    container_name: nucare-client
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-client
     depends_on:
-      - server
+      server:
+        condition: service_healthy
     environment:
       NUCARE_API_PROXY_URL: http://server:5000
     networks:
       - edge
     ports:
-      - "${NUCARE_CLIENT_PORT:-89}:3000"
+      - "${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}:${NUCARE_CLIENT_PORT:-89}:3000"
+    # Compose --wait ต้องรอถึง API ผ่าน Next.js rewrite ก่อนรายงานว่าพร้อม
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
     mem_limit: 512m
 
 networks:
   edge:
-    name: nucare_edge
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_edge
   backend:
     internal: true
-    name: nucare_backend
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backend
 
 secrets:
   postgres_password:
@@ -140,11 +161,15 @@ secrets:
     file: ${NUCARE_JWT_ACCESS_SECRET_FILE:?NUCARE_JWT_ACCESS_SECRET_FILE is required}
   jwt_refresh_secret:
     file: ${NUCARE_JWT_REFRESH_SECRET_FILE:?NUCARE_JWT_REFRESH_SECRET_FILE is required}
-  ai_api_key:
-    file: ${NUCARE_AI_API_KEY_SECRET_FILE:?NUCARE_AI_API_KEY_SECRET_FILE is required}
   admin_seed_password:
-    file: ./secrets/faculty/admin_seed_password.txt
+    file: ${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/faculty/admin_seed_password.txt}
 
 volumes:
   postgres_data:
-    name: nucare_postgres_data
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_postgres_data
+  site_media:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_site_media
+  profiles:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_profiles
+  activity_photos:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_activity_photos

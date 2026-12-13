@@ -1,102 +1,33 @@
-import type { SurveyScoringRules } from "@/types/survey";
+import { z } from "zod";
+import type { SurveyScoreBand } from "@/types/survey";
 
-export type CutoffInputMode = "ratio" | "percent";
+export type ScoreBandInput = { min: string; max: string; label: string; riskLevel: SurveyScoreBand["riskLevel"] };
 
-export const SCORING_NOTE_MAX_LENGTH = 500;
+const scoreBound = z.string().trim().regex(/^-?\d+$/).transform(Number).pipe(z.number().int().min(-2147483648).max(2147483647));
+const scoreBandInputSchema = z.object({
+  min: scoreBound,
+  max: scoreBound,
+  label: z.string().trim().min(1).max(120),
+  riskLevel: z.enum(["NORMAL", "MEDIUM", "HIGH"]),
+});
 
-/** ค่าเริ่มต้นของระบบ (สัดส่วน 0–1) ใช้เป็น placeholder เท่านั้น ไม่ใช่เกณฑ์ที่อนุมัติทางคลินิก */
-export const DEFAULT_SYSTEM_RISK_RATIOS = { medium: 0.34, high: 0.67 } as const;
-
-type CutoffParse = { ok: true; value: number | null } | { ok: false };
-
-const roundRatio = (value: number): number => Math.round(value * 10000) / 10000;
-
-/**
- * แปลงข้อความเกณฑ์จากช่องกรอกเป็นสัดส่วน 0–1 (โหมด percent หาร 100); ว่างคืน null, ค่านอกช่วง (0, 1] หรือไม่ใช่ตัวเลขคืน ok:false
- */
-export function parseCutoffInput(raw: string, mode: CutoffInputMode): CutoffParse {
-  const text = raw.trim();
-  if (text === "") {
-    return { ok: true, value: null };
+/** ตรวจช่วงคะแนนก่อนเผยแพร่และเรียงตามคะแนนเริ่มต้น */
+export function buildSurveyScoreBands(rows: readonly ScoreBandInput[]):
+  { bands: SurveyScoreBand[] } | { error: string; index: number } {
+  const bands: { band: SurveyScoreBand; index: number }[] = [];
+  for (const [index, row] of rows.entries()) {
+    const parsed = scoreBandInputSchema.safeParse(row);
+    if (!parsed.success) return { error: "กรอกคะแนนเริ่มต้น คะแนนสิ้นสุด และชื่อผลให้ครบ", index };
+    if (parsed.data.min > parsed.data.max) return { error: "คะแนนสิ้นสุดต้องไม่น้อยกว่าคะแนนเริ่มต้น", index };
+    bands.push({ band: parsed.data, index });
   }
-
-  if (!/^\d*\.?\d+$/.test(text)) {
-    return { ok: false };
+  bands.sort((a, b) => a.band.min - b.band.min);
+  for (let index = 1; index < bands.length; index++) {
+    if (bands[index].band.min <= bands[index - 1].band.max) {
+      return { error: `ช่วงนี้ทับกับช่วงที่ ${bands[index - 1].index + 1}`, index: bands[index].index };
+    }
   }
-
-  const numeric = Number(text);
-  const ratio = mode === "percent" ? numeric / 100 : numeric;
-  if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) {
-    return { ok: false };
-  }
-
-  return { ok: true, value: roundRatio(ratio) };
-}
-
-/**
- * แปลงข้อความเกณฑ์ที่กรอกไว้จากโหมดหนึ่งไปอีกโหมดตอนสลับ ratio/percent; ว่างหรือไม่ถูกต้องคืนสตริงว่างเพื่อไม่ให้ตีความผิดหน่วย
- */
-export function convertCutoffInput(raw: string, from: CutoffInputMode, to: CutoffInputMode): string {
-  const parsed = parseCutoffInput(raw, from);
-  if (!parsed.ok || parsed.value === null) {
-    return "";
-  }
-  if (from === to) {
-    return raw.trim();
-  }
-  return String(to === "percent" ? Math.round(parsed.value * 10000) / 100 : parsed.value);
-}
-
-export type ScoringRulesBuildResult =
-  | { ok: true; scoringRules: SurveyScoringRules | undefined }
-  | { ok: false; error: string };
-
-/**
- * สร้าง scoringRules สำหรับ publish-version จากช่องกรอกของ CUSTOM; ว่างทั้งหมดคืน undefined (ไม่ส่ง = สืบทอดกฎเดิม)
- * ต้องกรอกเกณฑ์ medium/high คู่กัน และ medium ต้องน้อยกว่า high
- */
-export function buildScoringRulesFromInputs(input: {
-  medium: string;
-  high: string;
-  note: string;
-  mode: CutoffInputMode;
-}): ScoringRulesBuildResult {
-  const note = input.note.trim();
-  if (note.length > SCORING_NOTE_MAX_LENGTH) {
-    return { ok: false, error: `หมายเหตุยาวเกิน ${SCORING_NOTE_MAX_LENGTH} ตัวอักษร` };
-  }
-
-  const medium = parseCutoffInput(input.medium, input.mode);
-  const high = parseCutoffInput(input.high, input.mode);
-  if (!medium.ok || !high.ok) {
-    return {
-      ok: false,
-      error:
-        input.mode === "percent"
-          ? "เกณฑ์ต้องเป็นตัวเลขมากกว่า 0 และไม่เกิน 100 เปอร์เซ็นต์"
-          : "เกณฑ์ต้องเป็นตัวเลขมากกว่า 0 และไม่เกิน 1",
-    };
-  }
-
-  if (medium.value === null && high.value === null) {
-    return { ok: true, scoringRules: note ? { note } : undefined };
-  }
-
-  if (medium.value === null || high.value === null) {
-    return { ok: false, error: "กรอกเกณฑ์เฝ้าระวังและคัดกรองสูงให้ครบทั้งสองช่อง หรือเว้นว่างทั้งคู่" };
-  }
-
-  if (medium.value >= high.value) {
-    return { ok: false, error: "เกณฑ์เฝ้าระวังต้องน้อยกว่าเกณฑ์คัดกรองสูง" };
-  }
-
-  return {
-    ok: true,
-    scoringRules: {
-      riskCutoffs: { medium: medium.value, high: high.value },
-      ...(note ? { note } : {}),
-    },
-  };
+  return { bands: bands.map(({ band }) => band) };
 }
 
 /** หาเวอร์ชันที่เลขสูงสุดจากรายการสรุป (ไม่ขึ้นกับลำดับในอาร์เรย์); รายการว่างคืน null — O(n) */

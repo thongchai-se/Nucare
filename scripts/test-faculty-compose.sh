@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+umask 077
+# Compose ให้ environment ของ shell มีลำดับสูงกว่า env-file จึงกันค่าจากระบบจริงออกก่อน
+while IFS= read -r name; do
+  unset "$name"
+done < <(compgen -e NUCARE_)
+fixture="$(mktemp -d ./.env.faculty.ci-XXXXXX)"
+project="nucare-ci-$(openssl rand -hex 6)"
+export NUCARE_RESOURCE_PREFIX="$project"
+env_file="$fixture/compose.env"
+compose=(docker compose -p "$project" --env-file "$env_file" -f docker-compose.faculty.yml)
+
+cleanup() {
+  local result=$?
+  if [[ -f "$env_file" ]]; then
+    if [[ "$result" -ne 0 ]]; then
+      "${compose[@]}" ps -a || true
+      "${compose[@]}" logs --tail=60 || true
+    fi
+    "${compose[@]}" down --volumes --timeout 10 || result=1
+  fi
+  rm -f -- "$fixture"/{postgres,database,access,refresh,admin}.txt "$env_file"
+  rmdir -- "$fixture"
+  exit "$result"
+}
+trap cleanup EXIT
+
+openssl rand -hex 32 > "$fixture/postgres.txt"
+openssl rand -hex 32 > "$fixture/access.txt"
+openssl rand -hex 32 > "$fixture/refresh.txt"
+openssl rand -hex 24 > "$fixture/admin.txt"
+printf 'postgresql://nucare:%s@db:5432/nucare?schema=public\n' "$(<"$fixture/postgres.txt")" > "$fixture/database.txt"
+cat > "$env_file" <<EOF
+NUCARE_RESOURCE_PREFIX=$project
+NUCARE_POSTGRES_DB=nucare
+NUCARE_POSTGRES_USER=nucare
+NUCARE_PUBLIC_APP_ORIGIN=https://nucare.example.test
+NUCARE_CLIENT_BIND_ADDRESS=127.0.0.1
+NUCARE_CLIENT_PORT=0
+NUCARE_CLIENT_ORIGIN=https://nucare.example.test
+NUCARE_AUTH_COOKIE_SECURE=true
+NUCARE_AUTH_COOKIE_ALLOW_INSECURE=false
+NUCARE_EMAIL_PROVIDER=console
+NUCARE_ALLOW_CONSOLE_EMAIL=true
+NUCARE_STUDENT_AI_CHAT_ENABLED=false
+NUCARE_EXECUTIVE_DETAILS_ENABLED=false
+NUCARE_POSTGRES_PASSWORD_SECRET_FILE=$fixture/postgres.txt
+NUCARE_DATABASE_URL_SECRET_FILE=$fixture/database.txt
+NUCARE_JWT_ACCESS_SECRET_FILE=$fixture/access.txt
+NUCARE_JWT_REFRESH_SECRET_FILE=$fixture/refresh.txt
+NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=$fixture/admin.txt
+EOF
+
+set -a
+source "$env_file"
+set +a
+ENV_FILE="$env_file" bash scripts/check-faculty-deploy.sh
+"${compose[@]}" up --build --detach --wait --wait-timeout 180
+"${compose[@]}" exec -T server npm run prisma:seed
+"${compose[@]}" exec -T server node <<'JS'
+const { applyFileBackedEnvironmentVariables } = require('./dist/lib/env.js');
+applyFileBackedEnvironmentVariables();
+const { prisma } = require('./dist/lib/prisma.js');
+const bcrypt = require('bcryptjs');
+const password = bcrypt.hashSync(process.env.ADMIN_SEED_PASSWORD, 4);
+prisma.user.createMany({ data: [
+  { name: 'Compose student fixture', email: 'student@compose.test', role: 'STUDENT', password },
+  { name: 'Compose executive fixture', email: 'executive@compose.test', role: 'EXECUTIVE', password },
+  { name: 'Compose recipient fixture', email: 'recipient@compose.test', role: 'MENTAL_HEALTH', password },
+] }).finally(() => prisma.$disconnect()).catch((error) => {
+  console.error('Failed to create synthetic Compose accounts', error.code ?? error.name);
+  process.exitCode = 1;
+});
+JS
+for service in db server; do
+  [[ -z "$(docker port "$project-$service")" ]]
+done
+
+upstream="$("${compose[@]}" port client 3000 | tr -d '\r')"
+[[ "$upstream" == 127.0.0.1:* ]]
+node --input-type=module - "$upstream" "$fixture/admin.txt" <<'JS'
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+const [upstream, passwordFile] = process.argv.slice(2);
+const publicOrigin = "https://nucare.example.test";
+const request = async (path, expected, { cookie = "", body, method = body === undefined ? "GET" : "POST" } = {}) => {
+  const response = await fetch("http://" + upstream + path, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+    method,
+    headers: { Cookie: cookie, Origin: publicOrigin, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  assert.equal(response.status, expected, path);
+  return response;
+};
+const assertNoStore = (response) => assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/i);
+
+const sessionCookies = (response) => {
+  const cookies = response.headers.getSetCookie();
+  assert.equal(cookies.length, 2);
+  for (const name of ["accessToken", "refreshToken"]) {
+    const cookie = cookies.find((value) => value.startsWith(name + "="));
+    assert.equal(Boolean(cookie && /; Secure(?:;|$)/i.test(cookie) && /; HttpOnly(?:;|$)/i.test(cookie)), true, name);
+  }
+  return cookies.map((value) => value.split(";", 1)[0]).join("; ");
+};
+
+assert.match((await request("/", 200)).headers.get("strict-transport-security") ?? "", /max-age=[1-9]\d*/i);
+const redirect = await request("/admin", 307);
+assert.equal(new URL(redirect.headers.get("location")).origin, publicOrigin);
+assert.equal((await (await request("/api/health", 200)).json()).ok, true);
+assertNoStore(await request("/api/admin/system/health", 401));
+const settings = await (await request("/api/site-settings/public", 200)).json();
+assert.equal(settings.studentAiChatEnabled, false);
+assert.equal(settings.executiveDetailsEnabled, false);
+
+const login = await request("/api/auth/login", 200, {
+  body: { identifier: "adminnucare@gmail.com", password: readFileSync(passwordFile, "utf8").trim() },
+});
+let cookie = sessionCookies(login);
+const session = await request("/api/auth/session", 200, { cookie });
+assertNoStore(session);
+assert.equal((await session.json()).user.role, "ADMIN");
+cookie = sessionCookies(await request("/api/auth/refresh", 200, { cookie, body: {} }));
+const health = await (await request("/api/admin/system/health", 200, { cookie })).json();
+assert.deepEqual(Object.keys(health).sort(), ["api", "database", "ok", "timestamp"]);
+assert.equal(health.api.ok, true);
+assert.equal(health.database.ok, true);
+for (const path of ["/api/admin/external-directory", "/api/admin/external-directory/status", "/api/admin/external-directory/catalog"]) {
+  await request(path, 404, { cookie });
+}
+await request("/api/auth/logout", 200, { cookie, body: {} });
+console.log("PASS Faculty Compose: migrations, proxy, secure cookies, login, refresh and retired routes");
+
+const loginFixture = async (identifier) => sessionCookies(await request("/api/auth/login", 200, {
+  body: { identifier, password: readFileSync(passwordFile, "utf8").trim() },
+}));
+const student = await loginFixture("student@compose.test");
+const executive = await loginFixture("executive@compose.test");
+assertNoStore(await request("/api/student/dashboard", 200, { cookie: student }));
+assertNoStore(await request("/api/executive/dashboard", 200, { cookie: executive }));
+for (const [path, fixture] of [
+  ["/api/student/chat/personas", student], ["/api/executive/students", executive], ["/api/executive/referrals", executive],
+]) {
+  const denied = await request(path, 403, { cookie: fixture });
+  assertNoStore(denied);
+  assert.equal((await denied.json()).code, "FEATURE_DISABLED");
+}
+await request("/api/auth/logout", 200, { cookie: executive, body: {} });
+console.log("PASS Faculty Compose: HSTS, private cache policy and baseline feature gates");
+const recipient = await loginFixture("recipient@compose.test");
+const sosBody = { requestKey: randomUUID(), summary: "Synthetic SOS exercise" };
+const submitted = await (await request("/api/student/sos", 201, { cookie: student, body: sosBody })).json();
+assert.equal(submitted.notificationStatus, "ALERTS_CREATED");
+assert.equal(submitted.notifiedCount, 1);
+const caseId = submitted.emergencyCase.id;
+const repeat = await (await request("/api/student/sos", 200, { cookie: student, body: sosBody })).json();
+assert.equal(repeat.emergencyCase.id, caseId);
+
+const readCaseAlert = async () => {
+  const { alerts } = await (await request("/api/alerts/me", 200, { cookie: recipient })).json();
+  const matches = alerts.filter((alert) => alert.sourceId === caseId && alert.type === "SOS_OPENED");
+  assert.equal(matches.length, 1);
+  return matches[0];
+};
+assert.equal((await readCaseAlert()).status, "OPEN");
+const statusPath = `/api/mental-health/emergency-cases/${caseId}/status`;
+await request(statusPath, 403, { cookie: student, body: { status: "IN_PROGRESS" }, method: "PATCH" });
+for (const [status, alertStatus] of [["IN_PROGRESS", "ACKNOWLEDGED"], ["RESOLVED", "CLOSED"]]) {
+  const updated = await (await request(statusPath, 200, { cookie: recipient, body: { status }, method: "PATCH" })).json();
+  assert.equal(updated.emergencyCase.status, status);
+  assert.equal((await readCaseAlert()).status, alertStatus);
+}
+await request("/api/auth/logout", 200, { cookie: student, body: {} });
+await request("/api/auth/logout", 200, { cookie: recipient, body: {} });
+console.log("PASS Faculty Compose: SOS delivery, role isolation, acknowledgement and resolution");
+JS
+
+# ซ้อม API หยุดทำงานและกลับมาพร้อม โดยใช้ container และฐานสังเคราะห์เดิม
+await_client_health() {
+  local expected=$1 health attempt
+  for ((attempt = 0; attempt < 16; attempt++)); do
+    health="$(docker inspect --type container --format '{{.State.Health.Status}}' "$project-client" | tr -d '\r')"
+    if [[ "$health" == "$expected" ]]; then return 0; fi
+    sleep 5
+  done
+  printf 'Expected client health %s, observed %s\n' "$expected" "$health" >&2
+  return 1
+}
+"${compose[@]}" stop --timeout 5 server
+await_client_health unhealthy
+"${compose[@]}" up --no-build --detach --wait --wait-timeout 120 server
+await_client_health healthy
+"${compose[@]}" exec -T client node <<'JS'
+const assert = require('node:assert/strict');
+fetch('http://127.0.0.1:3000/api/health', { signal: AbortSignal.timeout(5000) })
+  .then(async (response) => {
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).ok, true);
+  }).catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+JS
+persisted="$("${compose[@]}" exec -T db psql -U nucare -d nucare -X -At -v ON_ERROR_STOP=1 <<'SQL'
+SELECT count(*) FROM "EmergencyCase" WHERE status = 'RESOLVED' AND summary = 'Synthetic SOS exercise';
+SQL
+)"
+[[ "${persisted//$'\r'/}" == 1 ]]
+printf '%s\n' 'PASS Faculty Compose: unavailable API detected, recovery confirmed and resolved SOS retained'

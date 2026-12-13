@@ -1,6 +1,8 @@
+/* @jsxRuntime automatic */
 import { Children, type ReactNode } from "react";
 import { Filter, Search } from "lucide-react";
 import { resolveRosterAvatarMark } from "@/lib/name-prefix";
+import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_SELECTED_RECORD } from "@/lib/ui-classes";
 
 export type RosterColumn = {
   key: string;
@@ -81,21 +83,23 @@ export function RosterSelectFilter({
   value,
   onChange,
   children,
+  selectClassName = "",
   "aria-label": ariaLabel = "กรองรายการ",
 }: {
   value: string;
   onChange: (value: string) => void;
   children: ReactNode;
+  selectClassName?: string;
   "aria-label"?: string;
 }) {
   return (
-    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600">
+    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 focus-within:ring-2 focus-within:ring-blue-500">
       <Filter className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-label={ariaLabel}
-        className="max-w-[11rem] bg-transparent font-medium outline-none"
+        className={`max-w-[11rem] bg-transparent font-medium outline-none ${selectClassName}`}
       >
         {children}
       </select>
@@ -124,12 +128,16 @@ function columnWidthStyle(width?: string): { width: string } | undefined {
 export function RosterTable({
   columns,
   children,
+  className = "",
   emptyMessage,
+  scrollLabel,
   minWidthClass = "min-w-[720px]",
 }: {
   columns: RosterColumn[];
   children: ReactNode;
+  className?: string;
   emptyMessage?: ReactNode;
+  scrollLabel?: string;
   /** ความกว้างขั้นต่ำตอน scroll แนวนอน */
   minWidthClass?: string;
 }) {
@@ -137,7 +145,12 @@ export function RosterTable({
   const showEmpty = Boolean(emptyMessage) && rowCount === 0;
 
   return (
-    <div className={`hidden overflow-x-auto md:block`}>
+    <div
+      role={scrollLabel ? "region" : undefined}
+      aria-label={scrollLabel}
+      tabIndex={scrollLabel ? 0 : undefined}
+      className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${className}`}
+    >
       <table className={`w-full ${minWidthClass} table-fixed text-left text-sm`}>
         <colgroup>
           {columns.map((column) => (
@@ -153,6 +166,7 @@ export function RosterTable({
             {columns.map((column) => (
               <th
                 key={column.key}
+                scope="col"
                 className={`px-6 py-4 font-medium ${
                   column.align === "center"
                     ? "text-center"
@@ -196,7 +210,7 @@ export function RosterRow({
   return (
     <tr
       className={`transition-colors ${
-        selected ? "bg-blue-50/70" : "hover:bg-slate-50"
+        selected ? UI_SELECTED_RECORD : "hover:bg-slate-50"
       } ${onClick ? "cursor-pointer" : ""} ${className}`}
       onClick={onClick}
     >
@@ -284,8 +298,8 @@ export function RosterMobileList({
   return <div className="divide-y divide-slate-100 md:hidden">{children}</div>;
 }
 
-export function RosterMobileCard({ children }: { children: ReactNode }) {
-  return <div className="space-y-3 px-4 py-4">{children}</div>;
+export function RosterMobileCard({ children, selected = false }: { children: ReactNode; selected?: boolean }) {
+  return <div className={`space-y-3 px-4 py-4 ${selected ? UI_SELECTED_RECORD : ""}`}>{children}</div>;
 }
 
 /** ปุ่มจัดการในแถว — แคปซูลมีสี/ไอคอน ไมใช้ลิงก์ข้อความน้ำเงิน */
@@ -302,10 +316,10 @@ export function RosterActionLink({
 }) {
   const toneClass =
     tone === "danger"
-      ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+      ? UI_ACTION_DANGER_COMPACT
       : tone === "secondary"
-        ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-        : "bg-[#0057A8] text-white hover:bg-[#00468a]";
+        ? UI_ACTION_SECONDARY_COMPACT
+        : UI_ACTION_PRIMARY_COMPACT;
   return (
     <button
       type="button"
@@ -314,7 +328,7 @@ export function RosterActionLink({
         event.stopPropagation();
         onClick?.();
       }}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${toneClass}`}
+      className={toneClass}
     >
       {children}
     </button>

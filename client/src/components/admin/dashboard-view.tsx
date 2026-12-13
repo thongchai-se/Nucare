@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   AlertTriangle,
-  Building2,
   CheckCircle2,
   Database,
   HardDrive,
@@ -17,7 +16,6 @@ import type { LucideIcon } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
-import { PageHeader } from "@/components/ui/page-header";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
@@ -27,8 +25,6 @@ export type AdminSystemHealthSnapshot = {
   apiOk: boolean;
   databaseOk: boolean;
   databaseLatencyMs: number | null;
-  directoryConfigured: boolean;
-  directoryHost: string | null;
 };
 
 type DashboardViewProps = {
@@ -103,12 +99,8 @@ export function DashboardView(props: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="แดชบอร์ดผู้ดูแลระบบ"
-        description="ภาพรวมการทำงานของระบบจัดการ Nucare และเครื่องมือดูแลข้อมูลหลัก"
-      />
-
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+        <h1 className="sr-only">แดชบอร์ดผู้ดูแลระบบ</h1>
         {quickStats.map((stat) => (
           <MetricCard key={stat.title} icon={stat.icon} label={stat.title} value={stat.value} tone={stat.tone} />
         ))}
@@ -221,17 +213,6 @@ export function DashboardView(props: DashboardViewProps) {
                   : "เชื่อมต่อไม่ได้"
               }
               ok={systemHealth.databaseOk}
-            />
-            <StatusRow
-              icon={Building2}
-              label="ไดเรกทอรี"
-              value={
-                systemHealth.directoryConfigured
-                  ? systemHealth.directoryHost || "ตั้งค่าแล้ว"
-                  : "ยังไม่ตั้งค่า"
-              }
-              ok={systemHealth.directoryConfigured}
-              warn={!systemHealth.directoryConfigured}
             />
             <StatusRow
               icon={ShieldAlert}

@@ -36,8 +36,9 @@ describe("parseExecutiveActiveView", () => {
     assert.equal(parseExecutiveActiveView("departments"), "dashboard");
     assert.equal(parseExecutiveActiveView("referrals"), "referrals");
     assert.equal(parseExecutiveActiveView("reports"), "reports");
+    assert.equal(parseExecutiveActiveView("evaluations"), "evaluations");
     assert.equal(parseExecutiveActiveView("students"), "students");
-    assert.equal(parseExecutiveActiveView("messages"), "messages");
+    assert.equal(parseExecutiveActiveView("messages"), "dashboard");
   });
 });
 
@@ -50,6 +51,7 @@ describe("buildExecutivePath", () => {
     assert.equal(buildExecutivePath("trends", "2"), "/executive?year=2");
     assert.equal(buildExecutivePath("dashboard", "3"), "/executive?year=3");
     assert.equal(buildExecutivePath("reports", "ALL"), "/executive?view=reports");
+    assert.equal(buildExecutivePath("profile", "ALL"), "/executive?view=profile");
     assert.equal(buildExecutivePath("referrals", "1"), "/executive?view=referrals&year=1");
   });
 

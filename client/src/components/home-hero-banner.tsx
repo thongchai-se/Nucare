@@ -3,7 +3,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ImageIcon, Pause, Play } from "lucide-react";
 import { usePublicSiteMedia } from "@/hooks/use-public-site-media";
+import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { homeHeroSlides, type HomeHeroSlide } from "@/lib/home-media";
+
+const HERO_IMAGE_HEIGHT = "h-[clamp(19rem,52svh,29rem)] sm:h-[clamp(27rem,60svh,38rem)] lg:h-[clamp(34rem,68svh,47rem)]";
 
 function HeroSlideVisual({
   src,
@@ -26,23 +29,17 @@ function HeroSlideVisual({
       <span className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white sm:h-12 sm:w-12 [&_svg]:h-4 [&_svg]:w-4 sm:[&_svg]:h-[1.125rem] sm:[&_svg]:w-[1.125rem]">
         <ImageIcon strokeWidth={2.25} aria-hidden="true" />
       </span>
-      <p className="text-sm font-bold text-white sm:text-base">{title}</p>
-      <p className="text-xs text-sky-100/90 sm:text-sm">ใส่รูปประชาสัมพันธ์ที่นี่</p>
+      {title ? <p className="text-sm font-bold text-white sm:text-base">{title}</p> : null}
     </div>
   );
 }
 
 function HeroBannerSkeleton() {
   return (
-    <section
-      id="hero"
-      className="relative z-0 w-full overflow-hidden border-b border-slate-200 bg-slate-900 pt-16 sm:pt-20"
-      aria-busy="true"
-      aria-label="กำลังโหลดภาพประชาสัมพันธ์หน้าแรก"
-    >
-      <div className="relative h-[min(68vh,730px)] min-h-[470px] w-full overflow-hidden bg-slate-900 sm:min-h-[550px] md:min-h-[620px] lg:h-[min(73vh,800px)]">
-        <div className="absolute inset-0 animate-pulse bg-[radial-gradient(ellipse_at_65%_30%,rgba(56,189,248,0.12),transparent_48%),linear-gradient(145deg,#0b1f3a_0%,#163a5f_50%,#0c4a6e_100%)]" />
-      </div>
+    <section id="hero" className="w-full border-b border-slate-200 bg-slate-50 pt-16 sm:pt-20">
+      <SkeletonRegion label="กำลังโหลดภาพประชาสัมพันธ์หน้าแรก">
+        <SkeletonBlock className={`w-full rounded-none ${HERO_IMAGE_HEIGHT}`} />
+      </SkeletonRegion>
     </section>
   );
 }
@@ -62,7 +59,10 @@ export function HomeHeroBanner() {
         alt: item.altText || item.title,
       }));
     }
-    return homeHeroSlides;
+    const fallbackMedia = homeHeroSlides.filter((slide) => slide.src.trim());
+    return fallbackMedia.length > 0
+      ? fallbackMedia
+      : [{ id: "empty-hero", src: "", title: "ยังไม่มีภาพประชาสัมพันธ์", alt: "" }];
   }, [isLoading, items]);
 
   const slideCount = slides.length;
@@ -280,9 +280,7 @@ export function HomeHeroBanner() {
   const autoplayActive = canLoop && !paused && !reduceMotion;
   const currentSlide = slides[realIndex];
 
-  if (isLoading) {
-    return <HeroBannerSkeleton />;
-  }
+  if (isLoading) return <HeroBannerSkeleton />;
 
   if (slideCount === 0) {
     return null;
@@ -292,11 +290,13 @@ export function HomeHeroBanner() {
     <section
       id="hero"
       className="relative z-0 w-full overflow-hidden border-b border-slate-200 bg-slate-900 pt-16 sm:pt-20"
-      aria-roledescription="carousel"
+      aria-roledescription={canLoop ? "carousel" : undefined}
       aria-label="ภาพประชาสัมพันธ์หน้าแรก"
     >
       <div
-        className="relative h-[min(68vh,730px)] min-h-[470px] w-full touch-pan-y overflow-hidden sm:min-h-[550px] md:min-h-[620px] lg:h-[min(73vh,800px)]"
+        className={`relative w-full touch-pan-y overflow-hidden ${currentSlide?.src
+          ? HERO_IMAGE_HEIGHT
+          : "h-52 sm:h-64"}`}
         onPointerDown={(event) => {
           if (event.button !== 0 || !canLoop) {
             return;
@@ -344,10 +344,9 @@ export function HomeHeroBanner() {
           ))}
         </div>
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/70 to-transparent" />
-
-        {currentSlide ? (
+        {currentSlide?.src && currentSlide.title ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-12 sm:pb-14">
+            <div aria-hidden="true" className="absolute inset-x-0 bottom-0 -z-10 h-20 bg-gradient-to-t from-slate-950/70 to-transparent" />
             <p className="mx-auto max-w-4xl text-center text-xs font-semibold text-white drop-shadow sm:text-sm">
               {currentSlide.title}
             </p>

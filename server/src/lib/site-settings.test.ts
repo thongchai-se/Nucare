@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { SiteSettings } from "@prisma/client";
+import type { Prisma, SiteSettings } from "@prisma/client";
+import { prisma } from "./prisma";
 import {
   SITE_SETTINGS_DEFAULTS,
   buildSiteSettingsUpdateData,
   deriveFacultyEnglishFullName,
-  directoryHostFromUrl,
+  getMaintenanceSnapshot,
+  invalidateSiteSettingsCache,
   isMaintenanceExemptPath,
   shouldBlockForMaintenance,
   toPublicSiteSettingsDto,
@@ -33,6 +35,33 @@ const sampleRow = (overrides: Partial<SiteSettings> = {}): SiteSettings =>
   }) as SiteSettings;
 
 describe("site-settings", () => {
+  it("อ่านเฉพาะคอลัมน์โหมดปิดปรับปรุงและโหลดค่าใหม่เมื่อล้างแคช", async (context) => {
+    invalidateSiteSettingsCache();
+    const delegate = prisma.siteSettings;
+    const original = delegate.findUnique;
+    context.after(() => {
+      Object.defineProperty(delegate, "findUnique", { value: original });
+      invalidateSiteSettingsCache();
+    });
+    const maintenance = { maintenanceEnabled: true, maintenanceMessage: "ปิดปรับปรุง" };
+    let row: typeof maintenance | null = null;
+    const find = context.mock.fn(async (_args: Prisma.SiteSettingsFindUniqueArgs) => row);
+    Object.defineProperty(delegate, "findUnique", { value: find, configurable: true, writable: true });
+
+    assert.deepEqual(await getMaintenanceSnapshot(), { maintenanceEnabled: false, maintenanceMessage: "" });
+    row = maintenance;
+    assert.deepEqual(await getMaintenanceSnapshot(), { maintenanceEnabled: false, maintenanceMessage: "" });
+    assert.equal(find.mock.callCount(), 1);
+
+    invalidateSiteSettingsCache();
+    assert.deepEqual(await getMaintenanceSnapshot(), maintenance);
+    assert.equal(find.mock.callCount(), 2);
+    assert.deepEqual(find.mock.calls[1].arguments[0], {
+      where: { id: "default" },
+      select: { maintenanceEnabled: true, maintenanceMessage: true },
+    });
+  });
+
   it("SS-01 แปลงแบนเนอร์อังกฤษเป็นชื่อเต็มแบบ Title Case", () => {
     assert.equal(
       deriveFacultyEnglishFullName("FACULTY OF NURSING, KHON KAEN UNIVERSITY"),
@@ -72,6 +101,7 @@ describe("site-settings", () => {
     assert.equal(isMaintenanceExemptPath("POST", "/api/auth/login"), true);
     assert.equal(isMaintenanceExemptPath("GET", "/api/site-settings/public"), true);
     assert.equal(isMaintenanceExemptPath("PATCH", "/api/admin/system/settings"), true);
+    assert.equal(isMaintenanceExemptPath("GET", "/api/admin/external-directory/status"), false);
     assert.equal(isMaintenanceExemptPath("GET", "/api/student/dashboard"), false);
   });
 
@@ -112,12 +142,6 @@ describe("site-settings", () => {
       }),
       false
     );
-  });
-
-  it("SS-06 directoryHostFromUrl ตัดเฉพาะ host", () => {
-    assert.equal(directoryHostFromUrl("https://dir.example.edu/api/"), "dir.example.edu");
-    assert.equal(directoryHostFromUrl("not-a-url"), null);
-    assert.equal(directoryHostFromUrl(""), null);
   });
 
   it("SS-07 Zod ปฏิเสธฟิลด์แปลกและเบอร์โทรไม่ถูกต้อง", () => {

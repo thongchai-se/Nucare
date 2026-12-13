@@ -4,10 +4,18 @@ import {
   FRIENDLY_INTERNAL_ERROR,
   FRIENDLY_PAYLOAD_TOO_LARGE,
   isPayloadTooLargeError,
+  resolveFormValidationMessage,
   resolveUnhandledHttpError,
 } from "./http-error-message";
 
 describe("http-error-message", () => {
+  it("ส่งคำแนะนำของฟอร์มหรือใช้ข้อความสำรองเมื่อมีเฉพาะข้อผิดพลาดทางเทคนิค", () => {
+    const invalidType = { code: "invalid_type", message: "Expected number, received string" };
+    const fallback = "กรุณาตรวจคะแนนที่กรอก";
+    const dateIssue = { code: "custom", message: "วันและเวลาปิดรับคำตอบต้องอยู่หลังเวลาเปิด" };
+    assert.equal(resolveFormValidationMessage([invalidType], fallback), fallback);
+    assert.equal(resolveFormValidationMessage([invalidType, dateIssue], fallback), dateIssue.message);
+  });
   it("HE-01 ตรวจ PayloadTooLarge จาก type entity.too.large", () => {
     assert.equal(isPayloadTooLargeError({ type: "entity.too.large", status: 413 }), true);
     assert.equal(isPayloadTooLargeError({ name: "PayloadTooLargeError" }), true);

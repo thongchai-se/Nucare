@@ -26,6 +26,7 @@ describe("student assessment timeline", () => {
       responses: [
         {
           id: "response-1",
+          _count: { answers: 1 },
           waveId: "wave-1",
           totalScore: 12,
           maxScore: 84,
@@ -94,6 +95,8 @@ describe("student assessment timeline", () => {
       ]
     );
     assert.equal(timeline[0]?.totalScore, 12);
+    assert.equal(timeline[0]?.retainedResponseId, "response-1");
+    assert.equal(timeline[1]?.retainedResponseId, undefined);
     assert.equal(timeline[1]?.submittedAt, null);
   });
 

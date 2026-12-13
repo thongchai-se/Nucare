@@ -1,11 +1,14 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { Cookie, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
+import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import api from "@/lib/axios";
 import { KKU_PDPA_POLICY_URL } from "@/lib/legal-links";
+import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 const COOKIE_CONSENT_KEY = "nucare_cookie_consent_v1";
 const COOKIE_PREFERENCES_KEY = "nucare_cookie_preferences_v1";
@@ -218,12 +221,7 @@ export default function CookieConsentPopup() {
 
       {isSettingsOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden p-4 sm:p-6">
-          <button
-            type="button"
-            aria-label="close cookie settings"
-            className="absolute inset-0 bg-slate-900/45"
-            onClick={() => setIsSettingsOpen(false)}
-          />
+          <DialogBackdrop />
 
           <div
             id="cookie-settings-dialog"
@@ -233,14 +231,13 @@ export default function CookieConsentPopup() {
             aria-labelledby="cookie-settings-title"
             aria-describedby="cookie-settings-description"
             tabIndex={-1}
-            className="relative flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] outline-none"
-            style={{ animation: "toast-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
+            className="ui-dialog-enter relative flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] outline-none"
           >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-sky-50 to-white" />
             <button
               type="button"
               onClick={() => setIsSettingsOpen(false)}
-              className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+              className={UI_DIALOG_CLOSE}
               aria-label="close cookie settings modal"
             >
               <X className="h-4 w-4" strokeWidth={2} />
@@ -289,16 +286,13 @@ export default function CookieConsentPopup() {
                   htmlFor="cookie-analytics-preference"
                   className="mt-1 inline-flex shrink-0 cursor-pointer items-center"
                 >
-                  <input
+                  <AnimatedCheckbox
                     id="cookie-analytics-preference"
-                    type="checkbox"
                     checked={allowAnalytics}
                     onChange={(event) => setAllowAnalytics(event.target.checked)}
-                    className="peer sr-only"
                     aria-labelledby="cookie-analytics-title"
                     aria-describedby="cookie-analytics-description"
                   />
-                  <span className="relative h-6 w-11 rounded-full bg-slate-200 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-slate-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-[#0057A8] peer-checked:after:translate-x-full peer-checked:after:border-white" />
                 </label>
               </div>
             </div>
@@ -307,14 +301,14 @@ export default function CookieConsentPopup() {
               <button
                 type="button"
                 onClick={handleAcceptNecessaryOnly}
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 sm:w-auto"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 ui-press hover:bg-slate-50 sm:w-auto"
               >
                 ยอมรับเฉพาะจำเป็น
               </button>
               <button
                 type="button"
                 onClick={handleSaveSettings}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0057A8] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#00468a] sm:w-auto"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0057A8] px-4 text-sm font-semibold text-white ui-press ui-wave hover:bg-[#00468a] sm:w-auto"
               >
                 <ConfirmSubmitLabel>บันทึกการตั้งค่า</ConfirmSubmitLabel>
               </button>

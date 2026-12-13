@@ -1,11 +1,15 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, ClipboardCheck, Send, ShieldAlert, X } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
@@ -15,6 +19,7 @@ import {
   UI_BUTTON_GHOST,
   UI_BUTTON_PRIMARY,
   UI_CALLOUT_INFO,
+  UI_DIALOG_CLOSE,
 } from "@/lib/ui-classes";
 
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
@@ -84,13 +89,16 @@ export function ScreeningReviewQueue({
 }: ScreeningReviewQueueProps) {
   const [items, setItems] = useState<ScreeningReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedScope, setLoadedScope] = useState("");
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("ALL");
   const [includeReferred, setIncludeReferred] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [referTarget, setReferTarget] = useState<ScreeningReviewItem | null>(null);
-  const latestRequest = useRef(0);
+  const latestRequest = useRef<AbortController | null>(null);
+  const scope = `${basePath}:${includeReferred}`;
+  const showQueuePreview = loading && loadedScope !== scope;
 
   const allowedTargets = useMemo<ReferralTarget[]>(
     () =>
@@ -99,35 +107,41 @@ export function ScreeningReviewQueue({
   );
 
   const load = useCallback(async () => {
-    const requestId = ++latestRequest.current;
+    latestRequest.current?.abort();
+    const request = new AbortController();
+    latestRequest.current = request;
     setLoading(true);
     setLoadError("");
     try {
       const response = await api.get<{ items: ScreeningReviewItem[] }>(basePath, {
         params: { status: includeReferred ? "ALL" : "OPEN" },
+        signal: request.signal,
       });
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setItems(response.data.items);
+        setLoadedScope(scope);
       }
     } catch (error) {
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setLoadError(getApiErrorMessage(error, "โหลดคิวทบทวนผลคัดกรองไม่สำเร็จ"));
       }
     } finally {
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setLoading(false);
       }
     }
-  }, [basePath, includeReferred]);
+  }, [basePath, includeReferred, scope]);
 
   useEffect(() => {
     void load();
+    return () => latestRequest.current?.abort();
   }, [load]);
 
   const visibleItems = useMemo(
     () => (riskFilter === "ALL" ? items : items.filter((item) => item.riskLevel === riskFilter)),
     [items, riskFilter]
   );
+  const pagination = useListPagination(visibleItems, `${basePath}:${riskFilter}:${includeReferred}`, { fixedRowsPerPage: 10 });
 
   const handleAcknowledge = async (item: ScreeningReviewItem) => {
     if (busyId) {
@@ -178,11 +192,9 @@ export function ScreeningReviewQueue({
           ))}
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-          <input
-            type="checkbox"
+          <AnimatedCheckbox
             checked={includeReferred}
             onChange={(event) => setIncludeReferred(event.target.checked)}
-            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
           />
           รวมที่ส่งต่อแล้ว
         </label>
@@ -193,6 +205,7 @@ export function ScreeningReviewQueue({
           {notice}
         </p>
       ) : null}
+      {loading && !showQueuePreview && <LoadingStatus />}
       {loadError ? (
         <div className="px-5 py-4 sm:px-6">
           <InlineAlert>{loadError}</InlineAlert>
@@ -200,11 +213,8 @@ export function ScreeningReviewQueue({
             ลองใหม่
           </button>
         </div>
-      ) : loading && items.length === 0 ? (
-        <div className="flex justify-center px-5 py-8 sm:px-6" role="status" aria-live="polite">
-          <span className="loader h-6 w-6 text-blue-600" aria-hidden="true" />
-          <span className="sr-only">กำลังโหลด</span>
-        </div>
+      ) : showQueuePreview ? (
+        <InlineLoader variant="table" label="กำลังโหลดคิวทบทวนผลคัดกรอง" />
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
@@ -213,7 +223,7 @@ export function ScreeningReviewQueue({
         />
       ) : (
         <ul className="divide-y divide-slate-100">
-          {visibleItems.map((item) => {
+          {pagination.pageItems.map((item) => {
             const busy = busyId === item.responseId;
             const referrals = item.activeReferrals;
             const canRefer = allowedTargets.some(
@@ -281,6 +291,20 @@ export function ScreeningReviewQueue({
           })}
         </ul>
       )}
+
+      {!showQueuePreview && !loadError && pagination.totalPages > 1 ? (
+        <ListPaginationFooter
+          total={pagination.total}
+          rangeStart={pagination.rangeStart}
+          rangeEnd={pagination.rangeEnd}
+          currentPage={pagination.currentPage}
+          pending={loading}
+          canGoPrev={pagination.canGoPrev}
+          canGoNext={pagination.canGoNext}
+          onPrev={() => pagination.setCurrentPage(pagination.currentPage - 1)}
+          onNext={() => pagination.setCurrentPage(pagination.currentPage + 1)}
+        />
+      ) : null}
 
       {referTarget ? (
         <ScreeningReferralModal
@@ -355,7 +379,7 @@ function ScreeningReferralModal({
 
   return (
     <StaffModalOverlay panelClassName="max-w-xl">
-      <div className="flex items-center justify-between border-b border-slate-100 bg-[#F4F7FB] p-5">
+      <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
         <div>
           <h3 className="text-lg font-bold text-slate-800">สร้างส่งต่อ</h3>
           <p className="mt-0.5 text-xs text-slate-500">
@@ -367,9 +391,9 @@ function ScreeningReferralModal({
           aria-label="ปิด"
           onClick={handleClose}
           disabled={submitting}
-          className="rounded-full bg-white p-1.5 text-slate-400 shadow-sm disabled:opacity-50"
+          className={UI_DIALOG_CLOSE}
         >
-          <X size={18} />
+          <X className="size-4" aria-hidden />
         </button>
       </div>
 
@@ -427,11 +451,9 @@ function ScreeningReferralModal({
           </div>
 
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
+            <AnimatedCheckbox
               checked={isUrgent}
               onChange={(event) => setIsUrgent(event.target.checked)}
-              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             ต้องการให้ติดต่อเร็ว
           </label>

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LineChart, RefreshCw } from "lucide-react";
 import { ExecutiveSectionShell } from "@/components/executive/executive-section-shell";
 import { MultiSeriesLineChart, type ChartSeries } from "@/components/executive/multi-series-line-chart";
@@ -33,14 +34,20 @@ const METRIC_COLORS = {
 export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreeningOverviewChartsProps) {
   const [data, setData] = useState<ScreeningOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const requestRef = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instrumentCode, setInstrumentCode] = useState("GHQ28");
   const [metric, setMetric] = useState<OverviewMetric>("avgScore");
   const [overlayMode, setOverlayMode] = useState<OverlayMode>("byYear");
 
   const loadOverview = useCallback(
-    async (nextInstrument: string) => {
+    async (nextInstrument: string, refresh = false) => {
+      requestRef.current?.abort();
+      const request = new AbortController();
+      requestRef.current = request;
       setLoading(true);
+      setRefreshing(refresh);
       setError(null);
       try {
         const response = await api.get<ScreeningOverviewResponse>("/api/executive/screening-overview", {
@@ -48,14 +55,17 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             studyYear: yearFilter,
             instrumentCode: nextInstrument,
           },
+          signal: request.signal,
         });
+        if (request.signal.aborted) return;
         setData(response.data);
         setInstrumentCode(response.data.instrumentCode);
       } catch {
+        if (request.signal.aborted) return;
         setError("ไม่สามารถโหลดกราฟภาพรวมได้ กรุณาลองใหม่อีกครั้ง");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       }
     },
     [yearFilter]
@@ -63,6 +73,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
 
   useEffect(() => {
     void loadOverview(instrumentCode);
+    return () => requestRef.current?.abort();
     // โหลดใหม่เมื่อเปลี่ยนชั้นปี — คงเครื่องมือที่เลือกไว้
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadOverview]);
@@ -154,11 +165,11 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
       action={
         <button
           type="button"
-          onClick={() => void loadOverview(instrumentCode)}
+          onClick={() => void loadOverview(instrumentCode, Boolean(data))}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60"
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+          <RefreshCw size={14} aria-hidden />
           โหลดใหม่
         </button>
       }
@@ -235,10 +246,9 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
         </div>
       ) : null}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <span className="loader h-7 w-7 text-blue-600" />
-        </div>
+      {loading && refreshing && <LoadingStatus label="กำลังอัปเดตกราฟผลการคัดกรอง" />}
+      {loading && !refreshing ? (
+        <InlineLoader variant="chart" label="กำลังโหลดกราฟผลการคัดกรอง" />
       ) : error ? (
         <InlineAlert className="rounded-2xl px-4 py-6">
           <p>{error}</p>

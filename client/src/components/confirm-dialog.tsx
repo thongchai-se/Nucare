@@ -1,7 +1,8 @@
 "use client";
 
 import { useId } from "react";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { AlertTriangle, CircleCheck, Loader2, X } from "lucide-react";
+import { AnimatedDownloadButton } from "@/components/ui/animated-download-button";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import {
@@ -13,8 +14,10 @@ import {
 
 type ConfirmDialogProps = {
   cancelLabel?: string;
+  confirmAction?: "download";
   confirmLabel?: string;
-  description: string;
+  description?: string;
+  focusCancel?: boolean;
   loading?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -28,8 +31,10 @@ type ConfirmDialogProps = {
 /** กล่องยืนยันร่วม — จัดชั้น icon → หัวข้อ → รายละเอียด → ปุ่ม */
 export function ConfirmDialog({
   cancelLabel = "ยกเลิก",
+  confirmAction,
   confirmLabel = "ยืนยัน",
   description,
+  focusCancel = false,
   loading = false,
   onCancel,
   onConfirm,
@@ -49,17 +54,11 @@ export function ConfirmDialog({
   return (
     <AppDialogShell
       labelledBy={titleId}
-      describedBy={descriptionId}
+      describedBy={description ? descriptionId : undefined}
       panelClassName="max-w-md"
       zIndexClassName="z-[10001]"
-      onBackdropClick={loading ? undefined : onCancel}
+      onEscape={loading ? undefined : onCancel}
     >
-      <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b to-white ${
-          isDanger ? "from-red-50" : "from-sky-50"
-        }`}
-      />
-
       <button
         type="button"
         onClick={onCancel}
@@ -73,14 +72,16 @@ export function ConfirmDialog({
       <div className="relative px-6 pb-6 pt-8 sm:px-8 sm:pb-7 sm:pt-9">
         <div className="flex flex-col items-center text-center">
           <div
-            className={`flex h-14 w-14 items-center justify-center rounded-2xl text-white ${
-              isDanger
-                ? "bg-red-600 shadow-[0_10px_20px_-8px_rgba(220,38,38,0.45)]"
-                : "bg-[#0057A8] shadow-[0_10px_20px_-8px_rgba(0,87,168,0.4)]"
+            className={`flex size-12 items-center justify-center rounded-xl bg-slate-50 ${
+              isDanger ? "text-red-700" : "text-[#0057A8]"
             }`}
             aria-hidden
           >
-            <AlertTriangle className="h-6 w-6" strokeWidth={2.25} />
+            {isDanger ? (
+              <AlertTriangle className="size-6" />
+            ) : (
+              <CircleCheck className="size-6" />
+            )}
           </div>
 
           <h2
@@ -89,33 +90,38 @@ export function ConfirmDialog({
           >
             {title}
           </h2>
-          <p id={descriptionId} className="mt-3 max-w-[22rem] text-sm leading-6 text-slate-600">
-            {description}
-          </p>
+          {description ? (
+            <p id={descriptionId} className="mt-3 max-w-[22rem] text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{description}</p>
+          ) : null}
         </div>
 
         <div className="mt-7 flex flex-col gap-2.5 sm:flex-row-reverse sm:justify-center">
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className={isDanger ? UI_DIALOG_DANGER : UI_DIALOG_PRIMARY}
-          >
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {confirmLabel}
-              </>
-            ) : tone === "primary" ? (
-              <ConfirmSubmitLabel>{confirmLabel}</ConfirmSubmitLabel>
-            ) : (
-              confirmLabel
-            )}
-          </button>
+          {confirmAction === "download" ? (
+            <AnimatedDownloadButton primary className="w-full sm:w-auto" label={confirmLabel} busy={loading} onClick={onConfirm} />
+          ) : (
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={loading}
+              className={isDanger ? UI_DIALOG_DANGER : UI_DIALOG_PRIMARY}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {confirmLabel}
+                </>
+              ) : tone === "primary" ? (
+                <ConfirmSubmitLabel>{confirmLabel}</ConfirmSubmitLabel>
+              ) : (
+                confirmLabel
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onCancel}
             disabled={loading}
+            data-dialog-initial-focus={focusCancel ? "" : undefined}
             className={`${UI_DIALOG_CANCEL} sm:min-w-[7rem]`}
           >
             {cancelLabel}

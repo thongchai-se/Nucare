@@ -1,0 +1,53 @@
+.heart {
+  --heart-draw-duration: 1350ms;
+  display: block;
+  width: clamp(15rem, 64vw, 34rem);
+  max-width: 100%;
+  max-height: 24svh;
+  height: auto;
+}
+
+.line,
+.point {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-dashoffset: 1;
+}
+
+.line {
+  stroke: #0057a8;
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: draw var(--heart-draw-duration) linear both;
+}
+
+.point {
+  stroke: #38bdf8;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.0001 0.9999;
+  animation:
+    draw var(--heart-draw-duration) linear both,
+    point-fade var(--heart-draw-duration) linear both;
+}
+
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes point-fade {
+  0%, 100% { opacity: 0; }
+  12%, 88% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .point {
+    display: none;
+  }
+}

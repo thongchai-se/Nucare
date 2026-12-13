@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isProtectedPath } from "@/lib/auth-routes";
+import { getLoginPath, isProtectedPath } from "@/lib/auth-routes";
 
 const decodeJwtPayload = (token: string): { exp?: number } | null => {
   try {
@@ -41,9 +41,16 @@ export function middleware(request: NextRequest) {
   // Only gate protected pages. Do not bounce public auth pages based on cookie shape —
   // that causes infinite flicker when cookies exist but /api/auth/session disagrees.
   if (isProtectedPath(pathname) && !hasValidAccess && !hasRefreshSession) {
-    const loginUrl = new URL("/", request.url);
-    loginUrl.searchParams.set("auth", "login");
-    loginUrl.searchParams.set("next", pathname);
+    // ใช้ public origin ที่ Compose กำหนด เพราะ URL ฝั่ง Next.js อาจเป็น HTTP upstream
+    const publicOrigin = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+    const configured = publicOrigin && URL.canParse(publicOrigin) ? new URL(publicOrigin) : null;
+    const origin = configured && (configured.protocol === "http:" || configured.protocol === "https:")
+      ? configured.origin
+      : request.nextUrl.origin;
+    const query = new URLSearchParams(request.nextUrl.searchParams);
+    query.delete("_rsc");
+    const search = query.toString();
+    const loginUrl = new URL(getLoginPath(search ? `${pathname}?${search}` : pathname), origin);
     const response = NextResponse.redirect(loginUrl);
     response.cookies.delete("accessToken");
     return response;

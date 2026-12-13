@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
   ClipboardList,
@@ -18,6 +18,7 @@ import { ExecutiveSectionShell } from "@/components/executive/executive-section-
 import { ExecutiveStatCard } from "@/components/executive/executive-stat-card";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import {
   RosterMobileCard,
   RosterMobileList,
@@ -26,7 +27,6 @@ import {
   RosterTable,
   RosterTd,
 } from "@/components/ui/roster-table";
-import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
 import {
   buildTimelineSteps,
@@ -48,6 +48,7 @@ import type {
 
 type StatusFilter = "ALL" | "PENDING" | "ACCEPTED" | "CLOSED";
 type TargetFilter = "ALL" | "COUNSELING_CENTER" | "STUDENT_DEVELOPMENT";
+const PAGE_SIZE = 10;
 
 type ExecutiveReferralCasesProps = {
   yearFilter: ExecutiveYearFilter;
@@ -132,22 +133,42 @@ export function ExecutiveReferralCases({
 }: ExecutiveReferralCasesProps) {
   const [items, setItems] = useState<ExecutiveReferralCaseListItem[]>([]);
   const [stats, setStats] = useState<ExecutiveReferralListResponse["stats"] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [settledRequest, setSettledRequest] = useState("");
+  const [loadedQuery, setLoadedQuery] = useState("");
+  const [visiblePage, setVisiblePage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [targetFilter, setTargetFilter] = useState<TargetFilter>("ALL");
   const [urgentOnly, setUrgentOnly] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
-  const [detail, setDetail] = useState<ExecutiveReferralCaseDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [pageSelection, setPageSelection] = useState<{ key: string; page: number }>();
+  const [reload, setReload] = useState(0);
+  const [detailResult, setDetailResult] = useState<{
+    caseId: string;
+    data?: ExecutiveReferralCaseDetail;
+    error?: string;
+  }>();
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const filterKey = JSON.stringify([yearFilter, statusFilter, targetFilter, urgentOnly, appliedSearch]);
+  const currentPage = pageSelection?.key === filterKey ? pageSelection.page : 1;
+  const listQuery = JSON.stringify([filterKey, currentPage]);
+  const requestKey = JSON.stringify([listQuery, reload]);
+  const loading = settledRequest !== requestKey;
+  const showTablePreview = loading && loadedQuery !== listQuery;
+  const selectedResult = detailResult?.caseId === selectedCaseId ? detailResult : undefined;
+  const detail = selectedResult?.data ?? null;
+  const detailError = selectedResult?.error;
+  const detailLoading = Boolean(selectedCaseId && !selectedResult);
+  const fetchList = () => setReload((value) => value + 1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setPageSelection((selection) => selection?.key === filterKey ? selection : undefined);
+    const loadList = async () => {
+      setError(null);
       const params = new URLSearchParams();
+      params.set("page", String(currentPage));
       if (yearFilter !== "ALL") {
         params.set("studyYear", yearFilter);
       }
@@ -164,66 +185,65 @@ export function ExecutiveReferralCases({
         params.set("search", appliedSearch.trim());
       }
 
-      const query = params.toString();
-      const response = await api.get<ExecutiveReferralListResponse>(
-        `/api/executive/referrals${query ? `?${query}` : ""}`
-      );
-      setItems(response.data.items);
-      setStats(response.data.stats);
-    } catch {
-      setError("โหลดเคสส่งต่อไม่สำเร็จ กรุณาลองใหม่");
-      setItems([]);
-      setStats(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [appliedSearch, statusFilter, targetFilter, urgentOnly, yearFilter]);
-
-  useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+      try {
+        const options = { signal: controller.signal };
+        const { data } = params.has("search")
+          ? await api.post<ExecutiveReferralListResponse>("/api/executive/referrals", Object.fromEntries(params), options)
+          : await api.get<ExecutiveReferralListResponse>(`/api/executive/referrals?${params}`, options);
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(data.stats.total / PAGE_SIZE));
+        if (currentPage > lastPage) {
+          setPageSelection({ key: filterKey, page: lastPage });
+          return;
+        }
+        setItems(data.items);
+        setStats(data.stats);
+        setLoadedQuery(listQuery);
+        setVisiblePage(currentPage);
+      } catch {
+        if (controller.signal.aborted) return;
+        setError("โหลดเคสส่งต่อไม่สำเร็จ กรุณาลองใหม่");
+        setItems([]);
+        setStats(null);
+        setLoadedQuery("");
+      } finally {
+        if (!controller.signal.aborted) setSettledRequest(requestKey);
+      }
+    };
+    void loadList();
+    return () => controller.abort();
+  }, [appliedSearch, currentPage, filterKey, listQuery, requestKey, statusFilter, targetFilter, urgentOnly, yearFilter]);
 
   useEffect(() => {
     if (!selectedCaseId) {
-      setDetail(null);
-      setDetailError(null);
+      setDetailResult(undefined);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     const loadDetail = async () => {
-      setDetailLoading(true);
-      setDetailError(null);
       try {
         const response = await api.get<ExecutiveReferralCaseDetail>(
-          `/api/executive/referrals/${selectedCaseId}`
+          `/api/executive/referrals/${encodeURIComponent(selectedCaseId)}`,
+          { signal: controller.signal },
         );
-        if (!cancelled) {
-          setDetail(response.data);
+        if (!controller.signal.aborted) {
+          setDetailResult({ caseId: selectedCaseId, data: response.data });
         }
       } catch {
-        if (!cancelled) {
-          setDetail(null);
-          setDetailError("โหลดรายละเอียดเคสไม่สำเร็จ");
-        }
-      } finally {
-        if (!cancelled) {
-          setDetailLoading(false);
+        if (!controller.signal.aborted) {
+          setDetailResult({ caseId: selectedCaseId, error: "โหลดรายละเอียดเคสไม่สำเร็จ" });
         }
       }
     };
 
     void loadDetail();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [selectedCaseId]);
 
-  const pagination = useListPagination(
-    items,
-    `${yearFilter}:${statusFilter}:${targetFilter}:${urgentOnly}:${appliedSearch}:${items.length}`,
-    { fixedRowsPerPage: 10 }
-  );
+  const total = stats?.total ?? 0;
+  const offset = (visiblePage - 1) * PAGE_SIZE;
+  const emptyTable = !showTablePreview && items.length === 0 && total === 0;
 
   const selectedPreview = useMemo(
     () => items.find((item) => item.id === selectedCaseId) ?? detail,
@@ -314,6 +334,7 @@ export function ExecutiveReferralCases({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 value={searchInput}
+                maxLength={120}
                 onChange={(event) => setSearchInput(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -422,129 +443,131 @@ export function ExecutiveReferralCases({
       ) : null}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {loading ? (
-            <div className="flex min-h-[280px] items-center justify-center">
-              <span className="loader h-7 w-7 text-blue-600" />
-            </div>
-          ) : (
-            <>
-              <RosterTable
-                columns={[
-                  { key: "student", label: "ชื่อ-นามสกุล", width: "28%" },
-                  { key: "status", label: "สถานะ", width: "16%", align: "center" },
-                  { key: "path", label: "เส้นทาง", width: "36%" },
-                  { key: "when", label: "วัน/เวลา", width: "20%" },
-                ]}
-                emptyMessage={
-                  <span className="inline-flex flex-col items-center gap-2">
-                    <GitBranch className="h-8 w-8 text-slate-300" />
-                    <span>ยังไม่มีเคสส่งต่อในช่วงที่เลือก</span>
-                  </span>
-                }
-                minWidthClass="min-w-[640px]"
-              >
-                {pagination.pageItems.map((item) => {
-                  const selected = item.id === selectedCaseId;
-                  const ownerLabel =
-                    item.status === "CLOSED"
-                      ? item.currentOwnerName ?? "ปิดเคสแล้ว"
-                      : item.currentOwnerName ?? "รอผู้รับ";
-                  return (
-                    <RosterRow
-                      key={item.id}
-                      selected={selected}
-                      onClick={() => onSelectCase(item.id)}
-                    >
-                      <RosterTd>
-                        <RosterPersonCell
-                          name={item.studentName}
-                          meta={`${formatStudentIdDisplay(item.studentCode)} · ชั้นปี ${item.studyYear}`}
-                        />
-                      </RosterTd>
-                      <RosterTd align="center">
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
-                          {item.isUrgent ? (
-                            <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
-                          ) : null}
-                          <span className={`${STATUS_BADGE_COMPACT} ${statusToneClass(item.status)}`}>
-                            {item.statusLabel}
-                          </span>
-                        </div>
-                      </RosterTd>
-                      <RosterTd>
-                        <p className="truncate text-slate-700">
-                          {item.advisorName}
-                          <span className="mx-1 text-slate-400">→</span>
-                          {item.targetLabel}
-                          <span className="mx-1 text-slate-400">→</span>
-                          {ownerLabel}
-                        </p>
-                      </RosterTd>
-                      <RosterTd className="text-slate-500">{formatDateTime(item.createdAt)}</RosterTd>
-                    </RosterRow>
-                  );
-                })}
-              </RosterTable>
+        <div className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${items.length > 0 ? "xl:self-start" : ""}`}>
+          <div className={`relative ${emptyTable ? "md:flex md:flex-1 md:flex-col" : ""}`}>
+            {loading && !showTablePreview && <LoadingStatus />}
+            {showTablePreview ? (
+              <InlineLoader variant="table" label="กำลังโหลดเคสส่งต่อ" className={items.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+            ) : null}
+            {!showTablePreview || items.length > 0 ? (
+              <div className={emptyTable ? "md:flex md:flex-1 md:flex-col" : showTablePreview ? "invisible" : undefined}>
+                <RosterTable
+                  className={emptyTable ? "md:flex-1" : undefined}
+                  columns={[
+                    { key: "student", label: "ชื่อ-นามสกุล", width: "28%" },
+                    { key: "status", label: "สถานะ", width: "16%", align: "center" },
+                    { key: "path", label: "เส้นทาง", width: "36%" },
+                    { key: "when", label: "วัน/เวลา", width: "20%" },
+                  ]}
+                  emptyMessage={
+                    <span className="inline-flex flex-col items-center gap-2">
+                      <GitBranch className="h-8 w-8 text-slate-300" />
+                      <span>ยังไม่มีเคสส่งต่อในช่วงที่เลือก</span>
+                    </span>
+                  }
+                  minWidthClass="min-w-[640px]"
+                >
+                  {items.map((item) => {
+                    const selected = item.id === selectedCaseId;
+                    const ownerLabel =
+                      item.status === "CLOSED"
+                        ? item.currentOwnerName ?? "ปิดเคสแล้ว"
+                        : item.currentOwnerName ?? "รอผู้รับ";
+                    return (
+                      <RosterRow
+                        key={item.id}
+                        selected={selected}
+                        onClick={() => onSelectCase(item.id)}
+                      >
+                        <RosterTd>
+                          <RosterPersonCell
+                            name={item.studentName}
+                            meta={`${formatStudentIdDisplay(item.studentCode)} · ชั้นปี ${item.studyYear}`}
+                          />
+                        </RosterTd>
+                        <RosterTd align="center">
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {item.isUrgent ? (
+                              <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
+                            ) : null}
+                            <span className={`${STATUS_BADGE_COMPACT} ${statusToneClass(item.status)}`}>
+                              {item.statusLabel}
+                            </span>
+                          </div>
+                        </RosterTd>
+                        <RosterTd>
+                          <p className="truncate text-slate-700">
+                            {item.advisorName}
+                            <span className="mx-1 text-slate-400">→</span>
+                            {item.targetLabel}
+                            <span className="mx-1 text-slate-400">→</span>
+                            {ownerLabel}
+                          </p>
+                        </RosterTd>
+                        <RosterTd className="text-slate-500">{formatDateTime(item.createdAt)}</RosterTd>
+                      </RosterRow>
+                    );
+                  })}
+                </RosterTable>
 
-              <RosterMobileList
-                emptyMessage={
-                  <span className="inline-flex flex-col items-center gap-2">
-                    <GitBranch className="h-8 w-8 text-slate-300" />
-                    <span>ยังไม่มีเคสส่งต่อในช่วงที่เลือก</span>
-                  </span>
-                }
-              >
-                {pagination.pageItems.map((item) => {
-                  const selected = item.id === selectedCaseId;
-                  const ownerLabel =
-                    item.status === "CLOSED"
-                      ? item.currentOwnerName ?? "ปิดเคสแล้ว"
-                      : item.currentOwnerName ?? "รอผู้รับ";
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onSelectCase(item.id)}
-                      className={`w-full text-left ${selected ? "bg-blue-50/70" : ""}`}
-                    >
-                      <RosterMobileCard>
-                        <RosterPersonCell
-                          name={item.studentName}
-                          meta={`${formatStudentIdDisplay(item.studentCode)} · ชั้นปี ${item.studyYear}`}
-                        />
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.isUrgent ? (
-                            <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
-                          ) : null}
-                          <span className={`${STATUS_BADGE_COMPACT} ${statusToneClass(item.status)}`}>
-                            {item.statusLabel}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600">
-                          {item.advisorName} → {item.targetLabel} → {ownerLabel}
-                        </p>
-                        <p className="text-xs text-slate-400">{formatDateTime(item.createdAt)}</p>
-                      </RosterMobileCard>
-                    </button>
-                  );
-                })}
-              </RosterMobileList>
-            </>
-          )}
+                <RosterMobileList
+                  emptyMessage={
+                    <span className="inline-flex flex-col items-center gap-2">
+                      <GitBranch className="h-8 w-8 text-slate-300" />
+                      <span>ยังไม่มีเคสส่งต่อในช่วงที่เลือก</span>
+                    </span>
+                  }
+                >
+                  {items.map((item) => {
+                    const selected = item.id === selectedCaseId;
+                    const ownerLabel =
+                      item.status === "CLOSED"
+                        ? item.currentOwnerName ?? "ปิดเคสแล้ว"
+                        : item.currentOwnerName ?? "รอผู้รับ";
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onSelectCase(item.id)}
+                        className={`w-full text-left ${selected ? "bg-blue-50/70" : ""}`}
+                      >
+                        <RosterMobileCard>
+                          <RosterPersonCell
+                            name={item.studentName}
+                            meta={`${formatStudentIdDisplay(item.studentCode)} · ชั้นปี ${item.studyYear}`}
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.isUrgent ? (
+                              <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
+                            ) : null}
+                            <span className={`${STATUS_BADGE_COMPACT} ${statusToneClass(item.status)}`}>
+                              {item.statusLabel}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">
+                            {item.advisorName} → {item.targetLabel} → {ownerLabel}
+                          </p>
+                          <p className="text-xs text-slate-400">{formatDateTime(item.createdAt)}</p>
+                        </RosterMobileCard>
+                      </button>
+                    );
+                  })}
+                </RosterMobileList>
+              </div>
+            ) : null}
+          </div>
 
-          {!loading ? (
-            <ListPaginationFooter
-              total={pagination.total}
-              rangeStart={pagination.rangeStart}
-              rangeEnd={pagination.rangeEnd}
-              currentPage={pagination.currentPage}
-              canGoPrev={pagination.canGoPrev}
-              canGoNext={pagination.canGoNext}
-              onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-              onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
-            />
-          ) : null}
+          <ListPaginationFooter
+            total={total}
+            rangeStart={items.length > 0 ? offset + 1 : 0}
+            rangeEnd={items.length > 0 ? offset + items.length : 0}
+            currentPage={visiblePage}
+            pending={loading}
+            canGoPrev={visiblePage > 1}
+            canGoNext={offset + items.length < total}
+            onPrev={() => setPageSelection({ key: filterKey, page: visiblePage - 1 })}
+            onNext={() => setPageSelection({ key: filterKey, page: visiblePage + 1 })}
+          />
         </div>
 
         <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -555,9 +578,7 @@ export function ExecutiveReferralCases({
               <p className="mt-1 text-sm text-slate-500">จะเห็นเส้นทางส่งต่อ ผู้รับเคส และบันทึกที่เกี่ยวข้อง</p>
             </div>
           ) : detailLoading && !detail ? (
-            <div className="flex min-h-[280px] items-center justify-center">
-              <span className="loader h-7 w-7 text-blue-600" />
-            </div>
+            <InlineLoader variant="list" label="กำลังโหลดรายละเอียดเคสส่งต่อ" />
           ) : detailError && !detail ? (
             <InlineAlert>
               <p>{detailError}</p>

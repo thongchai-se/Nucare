@@ -1,13 +1,30 @@
-import { AlertStatus } from "@prisma/client";
+import { AlertStatus, AlertType, Role, type Prisma } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { resolveAlertCloseData } from "../lib/alert-close-policy";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { prisma } from "../lib/prisma";
+import { hasAssignedRole } from "../lib/roles";
+import { activeCareStudentWhere, careAlertScope, pendingCareReminder, STUDENT_CARE_ALERT_SOURCE } from "../lib/student-care";
 
 const alertParamSchema = z.object({
   alertId: z.string().trim().min(1),
 });
+
+/** อ่านขอบเขตการมอบหมายปัจจุบันก่อนให้ผู้รับอ่านหรืออัปเดตข้อความประสานการดูแล */
+async function ownAlertWhere(req: Request, userId: string): Promise<Prisma.AlertWhereInput> {
+  const assignments = hasAssignedRole(req.user, Role.ADVISOR)
+    ? await prisma.studentAdvisorAssignment.findMany({
+      where: { advisorId: userId, isActive: true, student: activeCareStudentWhere },
+      select: { studentId: true },
+    })
+    : [];
+  return {
+    recipientUserId: userId,
+    type: { not: AlertType.CHAT_MESSAGE },
+    ...careAlertScope(assignments.map(({ studentId }) => studentId)),
+  };
+}
 
 /** รายการแจ้งเตือนของผู้ใช้ที่ล็อกอิน (สูงสุด 100 รายการล่าสุด) */
 export const listMyAlerts = async (req: Request, res: Response): Promise<void> => {
@@ -18,15 +35,16 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
   }
 
   try {
-    const alerts = await prisma.alert.findMany({
-      where: {
-        recipientUserId: userId,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-      take: 100,
-    });
+    const where = await ownAlertWhere(req, userId);
+    const [recent, pendingCare] = await Promise.all([
+      prisma.alert.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
+      prisma.alert.findMany({
+        where: { ...where, sourceType: STUDENT_CARE_ALERT_SOURCE, status: pendingCareReminder },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+    const recentIds = new Set(recent.map(({ id }) => id));
+    const alerts = recent.concat(pendingCare.filter(({ id }) => !recentIds.has(id)));
 
     res.status(200).json({ alerts });
   } catch (error) {
@@ -49,6 +67,7 @@ const closeAlertBodySchema = z
  */
 const updateOwnAlertStatus = async (
   userId: string,
+  scope: Prisma.AlertWhereInput,
   alertId: string,
   status: AlertStatus,
   auditAction: string,
@@ -63,7 +82,16 @@ const updateOwnAlertStatus = async (
   const alert = await prisma.alert.updateMany({
     where: {
       id: alertId,
-      recipientUserId: userId,
+      AND: [
+        scope,
+        {
+          OR: [
+            { sourceType: null },
+            { sourceType: { not: STUDENT_CARE_ALERT_SOURCE } },
+            { status: status === AlertStatus.ACKNOWLEDGED ? AlertStatus.OPEN : AlertStatus.ACKNOWLEDGED },
+          ],
+        },
+      ],
     },
     data: {
       status,
@@ -107,6 +135,7 @@ export const acknowledgeAlert = async (req: Request, res: Response): Promise<voi
     const now = new Date();
     const result = await updateOwnAlertStatus(
       userId,
+      await ownAlertWhere(req, userId),
       parsed.data.alertId,
       AlertStatus.ACKNOWLEDGED,
       "alerts.acknowledge",
@@ -148,9 +177,13 @@ export const closeAlert = async (req: Request, res: Response): Promise<void> => 
   }
 
   try {
+    const scope = await ownAlertWhere(req, userId);
     const existing = await prisma.alert.findFirst({
-      where: { id: parsed.data.alertId, recipientUserId: userId },
-      select: { id: true, acknowledgedAt: true },
+      where: {
+        id: parsed.data.alertId,
+        ...scope,
+      },
+      select: { id: true, acknowledgedAt: true, sourceType: true },
     });
     if (!existing) {
       res.status(404).json({ message: "Alert not found" });
@@ -158,7 +191,8 @@ export const closeAlert = async (req: Request, res: Response): Promise<void> => 
     }
 
     const closeData = resolveAlertCloseData({
-      mode: parsedBody.data.dismissOnly ? "dismiss_signal" : "follow_up",
+      mode: parsedBody.data.dismissOnly && existing.sourceType !== STUDENT_CARE_ALERT_SOURCE
+        ? "dismiss_signal" : "follow_up",
       alreadyAcknowledged: Boolean(existing.acknowledgedAt),
       resolutionNote: parsedBody.data.resolutionNote,
       now: new Date(),
@@ -171,6 +205,7 @@ export const closeAlert = async (req: Request, res: Response): Promise<void> => 
 
     const result = await updateOwnAlertStatus(
       userId,
+      scope,
       parsed.data.alertId,
       AlertStatus.CLOSED,
       closeData.auditAction,

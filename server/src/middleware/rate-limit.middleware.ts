@@ -56,6 +56,11 @@ const createAuthLimiter = (
 
 const authenticatedUserKey = (req: Request): string => req.user?.userId || "authenticated-user";
 
+export const openConsultationWriteRateLimit = createLimiter(
+  60_000, 36, "ส่งคำขอเข้าห้องสนทนาบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+  { keyGenerator: authenticatedUserKey },
+);
+
 const isHealthCheckRequest = (req: Request): boolean => req.path === "/health" || req.path === "/api/health";
 
 const isSafeReadRequest = (req: Request): boolean =>
@@ -79,7 +84,7 @@ export const apiWriteRateLimit = createLimiter(
 );
 
 export const loginRateLimit = createAuthLimiter(
-  10,
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
   "ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่อีกครั้งภายหลัง",
   {
     skipSuccessfulRequests: true,
@@ -107,13 +112,6 @@ export const surveySubmitRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey }
 );
 
-export const sosRateLimit = createLimiter(
-  parsePositiveInt(process.env.SOS_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
-  parsePositiveInt(process.env.SOS_RATE_LIMIT_MAX, 3),
-  "คุณส่งสัญญาณฉุกเฉินบ่อยเกินไป กรุณาติดต่อเจ้าหน้าที่โดยตรงหากเป็นเหตุเร่งด่วน",
-  { keyGenerator: authenticatedUserKey }
-);
-
 export const consentRateLimit = createLimiter(
   parsePositiveInt(process.env.CONSENT_RATE_LIMIT_WINDOW_MS, 60 * 60 * 1000),
   parsePositiveInt(process.env.CONSENT_RATE_LIMIT_MAX, 20),
@@ -131,12 +129,5 @@ export const studentChatRateLimit = createLimiter(
   parsePositiveInt(process.env.STUDENT_CHAT_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
   parsePositiveInt(process.env.STUDENT_CHAT_RATE_LIMIT_MAX, 40),
   "คุณส่งข้อความแชทบ่อยเกินไป กรุณาพักสักครู่แล้วลองใหม่",
-  { keyGenerator: authenticatedUserKey }
-);
-
-export const ephemeralChatRateLimit = createLimiter(
-  parsePositiveInt(process.env.EPHEMERAL_CHAT_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
-  parsePositiveInt(process.env.EPHEMERAL_CHAT_RATE_LIMIT_MAX, 120),
-  "คุณส่งข้อความบ่อยเกินไป กรุณาพักสักครู่แล้วลองใหม่",
   { keyGenerator: authenticatedUserKey }
 );

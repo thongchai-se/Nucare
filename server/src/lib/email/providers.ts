@@ -6,17 +6,12 @@ const readEnv = (key: string): string | undefined => {
   return value && value.trim() ? value.trim() : undefined;
 };
 
-/** โหมดพัฒนา — เขียนลง log แทนส่งจริง */
+/** โหมดจำลอง ไม่ส่งอีเมลและไม่บันทึกข้อมูลผู้รับหรือเนื้อหา */
 export class ConsoleEmailProvider implements EmailProvider {
   readonly name = "console";
 
-  async send(message: EmailMessage): Promise<EmailSendResult> {
-    console.info("[email:console]", {
-      to: message.to,
-      subject: message.subject,
-      text: message.text.slice(0, 280),
-    });
-    return { ok: true, provider: this.name };
+  async send(): Promise<EmailSendResult> {
+    return { ok: false, provider: this.name, skipped: true };
   }
 }
 
@@ -46,21 +41,24 @@ export class SmtpEmailProvider implements EmailProvider {
         host,
         port,
         secure,
+        requireTLS: process.env.NODE_ENV === "production" && !secure,
         auth: { user, pass },
       });
-      await transporter.sendMail({
+      const delivery = await transporter.sendMail({
         from,
         to: message.to,
         subject: message.subject,
         text: message.text,
         html: message.html,
       });
-      return { ok: true, provider: this.name };
-    } catch (error) {
+      return delivery.accepted.length > 0
+        ? { ok: true, provider: this.name }
+        : { ok: false, provider: this.name, error: "SMTP did not accept the recipient" };
+    } catch {
       return {
         ok: false,
         provider: this.name,
-        error: error instanceof Error ? error.message : "SMTP send failed",
+        error: "SMTP send failed",
       };
     }
   }
@@ -120,20 +118,19 @@ export class HttpApiEmailProvider implements EmailProvider {
       });
 
       if (!response.ok) {
-        const bodyText = await response.text().catch(() => "");
         return {
           ok: false,
           provider: this.name,
-          error: `HTTP ${response.status}${bodyText ? `: ${bodyText.slice(0, 200)}` : ""}`,
+          error: `Email gateway returned HTTP ${response.status}`,
         };
       }
 
       return { ok: true, provider: this.name };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         provider: this.name,
-        error: error instanceof Error ? error.message : "HTTP email send failed",
+        error: "HTTP email send failed",
       };
     }
   }

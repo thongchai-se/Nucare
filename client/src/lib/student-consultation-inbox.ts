@@ -38,6 +38,14 @@ export function isAwaitingStudentResponse(
   return request.latestPendingOffer?.waitingOn === "STUDENT";
 }
 
+/** มีข้อเสนอใหม่ระหว่างเจรจา และประวัติระบุว่าเคยยืนยันนัดนี้แล้ว */
+export function isConsultationRescheduling(
+  request: Pick<StudentConsultationRequest, "status" | "scheduledAt" | "latestPendingOffer" | "scheduleOffers">
+): boolean {
+  return request.status === "ACCEPTED" && !request.scheduledAt && Boolean(request.latestPendingOffer) &&
+    (request.scheduleOffers?.some(({ status }) => status === "ACCEPTED") ?? false);
+}
+
 /** รายการที่นิสิตต้องตอบ — เรียงข้อเสนอใหม่ก่อน O(n log n) */
 export function listAwaitingStudentResponses(
   requests: StudentConsultationRequest[]
@@ -137,6 +145,19 @@ export function resolveAppointmentLocation(
   }
   return label;
 }
+
+/** เปิดลิงก์ประชุมที่เป็น HTTPS และไม่มีชื่อผู้ใช้หรือรหัสผ่านใน URL */
+export function getAppointmentMeetingUrl(location: string | null | undefined): string | null {
+  const value = location?.trim();
+  if (!value || !/^https:\/\//i.test(value) || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * ซ่อน marker ชุด demo จากข้อความที่โชว์ให้นิสิต
  * — ไม่แก้ข้อมูลต้นทางใน DB
@@ -238,24 +259,4 @@ export function hasOpenStudentConsultation(
       request.status === "SCHEDULED" ||
       request.status === "CANCEL_REQUESTED"
   );
-}
-
-/**
- * แยก peer ที่ทักหาได้ในทีมดูแล กับรายชื่ออื่นที่อยู่นอกทีม — O(n+m) ด้วย Set
- */
-export function splitChatPeersByCareTeam<T extends { id: string }>(
-  careTeamIds: readonly string[],
-  peers: readonly T[]
-): { chatableCareTeamIds: Set<string>; otherPeers: T[] } {
-  const careSet = new Set(careTeamIds);
-  const chatableCareTeamIds = new Set<string>();
-  const otherPeers: T[] = [];
-  for (const peer of peers) {
-    if (careSet.has(peer.id)) {
-      chatableCareTeamIds.add(peer.id);
-    } else {
-      otherPeers.push(peer);
-    }
-  }
-  return { chatableCareTeamIds, otherPeers };
 }

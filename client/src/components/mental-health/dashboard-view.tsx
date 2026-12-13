@@ -6,7 +6,6 @@ import {
   ArrowRightLeft,
   CalendarDays,
   CheckCircle2,
-  FileText,
   MapPin,
   ShieldCheck,
   Users,
@@ -16,8 +15,8 @@ import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_ACTIVE, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type {
   MentalHealthAlert,
   MentalHealthAppointment,
@@ -34,13 +33,11 @@ type DashboardViewProps = {
   emergencyCases: MentalHealthEmergencyCase[];
   alerts: MentalHealthAlert[];
   busyEmergencyCaseId?: string | null;
-  navigateTo: (view: "queue" | "cases" | "appointments", referralId?: string) => void;
+  navigateTo: (view: "queue" | "cases", referralId?: string) => void;
   handleAcknowledgeAlert: (alertId: string) => void | Promise<void>;
   onUpdateEmergencyCase: (caseId: string, status: MentalHealthEmergencyCase["status"]) => void | Promise<void>;
-  openAppointmentModal: (item?: MentalHealthCase) => void;
-  openCareModal: (item: MentalHealthCase) => void;
   getCaseStatusLabel: (item: MentalHealthCase) => string;
-  getNextAppointmentLabel: (studentId: string) => string;
+  getNextAppointmentLabel: (referralId: string) => string;
   formatThaiDateTime: (value: string) => string;
   formatLatestAssessment: (assessment: MentalHealthCase["latestAssessment"]) => string;
   getRiskClasses: (riskLevel: MentalHealthCase["riskLevel"] | MentalHealthReferral["student"]["riskLevel"]) => RiskClasses;
@@ -56,8 +53,6 @@ export function DashboardView({
   navigateTo,
   handleAcknowledgeAlert,
   onUpdateEmergencyCase,
-  openAppointmentModal,
-  openCareModal,
   getCaseStatusLabel,
   getNextAppointmentLabel,
   formatThaiDateTime,
@@ -105,7 +100,7 @@ export function DashboardView({
           subtitle="นัดวันนี้ที่ยังไม่จบ"
           label="นัดหมายวันนี้"
           value={todayAppointments.length}
-          onClick={() => navigateTo("appointments")}
+          onClick={() => navigateTo("cases")}
         />
         <MetricCard
           tone="emerald"
@@ -119,18 +114,18 @@ export function DashboardView({
 
       {emergencyCases.length > 0 ? (
         <DashboardPanel title="คำขอช่วยเหลือด่วน (SOS)" icon={AlertTriangle}>
-          <div className="space-y-3">
+          <div className="divide-y divide-slate-100">
             {emergencyCases.map((item) => (
-              <div key={item.id} className="rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-3.5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
+              <div key={item.id} className="py-4 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-start gap-3">
+                  <div className="min-w-0 flex-[1_1_14rem]">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900">{item.student.name}</p>
+                      <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
                       <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                        className={`${STATUS_BADGE_COMPACT} ${
                           item.status === "IN_PROGRESS"
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-rose-100 text-rose-800"
+                            ? UI_STATUS_ACTIVE
+                            : URGENT_BADGE_CLASS
                         }`}
                       >
                         {item.status === "IN_PROGRESS" ? "กำลังดำเนินการ" : "รอรับเรื่อง"}
@@ -142,7 +137,7 @@ export function DashboardView({
                     </p>
                     <p className="mt-2 text-sm text-slate-700">{item.summary}</p>
                   </div>
-                  <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+                  <div className="flex max-w-full flex-wrap gap-2">
                     {item.status === "OPEN" ? (
                       <button
                         type="button"
@@ -219,8 +214,8 @@ export function DashboardView({
           title="นัดหมายวันนี้"
           icon={CalendarDays}
           action={
-            <button type="button" onClick={() => openAppointmentModal()} className={UI_TEXT_LINK}>
-              เพิ่มนัดหมาย
+            <button type="button" onClick={() => navigateTo("cases")} className={UI_TEXT_LINK}>
+              เปิดเคสที่ดูแล
             </button>
           }
         >
@@ -299,28 +294,10 @@ export function DashboardView({
                       </div>
                       <div>
                         <p className="text-xs font-medium text-slate-500">นัดหมายถัดไป</p>
-                        <p className="mt-1 text-xs text-slate-700">{getNextAppointmentLabel(item.studentId)}</p>
+                        <p className="mt-1 text-xs text-slate-700">{getNextAppointmentLabel(item.referralId)}</p>
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                      <button
-                        type="button"
-                        onClick={() => openCareModal(item)}
-                        className={`${UI_ACTION_SECONDARY_COMPACT} flex-1 py-2.5 text-sm`}
-                      >
-                        <FileText className="h-4 w-4" aria-hidden />
-                        บันทึกผล
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openAppointmentModal(item)}
-                        className={`${UI_ACTION_PRIMARY_COMPACT} flex-1 py-2.5 text-sm`}
-                      >
-                        <CalendarDays className="h-4 w-4" aria-hidden />
-                        นัดหมาย
-                      </button>
-                    </div>
                   </div>
                 );
               })}

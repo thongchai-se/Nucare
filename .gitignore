@@ -1,5 +1,7 @@
 node_modules
 .next
+.next-dev
+.next-dev-*
 dist
 .env
 .env.*
@@ -22,9 +24,11 @@ data.md
 # Archive of non-delivery extras
 all/
 
-# Docs: keep faculty deploy guide only
+# Faculty deployment and pilot guides
 docs/*
 !docs/docker-faculty.md
+!docs/faculty-pilot.md
+!docs/faculty-backup-runbook.md
 
 # Secrets: ignore real files; keep examples + README
 secrets/*
@@ -34,9 +38,16 @@ secrets/examples/*
 !secrets/examples/*.example.txt
 
 # App runtime / local artifacts
+/backups/
 server/backups/
 server/uploads/**
+/uploads/**
 !server/uploads/site-media/
 !server/uploads/site-media/.gitkeep
 client/logs/
 server/scripts/verify-test-links.ts
+server/scripts/security-attack-probe-result.json
+
+# Local-only tooling (not shipped)
+tmp/
+server/scripts/seed-local-test-accounts.ts

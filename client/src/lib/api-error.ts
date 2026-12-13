@@ -1,18 +1,39 @@
-const FRIENDLY_SYSTEM_ERROR = "ระบบมีปัญหาชั่วคราว กรุณาลองใหม่อีกครั้ง";
-const FRIENDLY_PAYLOAD_TOO_LARGE =
-  "ไฟล์หรือข้อมูลที่ส่งมีขนาดใหญ่เกินไป กรุณาเลือกรูปไม่เกิน 2 MB แล้วลองใหม่";
+const FRIENDLY_SYSTEM_ERROR = "ระบบขัดข้อง ลองใหม่อีกครั้ง";
+const FRIENDLY_PAYLOAD_TOO_LARGE = "ข้อมูลมีขนาดใหญ่เกินไป ลองลดขนาดแล้วส่งใหม่";
 
 /** คีย์เป็นตัวพิมพ์เล็กทั้งหมด */
 const ENGLISH_API_MESSAGE_TH: Record<string, string> = {
-  unauthorized: "ไม่มีสิทธิ์เข้าถึง กรุณาเข้าสู่ระบบใหม่",
+  unauthorized: "กรุณาเข้าสู่ระบบใหม่",
   forbidden: "ไม่มีสิทธิ์ดำเนินการนี้",
   "not found": "ไม่พบข้อมูลที่ต้องการ",
+  "user not found": "ไม่พบบัญชีนี้",
+  "student not found": "ไม่พบข้อมูลนักศึกษา",
+  "student id or email already exists": "รหัสนักศึกษาหรืออีเมลนี้ถูกใช้แล้ว",
+  "student id, employee id or email already exists": "รหัสหรืออีเมลนี้ถูกใช้แล้ว",
+  "employee id is required for non-student roles": "กรุณากรอกรหัสพนักงาน",
+  "source and target study year must be different": "กรุณาเลือกชั้นปีใหม่ให้ต่างจากชั้นปีเดิม",
+  "user created successfully": "เพิ่มบัญชีแล้ว",
+  "user updated successfully": "บันทึกข้อมูลผู้ใช้แล้ว",
+  "user deleted successfully": "ลบบัญชีแล้ว",
+  "student created successfully": "เพิ่มนักศึกษาแล้ว",
+  "student updated successfully": "บันทึกข้อมูลนักศึกษาแล้ว",
+  "student deleted successfully": "ลบข้อมูลนักศึกษาแล้ว",
+  "advisor assignment updated successfully": "บันทึกอาจารย์ที่ปรึกษาแล้ว",
+  "survey created successfully": "สร้างแบบสอบถามแล้ว",
+  "survey updated successfully": "บันทึกแบบสอบถามแล้ว",
+  "survey deleted successfully": "ลบแบบสอบถามแล้ว",
+  "survey version published successfully": "เผยแพร่ชุดคำถามแล้ว",
+  "survey duplicated successfully": "ทำสำเนาแบบสอบถามแล้ว",
+  "survey response submitted successfully": "ส่งแบบสอบถามแล้ว",
+  "wave opened successfully": "เปิดรับคำตอบแล้ว",
+  "wave closed successfully": "ปิดรับคำตอบแล้ว",
+  "wave cancelled successfully": "ยกเลิกรอบแบบสอบถามแล้ว",
   "invalid payload": "ข้อมูลที่ส่งไม่ถูกต้อง",
   "invalid query": "คำค้นไม่ถูกต้อง",
   "invalid credentials": "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
   "internal server error": FRIENDLY_SYSTEM_ERROR,
   "something went wrong": FRIENDLY_SYSTEM_ERROR,
-  "network error": "เชื่อมต่อไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่",
+  "network error": "เชื่อมต่อไม่ได้ ลองเช็กอินเทอร์เน็ตแล้วลองใหม่",
   "request entity too large": FRIENDLY_PAYLOAD_TOO_LARGE,
   "payload too large": FRIENDLY_PAYLOAD_TOO_LARGE,
   "entity too large": FRIENDLY_PAYLOAD_TOO_LARGE,
@@ -21,36 +42,28 @@ const ENGLISH_API_MESSAGE_TH: Record<string, string> = {
   "failed to create consultation request": "ส่งคำขอปรึกษาไม่สำเร็จ",
   "failed to cancel consultation request": "ยกเลิกคำขอไม่สำเร็จ",
   "failed to list alerts": "โหลดการแจ้งเตือนไม่สำเร็จ",
-  "failed to fetch student development dashboard": "โหลดแดชบอร์ดพัฒนานักศึกษาไม่สำเร็จ",
+  "failed to fetch student development dashboard": "โหลดหน้าพัฒนานักศึกษาไม่สำเร็จ",
 };
 
 /** ถ้าข้อความ API เป็นอังกฤษเทคนิค ให้แปลเป็นไทยก่อนโชว์ผู้ใช้ */
-function localizeApiMessage(message: string): string {
+export function localizeApiMessage(message: string, fallback = FRIENDLY_SYSTEM_ERROR): string {
   const trimmed = message.trim();
   if (!trimmed) {
-    return trimmed;
+    return fallback;
   }
-  const mapped = ENGLISH_API_MESSAGE_TH[trimmed.toLowerCase()];
-  if (mapped) {
-    return mapped;
+  const key = trimmed.toLowerCase().replace(/[.!]+$/, "");
+  if (Object.hasOwn(ENGLISH_API_MESSAGE_TH, key)) {
+    return ENGLISH_API_MESSAGE_TH[key];
   }
   if (/entity too large|payload too large/i.test(trimmed)) {
     return FRIENDLY_PAYLOAD_TOO_LARGE;
   }
-  if (
-    /^Failed to\b/i.test(trimmed) ||
-    /^Invalid\b/i.test(trimmed) ||
-    /^Internal\b/i.test(trimmed) ||
-    /^Error\b/i.test(trimmed) ||
-    /^Prisma\b/i.test(trimmed) ||
-    /^ECONN/i.test(trimmed) ||
-    /^ETIMEDOUT/i.test(trimmed)
-  ) {
+  if (/^(?:Internal\b|Prisma\b|ECONN|ETIMEDOUT)/i.test(trimmed)) {
     return FRIENDLY_SYSTEM_ERROR;
   }
   // ข้อความอังกฤษล้วนจากเซิร์ฟเวอร์ — ไม่โชว์ศัพท์เทคนิคให้ผู้ใช้
-  if (!/[\u0E00-\u0E7F]/.test(trimmed) && /[A-Za-z]{3,}/.test(trimmed)) {
-    return FRIENDLY_SYSTEM_ERROR;
+  if (/^(?:Failed to|Invalid|Error)\b/i.test(trimmed) || (!/[\u0E00-\u0E7F]/.test(trimmed) && /[A-Za-z]/.test(trimmed))) {
+    return fallback;
   }
   return trimmed;
 }
@@ -73,11 +86,11 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
         ? axiosError.response.data.message.trim()
         : "";
 
-    if (message) {
-      return localizeApiMessage(message);
-    }
     if (status === 413) {
       return FRIENDLY_PAYLOAD_TOO_LARGE;
+    }
+    if (message) {
+      return localizeApiMessage(message, fallback);
     }
   }
 
@@ -90,7 +103,7 @@ export function getApiErrorMessage(error: unknown, fallback: string): string {
       return fallback;
     }
     if (raw) {
-      return localizeApiMessage(raw);
+      return localizeApiMessage(raw, fallback);
     }
   }
 

@@ -89,7 +89,7 @@ export function consultationClosedStatusLabel(
   advisorNote?: string | null
 ): string {
   if (statusOrNote === "CANCELLED") {
-    return CANCELLED_CASE_LABEL;
+    return advisorNote?.trim() === "ไม่มาตามนัด" ? "ไม่มาตามนัด" : CANCELLED_CASE_LABEL;
   }
   if (statusOrNote === "CANCEL_REQUESTED") {
     return CANCEL_REQUESTED_LABEL;

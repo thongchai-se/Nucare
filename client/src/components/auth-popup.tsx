@@ -1,43 +1,27 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Lock, User, X } from "lucide-react";
+import { FormEvent, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { ArrowRight, Eye, EyeOff, GraduationCap, Lock, User, X } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
 import { AppBrand } from "@/components/app-brand";
+import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { InlineAlert } from "@/components/ui/inline-alert";
-import { getSafeNextPath } from "@/lib/auth-routes";
-import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
+import { getLoginErrorMessage, INVALID_LOGIN_CREDENTIALS } from "@/lib/auth-login";
+import { getPostLoginPath } from "@/lib/auth-routes";
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { facultyFullName } from "@/lib/brand";
-import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
-
-export type AuthPopupView = "login";
+import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 type AuthPopupProps = {
   isOpen: boolean;
-  view: AuthPopupView;
+  nextPath: string | null;
   onClose: () => void;
-  onViewChange: (view: AuthPopupView) => void;
+  fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
 };
 
-const LOGIN_FAILED_MESSAGE = "ชื่อบัญชีหรือรหัสผ่านไม่ถูกต้อง";
 const STUDENT_ID_PATTERN = /^\d{9}-\d$/;
 const STUDENT_ID_FORMAT_MESSAGE = "รหัสนักศึกษาต้องอยู่ในรูปแบบ 663380696-6";
-
-const KkuSsoIcon = () => (
-  <svg viewBox="0 0 32 32" aria-hidden="true" className="h-5 w-5">
-    <defs>
-      <linearGradient id="kkuGradientPopup" x1="0" x2="1" y1="0" y2="1">
-        <stop offset="0%" stopColor="#0055A5" />
-        <stop offset="100%" stopColor="#2A7AD6" />
-      </linearGradient>
-    </defs>
-    <circle cx="16" cy="16" r="15" fill="url(#kkuGradientPopup)" />
-    <text x="16" y="20" textAnchor="middle" fontSize="9" fontWeight="700" fill="#FFFFFF">
-      KKU
-    </text>
-  </svg>
-);
 
 const formatStudentIdentifier = (value: string): string => {
   const compact = value.replace(/\s+/g, "");
@@ -50,8 +34,11 @@ const formatStudentIdentifier = (value: string): string => {
   return `${onlyDigits.slice(0, 9)}-${onlyDigits.slice(9)}`;
 };
 
-export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
-  const router = useRouter();
+export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef }: AuthPopupProps) {
+  const id = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  useBodyScrollLock(isOpen);
+  useDialogFocus(panelRef, isOpen, onClose, fallbackFocusRef);
   const { login } = useAuth();
 
   const [showPassword, setShowPassword] = useState(false);
@@ -67,27 +54,6 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
     setLoginError("");
     setIsLoginLoading(false);
   };
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const releaseScrollLock = acquireBodyScrollLock();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      releaseScrollLock();
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -111,6 +77,7 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
     setIdentifier(formatStudentIdentifier(value));
   };
 
+  /** ใช้ปลายทางที่เลือกไว้ตั้งแต่เปิดล็อกอิน แล้วนำทางด้วยคุกกี้ของเซสชันใหม่ */
   const handleLoginSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoginError("");
@@ -123,7 +90,7 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
     const normalizedPassword = password.trim();
 
     if (!normalizedIdentifier || !normalizedPassword) {
-      setLoginError(LOGIN_FAILED_MESSAGE);
+      setLoginError(INVALID_LOGIN_CREDENTIALS);
       return;
     }
 
@@ -141,16 +108,11 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
 
     try {
       const loggedInUser = await login(normalizedIdentifier, normalizedPassword);
+      const destination = getPostLoginPath(nextPath, loggedInUser);
       onClose();
-      const nextParam =
-        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("next") : null;
-      const defaultRole = getDefaultRole(loggedInUser);
-      router.push(
-        getSafeNextPath(nextParam) ||
-          (defaultRole ? getRoleHomePath(defaultRole) : getRoleHomePath("STUDENT"))
-      );
-    } catch {
-      setLoginError(LOGIN_FAILED_MESSAGE);
+      window.location.assign(destination);
+    } catch (error) {
+      setLoginError(getLoginErrorMessage(error));
     } finally {
       setIsLoginLoading(false);
     }
@@ -162,24 +124,23 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
 
   return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center overflow-hidden p-4 sm:p-6">
-      <button
-        type="button"
-        className="absolute inset-0 bg-slate-900/45"
-        onClick={onClose}
-        aria-label="close auth popup backdrop"
-      />
+      <DialogBackdrop />
 
       <div
-        className="relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-x-hidden overflow-y-auto rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] sm:max-h-[calc(100dvh-2rem)] md:min-h-[34.25rem] md:flex-row md:overflow-hidden"
-        style={{ animation: "toast-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        className="ui-dialog-enter relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-x-hidden overflow-y-auto rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] sm:max-h-[calc(100dvh-2rem)] md:min-h-[34.25rem] md:flex-row md:overflow-hidden"
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-slate-400 transition-colors hover:bg-white hover:text-slate-700"
-          aria-label="close auth popup"
+          className={UI_DIALOG_CLOSE}
+          aria-label="ปิดหน้าต่างเข้าสู่ระบบ"
         >
-          <X className="h-4 w-4" strokeWidth={2} />
+          <X className="size-4" aria-hidden />
         </button>
 
         <div className="relative hidden flex-col justify-between overflow-hidden bg-blue-600 p-12 md:flex md:w-1/2">
@@ -214,7 +175,7 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
           </div>
 
           <div className="mb-8 text-center md:text-left">
-            <h3 className="mb-2 text-3xl font-bold text-slate-800">เข้าสู่ระบบ</h3>
+            <h3 id={`${id}-title`} className="mb-2 text-3xl font-bold text-slate-800">เข้าสู่ระบบ</h3>
             <p className="text-sm text-slate-500">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
           </div>
 
@@ -222,12 +183,14 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
             {loginError ? <InlineAlert className="p-3">{loginError}</InlineAlert> : null}
 
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">รหัสประจำตัว หรือ อีเมล</label>
+              <label htmlFor={`${id}-identifier`} className="mb-1.5 block text-sm font-medium text-slate-700">รหัสประจำตัว หรือ อีเมล</label>
               <div className="relative">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                   <User size={18} />
                 </div>
                 <input
+                  id={`${id}-identifier`}
+                  data-dialog-initial-focus
                   type="text"
                   value={identifier}
                   onChange={(event) => handleIdentifierChange(event.target.value)}
@@ -240,12 +203,13 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">รหัสผ่าน</label>
+              <label htmlFor={`${id}-password`} className="mb-1.5 block text-sm font-medium text-slate-700">รหัสผ่าน</label>
               <div className="relative">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
                   <Lock size={18} />
                 </div>
                 <input
+                  id={`${id}-password`}
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
@@ -258,7 +222,7 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
-                  aria-label="toggle password"
+                  aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                 >
                   {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}
                 </button>
@@ -268,39 +232,31 @@ export default function AuthPopup({ isOpen, onClose }: AuthPopupProps) {
             <button
               type="submit"
               disabled={isLoginLoading}
-              className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white shadow-sm transition-all hover:bg-blue-700 disabled:cursor-not-allowed"
+              className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white shadow-sm ui-press ui-wave hover:bg-blue-700 disabled:cursor-not-allowed"
             >
               {isLoginLoading ? (
                 <span className="loader h-5 w-5"></span>
               ) : (
                 <>
-                  เข้าสู่ระบบ <ArrowRight size={18} />
+                  เข้าสู่ระบบ <ArrowRight className="ui-arrow" size={18} aria-hidden />
                 </>
               )}
             </button>
-
-            <div className="mt-6">
-              <div className="relative">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-slate-200" />
-                </div>
-                <div className="relative flex justify-center text-sm">
-                  <span className="bg-white px-2 text-slate-500">หรือ</span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled
-                className="mt-4 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm font-medium text-slate-600 shadow-sm"
-                title="กำลังรอเชื่อมต่อ SSO API จากมหาวิทยาลัย"
-              >
-                <KkuSsoIcon />
-                เข้าสู่ระบบด้วยบัญชีมหาวิทยาลัยขอนแก่น (SSO)
-              </button>
-              <p className="mt-2 text-center text-xs text-slate-400">กำลังรอเชื่อมต่อ SSO API จากมหาวิทยาลัย</p>
-            </div>
           </form>
+          <div className="mt-5 space-y-2 border-t border-slate-200 pt-4">
+            <button
+              type="button"
+              disabled
+              aria-describedby={`${id}-sso-status`}
+              className="flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-600"
+            >
+              <GraduationCap className="size-4 shrink-0" aria-hidden="true" />
+              เข้าสู่ระบบด้วย KKU SSO
+            </button>
+            <p id={`${id}-sso-status`} className="text-center text-xs leading-relaxed text-slate-600">
+              รอเปิดใช้งานบัญชีมหาวิทยาลัยขอนแก่น
+            </p>
+          </div>
         </div>
       </div>
     </div>

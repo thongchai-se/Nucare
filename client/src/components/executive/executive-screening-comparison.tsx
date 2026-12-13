@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, RefreshCw } from "lucide-react";
 import { ExecutiveQuietExport } from "@/components/executive/executive-quiet-export";
 import { ExecutiveSectionShell } from "@/components/executive/executive-section-shell";
 import { MultiSeriesLineChart } from "@/components/executive/multi-series-line-chart";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
+import { RosterMobileCard, RosterMobileList } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
@@ -100,19 +102,23 @@ const exportComparisonCsv = (
 export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningComparisonProps) {
   const [data, setData] = useState<ScreeningComparisonResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fromSurveyId, setFromSurveyId] = useState("");
   const [toSurveyId, setToSurveyId] = useState("");
   const [instrumentCode, setInstrumentCode] = useState("GHQ28");
+  const pendingRequest = useRef<AbortController | null>(null);
   const [instrumentOptions, setInstrumentOptions] = useState<ScreeningOverviewInstrumentOption[]>([
     { code: "GHQ28", label: "GHQ-28" },
   ]);
 
   const loadComparison = useCallback(
-    async (fromId: string, toId: string, nextInstrument: string, options?: { silent?: boolean }) => {
-      if (!options?.silent) {
-        setLoading(true);
-      }
+    async (fromId: string, toId: string, nextInstrument: string, refresh = false) => {
+      pendingRequest.current?.abort();
+      const request = new AbortController();
+      pendingRequest.current = request;
+      setLoading(true);
+      setRefreshing(refresh);
       setError(null);
 
       try {
@@ -130,13 +136,14 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
         }
 
         const [comparisonResponse, overviewResponse] = await Promise.all([
-          api.get<ScreeningComparisonResponse>("/api/executive/screening-comparison", { params }),
+          api.get<ScreeningComparisonResponse>("/api/executive/screening-comparison", { params, signal: request.signal }),
           api.get<{ availableInstruments: ScreeningOverviewInstrumentOption[] }>(
             "/api/executive/screening-overview",
-            { params: { studyYear: yearFilter, instrumentCode: nextInstrument } }
+            { params: { studyYear: yearFilter, instrumentCode: nextInstrument }, signal: request.signal }
           ),
         ]);
 
+        if (request.signal.aborted) return;
         setData(comparisonResponse.data);
         setFromSurveyId(comparisonResponse.data.round1?.id ?? fromId);
         setToSurveyId(comparisonResponse.data.round2?.id ?? toId);
@@ -145,19 +152,20 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
           setInstrumentOptions(overviewResponse.data.availableInstruments);
         }
       } catch {
+        if (request.signal.aborted) return;
         setError("ไม่สามารถโหลดข้อมูลเปรียบเทียบได้ กรุณาลองใหม่อีกครั้ง");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       }
     },
     [yearFilter]
   );
 
   useEffect(() => {
-    // เปลี่ยนชั้นปีเท่านั้นที่รีโหลดรอบเริ่มต้น — ไม่กระพริบถ้ามีข้อมูลเดิม
-    void loadComparison("", "", instrumentCode, { silent: Boolean(data) });
-    // ไม่ใส่ data ใน deps เพื่อกันโหลดวน
+    // เมื่อเปลี่ยนชั้นปีให้ใช้เครื่องมือปัจจุบันและเลือกรอบเริ่มต้นใหม่
+    void loadComparison("", "", instrumentCode);
+    return () => pendingRequest.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadComparison]);
 
@@ -219,8 +227,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
       subtitle={`เทียบคะแนนเครื่องมือเดียวกันเท่านั้น · ${data?.instrumentLabel ?? "GHQ-28"} — แสดงรหัสนักศึกษา ไม่มีชื่อ-นามสกุล`}
       action={
         <ExecutiveQuietExport
-          label="ส่งออก CSV เทียบรอบ"
-          disabled={!canCompare}
+          disabled={loading || !canCompare}
           onClick={() => data && exportComparisonCsv(data, yearFilter)}
         />
       }
@@ -287,20 +294,19 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
 
           <button
             type="button"
-            onClick={() => void loadComparison(fromSurveyId, toSurveyId, instrumentCode)}
+            onClick={() => void loadComparison(fromSurveyId, toSurveyId, instrumentCode, Boolean(data))}
             disabled={loading}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 disabled:opacity-60"
           >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={16} aria-hidden />
             โหลดใหม่
           </button>
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <span className="loader h-7 w-7 text-blue-600" />
-        </div>
+      {loading && refreshing && <LoadingStatus label="กำลังอัปเดตผลเปรียบเทียบ" />}
+      {loading && !refreshing ? (
+        <InlineLoader variant="chart" label="กำลังโหลดผลเปรียบเทียบ" />
       ) : error ? (
         <InlineAlert className="rounded-2xl px-4 py-6">
           <p>{error}</p>
@@ -380,7 +386,26 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
               <p className="mt-2 text-sm text-slate-500">ลองเปลี่ยนรอบประเมินหรือตัวกรองชั้นปี</p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-slate-100">
+            <div className="rounded-2xl border border-slate-100">
+              <RosterMobileList>
+                {pagination.pageItems.map((row) => (
+                  <RosterMobileCard key={row.studentCode}>
+                    <div>
+                      <p className="font-mono text-sm font-semibold text-slate-900">{row.studentCode}</p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        ชั้นปี {row.studyYear ?? "—"} · ตอน {row.section ?? "—"}
+                      </p>
+                    </div>
+                    <dl className="grid grid-cols-3 gap-2 text-sm text-slate-700">
+                      <div><dt className="text-xs">รอบ 1</dt><dd className="font-semibold tabular-nums">{row.round1.score}</dd></div>
+                      <div><dt className="text-xs">รอบ 2</dt><dd className="font-semibold tabular-nums">{row.round2.score}</dd></div>
+                      <div><dt className="text-xs">เปลี่ยนแปลง</dt><dd className="font-semibold tabular-nums">{formatDelta(row.deltaScore)}</dd></div>
+                    </dl>
+                    <p className="text-xs text-slate-600">ระดับความทุกข์ {row.distressChange ?? row.round2.distressLabel}</p>
+                  </RosterMobileCard>
+                ))}
+              </RosterMobileList>
+              <div role="region" aria-label="ตารางเปรียบเทียบผลคัดกรอง" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                   <tr>
@@ -429,6 +454,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
                   })}
                 </tbody>
               </table>
+              </div>
               {pagination.total > 0 ? (
                 <ListPaginationFooter
                   total={pagination.total}

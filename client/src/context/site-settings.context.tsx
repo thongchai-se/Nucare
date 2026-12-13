@@ -30,7 +30,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const response = await api.get<PublicSiteSettings>("/api/site-settings/public");
+      const response = await api.get<PublicSiteSettings>("/api/site-settings/public", { timeout: 15_000 });
       setSettings({ ...PUBLIC_SITE_SETTINGS_FALLBACK, ...response.data });
     } catch {
       setSettings(PUBLIC_SITE_SETTINGS_FALLBACK);

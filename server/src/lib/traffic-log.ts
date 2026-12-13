@@ -11,17 +11,13 @@ const PATH_MAX_LENGTH = 500;
 
 const SKIP_TRAFFIC_LOG_PATHS = new Set(["/api/health", "/", "/api/auth/session"]);
 
-/** path prefix ที่โพลบ่อย — ไม่เขียน traffic log เพื่อลด write บนเซิร์ฟเวอร์จำกัด */
-const SKIP_TRAFFIC_LOG_PREFIXES = ["/api/chat/"] as const;
+/** ตรวจเส้นทางสนทนาเพื่อไม่เก็บร่องรอยเฉพาะห้องหรือบัญชีที่เข้าคิว */
+export const isOpenConsultationApiPath = (path: string): boolean =>
+  /^\/api\/(?:student|mental-health)\/consultation-room(?:\/|$)/i.test(sanitizeTrafficPath(path));
 
 /** ตรวจว่า path นี้ควรข้ามการเขียน traffic log หรือไม่ */
-export const shouldSkipTrafficLogPath = (path: string): boolean => {
-  const normalized = sanitizeTrafficPath(path);
-  if (SKIP_TRAFFIC_LOG_PATHS.has(normalized)) {
-    return true;
-  }
-  return SKIP_TRAFFIC_LOG_PREFIXES.some((prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix));
-};
+export const shouldSkipTrafficLogPath = (path: string): boolean =>
+  SKIP_TRAFFIC_LOG_PATHS.has(sanitizeTrafficPath(path)) || isOpenConsultationApiPath(path);
 
 type WriteTrafficLogInput = {
   method: string;

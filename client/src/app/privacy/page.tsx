@@ -19,6 +19,7 @@ import LegalTopNav from "@/components/legal-top-nav";
 import LegalFooter from "@/components/legal-footer";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { facultyFullName } from "@/lib/brand";
 
 type SectionId = "terms" | "privacy" | "cookies";
@@ -135,10 +136,10 @@ export default function PrivacyPolicyPage() {
       <LegalTopNav active="privacy" />
 
       {isMobileTopicsOpen ? (
-        <div className="fixed inset-0 z-[80] bg-slate-950/45 lg:hidden" onClick={() => setIsMobileTopicsOpen(false)}>
+        <div className="fixed inset-0 z-[80] lg:hidden">
+          <DialogBackdrop className="absolute inset-0 bg-slate-950/45" />
           <div
-            className="flex h-full w-[88vw] max-w-sm flex-col bg-white shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
+            className="relative flex h-full w-[88vw] max-w-sm flex-col bg-white shadow-2xl"
           >
             <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5">
               <div>

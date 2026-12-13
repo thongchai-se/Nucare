@@ -1,5 +1,4 @@
 import { Prisma, PrismaClient, WellnessTrendSignalCode as DbSignalCode } from "@prisma/client";
-import { notifyAdvisorsOfWellnessSignals } from "./notify-advisors-of-wellness";
 import {
   detectWellnessTrendSignals,
   type WellnessTrendSignalCode,
@@ -19,9 +18,10 @@ const toDbCode = (code: WellnessTrendSignalCode): DbSignalCode => code as DbSign
 export const recordWellnessTrendsFromChatMessage = async (
   prisma: PrismaClient,
   studentId: string,
-  messageContent: string
+  messageContent: string,
+  assessedCodes?: readonly WellnessTrendSignalCode[],
 ): Promise<RecordResult> => {
-  const codes = detectWellnessTrendSignals(messageContent);
+  const codes = assessedCodes === undefined ? detectWellnessTrendSignals(messageContent) : [...new Set(assessedCodes)];
   if (codes.length === 0) {
     return { recordedCodes: [] };
   }
@@ -62,12 +62,6 @@ export const recordWellnessTrendsFromChatMessage = async (
       ];
     }) as Prisma.PrismaPromise<unknown>[]
   );
-
-  try {
-    await notifyAdvisorsOfWellnessSignals(prisma, studentId, codes);
-  } catch (error) {
-    console.error("notifyAdvisorsOfWellnessSignals error:", error);
-  }
 
   return { recordedCodes: codes };
 };

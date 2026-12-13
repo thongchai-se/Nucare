@@ -1,5 +1,8 @@
 "use client";
 
+import { LoadingStatus, PageLoader, SkeletonBlock } from "@/components/ui/page-loader";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,9 +14,11 @@ import {
   X,
 } from "lucide-react";
 import api from "@/lib/axios";
+import { downloadCsv } from "@/lib/csv-export";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
 import { AdminShell } from "@/components/admin-shell";
+import { BodyPortal } from "@/components/ui/body-portal";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { normalizeImportedStudentName } from "@/lib/name-prefix";
 import { normalizeStudyYear } from "@/lib/study-year";
@@ -50,16 +55,6 @@ type ImportResponse = {
   skippedStudents: Array<{ studentId: string; reason: string }>;
 };
 
-const downloadCredentialCsv = (filename: string, header: string, rows: string[]) => {
-  const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-};
-
 type ExistingCheckResponse = {
   summary: {
     total: number;
@@ -78,6 +73,7 @@ type ExistingCheckResponse = {
 
 const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const IMPORT_CHUNK_SIZE = 100;
+const EXISTING_CHECK_BATCH_SIZE = 1_000;
 const STUDENT_ID_PATTERN = /^\d{9}-\d$/;
 const STUDENT_ID_FORMAT_MESSAGE = "รหัสนักศึกษาต้องอยู่ในรูปแบบ 663380696-6";
 const SECTION_REQUIRED_MESSAGE = "กรุณาระบุเซค (section)";
@@ -249,6 +245,9 @@ export default function ImportStudentsPage() {
   const [csvFileSize, setCsvFileSize] = useState("");
 
   const [rows, setRows] = useState<CsvStudentRow[]>([]);
+  const preview = useListPagination(rows, selectedFile?.name ?? "", { fixedRowsPerPage: 10 });
+  const previewRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => previewRequest.current?.abort(), []);
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [serverError, setServerError] = useState("");
   const [serverNotice, setServerNotice] = useState("");
@@ -433,9 +432,9 @@ export default function ImportStudentsPage() {
       incompleteRowsCount === 0 &&
       emailConflictRowsCount === 0 &&
       importableRowsCount > 0 &&
-      !existingCheckLoading &&
+      !existingCheckLoading && !existingCheckError &&
       !importing,
-    [rows.length, incompleteRowsCount, emailConflictRowsCount, importableRowsCount, existingCheckLoading, importing]
+    [rows.length, incompleteRowsCount, emailConflictRowsCount, importableRowsCount, existingCheckLoading, existingCheckError, importing]
   );
 
   const handleLogout = async () => {
@@ -444,6 +443,10 @@ export default function ImportStudentsPage() {
   };
 
   const resetParsedState = () => {
+    previewRequest.current?.abort();
+    setPreviewing(false);
+    setExistingCheckLoading(false);
+    preview.setCurrentPage(1);
     setRows([]);
     setParseErrors([]);
     setPreviewExistingStudents([]);
@@ -488,7 +491,8 @@ export default function ImportStudentsPage() {
     resetParsedState();
   };
 
-  const checkExistingBeforeImport = async (csvRows: CsvStudentRow[]) => {
+  const checkExistingBeforeImport = async (csvRows: CsvStudentRow[], request = new AbortController()) => {
+    previewRequest.current = request;
     setExistingCheckLoading(true);
     setExistingCheckError("");
     setServerNotice("");
@@ -501,24 +505,27 @@ export default function ImportStudentsPage() {
         email: normalizeComparableEmail(row.email),
       }));
 
-    const validStudentIds = validRows.map((row) => row.studentId);
-    const validEmails = validRows.map((row) => row.email);
-
-    if (validStudentIds.length === 0) {
+    if (validRows.length === 0) {
       setExistingCheckLoading(false);
       return;
     }
 
     try {
-      const response = await api.post<ExistingCheckResponse>("/api/admin/students/check-existing", {
-        studentIds: validStudentIds,
-        emails: validEmails,
-      });
-      setPreviewExistingStudents(response.data.existingStudents);
+      const existing: ExistingCheckResponse["existingStudents"] = [];
+      for (let index = 0; index < validRows.length; index += EXISTING_CHECK_BATCH_SIZE) {
+        const batch = validRows.slice(index, index + EXISTING_CHECK_BATCH_SIZE);
+        const { data } = await api.post<ExistingCheckResponse>("/api/admin/students/check-existing", {
+          studentIds: batch.map((row) => row.studentId),
+          emails: batch.map((row) => row.email),
+        }, { signal: request.signal });
+        if (request.signal.aborted) return;
+        for (const student of data.existingStudents) existing.push(student);
+      }
+      setPreviewExistingStudents(existing);
     } catch {
-      setExistingCheckError("ไม่สามารถตรวจสอบข้อมูลซ้ำกับฐานข้อมูลได้");
+      if (!request.signal.aborted) setExistingCheckError("ไม่สามารถตรวจสอบข้อมูลซ้ำกับฐานข้อมูลได้");
     } finally {
-      setExistingCheckLoading(false);
+      if (!request.signal.aborted) setExistingCheckLoading(false);
     }
   };
 
@@ -527,27 +534,29 @@ export default function ImportStudentsPage() {
       return;
     }
 
+    resetParsedState();
+    const request = new AbortController();
+    previewRequest.current = request;
     setPreviewing(true);
     setServerError("");
     setServerNotice("");
-    resetParsedState();
-
     try {
       const csvText = await selectedFile.text();
+      if (request.signal.aborted) return;
       const parsed = parseCsvStudents(csvText);
 
       setRows(parsed.rows);
       setParseErrors(parsed.errors);
 
       if (parsed.rows.length > 0) {
-        await checkExistingBeforeImport(parsed.rows);
+        await checkExistingBeforeImport(parsed.rows, request);
       }
 
-      setShowPreviewSection(true);
+      if (!request.signal.aborted) setShowPreviewSection(true);
     } catch {
-      setServerError("ไม่สามารถอ่านไฟล์ CSV ได้");
+      if (!request.signal.aborted) setServerError("ไม่สามารถอ่านไฟล์ CSV ได้");
     } finally {
-      setPreviewing(false);
+      if (!request.signal.aborted) setPreviewing(false);
     }
   };
 
@@ -646,11 +655,10 @@ export default function ImportStudentsPage() {
       setImportProgressPercent(100);
 
       if (mergedCredentials.length > 0) {
-        downloadCredentialCsv(
-          `nucare-student-temp-passwords-${Date.now()}.csv`,
-          "studentId,temporaryPassword",
-          mergedCredentials.map((row) => `${row.studentId},${row.temporaryPassword}`)
-        );
+        downloadCsv(`nucare-student-temp-passwords-${Date.now()}.csv`, [
+          ["studentId", "temporaryPassword"],
+          ...mergedCredentials.map((row) => [row.studentId, row.temporaryPassword]),
+        ]);
       }
 
       if (totalFailed > 0) {
@@ -699,11 +707,7 @@ export default function ImportStudentsPage() {
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7  text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -737,6 +741,7 @@ export default function ImportStudentsPage() {
       onLogout={handleLogout}
       title="นำเข้าข้อมูล"
     >
+      <BodyPortal>
       <div
         className={`fixed inset-0 z-[220] flex items-center justify-center overflow-hidden bg-slate-900/45 p-4 transition-all duration-300 ease-out sm:p-6 ${
           showImportSuccessModal ? "scale-100 opacity-100" : "pointer-events-none scale-95 opacity-0"
@@ -761,6 +766,7 @@ export default function ImportStudentsPage() {
               </p>
             </div>
       </div>
+      </BodyPortal>
 
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -918,7 +924,7 @@ export default function ImportStudentsPage() {
             )}
 
             {showPreviewSection && (
-              <section className="relative flex h-[calc(100dvh-9.5rem)] min-h-[520px] flex-col rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:h-[calc(100dvh-11rem)] sm:p-8">
+              <section className="relative flex max-h-[max(520px,calc(100dvh_-_9.5rem))] flex-col rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:max-h-[max(520px,calc(100dvh_-_11rem))] sm:p-8">
                 <div
                   className={`absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/95 px-6 backdrop-blur-sm transition-all duration-300 ${
                     showImportProgressOverlay ? "opacity-100" : "pointer-events-none opacity-0"
@@ -1002,13 +1008,17 @@ export default function ImportStudentsPage() {
                   </InlineAlert>
                 ) : null}
 
+                {existingCheckLoading && <LoadingStatus label="กำลังตรวจสอบนักศึกษาที่มีอยู่" />}
                 {existingCheckError ? (
-                  <InlineAlert className="mb-4 p-4">{existingCheckError}</InlineAlert>
+                  <InlineAlert className="mb-4 p-4">
+                    {existingCheckError}{" "}
+                    <button type="button" className="font-semibold underline" onClick={() => void checkExistingBeforeImport(rows)}>ลองใหม่</button>
+                  </InlineAlert>
                 ) : null}
 
-                <div className="mb-6 min-h-0 flex-1 overflow-y-auto overflow-x-auto rounded-xl border border-gray-200">
-                  <table className="w-full min-w-[1080px] table-fixed text-left text-sm">
-                    <colgroup>
+                <div role="region" aria-label="พรีวิวรายชื่อนักศึกษา" tabIndex={0} className="mb-3 min-h-0 overflow-auto rounded-xl border border-gray-200 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
+                  <table role="table" className="block w-full md:table md:min-w-[1080px] table-fixed text-left text-sm">
+                    <colgroup className="hidden md:table-column-group">
                       <col className="w-16" />
                       <col className="w-[18%]" />
                       <col className="w-[22%]" />
@@ -1017,19 +1027,20 @@ export default function ImportStudentsPage() {
                       <col className="w-[12%]" />
                       <col className="w-[16%]" />
                     </colgroup>
-                    <thead className="sticky top-0 border-b border-gray-200 bg-gray-50 text-gray-600">
-                      <tr>
-                        <th className="w-16 px-4 py-3 text-center font-medium">ลำดับ</th>
-                        <th className="px-4 py-3 font-medium">รหัสนักศึกษา</th>
-                        <th className="px-4 py-3 font-medium">ชื่อ-นามสกุล</th>
-                        <th className="px-4 py-3 font-medium">อีเมล</th>
-                        <th className="px-4 py-3 font-medium">ชั้นปี</th>
-                        <th className="px-4 py-3 font-medium">เซค</th>
-                        <th className="px-4 py-3 font-medium">สถานะ</th>
+                    <thead role="rowgroup" className="sr-only md:not-sr-only md:sticky top-0 border-b border-gray-200 bg-gray-50 text-gray-600">
+                      <tr role="row">
+                        <th role="columnheader" scope="col" className="w-16 px-4 py-3 text-center font-medium">ลำดับ</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">รหัสนักศึกษา</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">ชื่อ-นามสกุล</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">อีเมล</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">ชั้นปี</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">เซค</th>
+                        <th role="columnheader" scope="col" className="px-4 py-3 font-medium">สถานะ</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 text-gray-700">
-                      {rows.map((row, index) => {
+                    <tbody role="rowgroup" className="block divide-y md:table-row-group divide-gray-100 text-gray-700">
+                      {preview.pageItems.map((row, index) => {
+                        const rowNumber = preview.rangeStart + index;
                         const duplicated = !row.isIncomplete && previewExistingStudentIdSet.has(row.studentId);
                         const existing = duplicated ? previewExistingByStudentId.get(row.studentId) : undefined;
                         const unchanged = existing ? isSameStudentProfile(existing, row) : false;
@@ -1042,26 +1053,37 @@ export default function ImportStudentsPage() {
                           emailOwnerStudentId !== row.studentId;
 
                         return (
-                          <tr key={`${row.studentId}-${index}`} className="transition-colors hover:bg-gray-50">
-                            <td className="px-4 py-3 text-center text-gray-500">{index + 1}</td>
-                            <td className="px-4 py-3 font-mono text-xs text-gray-800">
+                          <tr key={`${row.studentId}-${rowNumber}`} role="row" className="grid grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-gray-50 md:table-row md:p-0">
+                            <td role="cell" className="min-w-0 break-words md:px-4 md:py-3 md:text-center text-gray-500">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">ลำดับ</span>{rowNumber}</td>
+                            <td role="cell" className="min-w-0 break-words md:px-4 md:py-3 font-mono text-xs text-gray-800">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">รหัสนักศึกษา</span>
                               {formatStudentIdDisplay(row.studentId)}
                             </td>
-                            <td className="px-4 py-3 text-gray-800">
-                              <p className="truncate">{row.name || "-"}</p>
+                            <td role="cell" className="col-span-2 min-w-0 break-words md:px-4 md:py-3 text-gray-800">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">ชื่อ-นามสกุล</span>
+                              <p className="break-words md:truncate">{row.name || "-"}</p>
                             </td>
-                            <td className="px-4 py-3 text-xs text-gray-500">
-                              <p className="truncate">{row.email || "-"}</p>
+                            <td role="cell" className="col-span-2 min-w-0 break-words md:px-4 md:py-3 text-xs text-gray-500">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">อีเมล</span>
+                              <p className="break-words md:truncate">{row.email || "-"}</p>
                             </td>
-                            <td className="px-4 py-3 text-gray-700">{row.studyYear ?? "-"}</td>
-                            <td className="px-4 py-3 text-gray-700">
-                              <p className="truncate">{row.section || "-"}</p>
+                            <td role="cell" className="min-w-0 break-words md:px-4 md:py-3 text-gray-700">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">ชั้นปี</span>{row.studyYear ?? "-"}</td>
+                            <td role="cell" className="min-w-0 break-words md:px-4 md:py-3 text-gray-700">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">เซค</span>
+                              <p className="break-words md:truncate">{row.section || "-"}</p>
                             </td>
-                            <td className="px-4 py-3">
+                            <td role="cell" className="min-w-0 break-words md:px-4 md:py-3">
+                              <span aria-hidden="true" className="block text-xs font-medium text-slate-500 md:hidden">สถานะ</span>
                               {row.isIncomplete ? (
                                 <span className="inline-flex rounded-md border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
                                   ข้อมูลไม่ครบ
                                 </span>
+                              ) : existingCheckLoading ? (
+                                <SkeletonBlock className="h-3 w-24 max-w-full" />
+                              ) : existingCheckError ? (
+                                <span className="text-xs text-slate-600">ตรวจสอบข้อมูลซ้ำไม่สำเร็จ</span>
                               ) : emailConflict ? (
                                 <span className="inline-flex rounded-md border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-medium text-red-700">
                                   อีเมลซ้ำในระบบ
@@ -1085,8 +1107,8 @@ export default function ImportStudentsPage() {
                       })}
 
                       {rows.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-sm text-gray-500">
+                        <tr role="row">
+                          <td role="cell" colSpan={7} className="px-4 py-8 text-center text-sm text-gray-500">
                             ไม่พบข้อมูลที่พร้อมสำหรับพรีวิว
                           </td>
                         </tr>
@@ -1094,6 +1116,17 @@ export default function ImportStudentsPage() {
                     </tbody>
                   </table>
                 </div>
+                <ListPaginationFooter
+                  className="mb-6"
+                  total={preview.total}
+                  rangeStart={preview.rangeStart}
+                  rangeEnd={preview.rangeEnd}
+                  currentPage={preview.currentPage}
+                  canGoPrev={preview.canGoPrev}
+                  canGoNext={preview.canGoNext}
+                  onPrev={() => preview.setCurrentPage(preview.currentPage - 1)}
+                  onNext={() => preview.setCurrentPage(preview.currentPage + 1)}
+                />
 
                 <div className="flex flex-col-reverse items-stretch justify-center gap-3 sm:flex-row sm:items-center">
                   <button

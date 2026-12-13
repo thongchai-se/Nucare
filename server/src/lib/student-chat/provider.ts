@@ -8,11 +8,10 @@ export function assertChatReadyForEnvironment(): void {
   if (process.env.NODE_ENV !== "production") {
     return;
   }
-  if (`${process.env.ALLOW_MOCK_CHAT || ""}`.trim().toLowerCase() === "true") {
+  const providerName = process.env.CHAT_PROVIDER?.trim().toLowerCase() || "mock";
+  if (providerName === "mock" && process.env.ALLOW_MOCK_CHAT?.trim().toLowerCase() === "true") {
     return;
   }
-
-  const providerName = (process.env.CHAT_PROVIDER || "mock").trim().toLowerCase();
   if (providerName !== "kku" && providerName !== "kku-gen") {
     throw new Error(
       "Production requires CHAT_PROVIDER=kku|kku-gen (or set ALLOW_MOCK_CHAT=true for a controlled exception)"
@@ -32,17 +31,8 @@ export const getStudentChatProvider = (): ChatProvider => {
   const providerName = (process.env.CHAT_PROVIDER || "mock").trim().toLowerCase();
 
   if (providerName === "kku" || providerName === "kku-gen") {
-    const apiKey = resolveKkuGenApiKey();
-    if (!apiKey) {
-      if (process.env.NODE_ENV === "production") {
-        throw new Error("CHAT_PROVIDER=kku but AI_API_KEY/aiapikey is missing");
-      }
-      console.warn("CHAT_PROVIDER=kku but AI_API_KEY/aiapikey is missing — falling back to mock");
-      return createMockChatProvider();
-    }
-
     return createKkuGenChatProvider({
-      apiKey,
+      apiKey: resolveKkuGenApiKey() ?? "",
       baseUrl: resolveKkuGenBaseUrl(),
       model: resolveKkuChatModel(process.env.KKU_GEN_CHAT_MODEL),
     });

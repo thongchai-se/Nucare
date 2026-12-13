@@ -5,6 +5,7 @@ import { AlertCircle, BookOpen, Calendar, ChevronRight, Users, X } from "lucide-
 import { ObservationRoadmap } from "@/components/advisor/observation-roadmap";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
+import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 import {
   RosterSearchInput,
   RosterSelectFilter,
@@ -163,7 +164,7 @@ export function HistoryView({
 
       {selectedRecord ? (
         <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 เส้นทางติดตามข้อสังเกต
@@ -175,10 +176,10 @@ export function HistoryView({
             <button
               type="button"
               onClick={() => setSelectedRecordId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
           <div className="space-y-4 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>

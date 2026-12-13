@@ -2,25 +2,23 @@ import "./lib/env";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
-import path from "node:path";
-import { readEnv, requireEnv } from "./lib/env";
-import { assertEmailReadyForEnvironment } from "./lib/email";
+import { readEnv } from "./lib/env";
 import { seedDefaultUsersIfMissing } from "./lib/default-users.seed";
 import { prisma } from "./lib/prisma";
 import { resolveUnhandledHttpError } from "./lib/http-error-message";
-import { SITE_MEDIA_UPLOAD_DIR } from "./lib/site-media";
+import { resolveSiteMediaFile } from "./lib/site-media";
 import { purgeExpiredAuditLogs } from "./lib/audit-log";
-import { runEphemeralChatRetention } from "./lib/ephemeral-chat/sessions";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
-import { assertChatReadyForEnvironment } from "./lib/student-chat/provider";
+import { scheduleAppointmentExpiry } from "./lib/appointment-lifecycle";
 import { resolveAuthCookieSecure } from "./lib/auth-cookie";
+import { assertRequiredConfiguration } from "./lib/startup-config";
 import { isUnsafeMethodOriginAllowed } from "./lib/request-origin";
-import { purgeExpiredTrafficLogs, trafficLogMiddleware } from "./lib/traffic-log";
+import { isOpenConsultationApiPath, purgeExpiredTrafficLogs, trafficLogMiddleware } from "./lib/traffic-log";
+import { purgeExpiredOpenConsultations } from "./lib/open-consultation";
 import adminRoutes from "./routes/admin.routes";
 import alertsRoutes from "./routes/alerts.routes";
 import authRoutes from "./routes/auth.routes";
-import chatRoutes from "./routes/chat.routes";
 import consentRoutes from "./routes/consent.routes";
 import advisorRoutes from "./routes/advisor.routes";
 import executiveRoutes from "./routes/executive.routes";
@@ -28,6 +26,7 @@ import instructorRoutes from "./routes/instructor.routes";
 import mentalHealthRoutes from "./routes/mental-health.routes";
 import siteMediaRoutes from "./routes/site-media.routes";
 import siteSettingsRoutes from "./routes/site-settings.routes";
+import serviceEvaluationRoutes from "./routes/service-evaluation.routes";
 import { maintenanceMiddleware } from "./middleware/maintenance.middleware";
 import studentRoutes from "./routes/student.routes";
 import studentDevelopmentRoutes from "./routes/student-development.routes";
@@ -70,31 +69,6 @@ const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-
-const assertRequiredConfiguration = (): void => {
-  const requiredEnvNames = ["DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const;
-  const missingEnvNames = requiredEnvNames.filter((name) => !readEnv(name));
-
-  if (missingEnvNames.length > 0) {
-    throw new Error(`Missing required environment variables: ${missingEnvNames.join(", ")}`);
-  }
-
-  if (process.env.NODE_ENV === "production") {
-    const securitySecretNames = ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const;
-    const weakSecretNames = securitySecretNames.filter(
-      (name) => requireEnv(name).length < 32
-    );
-
-    if (weakSecretNames.length > 0) {
-      throw new Error(
-        `Production JWT secrets must be at least 32 characters: ${weakSecretNames.join(", ")}`
-      );
-    }
-
-    assertEmailReadyForEnvironment();
-    assertChatReadyForEnvironment();
-  }
-};
 
 const initializeApplication = async (maxRetries: number): Promise<void> => {
   assertRequiredConfiguration();
@@ -219,8 +193,13 @@ app.get("/", (_req: Request, res: Response) => {
   });
 });
 
-app.get("/api/health", (_req: Request, res: Response) => {
-  res.status(200).json({ ok: true, message: "NuCare API is running" });
+app.get("/api/health", async (_req: Request, res: Response) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ ok: true, message: "NuCare API is running" });
+  } catch {
+    res.status(503).json({ ok: false, message: "NuCare API database is unavailable" });
+  }
 });
 
 app.use("/api", apiRateLimit, apiWriteRateLimit);
@@ -236,28 +215,29 @@ app.use("/api/instructor", instructorRoutes);
 app.use("/api/mental-health", mentalHealthRoutes);
 app.use("/api/executive", executiveRoutes);
 app.use("/api/alerts", alertsRoutes);
-app.use("/api/chat", chatRoutes);
 app.use("/api/site-media", siteMediaRoutes);
 app.use("/api/site-settings", siteSettingsRoutes);
+app.use("/api/service-evaluations", serviceEvaluationRoutes);
 
 /** เสิร์ฟรูปสื่อที่แอดมินอัปโหลด — อนุญาตเฉพาะชื่อไฟล์ปลอดภัย */
 app.get("/api/uploads/site-media/:fileName", (req: Request, res: Response) => {
   const raw = typeof req.params.fileName === "string" ? req.params.fileName : "";
-  const fileName = path.basename(raw);
-  if (!fileName || fileName !== raw || !/^[a-zA-Z0-9._-]+$/.test(fileName)) {
+  const file = resolveSiteMediaFile(raw);
+  if (!file) {
     res.status(400).json({ message: "ชื่อไฟล์ไม่ถูกต้อง" });
     return;
   }
 
-  res.sendFile(path.join(SITE_MEDIA_UPLOAD_DIR, fileName), (error) => {
+  res.sendFile(file, (error) => {
     if (error && !res.headersSent) {
       res.status(404).json({ message: "ไม่พบไฟล์" });
     }
   });
 });
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled error:", err);
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  if (isOpenConsultationApiPath(req.originalUrl)) console.error("[open-consultation] request failed");
+  else console.error("Unhandled error:", err);
   const resolved = resolveUnhandledHttpError(err);
   res.status(resolved.status).json({ message: resolved.message });
 });
@@ -275,29 +255,13 @@ const runChatMemoryMaintenance = async (): Promise<void> => {
   }
 };
 
-const EPHEMERAL_CHAT_RETENTION_INTERVAL_MS = Math.max(
-  60 * 1000,
-  parseNonNegativeInt(readEnv("EPHEMERAL_CHAT_RETENTION_INTERVAL_MS"), 15 * 60 * 1000)
-);
-
-const runEphemeralChatMaintenance = async (): Promise<void> => {
+const runDatabaseRetentionMaintenance = async (): Promise<void> => {
   try {
-    const result = await runEphemeralChatRetention(prisma);
-    if (result.midnightDeleted > 0 || result.pressureDeleted > 0) {
-      console.log(
-        `[ephemeral-chat] midnight=${result.midnightDeleted} pressure=${result.pressureDeleted}`
-      );
-    }
-  } catch (error) {
-    console.error("[ephemeral-chat] purge failed:", error);
-  }
-};
-
-const runComplianceLogMaintenance = async (): Promise<void> => {
-  try {
-    const [trafficDeleted, auditDeleted] = await Promise.all([
+    const [trafficDeleted, auditDeleted, expiredSessions] = await Promise.all([
       purgeExpiredTrafficLogs(),
       purgeExpiredAuditLogs(),
+      prisma.refreshToken.deleteMany({ where: { expiresAt: { lte: new Date() } } }),
+      purgeExpiredOpenConsultations(),
     ]);
     if (trafficDeleted > 0) {
       console.log(`[traffic-log] purged ${trafficDeleted} expired rows`);
@@ -305,8 +269,11 @@ const runComplianceLogMaintenance = async (): Promise<void> => {
     if (auditDeleted > 0) {
       console.log(`[audit-log] purged ${auditDeleted} expired rows`);
     }
+    if (expiredSessions.count > 0) {
+      console.log(`[auth-session] purged ${expiredSessions.count} expired refresh tokens`);
+    }
   } catch (error) {
-    console.error("[compliance-log] purge failed:", error);
+    console.error("[database-retention] purge failed:", error);
   }
 };
 
@@ -340,25 +307,20 @@ const runSurveyScheduleTick = async (): Promise<void> => {
 const startServer = async (): Promise<void> => {
   await ensureAppReady(5);
   await runChatMemoryMaintenance();
-  await runEphemeralChatMaintenance();
-  await runComplianceLogMaintenance();
+  await runDatabaseRetentionMaintenance();
   await runSurveyScheduleTick();
+  scheduleAppointmentExpiry();
   setInterval(() => {
     void runChatMemoryMaintenance();
-    void runComplianceLogMaintenance();
+    void runDatabaseRetentionMaintenance();
   }, LOG_MAINTENANCE_INTERVAL_MS);
-  setInterval(() => {
-    void runEphemeralChatMaintenance();
-  }, EPHEMERAL_CHAT_RETENTION_INTERVAL_MS);
   setInterval(() => {
     void runSurveyScheduleTick();
   }, surveyScheduleIntervalMs);
 
   app.listen(port, () => {
     console.log(`NuCare server listening on http://localhost:${port}`);
-    console.log(
-      `[auth] cookieSecure=${authCookieSecure} (HTTP faculty ต้องเป็น false — ตรวจ AUTH_COOKIE_ALLOW_INSECURE)`
-    );
+    console.log(`[auth] cookieSecure=${authCookieSecure}`);
   });
 };
 

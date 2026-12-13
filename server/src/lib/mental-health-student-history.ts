@@ -16,6 +16,7 @@ import {
   type ExecutiveDossierActivityItem,
 } from "./executive-student-dossier";
 import {
+  mentalHealthReferralQueueScope,
   resolveMentalHealthStudentAccess,
   type MentalHealthAccessLevel,
 } from "./mental-health-access";
@@ -137,6 +138,23 @@ export function mergeMentalHealthHistoryActivity(input: {
     .slice(0, limit);
 }
 
+/** นับเคสในขอบเขตสิทธิ์จากผลรวมของฐานข้อมูล โดยไม่อิงขนาดรายการกิจกรรมล่าสุด */
+export function summarizeMentalHealthReferralCounts(
+  groups: readonly { status: ReferralStatus; isUrgent: boolean; _count: { _all: number } }[],
+) {
+  const counts = { total: 0, open: 0, closed: 0, urgentOpen: 0 };
+  for (const { status, isUrgent, _count } of groups) {
+    counts.total += _count._all;
+    if (status === ReferralStatus.CLOSED) {
+      counts.closed += _count._all;
+    } else {
+      counts.open += _count._all;
+      if (isUrgent) counts.urgentOpen += _count._all;
+    }
+  }
+  return counts;
+}
+
 type MentalHealthHistoryOptions = {
   /** บังคับระดับสิทธิ์เมื่อโหลดผ่าน referral ที่ตรวจแล้ว */
   accessLevel?: MentalHealthAccessLevel;
@@ -175,6 +193,7 @@ export async function getMentalHealthStudentHistoryByReferral(
     where: {
       id: referralId,
       target: ReferralTarget.COUNSELING_CENTER,
+      ...mentalHealthReferralQueueScope(actorUserId),
     },
     select: {
       id: true,
@@ -237,6 +256,8 @@ export async function getMentalHealthStudentHistory(
     return card;
   }
 
+  const consultationScope = { studentId: studentUserId };
+  const referralScope = { studentId: studentUserId, ...mentalHealthReferralQueueScope(actorUserId) };
   const [
     specializedCare,
     appointments,
@@ -248,6 +269,8 @@ export async function getMentalHealthStudentHistory(
     surveyResponses,
     legacyAssessments,
     assessmentTimeline,
+    consultationTotal,
+    referralCounts,
   ] = await Promise.all([
     includesClinicalCareContent(accessLevel)
       ? db.specializedCareRecord.findMany({
@@ -284,7 +307,7 @@ export async function getMentalHealthStudentHistory(
       take: 40,
     }),
     db.consultationRequest.findMany({
-      where: { studentId: studentUserId },
+      where: consultationScope,
       select: {
         id: true,
         topic: true,
@@ -297,7 +320,7 @@ export async function getMentalHealthStudentHistory(
       take: 100,
     }),
     db.caseReferral.findMany({
-      where: { studentId: studentUserId },
+      where: referralScope,
       select: {
         id: true,
         target: true,
@@ -371,6 +394,12 @@ export async function getMentalHealthStudentHistory(
       take: 8,
     }),
     buildStudentAssessmentTimeline({ studentId: studentUserId }, db),
+    db.consultationRequest.count({ where: consultationScope }),
+    db.caseReferral.groupBy({
+      by: ["status", "isUrgent"],
+      where: referralScope,
+      _count: { _all: true },
+    }),
   ]);
 
   const careSessions: MentalHealthCareSessionHistory[] = includesClinicalCareContent(accessLevel)
@@ -414,7 +443,7 @@ export async function getMentalHealthStudentHistory(
     target: row.target as ReferralTarget,
     status: row.status as ReferralStatus,
     isUrgent: row.isUrgent,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     createdAt: row.createdAt,
   }));
 
@@ -431,7 +460,7 @@ export async function getMentalHealthStudentHistory(
     careDate: row.careDate,
     careType: row.careType,
     topic: row.topic,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
   }));
 
   const behaviorRows = behaviors.map((row) => ({
@@ -480,8 +509,8 @@ export async function getMentalHealthStudentHistory(
     careSessions,
     appointments: appointmentItems,
     consultationByTeacher: aggregateConsultationsByTeacher(consultationRows),
-    consultationTotal: consultationRows.length,
-    referrals: summarizeReferrals(referralRows),
+    consultationTotal,
+    referrals: { ...summarizeReferrals(referralRows), ...summarizeMentalHealthReferralCounts(referralCounts) },
     emergencies: summarizeEmergencies(emergencyRows),
     assessments: assessmentRows.map((row) => ({
       assessedAt: row.assessedAt.toISOString(),
