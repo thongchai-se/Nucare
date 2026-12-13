@@ -145,7 +145,6 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ""
         NEXT_PUBLIC_SITE_URL: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
-        NEXT_PUBLIC_PDPA_CONTACT_EMAIL: ${NEXT_PUBLIC_PDPA_CONTACT_EMAIL:-}
         NUCARE_API_PROXY_URL: http://server:5000
     container_name: nucare-client-prod
     depends_on:

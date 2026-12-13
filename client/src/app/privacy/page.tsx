@@ -1,12 +1,10 @@
 "use client";
 
 import {
-  ArrowRight,
   BrainCircuit,
   Calendar,
   Cookie,
   FileText,
-  HelpCircle,
   Menu,
   Shield,
   ShieldCheck,
@@ -21,7 +19,6 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { facultyFullName } from "@/lib/brand";
-import { PDPA_CONTACT_HREF } from "@/lib/legal-links";
 
 type SectionId = "terms" | "privacy" | "cookies";
 
@@ -188,20 +185,6 @@ export default function PrivacyPolicyPage() {
                   })}
                 </div>
               </div>
-
-              {PDPA_CONTACT_HREF ? <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
-                <HelpCircle className="mb-3 h-5 w-5 text-blue-600" />
-                <h3 className="text-sm font-bold text-blue-900">ต้องการความช่วยเหลือเพิ่มเติม?</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  หากมีคำถามเกี่ยวกับการคุ้มครองข้อมูลหรือการใช้งานระบบ สามารถติดต่อฝ่ายดูแลระบบได้โดยตรง
-                </p>
-                <a
-                  href={PDPA_CONTACT_HREF}
-                  className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:underline"
-                >
-                  ติดต่อเจ้าหน้าที่คุ้มครองข้อมูล <ArrowRight className="h-4 w-4" />
-                </a>
-              </div> : null}
             </div>
           </div>
         </div>
@@ -234,22 +217,6 @@ export default function PrivacyPolicyPage() {
                     );
                   })}
                 </nav>
-
-                {PDPA_CONTACT_HREF ? <div className="mt-8 px-3">
-                  <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
-                    <HelpCircle className="mb-3 h-6 w-6 text-blue-600" />
-                    <h4 className="mb-2 text-[15px] font-bold text-blue-900">มีข้อสงสัยเพิ่มเติม?</h4>
-                    <p className="mb-4 text-sm leading-relaxed text-slate-600">
-                      หากมีคำถามเกี่ยวกับการใช้งานระบบ การคุ้มครองข้อมูลส่วนบุคคล หรือการจัดการคุกกี้
-                    </p>
-                    <a
-                      href={PDPA_CONTACT_HREF}
-                      className="flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:underline"
-                    >
-                      ติดต่อเจ้าหน้าที่คุ้มครองข้อมูล <ArrowRight className="h-4 w-4" />
-                    </a>
-                  </div>
-                </div> : null}
               </div>
             </aside>
 
