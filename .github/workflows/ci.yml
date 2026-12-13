@@ -60,6 +60,8 @@ jobs:
         working-directory: server
       - run: npm run prisma:deploy
         working-directory: server
+      - name: Configure a synthetic field encryption key for integration tests
+        run: node -e "const key = 'ci:'+require('crypto').randomBytes(32).toString('base64'); console.log('::add-mask::'+key); require('fs').appendFileSync(process.env.GITHUB_ENV,'FIELD_ENCRYPTION_KEYS='+key+'\n')"
       - run: npm run test:integration
         working-directory: server
       - name: GHQ-28 SQA on the isolated database

@@ -17,6 +17,7 @@ async function main() {
   process.env.EMAIL_PROVIDER = "console";
   const { default: app } = await import("../src/index");
   const { prisma } = await import("../src/lib/prisma");
+  const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
   const http = app.listen(0, "127.0.0.1");
   const fixtureIds: string[] = [];
 
@@ -53,6 +54,9 @@ async function main() {
     const newAdvisorSession = await login(newAdvisor.email);
     const consultation = { teacherId: advisor.id, topic: "การเรียนและผลการเรียน" };
     const reassignedStudent = await createFixture(Role.STUDENT);
+    await prisma.healthDataConsent.create({
+      data: { studentId: reassignedStudent.id, version: HEALTH_DATA_CONSENT_VERSION, granted: true },
+    });
     const reassignedSession = await login(reassignedStudent.email);
     const assignmentPath = "/api/admin/advisor-assignments";
     const assign = (advisorId: string, studentIds = [reassignedStudent.id]) =>

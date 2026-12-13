@@ -20,7 +20,6 @@ import {
   ConsultationRequestStatus,
   EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
-  PrismaClient,
   ReferralStatus,
   ReferralTarget,
   RiskLevel,
@@ -29,7 +28,7 @@ import {
   WellnessTrendSignalCode,
 } from "@prisma/client";
 
-const prisma = new PrismaClient();
+import { prisma } from "../src/lib/prisma";
 
 const MOCK_PASSWORD = "NucareTest!2026";
 const BULK_TAG = "TEMP_BULK_DEMO";
@@ -118,7 +117,13 @@ const requireStaff = async (): Promise<StaffBundle> => {
 async function cleanupTaggedCases() {
   const tag = { contains: BULK_TAG };
 
-  await prisma.alert.deleteMany({ where: { OR: [{ title: tag }, { message: tag }] } });
+  await prisma.alert.deleteMany({
+    where: { OR: [
+      { title: tag },
+      { sourceType: "StudentDevelopmentReminder", sourceId: "showcase-reminder-8" },
+      { sourceType: "StudentDevelopmentReminder", sourceId: { startsWith: "bulk-reminder-" } },
+    ] },
+  });
   await prisma.consultationScheduleOffer.deleteMany({
     where: { OR: [{ note: tag }, { location: tag }] },
   });
@@ -130,10 +135,23 @@ async function cleanupTaggedCases() {
     where: { referral: { reason: tag } },
   });
   await prisma.mentalHealthAppointment.deleteMany({ where: { note: tag } });
-  await prisma.specializedCareRecord.deleteMany({ where: { summary: tag } });
+  // ลบเคสแท็กบนบัญชีตัวอย่างที่เก็บไว้ ส่วนบัญชี bulk ถูกลบพร้อมเคสใน cleanup()
+  const exampleScope = { student: { email: { in: [...EXAMPLE_STUDENT_EMAILS] } } };
+  const [care, emergencies, observations] = await Promise.all([
+    prisma.specializedCareRecord.findMany({ where: exampleScope, select: { id: true, summary: true } }),
+    prisma.emergencyCase.findMany({ where: exampleScope, select: { id: true, summary: true } }),
+    prisma.behaviorRecord.findMany({ where: exampleScope, select: { id: true, details: true } }),
+  ]);
+  await prisma.specializedCareRecord.deleteMany({
+    where: { id: { in: care.filter(({ summary }) => summary.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
+  await prisma.emergencyCase.deleteMany({
+    where: { id: { in: emergencies.filter(({ summary }) => summary.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
+  await prisma.behaviorRecord.deleteMany({
+    where: { id: { in: observations.filter(({ details }) => details.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
   await prisma.caseReferral.deleteMany({ where: { reason: tag } });
-  await prisma.emergencyCase.deleteMany({ where: { summary: tag } });
-  await prisma.behaviorRecord.deleteMany({ where: { details: tag } });
   await prisma.careRecord.deleteMany({ where: { topic: tag } });
   await prisma.studentAssessment.deleteMany({
     where: { student: { email: { startsWith: "bulk.student" } } },

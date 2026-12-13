@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { AlertTriangle, CircleCheck, Loader2, X } from "lucide-react";
 import { AnimatedDownloadButton } from "@/components/ui/animated-download-button";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/ui-classes";
 
 type ConfirmDialogProps = {
+  children?: ReactNode;
   cancelLabel?: string;
   confirmAction?: "download";
   confirmLabel?: string;
@@ -30,6 +31,7 @@ type ConfirmDialogProps = {
 
 /** กล่องยืนยันร่วม — จัดชั้น icon → หัวข้อ → รายละเอียด → ปุ่ม */
 export function ConfirmDialog({
+  children,
   cancelLabel = "ยกเลิก",
   confirmAction,
   confirmLabel = "ยืนยัน",
@@ -69,7 +71,7 @@ export function ConfirmDialog({
         <X className="h-4 w-4" strokeWidth={2} />
       </button>
 
-      <div className="relative px-6 pb-6 pt-8 sm:px-8 sm:pb-7 sm:pt-9">
+      <div className="relative overflow-y-auto px-6 pb-6 pt-8 sm:px-8 sm:pb-7 sm:pt-9">
         <div className="flex flex-col items-center text-center">
           <div
             className={`flex size-12 items-center justify-center rounded-xl bg-slate-50 ${
@@ -95,6 +97,7 @@ export function ConfirmDialog({
           ) : null}
         </div>
 
+        {children ? <div className="mt-4">{children}</div> : null}
         <div className="mt-7 flex flex-col gap-2.5 sm:flex-row-reverse sm:justify-center">
           {confirmAction === "download" ? (
             <AnimatedDownloadButton primary className="w-full sm:w-auto" label={confirmLabel} busy={loading} onClick={onConfirm} />

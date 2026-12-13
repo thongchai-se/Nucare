@@ -3,10 +3,11 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 umask 077
 while IFS= read -r key; do unset "$key"; done < <(compgen -e NUCARE_)
+unset FIELD_ENCRYPTION_KEYS_FILE
 scratch="$(mktemp -d ./.env.faculty.preflight-XXXXXX)"
 prod="$scratch/.env.faculty"
 stage="$scratch/.env.faculty.staging"
-trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin}.txt; rmdir "$scratch"' EXIT
+trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin,fields}.txt; rmdir "$scratch"' EXIT
 
 write_config() {
   local target=$1 scope=$2 prefix=$3 origin=$4 port=$5 database=$6 database_user=$7
@@ -20,6 +21,7 @@ NUCARE_POSTGRES_PASSWORD_SECRET_FILE='$scratch/$scope-postgres.txt'
 NUCARE_DATABASE_URL_SECRET_FILE='$scratch/$scope-db.txt'
 NUCARE_JWT_ACCESS_SECRET_FILE='$scratch/$scope-access.txt'
 NUCARE_JWT_REFRESH_SECRET_FILE='$scratch/$scope-refresh.txt'
+FIELD_ENCRYPTION_KEYS_FILE='$scratch/$scope-fields.txt'
 NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE='$scratch/$scope-admin.txt'
 EOF
 }
@@ -32,6 +34,7 @@ for scope in prod stage; do
   for kind in postgres access refresh admin; do
     printf '%s-%s-synthetic-fixture\n' "$scope" "$kind" > "$scratch/$scope-$kind.txt"
   done
+  node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$scratch/$scope-fields.txt"
 done
 printf '%s\n' 'postgresql://nucare:prod-postgres-synthetic-fixture@db:5432/nucare?schema=public' > "$scratch/prod-db.txt"
 stage_url='postgresql://nucare_stage:stage-postgres-synthetic-fixture@db:5432/nucare_stage?schema=public'
@@ -49,6 +52,10 @@ reject() {
 }
 
 preflight "$prod" | grep -F 'staging is separate from the production config'
+previous_field_key="$(<"$scratch/stage-fields.txt")"
+cp -- "$scratch/prod-fields.txt" "$scratch/stage-fields.txt"
+reject 'FIELD_ENCRYPTION_KEYS_FILE must be independent of production'
+printf '%s\n' "$previous_field_key" > "$scratch/stage-fields.txt"
 preflight "$scratch/absent.env" | grep -F 'checked local staging boundaries'
 ENV_FILE="$prod" CHECK_FACULTY_BUILD=0 bash scripts/check-faculty-deploy.sh | grep -F 'PASSED: faculty deploy checks'
 

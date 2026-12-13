@@ -24,6 +24,7 @@ import type { Survey } from "@/types/survey";
 
 /** จำนวนคำถามของแบบประเมิน รองรับทั้ง payload ของนักศึกษา (questions) และแบบเต็ม (questionCount) */
 const getSurveyQuestionCount = (survey: StudentSurveyItem): number => {
+  if ("questionCount" in survey && typeof survey.questionCount === "number") return survey.questionCount;
   if (Array.isArray(survey.questions)) {
     return survey.questions.length;
   }

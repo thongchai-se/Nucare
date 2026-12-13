@@ -5,6 +5,7 @@ import {
   includesClinicalCareContent,
   includesScreeningHistory,
   mergeMentalHealthHistoryActivity,
+  buildMentalHealthEmergencyHistory,
   shapeTriageStudentCard,
   summarizeMentalHealthReferralCounts,
 } from "./mental-health-student-history";
@@ -112,4 +113,21 @@ describe("summarizeMentalHealthReferralCounts", () => {
   it("คืนศูนย์เมื่อไม่มีเคสในขอบเขตสิทธิ์", () => {
     assert.deepEqual(summarizeMentalHealthReferralCounts([]), { total: 0, open: 0, closed: 0, urgentOpen: 0 });
   });
+});
+
+it("discloses SOS history only for the owner of each individual case", () => {
+  const openedAt = new Date("2026-12-13T00:00:00Z");
+  const cases = [
+    { id: "owned", ownerUserId: "owner", summary: "Owner SOS" },
+    { id: "other", ownerUserId: "another-provider", summary: "Other SOS" },
+    { id: "orphan", ownerUserId: null, summary: "Orphan SOS" },
+  ].map((row) => ({ ...row, status: "IN_PROGRESS" as const, openedAt, resolvedAt: null }));
+  const activity = cases.map(({ id }) => ({
+    id: "emergency:" + id, kind: "EMERGENCY" as const, topic: "คำขอช่วยเหลือด่วน",
+    type: "SOS", date: openedAt.toISOString(), status: null, actorName: "system", isUrgent: true,
+  }));
+  const result = buildMentalHealthEmergencyHistory(cases, activity, "owner");
+  assert.deepEqual(result.emergencies.recent.map(({ summary }) => summary), ["Owner SOS", null, null]);
+  assert.deepEqual(result.activity.map(({ detail }) => detail), ["Owner SOS", null, null]);
+  assert.doesNotMatch(JSON.stringify(result), /Other SOS|Orphan SOS/);
 });

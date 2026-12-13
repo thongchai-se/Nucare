@@ -28,6 +28,10 @@ async function main() {
   configureIntegrationEnvironment();
   const { default: app } = await import("../src/index");
   const { prisma } = await import("../src/lib/prisma");
+  const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
+  const grantHealthConsent = (studentId: string) => prisma.healthDataConsent.create({
+    data: { studentId, version: HEALTH_DATA_CONSENT_VERSION, granted: true },
+  });
   const { SITE_SETTINGS_ID } = await import("../src/lib/site-settings");
   const { deleteSiteMediaImage } = await import("../src/lib/site-media");
   const { lockActiveAdminChanges } = await import("../src/lib/active-admin-lock");
@@ -173,6 +177,7 @@ async function main() {
     assert.equal(flags.studentAiChatEnabled, false);
     const recipient = await createFixture(Role.MENTAL_HEALTH);
     process.env.STUDENT_AI_CHAT_ENABLED = "true";
+    await grantHealthConsent(student.id);
     const personas = await request("/api/student/chat/personas", active.cookies);
     assert.equal(personas.status, 200);
     assert.ok((await personas.json()).personas.length > 0);
@@ -307,6 +312,7 @@ async function main() {
     });
     const stranger = await createFixture(Role.STUDENT);
     const strangerSession = await login(stranger.email, temporary);
+    await grantHealthConsent(stranger.id);
     // บัญชีสองบทบาทปรากฏในรายชื่อที่ปรึกษาเฉพาะนิสิตที่ได้รับมอบหมาย
     await prisma.user.update({ where: { id: advisor.id }, data: { additionalRoles: [Role.MENTAL_HEALTH] } });
     const getDirectory = async (cookies: string) => {
@@ -425,6 +431,7 @@ async function main() {
 
     const raceStudent = await createFixture(Role.STUDENT);
     const raceSession = await login(raceStudent.email, temporary);
+    await grantHealthConsent(raceStudent.id);
     await prisma.studentAdvisorAssignment.create({ data: { studentId: raceStudent.id, advisorId: advisor.id } });
     const crossChannelRace = await Promise.all([
       request("/api/student/consultation-requests", raceSession.cookies, consultation),

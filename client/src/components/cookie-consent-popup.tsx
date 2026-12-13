@@ -7,7 +7,7 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import api from "@/lib/axios";
-import { KKU_PDPA_POLICY_URL } from "@/lib/legal-links";
+import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
 import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 const COOKIE_CONSENT_KEY = "nucare_cookie_consent_v1";
@@ -77,6 +77,12 @@ export default function CookieConsentPopup() {
     } catch {
       setIsBannerVisible(true);
     }
+  }, []);
+
+  useEffect(() => {
+    const openSettings = () => setIsSettingsOpen(true);
+    window.addEventListener(OPEN_COOKIE_SETTINGS_EVENT, openSettings);
+    return () => window.removeEventListener(OPEN_COOKIE_SETTINGS_EVENT, openSettings);
   }, []);
 
   useEffect(() => {

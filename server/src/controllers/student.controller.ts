@@ -43,6 +43,7 @@ import {
 import { notifyManyUsers } from "../lib/notify-batch";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
+import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
 import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
 import { buildUserHasRoleWhere, hasAssignedRole } from "../lib/roles";
 import {
@@ -52,6 +53,7 @@ import {
 } from "../lib/screening";
 import {
   ACTIVE_REFERRAL_STATUSES,
+  SELECTED_SPECIALIST_REQUEST_LABEL,
   STUDENT_COUNSELING_SOURCE,
   createCounselingRequestSchema,
   findOpenAdvisorConsultation,
@@ -569,25 +571,28 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
     const totalScore = trustedAnswers.reduce((sum, answer) => sum + answer.score, 0);
     const riskLevel = getRiskLevelForAssessment(parsed.data.instrument, totalScore);
 
-    const assessment = await prisma.studentAssessment.create({
-      data: {
-        studentId: userId,
-        instrument: parsed.data.instrument,
-        totalScore,
-        riskLevel,
-        assessedAt: new Date(),
-        answers: {
-          create: trustedAnswers.map((answer) => ({
-            questionCode: answer.questionCode,
-            questionText: answer.questionText,
-            answerValue: answer.answerValue,
-            score: answer.score,
-          })),
+    const assessment = await prisma.$transaction(async (tx) => {
+      await requireHealthDataConsentForWrite(tx, userId);
+      return tx.studentAssessment.create({
+        data: {
+          studentId: userId,
+          instrument: parsed.data.instrument,
+          totalScore,
+          riskLevel,
+          assessedAt: new Date(),
+          answers: {
+            create: trustedAnswers.map((answer) => ({
+              questionCode: answer.questionCode,
+              questionText: answer.questionText,
+              answerValue: answer.answerValue,
+              score: answer.score,
+            })),
+          },
         },
-      },
-      include: {
-        answers: true,
-      },
+        include: {
+          answers: true,
+        },
+      });
     });
 
     await createScreeningAlerts(userId, totalScore, parsed.data.instrument);
@@ -616,6 +621,7 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
           },
     });
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     console.error("Submit assessment error:", error);
     res.status(500).json({ message: "Failed to submit assessment" });
   }
@@ -818,7 +824,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
 
     const outcome = await prisma.$transaction(async (tx) => {
       // ล็อกแถวบัญชีนิสิตก่อนตรวจคำขอ เพื่อให้คำขอพร้อมกันเห็นผลที่บันทึกแล้ว
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      await requireHealthDataConsentForWrite(tx, userId);
       const eligibleTeacher = await tx.user.findFirst({
         where: { id: teacher.id, ...consultationTeacherWhere(userId, parsed.data.teacherKind) },
         select: { id: true },
@@ -921,6 +927,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
       request: mapStudentConsultationRequest(consultationRequest),
     });
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     console.error("Create consultation request error:", error);
     res.status(500).json({ message: "Failed to create consultation request" });
   }
@@ -1262,10 +1269,11 @@ async function requestSelectedSpecialist(
   { specialistId, note, preferredChannel }: { specialistId: string; note?: string; preferredChannel?: StudentRequestChannel },
 ): Promise<void> {
   const result = await prisma.$transaction(async (tx) => {
-    const students = await tx.$queryRaw<Array<{ id: string; name: string }>>`
-      SELECT "id", "name" FROM "User" WHERE "id" = ${studentId} AND "isActive" = true FOR UPDATE
-    `;
-    const student = students[0];
+    await requireHealthDataConsentForWrite(tx, studentId);
+    const student = await tx.user.findUnique({
+      where: { id: studentId, isActive: true },
+      select: { id: true, name: true },
+    });
     if (!student) return { kind: "missing" } as const;
 
     const specialist = await tx.user.findFirst({
@@ -1278,11 +1286,12 @@ async function requestSelectedSpecialist(
     const conflict = await findStudentConsultationConflict(tx, student.id, "specialist");
     if (conflict) return { kind: "conflict", conflict } as const;
 
-    const title = "นิสิตขอปรึกษาผู้เชี่ยวชาญ";
+    const title = SELECTED_SPECIALIST_REQUEST_LABEL;
     const referral = await tx.caseReferral.create({
       data: {
         studentId: student.id,
         requestedSpecialistId: specialist.id,
+        sourceType: STUDENT_COUNSELING_SOURCE,
         target: ReferralTarget.COUNSELING_CENTER,
         status: ReferralStatus.PENDING,
         reason: title,
@@ -1349,9 +1358,9 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
 
   try {
     await ensureAppointmentsExpired();
-    const { specialistId, note, preferredChannel } = parsed.data;
+    const { specialistId, preferredChannel } = parsed.data;
     if (specialistId) {
-      await requestSelectedSpecialist(req, res, userId, { specialistId, note, preferredChannel });
+      await requestSelectedSpecialist(req, res, userId, { specialistId, note: parsed.data.note, preferredChannel });
       return;
     }
 
@@ -1372,10 +1381,11 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
       return;
     }
 
+    const note = parsed.data.note?.trim() || null;
     const plan = planStudentCounselingRequest({
       assignedAdvisorId: assignment?.advisorId ?? null,
       hasActiveCounselingReferral: false,
-      note: parsed.data.note?.trim() || null,
+      note,
     });
 
     if (plan.action === "reject") {
@@ -1387,7 +1397,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+      await requireHealthDataConsentForWrite(tx, userId);
       await closeUnavailableDirectCounselingRequests(tx, userId);
       const conflict = await findStudentConsultationConflict(tx, userId, "specialist");
       if (conflict) return { kind: "conflict", conflict } as const;
@@ -1398,6 +1408,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
           sourceType: STUDENT_COUNSELING_SOURCE,
           target: ReferralTarget.COUNSELING_CENTER,
           reason: plan.reason,
+          studentRequestNote: note || null,
           isUrgent: plan.isUrgent,
           status: ReferralStatus.PENDING,
         },
@@ -1422,7 +1433,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
     const emailCopy = buildStudentCounselingRequestEmail({
       studentName: student.name,
       studentIdLabel: formatStudentIdForResponse(student.studentId),
-      note: parsed.data.note?.trim() || null,
+      note,
     });
 
     await notifyManyUsers({
@@ -1459,6 +1470,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
       notifiedCount: mentalHealthUsers.length,
     });
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     console.error("Create student counseling request error:", error);
     res.status(500).json({ message: "Failed to create counseling request" });
   }

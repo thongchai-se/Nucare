@@ -1,5 +1,5 @@
 import {
-  EmergencyCaseStatus,
+  type EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
   ReferralStatus,
   ReferralTarget,
@@ -20,6 +20,7 @@ import {
   resolveMentalHealthStudentAccess,
   type MentalHealthAccessLevel,
 } from "./mental-health-access";
+import { visibleEmergencySummary } from "./mental-health-emergency-ownership";
 import { serializeMentalHealthAppointment } from "./mental-health-appointments";
 import {
   getSensitiveStudentCard,
@@ -68,7 +69,7 @@ export type MentalHealthStudentHistoryPayload = {
   consultationByTeacher: ExecutiveConsultationByTeacher[];
   consultationTotal: number;
   referrals: ReturnType<typeof summarizeReferrals>;
-  emergencies: ReturnType<typeof summarizeEmergencies>;
+  emergencies: ReturnType<typeof buildMentalHealthEmergencyHistory>["emergencies"];
   assessments: Array<{
     assessedAt: string;
     score: number | null;
@@ -78,6 +79,32 @@ export type MentalHealthStudentHistoryPayload = {
   assessmentTimeline: StudentAssessmentTimelineEntry[];
   activity: MentalHealthHistoryActivityItem[];
 };
+
+/** แสดงสรุป SOS ในรายการล่าสุดและไทม์ไลน์เฉพาะผู้รับผิดชอบเคสนั้น */
+export function buildMentalHealthEmergencyHistory(
+  rows: { id: string; ownerUserId: string | null; summary: string; status: EmergencyCaseStatus;
+    openedAt: Date; resolvedAt: Date | null }[],
+  activity: ExecutiveDossierActivityItem[],
+  actorUserId: string,
+) {
+  const summaryById = new Map(rows.map((row) => [row.id, visibleEmergencySummary(row, actorUserId)]));
+  const counts = summarizeEmergencies(rows);
+  return {
+    emergencies: {
+      ...counts,
+      recent: counts.recent.map((row) => ({ ...row, summary: summaryById.get(row.id) ?? null })),
+    },
+    activity: activity.map((item): MentalHealthHistoryActivityItem => {
+      if (item.kind !== "EMERGENCY") return item;
+      const detail = summaryById.get(item.id.slice("emergency:".length)) ?? null;
+      return {
+        ...item,
+        topic: detail === null ? item.topic : (stripSeedMarkers(detail) || detail).slice(0, 120),
+        detail,
+      };
+    }),
+  };
+}
 
 const appointmentStatusLabel = (status: MentalHealthAppointmentStatus): string => {
   switch (status) {
@@ -361,6 +388,7 @@ export async function getMentalHealthStudentHistory(
       select: {
         id: true,
         status: true,
+        ownerUserId: true,
         summary: true,
         openedAt: true,
         resolvedAt: true,
@@ -447,14 +475,6 @@ export async function getMentalHealthStudentHistory(
     createdAt: row.createdAt,
   }));
 
-  const emergencyRows = emergencies.map((row) => ({
-    id: row.id,
-    status: row.status as EmergencyCaseStatus,
-    summary: includesClinicalCareContent(accessLevel) ? row.summary : "",
-    openedAt: row.openedAt,
-    resolvedAt: row.resolvedAt,
-  }));
-
   const careRows = cares.map((row) => ({
     id: row.id,
     careDate: row.careDate,
@@ -499,11 +519,12 @@ export async function getMentalHealthStudentHistory(
     referrals: referralRows,
     cares: careRows,
     behaviors: behaviorRows,
-    emergencies: emergencyRows,
+    emergencies,
     assessments: assessmentRows,
     limit: 30,
   });
 
+  const emergencyHistory = buildMentalHealthEmergencyHistory(emergencies, baseActivity, actorUserId);
   return {
     student: triageStudent,
     careSessions,
@@ -511,7 +532,7 @@ export async function getMentalHealthStudentHistory(
     consultationByTeacher: aggregateConsultationsByTeacher(consultationRows),
     consultationTotal,
     referrals: { ...summarizeReferrals(referralRows), ...summarizeMentalHealthReferralCounts(referralCounts) },
-    emergencies: summarizeEmergencies(emergencyRows),
+    emergencies: emergencyHistory.emergencies,
     assessments: assessmentRows.map((row) => ({
       assessedAt: row.assessedAt.toISOString(),
       score: row.score,
@@ -520,7 +541,7 @@ export async function getMentalHealthStudentHistory(
     })),
     assessmentTimeline: includesScreeningHistory(accessLevel) ? assessmentTimeline : [],
     activity: mergeMentalHealthHistoryActivity({
-      baseActivity,
+      baseActivity: emergencyHistory.activity,
       careSessions,
       appointments: appointmentItems,
     }),

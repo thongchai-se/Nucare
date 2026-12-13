@@ -18,6 +18,7 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { resolveReferralSenderKind } from "./care-teacher";
 import { prisma } from "./prisma";
+import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import { buildUserHasRoleWhere, hasAssignedRole } from "./roles";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
 
@@ -729,7 +730,7 @@ export async function createReferralFromScreening(input: {
           input.target === ReferralTarget.STUDENT_DEVELOPMENT
             ? "เคสประสานการดูแลใหม่"
             : "มีเคสส่งต่อใหม่",
-        message: reason,
+        message: input.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : reason,
         sourceType: "CaseReferral",
         sourceId: referral.id,
       })),
@@ -751,5 +752,11 @@ export async function createReferralFromScreening(input: {
     ipAddress: input.ipAddress,
   });
 
-  return { ok: true, referral };
+  return {
+    ok: true,
+    referral: {
+      ...referral,
+      reason: input.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : referral.reason,
+    },
+  };
 }

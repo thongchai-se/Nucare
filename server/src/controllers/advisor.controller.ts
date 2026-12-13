@@ -27,6 +27,7 @@ import {
 } from "../lib/behavior-observation";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
+import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
 import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
 import {
@@ -445,6 +446,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         id: true,
         target: true,
         reason: true,
+        acceptedByUserId: true,
         isUrgent: true,
         status: true,
         hospitalReferredAt: true,
@@ -496,6 +498,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         const latestCareRecord = referral.specializedCareRecords[0] ?? null;
         const acceptedOwner = acceptedOwnerByReferralId.get(referral.id) ?? null;
         const currentOwnerName = latestCareRecord?.mentalHealthUser.name ?? acceptedOwner?.actorName ?? null;
+        const reason = visibleWelfareReferralReason(referral, userId);
 
         return {
           id: referral.id,
@@ -504,7 +507,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           studentCode: formatStudentIdForResponse(referral.student.studentId),
           year: inferStudyYear(referral.student.studentId, referral.student.studyYear),
           target: referral.target,
-          reason: referral.reason,
+          reason,
           isUrgent: referral.isUrgent,
           status: referral.status,
           hospitalReferredAt: referral.hospitalReferredAt,
@@ -519,7 +522,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
             status: referral.status,
             advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
             targetLabel: mapReferralTargetLabel(referral.target),
-            reason: referral.reason,
+            reason,
             isUrgent: referral.isUrgent,
             acceptedAt: acceptedOwner?.createdAt ?? (referral.status === "PENDING" ? null : referral.updatedAt),
             acceptedByName: currentOwnerName,
@@ -993,6 +996,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           id: true,
           target: true,
           reason: true,
+          acceptedByUserId: true,
           isUrgent: true,
           status: true,
           createdAt: true,
@@ -1123,19 +1127,20 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           isUrgent: false,
         })
       ),
-      ...referrals.map((record) =>
-        mapHistoryEntry({
+      ...referrals.map((record) => {
+        const reason = visibleWelfareReferralReason(record, userId);
+        return mapHistoryEntry({
           id: record.id,
           kind: "REFERRAL",
           date: record.createdAt,
           type: "ส่งต่อเคส",
           topic: `ส่งต่อไปยัง ${mapReferralTargetLabel(record.target)}`,
-          action: stripSeedMarkers(record.reason) || record.reason,
+          action: stripSeedMarkers(reason) || reason,
           outcome: formatReferralHistoryOutcome(record.status),
           actorName: record.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           isUrgent: record.isUrgent,
-        })
-      ),
+        });
+      }),
       ...behaviorRecords.map((record) =>
         mapHistoryEntry({
           id: record.id,
@@ -1466,7 +1471,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
             referral.target === ReferralTarget.STUDENT_DEVELOPMENT
               ? "เคสประสานการดูแลใหม่"
               : "มีเคสส่งต่อใหม่",
-          message: reason,
+          message: referral.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : reason,
           sourceType: "CaseReferral",
           sourceId: referral.id,
         })),
@@ -1484,7 +1489,10 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
 
     res.status(201).json({
       message: "ส่งต่อเคสสำเร็จ",
-      referral,
+      referral: {
+        ...referral,
+        reason: referral.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : referral.reason,
+      },
       advisorRole: "ADVISOR",
     });
   } catch (error) {

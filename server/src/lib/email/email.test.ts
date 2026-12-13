@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 import nodemailer from "nodemailer";
 import {
@@ -115,6 +116,7 @@ describe("email provider factory", () => {
       DATABASE_URL: "postgresql://fixture@127.0.0.1:1/nucare_test",
       JWT_ACCESS_SECRET: "access-fixture".repeat(3),
       JWT_REFRESH_SECRET: "refresh-fixture".repeat(3),
+      FIELD_ENCRYPTION_KEYS: `fixture:${randomBytes(32).toString("base64")}`,
       EMAIL_PROVIDER: "smtp",
       ALLOW_CONSOLE_EMAIL: "true",
       CHAT_PROVIDER: "kku",

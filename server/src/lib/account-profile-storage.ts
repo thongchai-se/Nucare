@@ -1,4 +1,4 @@
-import { readFile, unlink } from "node:fs/promises";
+import { readFile, rm, unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { isMissingUpload, uploadOwnerKey, uploadsRoot, uploadStamp, uploadSuffix, writeUpload } from "./upload-storage";
@@ -16,6 +16,15 @@ const metadataSchema = z.strictObject({
 type ProfileMetadata = z.infer<typeof metadataSchema>;
 const profileDirectory = (id: string) => path.join(uploadsRoot(), "profiles", uploadOwnerKey(id));
 const metadataFile = (id: string, revision: string) => path.join(profileDirectory(id), `profile-${revision}.json`);
+
+/** ลบรูปและ metadata ทุกรุ่นในโฟลเดอร์เจ้าของบัญชีเท่านั้น */
+export async function deleteAccountProfileFiles(ownerKey: string): Promise<void> {
+  if (!/^[a-f0-9]{32}$/.test(ownerKey)) throw new Error("Invalid profile owner key");
+  const root = path.resolve(uploadsRoot(), "profiles");
+  const directory = path.resolve(root, ownerKey);
+  if (path.dirname(directory) !== root) throw new Error("Invalid profile directory");
+  await rm(directory, { recursive: true, force: true });
+}
 
 function profileRevision(id: string, image: string | null): string | null {
   const prefix = `${route}${encodeURIComponent(id)}?v=`;

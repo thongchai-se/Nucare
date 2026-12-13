@@ -1,3 +1,4 @@
+import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import {
   ReferralStatus,
   ReferralTarget,
@@ -169,7 +170,7 @@ const cleanNote = (value: string | null | undefined): string | null => {
   return cleaned.length > 0 ? cleaned : null;
 };
 
-/** สร้าง roadmap พร้อมเหตุผลปิดเคสถ้ามี */
+/** สร้าง roadmap สำหรับผู้บริหารจากสถานะและข้อมูลการดำเนินงาน */
 export function buildExecutiveReferralRoadmap(input: {
   createdAt: Date;
   status: ReferralStatus;
@@ -180,12 +181,11 @@ export function buildExecutiveReferralRoadmap(input: {
   acceptedAt: Date | null;
   acceptedByName: string | null;
   closedAt: Date | null;
-  closedReason: string | null;
   careSessionCount: number;
   latestCareSessionAt: Date | null;
   latestCareProviderName: string | null;
 }): ReferralRoadmapStep[] {
-  const steps = buildReferralRoadmap({
+  return buildReferralRoadmap({
     createdAt: input.createdAt,
     status: input.status,
     advisorName: input.advisorName,
@@ -199,16 +199,6 @@ export function buildExecutiveReferralRoadmap(input: {
     latestCareSessionAt: input.latestCareSessionAt,
     latestCareProviderName: input.latestCareProviderName,
   });
-
-  const closedReason = cleanNote(input.closedReason);
-  if (closedReason) {
-    const closedStep = steps.find((step) => step.kind === "closed");
-    if (closedStep) {
-      closedStep.detail = `เหตุผลปิด: ${closedReason}`;
-    }
-  }
-
-  return steps;
 }
 
 /** แปลงแถว Prisma เป็นรายการเคสสำหรับผู้บริหาร */
@@ -220,7 +210,9 @@ export function mapExecutiveReferralListItem(
   const latestCare = row.specializedCareRecords[0] ?? null;
   const currentOwnerName =
     latestCare?.mentalHealthUser.name ?? acceptedByName ?? row.acceptedBy?.name ?? null;
-  const reason = cleanNote(row.reason) ?? row.reason;
+  const reason = row.target === ReferralTarget.STUDENT_DEVELOPMENT
+    ? WELFARE_REFERRAL_LABEL
+    : cleanNote(row.reason) ?? row.reason;
 
   return {
     id: row.id,
@@ -238,8 +230,8 @@ export function mapExecutiveReferralListItem(
     acceptedByName: acceptedByName ?? row.acceptedBy?.name ?? null,
     currentOwnerName,
     careSessionCount: row._count.specializedCareRecords,
-    staffNote: cleanNote(row.staffNote),
-    closedReason: cleanNote(row.closedReason),
+    staffNote: null, // ผู้บริหารไม่เห็นบันทึกเจ้าหน้าที่
+    closedReason: null, // ผู้บริหารไม่เห็นเหตุผลปิดเคส
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     roadmap: buildExecutiveReferralRoadmap({
@@ -252,7 +244,6 @@ export function mapExecutiveReferralListItem(
       acceptedAt,
       acceptedByName: currentOwnerName,
       closedAt: row.status === ReferralStatus.CLOSED ? row.updatedAt : null,
-      closedReason: row.closedReason,
       careSessionCount: row._count.specializedCareRecords,
       latestCareSessionAt: latestCare?.sessionDate ?? null,
       latestCareProviderName: latestCare?.mentalHealthUser.name ?? null,

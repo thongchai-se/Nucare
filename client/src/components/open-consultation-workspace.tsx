@@ -12,6 +12,7 @@ import { useConsultationPolling } from "@/hooks/use-consultation-polling";
 import { usePageExitGuard, type PageExitAction, type PageExitGuardRef } from "@/hooks/use-page-exit-guard";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
 import {
   consultationMessageMaxLength,
   consultationMessageSchema,
@@ -139,6 +140,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       return !controller.signal.aborted;
     } catch (error) {
       if (controller.signal.aborted) return false;
+      if (path === "start") promptForHealthConsent(error);
       setActionError(getApiErrorMessage(error, "ดำเนินการไม่สำเร็จ กรุณาลองใหม่"));
       if (isAxiosError(error) && (error.response?.status === 404 || error.response?.status === 409)) await refresh();
       return false;

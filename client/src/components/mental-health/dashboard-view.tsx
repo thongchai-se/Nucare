@@ -123,22 +123,22 @@ export function DashboardView({
                       <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
                       <span
                         className={`${STATUS_BADGE_COMPACT} ${
-                          item.status === "IN_PROGRESS"
+                          item.status === "IN_PROGRESS" && !item.detailRestricted
                             ? UI_STATUS_ACTIVE
                             : URGENT_BADGE_CLASS
                         }`}
                       >
-                        {item.status === "IN_PROGRESS" ? "กำลังดำเนินการ" : "รอรับเรื่อง"}
+                        {item.status === "IN_PROGRESS" && !item.detailRestricted ? "กำลังดำเนินการ" : "รอรับเรื่อง"}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">
                       {item.student.studentId || "ไม่ระบุรหัส"} · ชั้นปี {item.student.year} ·{" "}
                       {formatThaiDateTime(item.openedAt)}
                     </p>
-                    <p className="mt-2 text-sm text-slate-700">{item.summary}</p>
+                    {item.summary ? <p className="mt-2 text-sm text-slate-700">{item.summary}</p> : null}
                   </div>
                   <div className="flex max-w-full flex-wrap gap-2">
-                    {item.status === "OPEN" ? (
+                    {item.detailRestricted ? (
                       <button
                         type="button"
                         disabled={busyEmergencyCaseId === item.id}
@@ -148,14 +148,16 @@ export function DashboardView({
                         รับดำเนินการ
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      disabled={busyEmergencyCaseId === item.id}
-                      onClick={() => void onUpdateEmergencyCase(item.id, "RESOLVED")}
-                      className={UI_ACTION_SECONDARY_COMPACT}
-                    >
-                      ปิดเคส
-                    </button>
+                    {item.status === "OPEN" || !item.detailRestricted ? (
+                      <button
+                        type="button"
+                        disabled={busyEmergencyCaseId === item.id}
+                        onClick={() => void onUpdateEmergencyCase(item.id, "RESOLVED")}
+                        className={UI_ACTION_SECONDARY_COMPACT}
+                      >
+                        ปิดเคส
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </div>

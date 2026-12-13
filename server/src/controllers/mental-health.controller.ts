@@ -15,7 +15,6 @@ import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
 import {
-  canTransitionEmergencyCaseStatus,
   emergencyCaseStatusLabel,
   emergencyCaseTransitionError,
 } from "../lib/emergency-case-status";
@@ -38,6 +37,12 @@ import {
   mentalHealthReferralTransitionError,
 } from "../lib/mental-health-referral-status";
 import { mentalHealthReferralQueueScope, scopeMentalHealthDashboardCareSessions } from "../lib/mental-health-access";
+import {
+  canUpdateEmergencyCase,
+  decideEmergencyCaseAccess,
+  serializeEmergencyCaseForStaff,
+  updateOwnedEmergencyCase,
+} from "../lib/mental-health-emergency-ownership";
 import {
   canMutateAcceptedReferral,
   mentalHealthOwnershipDeniedMessage,
@@ -242,9 +247,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           // เฉพาะ SOS ที่นิสิตกดเอง — เคส auto จากคัดกรองไม่โผล่ในคิวช่วยเหลือด่วน
           reportedByUserId: { not: null },
-          status: {
-            in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS],
-          },
+          status: { in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS] },
+          OR: [{ ownerUserId: null }, { ownerUserId: userId }],
         },
         orderBy: { openedAt: "desc" },
         take: MENTAL_HEALTH_DASHBOARD_FEED_MAX_RESULTS,
@@ -382,18 +386,17 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           },
         };
       }),
-      emergencyCases: emergencyCases.map((item) => ({
-        id: item.id,
-        summary: item.summary,
-        status: item.status,
-        openedAt: item.openedAt,
-        student: {
-          id: item.student.id,
-          name: item.student.name,
-          studentId: formatStudentIdForResponse(item.student.studentId),
-          year: inferStudyYear(item.student.studentId, item.student.studyYear),
-        },
-      })),
+      emergencyCases: emergencyCases.flatMap((item) => {
+        // คิวที่ยังไม่มีผู้รับ = ข้อมูลขั้นต่ำ, เคสที่รับแล้วเห็นเฉพาะเจ้าของ
+        const access = decideEmergencyCaseAccess(item.status, item.ownerUserId, userId);
+        const view = serializeEmergencyCaseForStaff(item, access, (student) => ({
+          id: student.id,
+          name: student.name,
+          studentId: formatStudentIdForResponse(student.studentId),
+          year: inferStudyYear(student.studentId, student.studyYear),
+        }));
+        return view ? [view] : [];
+      }),
       alerts,
       appointments: appointments.map(serializeMentalHealthAppointment),
     });
@@ -424,7 +427,7 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       select: {
         id: true,
         status: true,
-        summary: true,
+        ownerUserId: true,
         student: {
           select: {
             id: true,
@@ -442,28 +445,33 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
     }
 
     const nextStatus = parsedBody.data.status;
-    if (!canTransitionEmergencyCaseStatus(existing.status, nextStatus)) {
+
+    // ตรวจความเป็นเจ้าของเคสก่อนทุกอย่าง (deny by default) — ไม่เปิดเผยสถานะ/รายละเอียดให้คนอื่น
+    const access = decideEmergencyCaseAccess(existing.status, existing.ownerUserId, userId);
+    if (access === "denied") {
+      res.status(403).json({ message: mentalHealthOwnershipDeniedMessage() });
+      return;
+    }
+
+    if (!canUpdateEmergencyCase(existing.status, nextStatus, access)) {
       res.status(400).json({
-        message: emergencyCaseTransitionError(existing.status, nextStatus),
+        message: access === "claimable" && existing.status === EmergencyCaseStatus.IN_PROGRESS
+          ? "กรุณารับดำเนินการเคสก่อนปิด"
+          : emergencyCaseTransitionError(existing.status, nextStatus),
       });
       return;
     }
 
-    const claimed = await prisma.emergencyCase.updateMany({
-      where: {
-        id: existing.id,
-        status: existing.status,
-      },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === EmergencyCaseStatus.RESOLVED
-          ? { resolvedAt: new Date() }
-          : {}),
-      },
-    });
+    const emergencyCase = await prisma.$transaction((tx) => updateOwnedEmergencyCase(tx, {
+      id: existing.id,
+      status: existing.status,
+      nextStatus,
+      actorUserId: userId,
+      ipAddress: getRequestIpAddress(req),
+    }));
 
-    if (claimed.count === 0) {
-      res.status(409).json({ message: "สถานะเคสเปลี่ยนไปแล้ว กรุณารีเฟรชแล้วลองใหม่" });
+    if (!emergencyCase) {
+      res.status(409).json({ message: "สถานะหรือผู้รับเคสเปลี่ยนไปแล้ว กรุณารีเฟรชแล้วลองใหม่" });
       return;
     }
 
@@ -491,17 +499,6 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       });
     }
 
-    const emergencyCase = await prisma.emergencyCase.findUniqueOrThrow({
-      where: { id: existing.id },
-      select: {
-        id: true,
-        status: true,
-        summary: true,
-        openedAt: true,
-        resolvedAt: true,
-      },
-    });
-
     const studentLabel =
       formatStudentIdForResponse(existing.student.studentId) || existing.student.name;
     const statusLabel = emergencyCaseStatusLabel(nextStatus);
@@ -524,18 +521,6 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
         subject: `NuCare: คำขอช่วยเหลือด่วน — ${statusLabel}`,
         text: `เรียน ${existing.student.name}\n\nทีมดูแลอัปเดตคำขอช่วยเหลือด่วนของคุณเป็น「${statusLabel}」\nรหัส: ${studentLabel}\n\nหากฉุกเฉินให้โทร 1323 ได้ทันที`,
       },
-    });
-
-    await writeAuditLog({
-      actorUserId: userId,
-      action:
-        nextStatus === EmergencyCaseStatus.RESOLVED
-          ? "mental-health.emergency.resolve"
-          : "mental-health.emergency.update-status",
-      entityType: "EmergencyCase",
-      entityId: emergencyCase.id,
-      description: formatAuditMetadata({ status: nextStatus }),
-      ipAddress: getRequestIpAddress(req),
     });
 
     res.status(200).json({

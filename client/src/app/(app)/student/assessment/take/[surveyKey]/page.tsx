@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { StudentSurveyRunner } from "@/components/student/student-survey-runner";
+import { HealthConsentBoundary } from "@/components/student/health-consent";
 import { StudentTaskHeader } from "@/components/student/student-task-header";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
 import { getApiErrorMessage, type ActiveStudentSurveyResponse } from "@/lib/student-dashboard";
 import { resolvePendingStudentSurvey, STUDENT_ASSESSMENT_PATH, type StudentSurveyItem } from "@/lib/student-survey";
 import { UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
@@ -28,12 +30,13 @@ function StudentSurveyContent({ surveyKey, exitGuardRef }: { surveyKey: string; 
     const controller = new AbortController();
     const load = async () => {
       try {
-        const { data } = await api.get<ActiveStudentSurveyResponse>("/api/student/surveys/active", {
+        const { data } = await api.get<ActiveStudentSurveyResponse>("/api/student/surveys/start", {
           signal: controller.signal,
         });
         if (!controller.signal.aborted) setState({ status: "loaded", survey: resolvePendingStudentSurvey(data, surveyKey) });
       } catch (error) {
         if (!controller.signal.aborted) {
+          promptForHealthConsent(error);
           setState({ status: "error", message: getApiErrorMessage(error, "ไม่สามารถโหลดแบบสอบถามได้") });
         }
       }
@@ -77,7 +80,11 @@ export default function StudentSurveyPage() {
   const exitGuard = useRef<PageExitRequest | null>(null);
   return (
     <StudentPageShell activePage="assessment" compact exitGuardRef={exitGuard} canvasClassName="bg-[#f3f6fa]" contentClassName="mx-auto max-w-7xl space-y-3 lg:space-y-6">
-      {({ user }) => <StudentSurveyContent key={`${user.id}:${surveyKey}`} surveyKey={surveyKey} exitGuardRef={exitGuard} />}
+      {({ user }) => (
+        <HealthConsentBoundary key={`${user.id}:${surveyKey}`} backHref={STUDENT_ASSESSMENT_PATH}>
+          <StudentSurveyContent surveyKey={surveyKey} exitGuardRef={exitGuard} />
+        </HealthConsentBoundary>
+      )}
     </StudentPageShell>
   );
 }

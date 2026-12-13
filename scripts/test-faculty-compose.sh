@@ -7,6 +7,7 @@ umask 077
 while IFS= read -r name; do
   unset "$name"
 done < <(compgen -e NUCARE_)
+unset FIELD_ENCRYPTION_KEYS_FILE
 fixture="$(mktemp -d ./.env.faculty.ci-XXXXXX)"
 project="nucare-ci-$(openssl rand -hex 6)"
 export NUCARE_RESOURCE_PREFIX="$project"
@@ -22,7 +23,7 @@ cleanup() {
     fi
     "${compose[@]}" down --volumes --timeout 10 || result=1
   fi
-  rm -f -- "$fixture"/{postgres,database,access,refresh,admin}.txt "$env_file"
+  rm -f -- "$fixture"/{postgres,database,access,refresh,admin,fields}.txt "$env_file"
   rmdir -- "$fixture"
   exit "$result"
 }
@@ -32,6 +33,7 @@ openssl rand -hex 32 > "$fixture/postgres.txt"
 openssl rand -hex 32 > "$fixture/access.txt"
 openssl rand -hex 32 > "$fixture/refresh.txt"
 openssl rand -hex 24 > "$fixture/admin.txt"
+node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$fixture/fields.txt"
 printf 'postgresql://nucare:%s@db:5432/nucare?schema=public\n' "$(<"$fixture/postgres.txt")" > "$fixture/database.txt"
 cat > "$env_file" <<EOF
 NUCARE_RESOURCE_PREFIX=$project
@@ -51,6 +53,7 @@ NUCARE_POSTGRES_PASSWORD_SECRET_FILE=$fixture/postgres.txt
 NUCARE_DATABASE_URL_SECRET_FILE=$fixture/database.txt
 NUCARE_JWT_ACCESS_SECRET_FILE=$fixture/access.txt
 NUCARE_JWT_REFRESH_SECRET_FILE=$fixture/refresh.txt
+FIELD_ENCRYPTION_KEYS_FILE=$fixture/fields.txt
 NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=$fixture/admin.txt
 EOF
 
@@ -209,8 +212,54 @@ fetch('http://127.0.0.1:3000/api/health', { signal: AbortSignal.timeout(5000) })
   });
 JS
 persisted="$("${compose[@]}" exec -T db psql -U nucare -d nucare -X -At -v ON_ERROR_STOP=1 <<'SQL'
-SELECT count(*) FROM "EmergencyCase" WHERE status = 'RESOLVED' AND summary = 'Synthetic SOS exercise';
+SELECT count(*) FILTER (WHERE c.status = 'RESOLVED')
+FROM "EmergencyCase" c JOIN "User" u ON u.id = c."studentId"
+WHERE u.email = 'student@compose.test';
 SQL
 )"
 [[ "${persisted//$'\r'/}" == 1 ]]
+"${compose[@]}" exec -T server node <<'JS'
+const assert = require('node:assert/strict');
+const { PrismaClient } = require('@prisma/client');
+const { prisma } = require('./dist/lib/prisma');
+const { backfillEncryptedFields } = require('./dist/lib/field-encryption-backfill');
+const raw = new PrismaClient();
+
+async function checkEncryption() {
+  const student = await prisma.user.findUniqueOrThrow({
+    where: { email: 'student@compose.test' },
+    select: { id: true, studentEmergencyCases: { select: { id: true, summary: true } } },
+  });
+  const [existing] = student.studentEmergencyCases;
+  assert.equal(existing.summary, 'Synthetic SOS exercise');
+  const stored = await raw.emergencyCase.findUniqueOrThrow({ where: { id: existing.id } });
+  assert.match(stored.summary, /^enc:v1:k1:/);
+
+  const room = await raw.openConsultationRoom.create({ data: { studentId: student.id, mode: 'ANONYMOUS', expiresAt: new Date(Date.now() + 600_000) } });
+  const where = { roomId_sequence: { roomId: room.id, sequence: 501 } };
+  await raw.openConsultationMessage.createMany({ data: Array.from({ length: 501 }, (_, index) => ({
+    roomId: room.id, sequence: index + 1, author: 'STUDENT', clientMessageId: String(index), body: 'Legacy fixture',
+  })) });
+  const readLast = () => raw.openConsultationMessage.findUniqueOrThrow({ where });
+  await backfillEncryptedFields(raw, true);
+  assert.equal((await readLast()).body, 'Legacy fixture');
+  await backfillEncryptedFields(raw, false);
+  const backfilled = (await readLast()).body;
+  assert.match(backfilled, /^enc:v1:k1:/);
+  const messages = await prisma.openConsultationRoom.findUniqueOrThrow({
+    where: { id: room.id },
+    include: { messages: { orderBy: { sequence: 'asc' } } },
+  });
+  assert.equal(messages.messages.length, 501);
+  assert.ok(messages.messages.every(({ body }) => body === 'Legacy fixture'));
+  await backfillEncryptedFields(raw, false);
+  assert.equal((await readLast()).body, backfilled);
+  assert.equal((await raw.emergencyCase.findUniqueOrThrow({ where: { id: existing.id } })).summary, stored.summary);
+}
+
+checkEncryption().catch((error) => {
+  console.error('Field encryption integration failed', error.code ?? error.name);
+  process.exitCode = 1;
+}).finally(() => Promise.all([prisma.$disconnect(), raw.$disconnect()]));
+JS
 printf '%s\n' 'PASS Faculty Compose: unavailable API detected, recovery confirmed and resolved SOS retained'

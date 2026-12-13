@@ -9,6 +9,16 @@
 
 name: nucare
 
+# สร้าง JWT access และ refresh แยกกันด้วย openssl rand -base64 48
+# สร้างกุญแจข้อความสุขภาพ: node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))"
+# ส่ง path ต้นทางให้ API ตรวจได้แม้ไฟล์จะถูก mount เป็น /run/secrets/*
+x-secret-file-sources: &secret_file_sources
+  NUCARE_POSTGRES_PASSWORD_SECRET_FILE_SOURCE: &postgres_password_source ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:-./secrets/postgres_password.txt}
+  NUCARE_DATABASE_URL_SECRET_FILE_SOURCE: &database_url_source ${NUCARE_DATABASE_URL_SECRET_FILE:-./secrets/database_url.txt}
+  NUCARE_JWT_ACCESS_SECRET_FILE_SOURCE: &jwt_access_secret_source ${NUCARE_JWT_ACCESS_SECRET_FILE:-./secrets/jwt_access_secret.txt}
+  NUCARE_JWT_REFRESH_SECRET_FILE_SOURCE: &jwt_refresh_secret_source ${NUCARE_JWT_REFRESH_SECRET_FILE:-./secrets/jwt_refresh_secret.txt}
+  NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE_SOURCE: &admin_seed_password_source ${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/admin_seed_password.txt}
+
 services:
   db:
     image: postgres:15-alpine
@@ -43,11 +53,14 @@ services:
       db:
         condition: service_healthy
     environment:
+      <<: *secret_file_sources
       NODE_ENV: production
       PORT: 5000
       DATABASE_URL_FILE: /run/secrets/database_url
       JWT_ACCESS_SECRET_FILE: /run/secrets/jwt_access_secret
       JWT_REFRESH_SECRET_FILE: /run/secrets/jwt_refresh_secret
+      # กุญแจเข้ารหัสข้อความสุขภาพ อ่านจากไฟล์ secret
+      FIELD_ENCRYPTION_KEYS_FILE: /run/secrets/field_encryption_keys
       ADMIN_SEED_PASSWORD_FILE: /run/secrets/admin_seed_password
       # Browser Origin ต้องตรงรายการนี้ (คั่นด้วย comma ได้) — ไม่ใช่แค่ health check ผ่าน 127.0.0.1
       FACULTY_PUBLIC_APP_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
@@ -56,6 +69,7 @@ services:
       TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-1}
       TRAFFIC_LOG_RETENTION_DAYS: ${NUCARE_TRAFFIC_LOG_RETENTION_DAYS:-90}
       AUDIT_LOG_RETENTION_DAYS: ${NUCARE_AUDIT_LOG_RETENTION_DAYS:-90}
+      HEALTH_DATA_RETENTION_DAYS: ${HEALTH_DATA_RETENTION_DAYS:-}
       AUTH_COOKIE_SECURE: ${NUCARE_AUTH_COOKIE_SECURE:-true}
       AUTH_COOKIE_ALLOW_INSECURE: ${NUCARE_AUTH_COOKIE_ALLOW_INSECURE:-false}
       JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-4mb}
@@ -114,6 +128,7 @@ services:
       - database_url
       - jwt_access_secret
       - jwt_refresh_secret
+      - field_encryption_keys
       - admin_seed_password
 
   client:
@@ -124,6 +139,7 @@ services:
         # Browser same-origin /api → Next rewrite → internal server (no secrets in NEXT_PUBLIC_*)
         NEXT_PUBLIC_API_URL: ""
         NEXT_PUBLIC_SITE_URL: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
+        NEXT_PUBLIC_PDPA_CONTACT_EMAIL: ${NEXT_PUBLIC_PDPA_CONTACT_EMAIL:-}
         NUCARE_API_PROXY_URL: http://server:5000
     container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-client
     depends_on:
@@ -154,15 +170,17 @@ networks:
 
 secrets:
   postgres_password:
-    file: ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:?NUCARE_POSTGRES_PASSWORD_SECRET_FILE is required}
+    file: *postgres_password_source
   database_url:
-    file: ${NUCARE_DATABASE_URL_SECRET_FILE:?NUCARE_DATABASE_URL_SECRET_FILE is required}
+    file: *database_url_source
   jwt_access_secret:
-    file: ${NUCARE_JWT_ACCESS_SECRET_FILE:?NUCARE_JWT_ACCESS_SECRET_FILE is required}
+    file: *jwt_access_secret_source
   jwt_refresh_secret:
-    file: ${NUCARE_JWT_REFRESH_SECRET_FILE:?NUCARE_JWT_REFRESH_SECRET_FILE is required}
+    file: *jwt_refresh_secret_source
+  field_encryption_keys:
+    file: ${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}
   admin_seed_password:
-    file: ${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/faculty/admin_seed_password.txt}
+    file: *admin_seed_password_source
 
 volumes:
   postgres_data:

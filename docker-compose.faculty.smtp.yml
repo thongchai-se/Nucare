@@ -1,4 +1,6 @@
 # ใช้คู่กับ docker-compose.faculty.yml เฉพาะเมื่อ SMTP ของคณะพร้อม
+x-smtp-password-source: &smtp_password_source ${NUCARE_SMTP_PASSWORD_SECRET_FILE:-./secrets/smtp_password.txt}
+
 services:
   server:
     environment:
@@ -7,9 +9,10 @@ services:
       SMTP_HOST: ${NUCARE_SMTP_HOST:?NUCARE_SMTP_HOST is required}
       SMTP_USER: ${NUCARE_SMTP_USER:?NUCARE_SMTP_USER is required}
       SMTP_PASS_FILE: /run/secrets/smtp_password
+      NUCARE_SMTP_PASSWORD_SECRET_FILE_SOURCE: *smtp_password_source
     secrets:
       - smtp_password
 
 secrets:
   smtp_password:
-    file: ${NUCARE_SMTP_PASSWORD_SECRET_FILE:?NUCARE_SMTP_PASSWORD_SECRET_FILE is required}
+    file: *smtp_password_source

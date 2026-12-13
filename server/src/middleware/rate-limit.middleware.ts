@@ -131,3 +131,8 @@ export const studentChatRateLimit = createLimiter(
   "คุณส่งข้อความแชทบ่อยเกินไป กรุณาพักสักครู่แล้วลองใหม่",
   { keyGenerator: authenticatedUserKey }
 );
+
+export const studentDataExportRateLimit = createLimiter(
+  60 * 60 * 1000, 3, "ดาวน์โหลดข้อมูลบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
+  { keyGenerator: authenticatedUserKey, securityScope: "student-data-export" },
+);

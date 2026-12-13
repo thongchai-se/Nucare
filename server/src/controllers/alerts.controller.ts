@@ -4,6 +4,7 @@ import { z } from "zod";
 import { resolveAlertCloseData } from "../lib/alert-close-policy";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { prisma } from "../lib/prisma";
+import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter";
 import { hasAssignedRole } from "../lib/roles";
 import { activeCareStudentWhere, careAlertScope, pendingCareReminder, STUDENT_CARE_ALERT_SOURCE } from "../lib/student-care";
 
@@ -46,7 +47,7 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
     const recentIds = new Set(recent.map(({ id }) => id));
     const alerts = recent.concat(pendingCare.filter(({ id }) => !recentIds.has(id)));
 
-    res.status(200).json({ alerts });
+    res.status(200).json({ alerts: await redactWelfareReferralAlerts(alerts) });
   } catch (error) {
     console.error("List alerts error:", error);
     res.status(500).json({ message: "Failed to list alerts" });

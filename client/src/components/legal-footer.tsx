@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { AppBrand } from "@/components/app-brand";
 import { useSiteSettings } from "@/context/site-settings.context";
-import { KKU_PDPA_POLICY_URL } from "@/lib/legal-links";
+import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT, PDPA_CONTACT_HREF } from "@/lib/legal-links";
 
 export default function LegalFooter({ compact = false }: { compact?: boolean }) {
   const { settings } = useSiteSettings();
@@ -63,7 +63,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
 
         <div className="flex flex-col items-center justify-between gap-4 border-t border-blue-800 pt-6 text-xs text-blue-300 md:flex-row">
           <p>© 2026 {settings.facultyEnglishFullName}. All rights reserved.</p>
-          <div className="flex gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <a
               href={KKU_PDPA_POLICY_URL}
               target="_blank"
@@ -72,9 +72,13 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
             >
               นโยบายความเป็นส่วนตัว (Privacy)
             </a>
-            <a href="#" className="transition-colors hover:text-white">
-              ติดต่อผู้ดูแลระบบ
-            </a>
+            {PDPA_CONTACT_HREF ? (
+              <a href={PDPA_CONTACT_HREF} className="transition-colors hover:text-white">ติดต่อเจ้าหน้าที่คุ้มครองข้อมูล</a>
+            ) : null}
+            <button type="button" aria-haspopup="dialog" className="min-h-11 transition-colors hover:text-white"
+              onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_SETTINGS_EVENT))}>
+              ตั้งค่าคุกกี้
+            </button>
           </div>
         </div>
       </div>

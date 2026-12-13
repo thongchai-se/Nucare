@@ -15,8 +15,10 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { describeHealthConsent, latestHealthConsent } from "../lib/health-data-consent";
 import { resolveFormValidationMessage } from "../lib/http-error-message";
 import { prisma } from "../lib/prisma";
+import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
 import { readStudentAnnouncement, toStudentAnnouncementDto } from "../lib/site-announcements";
 import { getOrCreateSiteSettings } from "../lib/site-settings";
 import { createSurveyScreeningAlerts } from "../lib/screening";
@@ -1596,7 +1598,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
   try {
     await closeExpiredOpenWaves();
     const now = new Date();
-    const [siteSettings, openWaves] = await Promise.all([
+    const [siteSettings, openWaves, consent] = await Promise.all([
       req.query.home === "1" ? getOrCreateSiteSettings() : null,
       prisma.surveyWave.findMany({
         where: {
@@ -1618,6 +1620,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
           },
         },
       }),
+      latestHealthConsent(prisma, userId),
     ]);
 
     const surveysPayload: Array<ReturnType<typeof serializeStudentFacingSurvey>> = [];
@@ -1712,10 +1715,15 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       }
     }
 
+    // ยังดูรายการและผลเดิมได้หลังถอน โดยซ่อนตัวคำถามจนกว่าจะยินยอมอีกครั้ง
+    const canTakeSurvey = describeHealthConsent(consent).granted;
+    const toPayload = ({ questions, ...survey }: NonNullable<typeof primarySurvey>) => ({
+      ...survey, questions: canTakeSurvey ? questions : [], questionCount: questions.length,
+    });
     // รองรับ client เดิม: survey เดี่ยว + hasSubmitted และเพิ่ม surveys[] สำหรับหลายคลื่น
     res.status(200).json({
-      survey: primarySurvey,
-      surveys: surveysPayload.length > 0 ? surveysPayload : primarySurvey ? [primarySurvey] : [],
+      survey: primarySurvey ? toPayload(primarySurvey) : null,
+      surveys: (surveysPayload.length > 0 ? surveysPayload : primarySurvey ? [primarySurvey] : []).map(toPayload),
       response: primaryResponse,
       hasSubmitted: primaryHasSubmitted && surveysPayload.length === 0,
       ...(siteSettings ? {
@@ -1894,6 +1902,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     const scoredAt = new Date();
 
     const { surveyResponse, sendEmail } = await prisma.$transaction(async (tx) => {
+      await requireHealthDataConsentForWrite(tx, userId);
       const created = await tx.surveyResponse.create({
         data: {
           surveyId: survey.id,
@@ -1951,6 +1960,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     // อีเมลเสริมเริ่มหลัง commit และไม่เปลี่ยนผลการส่งแบบประเมิน
     void sendEmail?.().catch(() => console.error("[survey] Screening email dispatch failed"));
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       res.status(409).json({ message: "ส่งแบบสอบถามรอบนี้ไปแล้ว กลับไปที่หน้าประเมินได้เลย" });
       return;

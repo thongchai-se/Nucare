@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Edit3, Loader2 } from "lucide-react";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
+import { StudentPrivacyPanel } from "@/components/student/student-privacy-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -180,6 +181,7 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
           </form>
         </section>
       </div>
+      <StudentPrivacyPanel />
     </>
   );
 }

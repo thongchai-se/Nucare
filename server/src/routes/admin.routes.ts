@@ -27,8 +27,12 @@ import {
   patchAdminSiteSettings,
 } from "../controllers/site-settings.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
+import { decideStudentErasureRequest, listStudentErasureRequests } from "../controllers/student-privacy.controller";
 
 const router = Router();
+
+router.get("/erasure-requests", authenticateToken, authorizeRoles(Role.ADMIN), listStudentErasureRequests);
+router.patch("/erasure-requests/:requestId", authenticateToken, authorizeRoles(Role.ADMIN), decideStudentErasureRequest);
 
 router.post(
   "/students/check-existing",

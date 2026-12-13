@@ -2,10 +2,8 @@
  * เทสไหลงานคำขอปรึกษา + นัดหมาย (ที่ปรึกษา) และนัดสุขภาพจิต กับ API จริง
  * รัน: npx tsx scripts/test-consultation-flow.ts
  */
-import "dotenv/config";
-import { ConsultationRequestStatus, PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { ConsultationRequestStatus } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
 const API = process.env.NUCARE_API_BASE_URL?.trim() || "http://localhost:5000";
 const PASSWORD = "NucareTest!2026";
 

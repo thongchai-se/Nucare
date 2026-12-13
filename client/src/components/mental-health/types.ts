@@ -48,7 +48,8 @@ export type MentalHealthAlert = {
 
 export type MentalHealthEmergencyCase = {
   id: string;
-  summary: string;
+  summary: string | null;
+  detailRestricted: boolean;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
   openedAt: string;
   student: {

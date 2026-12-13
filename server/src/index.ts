@@ -8,6 +8,8 @@ import { prisma } from "./lib/prisma";
 import { resolveUnhandledHttpError } from "./lib/http-error-message";
 import { resolveSiteMediaFile } from "./lib/site-media";
 import { purgeExpiredAuditLogs } from "./lib/audit-log";
+import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthDataRetentionDays } from "./lib/health-data-retention";
+import { finishErasureProfileCleanup } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
 import { scheduleAppointmentExpiry } from "./lib/appointment-lifecycle";
@@ -243,6 +245,30 @@ app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
 });
 
 const LOG_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+let studentPrivacyMaintenanceRunning = false;
+
+/** ล้างไฟล์ที่ค้างจากคำขอลบและรันงานล้างข้อมูลสุขภาพตามนโยบายที่ตั้งไว้ */
+const runStudentPrivacyMaintenance = async (days: number | null): Promise<void> => {
+  if (studentPrivacyMaintenanceRunning) return;
+  studentPrivacyMaintenanceRunning = true;
+  try {
+    const pending = await prisma.erasureRequest.findMany({
+      where: { profileCleanupKey: { not: null } }, select: { id: true, profileCleanupKey: true },
+      orderBy: { reviewedAt: "asc" }, take: 50,
+    });
+    for (const request of pending) {
+      if (request.profileCleanupKey) await finishErasureProfileCleanup(prisma, request.id, request.profileCleanupKey);
+    }
+    if (days !== null) {
+      const students = await purgeExpiredStudentHealthData(prisma, healthRetentionCutoff(days));
+      if (students) console.info("[health-data-retention] purged", { students });
+    }
+  } catch {
+    console.error("[student-privacy-maintenance] cleanup failed");
+  } finally {
+    studentPrivacyMaintenanceRunning = false;
+  }
+};
 
 const runChatMemoryMaintenance = async (): Promise<void> => {
   try {
@@ -305,6 +331,10 @@ const runSurveyScheduleTick = async (): Promise<void> => {
 };
 
 const startServer = async (): Promise<void> => {
+  const healthRetentionDays = resolveHealthDataRetentionDays(readEnv("HEALTH_DATA_RETENTION_DAYS"));
+  if (healthRetentionDays === null && process.env.NODE_ENV === "production") {
+    console.warn("[health-data-retention] disabled because HEALTH_DATA_RETENTION_DAYS is unset");
+  }
   await ensureAppReady(5);
   await runChatMemoryMaintenance();
   await runDatabaseRetentionMaintenance();
@@ -313,7 +343,9 @@ const startServer = async (): Promise<void> => {
   setInterval(() => {
     void runChatMemoryMaintenance();
     void runDatabaseRetentionMaintenance();
+    void runStudentPrivacyMaintenance(healthRetentionDays);
   }, LOG_MAINTENANCE_INTERVAL_MS);
+  void runStudentPrivacyMaintenance(healthRetentionDays);
   setInterval(() => {
     void runSurveyScheduleTick();
   }, surveyScheduleIntervalMs);

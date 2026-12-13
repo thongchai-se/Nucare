@@ -9,7 +9,7 @@ import {
   listExecutiveReferrals,
   listExecutiveStudents,
 } from "../controllers/executive.controller";
-import { exportExecutiveAssessmentAnswers, getExecutiveAssessmentAnswers, getExecutiveAssessmentHistory } from "../controllers/assessment-history.controller";
+import { exportExecutiveAssessmentAnswers, getExecutiveAssessmentHistory } from "../controllers/assessment-history.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import { requirePilotFeature } from "../lib/pilot-features";
 import { getEvaluationResults, makeListEvaluations } from "../controllers/service-evaluation.controller";
@@ -31,7 +31,7 @@ router.get("/students", listExecutiveStudents);
 router.post("/students", listExecutiveStudents);
 router.get("/students/:studentUserId/assessment-history", getExecutiveAssessmentHistory);
 router.get("/students/:studentUserId/assessment-history/export", exportExecutiveAssessmentAnswers);
-router.get("/students/:studentUserId/assessment-history/:responseId/answers", getExecutiveAssessmentAnswers);
+// ผู้บริหารไม่เห็นคำตอบดิบที่เก็บไว้: ไม่มี route /assessment-history/:responseId/answers
 router.get("/students/:studentUserId", getExecutiveStudentDetail);
 
 export default router;

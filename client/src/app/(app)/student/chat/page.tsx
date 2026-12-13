@@ -19,6 +19,8 @@ import {
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
+import { HealthConsentBoundary } from "@/components/student/health-consent";
 import { studentConsultationPath } from "@/lib/open-consultation";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
 import { useSiteSettings } from "@/context/site-settings.context";
@@ -230,6 +232,7 @@ function StudentChatContent() {
       ]);
     } catch (sendError) {
       if (request.signal.aborted) return;
+      promptForHealthConsent(sendError);
       setError(getApiErrorMessage(sendError, "ส่งข้อความไม่สำเร็จ กรุณาลองใหม่"));
       setMessages((current) => current.filter((item) => item.id !== userMessage.id));
       setDraft(content);
@@ -287,11 +290,13 @@ export default function StudentChatPage() {
   const { settings } = useSiteSettings();
   return (
     <StudentPageShell activePage="chat" compact>
-      {() => (
+      {({ user }) => (
         <Suspense
           fallback={<InlineLoader variant="chat" label="กำลังโหลดห้องแชท" className="mx-auto max-w-4xl" />}
         >
-          {settings.studentAiChatEnabled ? <StudentChatContent /> : (
+          {settings.studentAiChatEnabled ? (
+            <HealthConsentBoundary key={user.id} backHref="/student/advisor?choose=ai"><StudentChatContent /></HealthConsentBoundary>
+          ) : (
             <InlineAlert tone="info">แชทเพื่อน AI ยังไม่เปิดใช้งาน ใช้หน้าที่ปรึกษาเพื่อขอความช่วยเหลือได้</InlineAlert>
           )}
         </Suspense>

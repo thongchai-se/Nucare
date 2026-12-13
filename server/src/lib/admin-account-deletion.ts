@@ -3,6 +3,7 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata, getAdminUserAuditMetadata } from "./audit-metadata";
 import { hasAssignedRole } from "./roles";
 import { isLastActiveAdmin, lockActiveAdminChanges } from "./active-admin-lock";
+import { anonymizeStudentAudit } from "./student-erasure";
 
 const studentHistory: Prisma.UserWhereInput[] = [
   { studentAssessments: { some: {} } },
@@ -21,6 +22,8 @@ const studentHistory: Prisma.UserWhereInput[] = [
   { wellnessTrendHits: { some: {} } },
   { studentChatMemories: { some: {} } },
   { ephemeralChatSessionsAsStudent: { some: {} } },
+  { healthDataConsents: { some: {} } },
+  { erasureRequests: { some: {} } },
 ];
 
 type DeleteAccountResult =
@@ -44,7 +47,7 @@ export async function deleteAdminManagedAccount(
     const account = await tx.user.findUnique({
       where: { id: userId },
       select: {
-        id: true, role: true, additionalRoles: true, isActive: true, studentId: true, employeeId: true,
+        id: true, role: true, additionalRoles: true, isActive: true, studentId: true, employeeId: true, email: true,
       },
     });
     if (!account || (studentOnly && account.role !== Role.STUDENT)) {
@@ -60,7 +63,7 @@ export async function deleteAdminManagedAccount(
       where: {
         id: userId,
         OR: isStudent
-          ? [...studentHistory, { receivedAlerts: { some: {} } }, { auditLogs: { some: {} } }]
+          ? [...studentHistory, { receivedAlerts: { some: {} } }]
           : studentHistory,
       },
       select: { id: true },
@@ -74,17 +77,17 @@ export async function deleteAdminManagedAccount(
       return { outcome: "has-records" };
     }
 
+    if (isStudent) await anonymizeStudentAudit(tx, account);
     await tx.user.delete({ where: { id: userId } });
     const audit = getAdminUserAuditMetadata(account.role);
     await writeAuditLog({
       actorUserId,
       action: audit.actionPrefix + ".delete",
       entityType: audit.entityType,
-      entityId: userId,
+      entityId: isStudent ? null : userId,
       description: formatAuditMetadata({
         op: "delete",
         role: account.role,
-        studentId: account.studentId,
         employeeId: account.employeeId,
       }),
       ipAddress: input.ipAddress,

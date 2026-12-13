@@ -48,7 +48,7 @@ describe("summarizeExecutiveReferralStats", () => {
 });
 
 describe("buildExecutiveReferralRoadmap", () => {
-  it("ERC-03 แสดงเส้นทางส่งต่อ→รับ→ปิด พร้อมเหตุผลปิด", () => {
+  it("ERC-03 แสดงเส้นทางส่งต่อ→รับ→ปิดด้วยข้อมูลสถานะ", () => {
     const steps = buildExecutiveReferralRoadmap({
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       status: ReferralStatus.CLOSED,
@@ -59,7 +59,6 @@ describe("buildExecutiveReferralRoadmap", () => {
       acceptedAt: new Date("2026-01-02T00:00:00.000Z"),
       acceptedByName: "อ.รับ",
       closedAt: new Date("2026-01-10T00:00:00.000Z"),
-      closedReason: "ดูแลครบแล้ว",
       careSessionCount: 1,
       latestCareSessionAt: new Date("2026-01-05T00:00:00.000Z"),
       latestCareProviderName: "อ.รับ",
@@ -71,7 +70,7 @@ describe("buildExecutiveReferralRoadmap", () => {
     assert.equal(steps.some((step) => step.kind === "care"), true);
     const closed = steps.find((step) => step.kind === "closed");
     assert.ok(closed);
-    assert.match(closed?.detail ?? "", /ดูแลครบแล้ว/);
+    assert.equal(closed.detail, "เคสถูกปิดการติดตามแล้ว");
   });
 });
 
@@ -85,7 +84,7 @@ describe("mapExecutiveReferralListItem", () => {
         isUrgent: true,
         reason: "ส่งต่อสวัสดิการ",
         staffNote: "  ติดตามทุนแล้ว  ",
-        closedReason: null,
+        closedReason: "เหตุผลลับ",
         createdAt: new Date("2026-02-01T00:00:00.000Z"),
         updatedAt: new Date("2026-02-02T00:00:00.000Z"),
         student: {
@@ -107,8 +106,41 @@ describe("mapExecutiveReferralListItem", () => {
     assert.equal(item.acceptedByName, "SD 1");
     assert.equal(item.currentOwnerName, "SD 1");
     assert.equal(item.targetLabel, "งานพัฒนานิสิต");
-    assert.equal(item.staffNote, "ติดตามทุนแล้ว");
+    // ผู้บริหารต้องไม่เห็นบันทึกเจ้าหน้าที่/เหตุผลปิดเคส
+    assert.equal(item.staffNote, null);
     assert.equal(item.closedReason, null);
     assert.equal(item.roadmap[0]?.actorName, "ที่ปรึกษา 1");
+  });
+});
+
+describe("mapExecutiveReferralListItem redaction", () => {
+  it("ERC-05 เคสที่ปิดแล้วต้องไม่รั่ว staffNote/closedReason ทั้งใน field และ roadmap", () => {
+    const item = mapExecutiveReferralListItem(
+      {
+        id: "ref-2",
+        target: ReferralTarget.STUDENT_DEVELOPMENT,
+        status: ReferralStatus.CLOSED,
+        isUrgent: false,
+        reason: "ส่งต่อสวัสดิการ",
+        staffNote: "โน้ตลับเจ้าหน้าที่",
+        closedReason: "เหตุผลปิดลับ",
+        createdAt: new Date("2026-02-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-02-05T00:00:00.000Z"),
+        student: { id: "stu-1", name: "นิสิต ตัวอย่าง", studentId: "681100001-1", studyYear: 1 },
+        advisor: { name: "ที่ปรึกษา 1" },
+        acceptedBy: { name: "SD 1" },
+        specializedCareRecords: [],
+        _count: { specializedCareRecords: 0 },
+      },
+      new Date("2026-02-02T00:00:00.000Z"),
+      "SD 1"
+    );
+
+    assert.equal(item.staffNote, null);
+    assert.equal(item.closedReason, null);
+    assert.equal(item.reason, "เคสประสานการดูแล");
+    assert.equal(JSON.stringify(item).includes("ส่งต่อสวัสดิการ"), false);
+    assert.equal(JSON.stringify(item).includes("เหตุผลปิดลับ"), false);
+    assert.equal(JSON.stringify(item).includes("โน้ตลับเจ้าหน้าที่"), false);
   });
 });

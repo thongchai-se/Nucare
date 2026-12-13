@@ -257,11 +257,15 @@ model User {
   instructorStudentAssignments      StudentInstructorAssignment[] @relation("InstructorStudentAssignments")
   studentInstructorAssignments      StudentInstructorAssignment[] @relation("StudentInstructorAssignments")
   consentRecords                    ConsentRecord[]
+  healthDataConsents                HealthDataConsent[]
+  erasureRequests                   ErasureRequest[]              @relation("ErasureRequestStudent")
+  reviewedErasureRequests           ErasureRequest[]              @relation("ErasureRequestReviewer")
   instructorBehaviorRecords         BehaviorRecord[]              @relation("BehaviorRecordInstructor")
   studentBehaviorRecords            BehaviorRecord[]              @relation("BehaviorRecordStudent")
   receivedAlerts                    Alert[]                       @relation("AlertRecipient")
   triggeredAlerts                   Alert[]                       @relation("AlertActor")
   reportedEmergencyCases            EmergencyCase[]               @relation("EmergencyCaseReporter")
+  ownedEmergencyCases               EmergencyCase[]               @relation("EmergencyCaseOwner")
   studentEmergencyCases             EmergencyCase[]               @relation("EmergencyCaseStudent")
   mentalHealthCareRecords           SpecializedCareRecord[]       @relation("SpecializedCareRecordProvider")
   studentSpecializedCareRecords     SpecializedCareRecord[]       @relation("SpecializedCareRecordStudent")
@@ -282,6 +286,7 @@ model User {
   openConsultationAsSpecialist      OpenConsultationRoom?        @relation("OpenConsultationSpecialist")
   @@index([role, name, id])
   @@index([role, studyYear])
+  @@index([role, isActive, updatedAt])
 }
 
 /// แบบประเมินการใช้งานเว็บ แยกจากผลคัดกรองสุขภาพจิต
@@ -549,6 +554,41 @@ model ConsentRecord {
   @@index([userId, createdAt])
 }
 
+model HealthDataConsent {
+  id        String   @id @default(cuid())
+  studentId String
+  version   String
+  granted   Boolean
+  createdAt DateTime @default(now())
+  student   User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, createdAt])
+}
+
+enum ErasureRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ErasureRequest {
+  id                String               @id @default(cuid())
+  studentId         String?
+  reviewerId        String?
+  status            ErasureRequestStatus @default(PENDING)
+  reason            String?
+  reviewReason      String?
+  createdAt         DateTime             @default(now())
+  reviewedAt        DateTime?
+  profileCleanupKey String?
+  student           User?                @relation("ErasureRequestStudent", fields: [studentId], references: [id], onDelete: SetNull)
+  reviewer          User?                @relation("ErasureRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([reviewerId])
+  @@index([status, createdAt, id])
+}
+
 model BehaviorRecord {
   id           String           @id @default(cuid())
   studentId    String
@@ -708,6 +748,8 @@ model EmergencyCase {
   id               String              @id @default(cuid())
   studentId        String
   reportedByUserId String?
+  ownerUserId      String?
+  ownerClaimedAt   DateTime?
   summary          String
   requestKey       String?
   notifiedCount    Int?
@@ -719,9 +761,11 @@ model EmergencyCase {
 
   student    User  @relation("EmergencyCaseStudent", fields: [studentId], references: [id], onDelete: Cascade)
   reportedBy User? @relation("EmergencyCaseReporter", fields: [reportedByUserId], references: [id], onDelete: SetNull)
+  owner      User? @relation("EmergencyCaseOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
 
   @@index([studentId, createdAt])
   @@index([status, openedAt])
+  @@index([ownerUserId])
   @@unique([studentId, requestKey])
 }
 

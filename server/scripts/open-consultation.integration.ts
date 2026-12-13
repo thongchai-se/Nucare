@@ -22,6 +22,7 @@ async function main() {
   const [{ default: app }, { prisma }, { purgeExpiredOpenConsultations }] = await Promise.all([
     import("../src/index"), import("../src/lib/prisma"), import("../src/lib/open-consultation"),
   ]);
+  const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
   const http = app.listen(0, "127.0.0.1");
   const users: string[] = [];
   try {
@@ -50,6 +51,9 @@ async function main() {
     };
     const student = await account(Role.STUDENT, "Student Identity Fixture");
     const other = await account(Role.STUDENT, "Other Student Fixture", [Role.MENTAL_HEALTH]);
+    await prisma.healthDataConsent.createMany({
+      data: [student, other].map(({ id }) => ({ studentId: id, version: HEALTH_DATA_CONSENT_VERSION, granted: true })),
+    });
     const specialist = await account(Role.MENTAL_HEALTH, "Specialist Identity Fixture");
     const second = await account(Role.MENTAL_HEALTH, "Second Specialist Fixture");
     const admin = await account(Role.ADMIN, "Admin Fixture");

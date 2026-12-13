@@ -20,6 +20,7 @@ async function main() {
   process.env.API_WRITE_RATE_LIMIT_MAX = "200";
 
   const [{ default: app }, { prisma }] = await Promise.all([import("../src/index"), import("../src/lib/prisma")]);
+  const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
   const server = app.listen(0, "127.0.0.1");
   const listening = once(server, "listening");
   const users: string[] = [];
@@ -55,6 +56,9 @@ async function main() {
     };
     const student = await account(Role.STUDENT, "Fixture Student");
     const directStudent = await account(Role.STUDENT, "Fixture Direct");
+    await prisma.healthDataConsent.createMany({
+      data: [student, directStudent].map(({ id }) => ({ studentId: id, version: HEALTH_DATA_CONSENT_VERSION, granted: true })),
+    });
     const instructor = await account(Role.ADVISOR, "Fixture Instructor");
     const advisor = await account(Role.ADVISOR, "Fixture Advisor");
     const specialist = await account(Role.MENTAL_HEALTH, "Fixture Specialist");

@@ -632,7 +632,6 @@ function ExecutiveStudentDetail({
             <AssessmentTimelinePanel
               key={detail.id}
               endpoint={`/api/executive/students/${encodeURIComponent(detail.id)}/assessment-history`}
-              answerStudentName={detail.name}
               formatThaiDate={formatShortDate}
             />
 

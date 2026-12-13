@@ -103,17 +103,19 @@ type StudentDevelopmentDashboardResponse = {
     staffNote?: string | null;
     closedReason?: string | null;
     advisorName: string;
+    /** true = เคสนี้ไม่ใช่ของผู้ใช้ จึงได้เฉพาะข้อมูลขั้นต่ำ */
+    detailRedacted?: boolean;
     student: {
       id: string;
       name: string;
       studentCode: string;
-      year: string;
-      section: string;
+      year?: string;
+      section?: string;
       email?: string | null;
       phone?: string | null;
       guardianPhone?: string | null;
-      riskLevel: "high" | "medium" | "normal";
-      latestAssessment: {
+      riskLevel?: "high" | "medium" | "normal";
+      latestAssessment?: {
         totalScore: number;
         instrument: string;
         assessedAt: string;

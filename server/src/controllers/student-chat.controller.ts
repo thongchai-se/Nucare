@@ -3,6 +3,11 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { prisma } from "../lib/prisma";
+import {
+  assertActiveHealthDataConsent,
+  requireHealthDataConsentForWrite,
+  sendHealthDataConsentError,
+} from "../lib/health-data-consent";
 import { hasAssignedRole } from "../lib/roles";
 import {
   getStudentChatPersona,
@@ -87,14 +92,16 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
 
   try {
     const provider = getStudentChatProvider();
+    await assertActiveHealthDataConsent(prisma, userId);
     const reply = await provider.reply(parsed.data);
 
-    // เก็บรหัสแนวโน้มจากการคุยและข้อความที่ได้รับคำแนะนำด้านความปลอดภัย โดยไม่บันทึกข้อความ
-    const outcomes = await Promise.allSettled([
-      !reply.blockedReason
-        ? recordWellnessTrendsFromChatMessage(prisma, userId, parsed.data.content, reply.wellnessSignals)
-        : undefined,
-      writeAuditLog({
+    // ตรวจซ้ำหลังผู้ให้บริการตอบ เพราะนิสิตอาจถอนความยินยอมระหว่างรอ
+    await prisma.$transaction(async (tx) => {
+      await requireHealthDataConsentForWrite(tx, userId);
+      if (!reply.blockedReason) {
+        await recordWellnessTrendsFromChatMessage(tx, userId, parsed.data.content, reply.wellnessSignals);
+      }
+      await writeAuditLog({
         actorUserId: userId,
         action: reply.blockedReason ? "student.chat.blocked" : "student.chat.message",
         entityType: "StudentChat",
@@ -104,10 +111,8 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
             ? `outcome=blocked reason=${reply.blockedReason} persona=${parsed.data.personaId}`
             : `outcome=replied persona=${parsed.data.personaId}`,
         ipAddress: getRequestIpAddress(req),
-      }),
-    ]);
-    if (outcomes[0].status === "rejected") console.error("Student chat wellness trend write failed");
-    if (outcomes[1].status === "rejected") console.error("Student chat audit write failed");
+      }, tx);
+    });
 
     res.status(200).json({
       reply: {
@@ -119,6 +124,7 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
       },
     });
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     if (!(error instanceof ChatProviderUnavailableError)) console.error("Student chat request failed");
     res.status(503).json({ code: "CHAT_UNAVAILABLE", message: new ChatProviderUnavailableError().message });
   }

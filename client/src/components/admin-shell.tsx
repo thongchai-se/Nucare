@@ -8,6 +8,7 @@ import {
   FileText,
   LayoutDashboard,
   Settings,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { StaffSidebar } from "@/components/staff-sidebar";
@@ -22,6 +23,7 @@ type AdminNavKey =
   | "import"
   | "reports"
   | "audit"
+  | "erasure"
   | "settings";
 
 type HeaderSearchProps = {
@@ -34,6 +36,7 @@ type AdminShellProps = {
   activeNav: AdminNavKey;
   children: ReactNode;
   headerSearch?: HeaderSearchProps;
+  pendingErasureCount?: number;
   onLogout: () => Promise<void> | void;
   title: string;
 };
@@ -77,6 +80,12 @@ const dataNavItems: NavItem[] = [
 
 const secondaryNavItems: NavItem[] = [
   {
+    key: "erasure",
+    label: "คำขอลบข้อมูล",
+    href: "/admin/erasure-requests",
+    icon: <ShieldCheck size={20} />,
+  },
+  {
     key: "reports",
     label: "สถิติและรายงาน",
     href: "/admin?view=reports",
@@ -103,6 +112,7 @@ export function AdminShell({
   activeNav,
   children,
   headerSearch: _headerSearch,
+  pendingErasureCount,
   onLogout,
   title,
 }: AdminShellProps) {
@@ -137,6 +147,7 @@ export function AdminShell({
         icon={icon}
         isActive={activeNav === key}
         label={label}
+        badge={key === "erasure" ? pendingErasureCount : undefined}
         onClick={closeMobileMenu}
       />
     ));

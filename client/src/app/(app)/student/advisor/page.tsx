@@ -32,6 +32,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
 import { studentConsultationPath } from "@/lib/open-consultation";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
@@ -420,6 +421,7 @@ function StudentAdvisorContent() {
       setConsultationDialog(null);
       setToast({ open: true, tone: "success", title: "ส่งคำขอปรึกษาแล้ว", description: selectedProvider.name });
     } catch (error) {
+      promptForHealthConsent(error);
       setConsultationError(getApiErrorMessage(error, "ส่งคำขอปรึกษาไม่สำเร็จ"));
       if (isAxiosError(error) && error.response?.status === 409) void loadAdvisorPage(false);
     } finally {

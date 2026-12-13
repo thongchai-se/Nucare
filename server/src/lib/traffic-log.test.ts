@@ -4,6 +4,7 @@ import {
   sanitizeTrafficPath,
   sanitizeUserAgent,
   shouldSkipTrafficLogPath,
+  writeTrafficLog,
 } from "./traffic-log";
 
 describe("traffic-log sanitizers", () => {
@@ -40,4 +41,25 @@ describe("shouldSkipTrafficLogPath", () => {
     assert.equal(shouldSkipTrafficLogPath("/api/mental-health/dashboard"), false);
     assert.equal(shouldSkipTrafficLogPath("/api/chat/unread-count"), false);
   });
+});
+
+it("serializes attributed traffic with deletion and skips a late log after the account is gone", async () => {
+  let exists = true;
+  const events: string[] = [];
+  const db = {
+    $transaction: async (work: (tx: unknown) => Promise<void>) => work({
+      $queryRaw: async (query: TemplateStringsArray, actorId: string) => {
+        assert.match(query.join(""), /FOR KEY SHARE/);
+        assert.equal(actorId, "student");
+        events.push("lock");
+        return exists ? [{ id: actorId }] : [];
+      },
+      trafficLog: { create: async () => { events.push("write"); } },
+    }),
+  } as unknown as NonNullable<Parameters<typeof writeTrafficLog>[1]>;
+  const log = { method: "GET", path: "/api/test", statusCode: 200, actorUserId: "student" };
+  await writeTrafficLog(log, db);
+  exists = false;
+  await writeTrafficLog(log, db);
+  assert.deepEqual(events, ["lock", "write", "lock"]);
 });

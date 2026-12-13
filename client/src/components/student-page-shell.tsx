@@ -15,6 +15,7 @@ import { FacultyLogo } from "@/components/faculty-logo";
 import { facultyFullName } from "@/lib/brand";
 import { StudentMobileBottomNav } from "@/components/student-mobile-bottom-nav";
 import { StudentAccountMenu } from "@/components/student/student-account-menu";
+import { HealthConsentRequiredDialog } from "@/components/student/health-consent";
 import type { PageExitGuardRef } from "@/hooks/use-page-exit-guard";
 import { useAuth } from "@/context/auth.context";
 import type { Role, User } from "@/types/auth";
@@ -134,6 +135,7 @@ export function StudentPageShell({
     return (
       <main className={`min-h-screen px-4 pb-6 text-slate-800 sm:px-6 lg:px-8 ${canvasClassName}`}>
         <div className={contentClassName}>{children({ identifier, user, userInitials })}</div>
+        <HealthConsentRequiredDialog />
       </main>
     );
   }
@@ -198,6 +200,7 @@ export function StudentPageShell({
       </section>
 
       <StudentMobileBottomNav />
+      <HealthConsentRequiredDialog />
     </main>
   );
 }

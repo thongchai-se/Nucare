@@ -41,7 +41,7 @@ if ! resolved_env="$(resolve_env "$ENV_FILE")"; then
 fi
 while IFS= read -r entry; do
   key="${entry%%=*}"
-  if [[ "$entry" == *=* && "$key" =~ ^NUCARE_[A-Z0-9_]+$ ]]; then
+  if [[ "$entry" == *=* && ( "$key" =~ ^NUCARE_[A-Z0-9_]+$ || "$key" == FIELD_ENCRYPTION_KEYS_FILE ) ]]; then
     printf -v "$key" '%s' "${entry#*=}"
   fi
 done <<< "${resolved_env//$'\r'/}"
@@ -63,11 +63,13 @@ else
 fi
 
 echo "-- secret files --"
+FIELD_ENCRYPTION_KEYS_FILE="${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}"
 SECRET_VARS=(
   NUCARE_POSTGRES_PASSWORD_SECRET_FILE
   NUCARE_DATABASE_URL_SECRET_FILE
   NUCARE_JWT_ACCESS_SECRET_FILE
   NUCARE_JWT_REFRESH_SECRET_FILE
+  FIELD_ENCRYPTION_KEYS_FILE
 )
 
 if [[ "${NUCARE_STUDENT_AI_CHAT_ENABLED:-false}" == "true" ]]; then
@@ -163,7 +165,7 @@ check_staging_isolation() {
   fi
   while IFS= read -r entry; do
     key="${entry%%=*}"
-    if [[ "$entry" == *=* && "$key" =~ ^NUCARE_[A-Z0-9_]+$ ]]; then
+    if [[ "$entry" == *=* && ( "$key" =~ ^NUCARE_[A-Z0-9_]+$ || "$key" == FIELD_ENCRYPTION_KEYS_FILE ) ]]; then
       production["$key"]="${entry#*=}"
     fi
   done <<< "${resolved//$'\r'/}"
@@ -182,6 +184,8 @@ check_staging_isolation() {
     prod_secret="${production[$key]:-}"
     if [[ "$key" == NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE ]]; then
       prod_secret="${prod_secret:-./secrets/faculty/admin_seed_password.txt}"
+    elif [[ "$key" == FIELD_ENCRYPTION_KEYS_FILE ]]; then
+      prod_secret="${prod_secret:-./secrets/field_encryption_keys.txt}"
     fi
     if same_secret "$stage_secret" "$prod_secret"; then
       bad "$key must be independent of production"

@@ -1,5 +1,6 @@
 import { AlertType, ReferralTarget } from "@prisma/client";
 import { prisma } from "./prisma";
+import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 
 export type ReferralAlertPortalFields = {
   type: AlertType;
@@ -57,4 +58,22 @@ export async function filterReferralAlertsForPortalTarget<T extends ReferralAler
   return alerts.filter((alert) =>
     keepAlertForReferralPortal(alert, targetByReferralId, allowedTarget)
   );
+}
+
+/** ปิดข้อความเหตุผลเดิมจากแจ้งเตือนเคสสวัสดิการ รวมถึงเคสที่ถูกลบแล้ว */
+export async function redactWelfareReferralAlerts<T extends ReferralAlertPortalFields & { message: string }>(
+  alerts: T[],
+  db: Pick<typeof prisma, "caseReferral"> = prisma,
+): Promise<T[]> {
+  const referralIds = [...new Set(alerts.flatMap((alert) =>
+    alert.sourceType === "CaseReferral" && alert.sourceId ? [alert.sourceId] : [],
+  ))];
+  const referrals = referralIds.length ? await db.caseReferral.findMany({
+    where: { id: { in: referralIds }, target: { not: ReferralTarget.STUDENT_DEVELOPMENT } },
+    select: { id: true },
+  }) : [];
+  const otherReferralIds = new Set(referrals.map(({ id }) => id));
+  return alerts.map((alert) => alert.sourceType === "CaseReferral" && !otherReferralIds.has(alert.sourceId ?? "")
+    ? { ...alert, message: WELFARE_REFERRAL_LABEL }
+    : alert);
 }

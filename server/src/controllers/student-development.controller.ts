@@ -32,7 +32,12 @@ import {
   isStudentDevelopmentPendingAssessment,
 } from "../lib/student-development-pending";
 import { decideWelfareClaim } from "../lib/student-development-claim";
-import { shouldRequireClosedReason } from "../lib/student-development-welfare-note";
+import {
+  auditWelfareDetailRead,
+  serializeWelfareCaseForActor,
+  WELFARE_REFERRAL_LABEL,
+} from "../lib/student-development-case-view";
+import { shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
 
 const createReminderSchema = z
@@ -248,7 +253,6 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           select: {
             id: true,
             title: true,
-            message: true,
             priority: true,
             createdAt: true,
             studentId: true,
@@ -348,32 +352,9 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       },
     ];
 
+    // เคสที่ไม่ใช่ของตนเห็นเฉพาะข้อมูลขั้นต่ำ รายละเอียดอ่อนไหวเฉพาะผู้รับประสาน
     const supportCases = referrals
-      .map((referral) => ({
-        id: referral.id,
-        status: referral.status,
-        isUrgent: referral.isUrgent,
-        reason: referral.reason,
-        createdAt: referral.createdAt,
-        updatedAt: referral.updatedAt,
-        acceptedByUserId: referral.acceptedByUserId,
-        acceptedByName: referral.acceptedBy?.name ?? null,
-        staffNote: referral.staffNote,
-        closedReason: referral.closedReason,
-        advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
-        student: {
-          id: referral.student.id,
-          name: referral.student.name,
-          studentCode: formatStudentIdForResponse(referral.student.studentId),
-          year: inferStudyYear(referral.student.studentId, referral.student.studyYear),
-          section: referral.student.section || "-",
-          email: referral.student.email,
-          phone: referral.student.phone,
-          guardianPhone: referral.student.guardianPhone,
-          riskLevel: normalizeScore(referral.student.studentAssessments[0]?.riskLevel),
-          latestAssessment: referral.student.studentAssessments[0] ?? null,
-        },
-      }))
+      .map((referral) => serializeWelfareCaseForActor(referral, userId))
       .sort((left, right) => {
         const statusRank: Record<ReferralStatus, number> = {
           PENDING: 0,
@@ -393,6 +374,13 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
 
         return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
       });
+
+    // บันทึก audit เมื่อส่งรายละเอียดอ่อนไหวของเคสที่ตนเป็นเจ้าของ ก่อนตอบ (เขียนไม่ได้ = 500 ไม่ส่งข้อมูล)
+    await auditWelfareDetailRead({
+      actorUserId: userId,
+      cases: supportCases,
+      ipAddress: getRequestIpAddress(req),
+    });
 
     const completed = Math.max(0, totalTarget - pendingCount);
     const pending = pendingCount;
@@ -418,7 +406,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       alerts: portalAlerts.map((alert) => ({
         id: alert.id,
         title: alert.title,
-        message: alert.message,
+        message: WELFARE_REFERRAL_LABEL,
         priority: alert.priority,
         createdAt: alert.createdAt,
         studentId: alert.studentId,
@@ -457,7 +445,6 @@ export const updateStudentDevelopmentReferralStatus = async (
       select: {
         id: true,
         status: true,
-        reason: true,
         acceptedByUserId: true,
         student: {
           select: {
@@ -528,13 +515,7 @@ export const updateStudentDevelopmentReferralStatus = async (
     }
 
     const claimed = await prisma.caseReferral.updateMany({
-      where: {
-        id: existingReferral.id,
-        target: ReferralTarget.STUDENT_DEVELOPMENT,
-        status: existingReferral.status,
-        // รับเคสได้เฉพาะคิวที่ยังไม่มีเจ้าของ — กัน race / แย่งรับ
-        ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: null } : {}),
-      },
+      where: welfareStatusUpdateWhere(existingReferral.id, existingReferral.status, userId),
       data: {
         status: nextStatus,
         ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
@@ -589,13 +570,13 @@ export const updateStudentDevelopmentReferralStatus = async (
         type: AlertType.ADVISOR_FOLLOW_UP,
         priority: AlertPriority.MEDIUM,
         title: statusLabel,
-        message: `${existingReferral.student.name} (${studentLabel}) · ${existingReferral.reason.slice(0, 180)}`,
+        message: `${existingReferral.student.name} (${studentLabel})`,
         sourceType: "CaseReferral",
         sourceId: referral.id,
       },
       email: {
         subject: `NuCare: ${statusLabel}`,
-        text: `เรียน ${existingReferral.advisor.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${existingReferral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+        text: `เรียน ${existingReferral.advisor.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\n\nเข้าสู่ระบบเพื่อติดตาม`,
       },
     });
 
@@ -651,7 +632,6 @@ export const claimStudentDevelopmentReferral = async (
       select: {
         id: true,
         status: true,
-        reason: true,
         acceptedByUserId: true,
         student: {
           select: {
@@ -711,6 +691,7 @@ export const claimStudentDevelopmentReferral = async (
         id: existingReferral.id,
         target: ReferralTarget.STUDENT_DEVELOPMENT,
         status: ReferralStatus.ACCEPTED,
+        acceptedByUserId: existingReferral.acceptedByUserId,
       },
       data: {
         acceptedByUserId: userId,

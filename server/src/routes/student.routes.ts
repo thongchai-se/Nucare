@@ -24,10 +24,15 @@ import {
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import { requirePilotFeature } from "../lib/pilot-features";
 import { openConsultationRoutes } from "./open-consultation.routes";
+import { requireHealthDataConsent } from "../lib/health-data-consent";
+import {
+  downloadStudentData, getHealthConsent, getStudentErasureRequest, setHealthConsent, submitStudentErasureRequest,
+} from "../controllers/student-privacy.controller";
 import {
   assessmentSubmitRateLimit,
   consultationRequestRateLimit,
   studentChatRateLimit,
+  studentDataExportRateLimit,
   surveySubmitRateLimit,
 } from "../middleware/rate-limit.middleware";
 
@@ -35,20 +40,27 @@ const router = Router();
 
 router.use(authenticateToken, authorizeRoles(Role.STUDENT));
 
+router.get("/me/health-consent", getHealthConsent);
+router.put("/me/health-consent", setHealthConsent);
+router.get("/me/data-export", studentDataExportRateLimit, downloadStudentData);
+router.get("/me/erasure-request", getStudentErasureRequest);
+router.post("/me/erasure-request", submitStudentErasureRequest);
 router.use("/consultation-room", openConsultationRoutes("STUDENT"));
 router.get("/dashboard", getStudentDashboard);
 router.get("/consultation-teachers", listConsultationTeachers);
 router.get("/consultation-requests", listConsultationRequests);
 router.get("/surveys/active", getActiveStudentSurvey);
-router.use("/chat", requirePilotFeature("studentAiChatEnabled"));
+router.get("/surveys/start", requireHealthDataConsent, getActiveStudentSurvey);
+router.use("/chat", requirePilotFeature("studentAiChatEnabled"), requireHealthDataConsent);
 router.get("/chat/personas", listStudentChatPersonas);
 router.get("/chat/memory", getStudentChatMemoryGreeting);
 router.post("/chat", studentChatRateLimit, postStudentChatMessage);
-router.post("/assessments", assessmentSubmitRateLimit, submitAssessment);
-router.post("/surveys/:id/responses", surveySubmitRateLimit, submitStudentSurveyResponse);
-router.post("/consultation-requests", consultationRequestRateLimit, createConsultationRequest);
+router.post("/assessments", requireHealthDataConsent, assessmentSubmitRateLimit, submitAssessment);
+router.post("/surveys/:id/responses", requireHealthDataConsent, surveySubmitRateLimit, submitStudentSurveyResponse);
+router.post("/consultation-requests", requireHealthDataConsent, consultationRequestRateLimit, createConsultationRequest);
 router.post(
   "/counseling-requests",
+  requireHealthDataConsent,
   consultationRequestRateLimit,
   createStudentCounselingRequest
 );

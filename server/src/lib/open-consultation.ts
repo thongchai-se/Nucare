@@ -1,5 +1,6 @@
 import { Prisma, Role, type OpenConsultationAuthor, type OpenConsultationMode } from "@prisma/client";
 import { prisma } from "./prisma";
+import { requireHealthDataConsentForWrite } from "./health-data-consent";
 import { buildUserHasRoleWhere } from "./roles";
 import { bangkokCareDate } from "./care-report-period";
 
@@ -116,6 +117,7 @@ export async function readOpenConsultation(actor: OpenConsultationActor, cursor:
 export async function startOpenConsultation(studentId: string, mode: OpenConsultationMode): Promise<void> {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
+    await requireHealthDataConsentForWrite(tx, studentId);
     await tx.openConsultationRoom.deleteMany({ where: { studentId, expiresAt: { lte: now } } });
     await tx.openConsultationRoom.createMany({
       data: { studentId, mode, expiresAt: expiredAt(now) }, skipDuplicates: true,
@@ -165,6 +167,7 @@ export async function sendOpenConsultationMessage(
 ): Promise<void> {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
+    if (actor.author === "STUDENT") await requireHealthDataConsentForWrite(tx, actor.id);
     const [room] = await tx.openConsultationRoom.updateManyAndReturn({
       where: { id: input.roomId, closingBy: null, expiresAt: { gt: now }, AND: [{ specialistId: { not: null } }, ownerWhere(actor)] },
       data: { lastSequence: { increment: 1 }, expiresAt: expiredAt(now) },

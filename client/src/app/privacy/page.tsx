@@ -21,6 +21,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { facultyFullName } from "@/lib/brand";
+import { PDPA_CONTACT_HREF } from "@/lib/legal-links";
 
 type SectionId = "terms" | "privacy" | "cookies";
 
@@ -188,19 +189,19 @@ export default function PrivacyPolicyPage() {
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
+              {PDPA_CONTACT_HREF ? <div className="rounded-2xl border border-blue-100 bg-blue-50 p-4">
                 <HelpCircle className="mb-3 h-5 w-5 text-blue-600" />
                 <h3 className="text-sm font-bold text-blue-900">ต้องการความช่วยเหลือเพิ่มเติม?</h3>
                 <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   หากมีคำถามเกี่ยวกับการคุ้มครองข้อมูลหรือการใช้งานระบบ สามารถติดต่อฝ่ายดูแลระบบได้โดยตรง
                 </p>
                 <a
-                  href="mailto:wellbeing.pdpa@nursing.edu"
+                  href={PDPA_CONTACT_HREF}
                   className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:underline"
                 >
-                  ติดต่อฝ่ายดูแลระบบ <ArrowRight className="h-4 w-4" />
+                  ติดต่อเจ้าหน้าที่คุ้มครองข้อมูล <ArrowRight className="h-4 w-4" />
                 </a>
-              </div>
+              </div> : null}
             </div>
           </div>
         </div>
@@ -234,7 +235,7 @@ export default function PrivacyPolicyPage() {
                   })}
                 </nav>
 
-                <div className="mt-8 px-3">
+                {PDPA_CONTACT_HREF ? <div className="mt-8 px-3">
                   <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
                     <HelpCircle className="mb-3 h-6 w-6 text-blue-600" />
                     <h4 className="mb-2 text-[15px] font-bold text-blue-900">มีข้อสงสัยเพิ่มเติม?</h4>
@@ -242,13 +243,13 @@ export default function PrivacyPolicyPage() {
                       หากมีคำถามเกี่ยวกับการใช้งานระบบ การคุ้มครองข้อมูลส่วนบุคคล หรือการจัดการคุกกี้
                     </p>
                     <a
-                      href="mailto:wellbeing.pdpa@nursing.edu"
+                      href={PDPA_CONTACT_HREF}
                       className="flex items-center gap-1.5 text-sm font-bold text-blue-700 hover:underline"
                     >
-                      ติดต่อฝ่ายดูแลระบบ <ArrowRight className="h-4 w-4" />
+                      ติดต่อเจ้าหน้าที่คุ้มครองข้อมูล <ArrowRight className="h-4 w-4" />
                     </a>
                   </div>
-                </div>
+                </div> : null}
               </div>
             </aside>
 
@@ -471,6 +472,11 @@ export default function PrivacyPolicyPage() {
                         โดยหลักระบบจะไม่เปิดเผยข้อมูลส่วนบุคคลแก่บุคคลภายนอก เว้นแต่เป็นการเปิดเผยเท่าที่จำเป็นตามกฎหมาย
                         ตามคำสั่งของหน่วยงานที่มีอำนาจ หรือเพื่อคุ้มครองชีวิตและความปลอดภัยของเจ้าของข้อมูลหรือผู้อื่นในกรณีฉุกเฉิน
                       </p>
+                      <p className="mt-3">
+                        เมื่อเปิดใช้แชท AI และนักศึกษาที่ให้ความยินยอมส่งข้อความผ่านบริการ KKU Gen ระบบจะส่งข้อความล่าสุดและบทสนทนาในห้องปัจจุบันย้อนหลังไม่เกิน 8 ข้อความ
+                        พร้อมคำสั่งกำกับคำตอบ ไปยัง KKU Gen ซึ่งเป็นบริการ AI ของมหาวิทยาลัยขอนแก่น เพื่อประมวลผลและสร้างคำตอบ
+                        ระบบไม่ได้แนบชื่อ รหัสนักศึกษา หรือผลประเมินจากโปรไฟล์ ข้อความที่พิมพ์เองอาจมีข้อมูลระบุตัวตนได้
+                      </p>
                     </div>
 
                     <div>
@@ -480,6 +486,12 @@ export default function PrivacyPolicyPage() {
                         และข้อกำหนดทางกฎหมายหรือระเบียบของหน่วยงาน เมื่อพ้นระยะเวลาแล้ว ระบบจะดำเนินการลบ ทำลาย
                         หรือแปลงข้อมูลให้อยู่ในรูปแบบที่ไม่สามารถระบุตัวตนได้ตามความเหมาะสม
                       </p>
+                      <p className="mt-3">
+                        NUCare เก็บข้อความแชท AI รุ่นปัจจุบันชั่วคราวในหน้าสนทนา และไม่บันทึกข้อความเต็มลงฐานข้อมูล
+                        สรุปแชทรุ่นเดิมถูกล้างเมื่อไม่อัปเดตเกิน 90 วัน ส่วนข้อมูลแนวโน้มสุขภาพอาจเก็บไว้เพื่อการดูแล
+                        ระยะเก็บข้อมูลฝั่ง KKU Gen ขึ้นอยู่กับข้อกำหนดของผู้ให้บริการ
+                      </p>
+                      <p className="mt-3">เมื่อคณะกำหนดระยะเก็บรักษา ระบบจะล้างข้อมูลสุขภาพที่พ้นกำหนดของบัญชีที่ปิดใช้งานและไม่มีเคสดูแลค้างอยู่</p>
                     </div>
 
                     <div>
@@ -495,8 +507,9 @@ export default function PrivacyPolicyPage() {
                     <div>
                       <h4 className="mb-2 mt-6 font-bold text-slate-800">7. สิทธิของเจ้าของข้อมูล</h4>
                       <p>
-                        เจ้าของข้อมูลสามารถติดต่อหน่วยงานเพื่อสอบถาม ขอเข้าถึง ขอแก้ไขข้อมูลที่ไม่ถูกต้อง
-                        หรือใช้สิทธิตามกฎหมายที่เกี่ยวข้อง ภายใต้เงื่อนไขและข้อยกเว้นที่กฎหมายกำหนด
+                        นักศึกษาสามารถดูข้อมูลของตน ดาวน์โหลดสำเนาเป็นไฟล์ JSON ส่งคำขอลบข้อมูล และถอนความยินยอมจากหน้าโปรไฟล์
+                        การถอนจะหยุดการเริ่มแบบประเมิน แชท AI และคำขอปรึกษาใหม่ ข้อมูลที่เก็บไว้ก่อนถอนอยู่ภายใต้นโยบายการเก็บรักษา
+                        การพิจารณาคำขอลบและสิทธิอื่น ๆ เป็นไปตามเงื่อนไขและข้อยกเว้นตามกฎหมาย
                       </p>
                     </div>
 

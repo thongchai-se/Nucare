@@ -1,8 +1,7 @@
 import { ReferralStatus, ReferralTarget, Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
-import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
-import { formatAuditMetadata } from "../lib/audit-metadata";
+import { auditExecutiveIndividualRequest } from "../lib/executive-individual-access";
 import { buildExecutiveDashboardStats } from "../lib/executive-analytics";
 import {
   getExecutiveReferralCaseDetail,
@@ -209,13 +208,11 @@ export const getExecutiveReferralDetail = async (req: Request, res: Response): P
       return;
     }
 
-    await writeAuditLog({
+    await auditExecutiveIndividualRequest(req, {
       actorUserId: userId,
+      studentId: result.studentId,
       action: "executive.referral-detail.view",
-      entityType: "CaseReferral",
-      entityId: parsedParams.data.referralId,
-      description: formatAuditMetadata({ op: "view_referral_history" }),
-      ipAddress: getRequestIpAddress(req),
+      op: "view_referral_history",
     });
 
     res.status(200).json(result);
@@ -254,13 +251,11 @@ export const getExecutiveStudentDetail = async (req: Request, res: Response): Pr
       return;
     }
 
-    await writeAuditLog({
+    await auditExecutiveIndividualRequest(req, {
       actorUserId: userId,
+      studentId: result.student.id,
       action: "executive.student-detail.view",
-      entityType: "User",
-      entityId: result.student.id,
-      description: formatAuditMetadata({ op: "view_sensitive_detail" }),
-      ipAddress: getRequestIpAddress(req),
+      op: "view_sensitive_detail",
     });
 
     res.status(200).json(result);

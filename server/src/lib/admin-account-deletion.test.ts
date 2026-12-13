@@ -66,10 +66,11 @@ function mockDatabase({
       },
     },
     auditLog: {
+      async updateMany() { operations.push("anonymize"); },
       async create({ data }: { data: Prisma.AuditLogUncheckedCreateInput }) {
         operations.push("audit");
         assert.equal(data.actorUserId, defaultInput.actorUserId);
-        assert.equal(data.entityId, student.id);
+        assert.equal(data.entityId, null);
         assert.equal(data.action, "admin.student.delete");
         if (failAudit) {
           throw new Error("Audit unavailable");
@@ -113,10 +114,11 @@ describe("admin account deletion", () => {
     }
   });
 
-  it("preserves students with audit, received alert, or case alert history", async () => {
+  it("preserves students with received alerts, case alerts, or privacy requests", async () => {
     for (const options of [
-      { historyKey: "auditLogs" },
       { historyKey: "receivedAlerts" },
+      { historyKey: "healthDataConsents" },
+      { historyKey: "erasureRequests" },
       { hasAlert: true },
     ] as const) {
       const { db } = mockDatabase(options);
@@ -124,18 +126,18 @@ describe("admin account deletion", () => {
     }
   });
 
-  it("deletes an account only after checking for history under the row lock", async () => {
-    const { db, operations } = mockDatabase();
+  it("detaches audit history before deleting an account under the row lock", async () => {
+    const { db, operations } = mockDatabase({ historyKey: "auditLogs" });
     assert.deepEqual(await deleteAdminManagedAccount(db, defaultInput), {
       outcome: "deleted", deletedId: student.id,
     });
-    assert.deepEqual(operations, ["admin-lock", "lock", "account", "history", "alert", "delete", "audit"]);
+    assert.deepEqual(operations, ["admin-lock", "lock", "account", "history", "alert", "anonymize", "anonymize", "delete", "audit"]);
   });
 
   it("rejects the transaction callback if the audit write fails", async () => {
     const { db, operations } = mockDatabase({ failAudit: true });
     await assert.rejects(deleteAdminManagedAccount(db, defaultInput), /Audit unavailable/);
-    assert.deepEqual(operations, ["admin-lock", "lock", "account", "history", "alert", "delete", "audit"]);
+    assert.deepEqual(operations, ["admin-lock", "lock", "account", "history", "alert", "anonymize", "anonymize", "delete", "audit"]);
   });
 
   it("returns not found for an absent account or staff on the student-only route", async () => {

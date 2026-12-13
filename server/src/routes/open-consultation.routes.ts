@@ -15,6 +15,7 @@ import {
   type OpenConsultationActor,
 } from "../lib/open-consultation";
 import { openConsultationWriteRateLimit } from "../middleware/rate-limit.middleware";
+import { requireHealthDataConsent, sendHealthDataConsentError } from "../lib/health-data-consent";
 
 const roomId = z.string().trim().min(1).max(64);
 const sequence = z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().int().max(2_147_483_647));
@@ -52,6 +53,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
       try {
         await operation({ id: req.user.userId, author }, parsed.data, res);
       } catch (error) {
+        if (sendHealthDataConsentError(error, res)) return;
         if (error instanceof OpenConsultationError) {
           res.status(error.status).json({ message: error.message });
           return;
@@ -67,7 +69,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
     res.json(await readOpenConsultation(actor, input));
   }));
   if (author === "STUDENT") {
-    router.post("/start", openConsultationWriteRateLimit, handle(startSchema, "body", async (actor, input, res) => {
+    router.post("/start", requireHealthDataConsent, openConsultationWriteRateLimit, handle(startSchema, "body", async (actor, input, res) => {
       await startOpenConsultation(actor.id, input.mode);
       res.sendStatus(204);
     }));

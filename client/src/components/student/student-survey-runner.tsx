@@ -11,6 +11,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { usePageExitGuard, type PageExitAction, type PageExitGuardRef } from "@/hooks/use-page-exit-guard";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
 import {
   hasStudentSurveyAnswer,
@@ -195,6 +196,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
         },
       );
     } catch (error) {
+      promptForHealthConsent(error);
       setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
       setSubmitting(false);
       return;
