@@ -246,6 +246,9 @@ async function main() {
     });
     await prisma.erasureRequest.deleteMany({ where: { id: { in: requestIds } } });
     await prisma.trafficLog.deleteMany({ where: { id: { in: trafficIds } } });
+    // คำขอปรึกษาและเคสอ้างถึงเจ้าหน้าที่ จึงต้องลบก่อนบัญชี
+    await prisma.consultationRequest.deleteMany({ where: { studentId: { in: fixtureIds } } });
+    await prisma.caseReferral.deleteMany({ where: { studentId: { in: fixtureIds } } });
     await prisma.user.deleteMany({ where: { id: { in: fixtureIds } } });
     await prisma.$disconnect();
     await rm(uploadRoot, { recursive: true, force: true });
