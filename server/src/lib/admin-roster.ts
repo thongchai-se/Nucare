@@ -1,6 +1,7 @@
 import { Prisma, Role } from "@prisma/client";
 import { z } from "zod";
 import { buildUserHasRoleWhere, managedStaffRoleValues } from "./roles";
+import { upcomingDeletionWhere } from "./account-retention";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
 const urlInteger = z.union([z.number(), z.string().regex(/^\d+$/)]).transform(Number).pipe(z.number().int());
@@ -15,6 +16,7 @@ export const adminRosterQuerySchema = z.discriminatedUnion("directory", [
   z.object({
     ...filters,
     directory: z.literal("students"),
+    status: z.enum(["active", "inactive", "expiring"]).optional(),
     year: urlInteger.pipe(z.number().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)).optional(),
   }).strict(),
   z.object({
@@ -39,7 +41,8 @@ export function buildAdminRosterWhere(
   actorUserId: string,
 ): Prisma.UserWhereInput {
   const clauses: Prisma.UserWhereInput[] = [{ id: { not: actorUserId } }];
-  if (query.status) clauses.push({ isActive: query.status === "active" });
+  if (query.status === "expiring") clauses.push(upcomingDeletionWhere());
+  else if (query.status) clauses.push({ isActive: query.status === "active" });
 
   if (query.directory === "students") {
     clauses.push({ role: Role.STUDENT });

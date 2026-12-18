@@ -411,7 +411,7 @@ function AdminDashboardContent() {
   useEffect(() => {
     router.prefetch("/admin/manage-students");
     router.prefetch("/admin/manage-staff");
-    router.prefetch("/admin/import-students");
+    router.prefetch("/admin/import");
   }, [router]);
 
   useEffect(() => {

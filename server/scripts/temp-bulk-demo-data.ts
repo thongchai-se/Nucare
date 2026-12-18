@@ -30,7 +30,14 @@ import {
 
 import { prisma } from "../src/lib/prisma";
 
-const MOCK_PASSWORD = "NucareTest!2026";
+/** รหัสบัญชีจำลองต้องตั้งเองผ่าน DEMO_SEED_PASSWORD ไม่เก็บไว้ใน repository */
+const readDemoPassword = (): string => {
+  const password = process.env.DEMO_SEED_PASSWORD?.trim();
+  if (!password || password.length < 12) {
+    throw new Error("ต้องตั้ง DEMO_SEED_PASSWORD อย่างน้อย 12 อักขระก่อนสร้างข้อมูลจำลอง");
+  }
+  return password;
+};
 const BULK_TAG = "TEMP_BULK_DEMO";
 const STUDENT_COUNT = 48;
 const STUDENT_ID_PREFIX = "6822";
@@ -925,7 +932,7 @@ async function seedShowcase(staff: StaffBundle) {
 
 async function seedBulk() {
   const staff = await requireStaff();
-  const passwordHash = await bcrypt.hash(MOCK_PASSWORD, 10);
+  const passwordHash = await bcrypt.hash(readDemoPassword(), 10);
 
   console.log(`สร้างนิสิต ${STUDENT_COUNT} คน + เคสทดสอบครบสถานะ...`);
 
@@ -1366,7 +1373,7 @@ async function seedBulk() {
   console.log(JSON.stringify(showcase));
   console.log(`audits: ${auditCount}`);
   console.log(`surveyResponses: ${surveyCount}`);
-  console.log(`password: ${MOCK_PASSWORD}`);
+  console.log("password: ค่าใน DEMO_SEED_PASSWORD (ไม่แสดงบนหน้าจอ)");
   console.log(`ตัวอย่าง login bulk: ${buildEmail(1)} / ${buildStudentId(1)}`);
   console.log("ดูเคสชัด ๆ: student1–8.example@nucare.local (รหัสเดียวกัน)");
   console.log("ลบทีหลัง: npx tsx scripts/temp-bulk-demo-data.ts --cleanup");

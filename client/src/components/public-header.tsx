@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LayoutDashboard, LogIn, LogOut } from "lucide-react";
+import { LayoutDashboard, LogIn, LogOut, Phone } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
 import { AppBrand } from "@/components/app-brand";
 import { PUBLIC_NAV_ITEMS, PUBLIC_NAV_LABELS } from "@/components/public-nav-config";
 import { StudentAccountMenu } from "@/components/student/student-account-menu";
 import { InlineLoader, SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { getNameInitials } from "@/lib/name-prefix";
+import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
 import navStyles from "./public-nav.module.css";
 
@@ -38,6 +39,21 @@ type PublicHeaderProps = {
   onLogin?: () => void;
   mobileMenuButtonRef?: RefObject<HTMLButtonElement>;
 };
+
+function HotlineLink({ mobile = false }: { mobile?: boolean }) {
+  const label = `สายด่วน ${MENTAL_HEALTH_HOTLINE}`;
+
+  return (
+    <a
+      href={`tel:${MENTAL_HEALTH_HOTLINE}`}
+      aria-label={mobile ? label : undefined}
+      className={`inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${mobile ? "min-w-11" : "px-3"}`}
+    >
+      <Phone className="size-4" aria-hidden="true" />
+      {!mobile && label}
+    </a>
+  );
+}
 
 export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: PublicHeaderProps) {
   const router = useRouter();
@@ -114,6 +130,7 @@ export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: Publi
               </Link>
             ))}
 
+            {activePath === "/" && <HotlineLink />}
             {loading && (
               <SkeletonRegion label="กำลังตรวจสอบบัญชี">
                 <SkeletonBlock className="h-10 w-28" />
@@ -143,7 +160,8 @@ export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: Publi
             )}
           </div>
 
-          <div className="flex items-center lg:hidden">
+          <div className="flex items-center gap-1 lg:hidden">
+            {activePath === "/" && <HotlineLink mobile />}
             <button
               ref={menuButtonRef}
               type="button"

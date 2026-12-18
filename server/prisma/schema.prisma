@@ -233,6 +233,8 @@ model User {
   mustChangePassword                Boolean                       @default(false)
   credentialVersion                 Int                           @default(0)
   isActive                          Boolean                       @default(true)
+  /// วันปิดบัญชีล่าสุด ใช้นับกำหนดลบบัญชีนักศึกษา
+  deactivatedAt                     DateTime?
   role                              Role
   additionalRoles                   Role[]                        @default([])
   image                             String?
@@ -287,6 +289,7 @@ model User {
   @@index([role, name, id])
   @@index([role, studyYear])
   @@index([role, isActive, updatedAt])
+  @@index([role, isActive, deactivatedAt])
 }
 
 /// แบบประเมินการใช้งานเว็บ แยกจากผลคัดกรองสุขภาพจิต

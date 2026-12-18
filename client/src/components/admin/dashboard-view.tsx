@@ -17,7 +17,7 @@ import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
 import { useSiteSettings } from "@/context/site-settings.context";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog, AdminStaffPreview } from "./types";
 
@@ -174,14 +174,11 @@ export function DashboardView(props: DashboardViewProps) {
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardPanel title="อัปเดตฐานข้อมูลแบบกลุ่ม" icon={UploadCloud}>
           <p className="max-w-md text-sm leading-6 text-slate-500">
-            นำเข้าข้อมูลนักศึกษาหรือบุคลากรแบบกลุ่มผ่านไฟล์ CSV พร้อมตรวจสอบก่อนบันทึกเข้าสู่ระบบ
+            นำเข้านักศึกษา บุคลากร หรืออาจารย์ที่ปรึกษาพร้อมนักศึกษาในความดูแลจากไฟล์ Excel หรือ CSV ระบบตรวจชนิดไฟล์และตรวจข้อมูลก่อนบันทึก
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:max-w-sm">
-            <Link href="/admin/import-students" className={`${UI_BUTTON_PRIMARY} text-center`}>
-              นำเข้านักศึกษา
-            </Link>
-            <Link href="/admin/import-staff" className={`${UI_BUTTON_SECONDARY} text-center`}>
-              นำเข้าบุคลากร
+            <Link href="/admin/import" className={`${UI_BUTTON_PRIMARY} text-center`}>
+              นำเข้าข้อมูล
             </Link>
           </div>
         </DashboardPanel>

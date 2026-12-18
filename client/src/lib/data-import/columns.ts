@@ -1,0 +1,195 @@
+/**
+ * นิยามคอลัมน์ของแบบฟอร์ม "อาจารย์ที่ปรึกษาและนักศึกษาในความดูแล"
+ * ใช้ร่วมกันทั้งตอนสร้างแบบฟอร์มและตอนอ่านไฟล์ เพื่อให้หัวตารางตรงกันเสมอ
+ */
+
+export const ROSTER_SHEET_INSTRUCTIONS = "วิธีกรอก";
+export const ROSTER_SHEET_ADVISORS = "1 อาจารย์ที่ปรึกษา";
+export const ROSTER_SHEET_STUDENTS = "2 นักศึกษา";
+export const ROSTER_SHEET_PAIRS = "3 จับคู่ที่ปรึกษา";
+export const ROSTER_TEMPLATE_FILENAME = "แบบฟอร์มนำเข้า-อาจารย์-นักศึกษา-จับคู่.xlsx";
+
+export type AdvisorColumnKey = "title" | "name" | "email";
+export type StaffColumnKey = "title" | "name" | "email" | "roles";
+export type StudentColumnKey =
+  | "studentId"
+  | "name"
+  | "studyYear"
+  | "section"
+  | "email"
+  | "phone"
+  | "guardianPhone"
+  | "advisorEmail"
+  | "advisorTitle"
+  | "advisorName";
+
+export type RosterColumn<Key extends string> = {
+  key: Key;
+  label: string;
+  required: boolean;
+  aliases: readonly string[];
+  width: number;
+  example: string;
+  /** แสดงในแบบฟอร์มหรือไม่ (คอลัมน์แบบแผ่นเดียวรองรับตอนอ่านเท่านั้น) */
+  inTemplate: boolean;
+};
+
+export const ADVISOR_COLUMNS: readonly RosterColumn<AdvisorColumnKey>[] = [
+  {
+    key: "title",
+    label: "คำนำหน้า/ตำแหน่ง",
+    required: false,
+    aliases: ["คำนำหน้า", "ตำแหน่ง", "ตำแหน่งวิชาการ", "title"],
+    width: 18,
+    example: "ผศ.ดร.",
+    inTemplate: true,
+  },
+  {
+    key: "name",
+    label: "ชื่อ-นามสกุล",
+    required: true,
+    aliases: ["ชื่อ-สกุล", "ชื่อ", "ชื่ออาจารย์", "ชื่ออาจารย์ที่ปรึกษา", "name", "fullname"],
+    width: 30,
+    example: "สมใจ ตัวอย่าง",
+    inTemplate: true,
+  },
+  {
+    key: "email",
+    label: "อีเมล",
+    required: true,
+    aliases: ["email", "e-mail", "อีเมลอาจารย์", "อีเมลอาจารย์ที่ปรึกษา"],
+    width: 32,
+    example: "somjai.t@university.ac.th",
+    inTemplate: true,
+  },
+];
+
+/** ตารางบุคลากร = คอลัมน์อาจารย์ + บทบาท (ใช้เมื่อไฟล์ไม่มีรหัสนักศึกษา) */
+export const STAFF_COLUMNS: readonly RosterColumn<StaffColumnKey>[] = [
+  ...ADVISOR_COLUMNS,
+  {
+    key: "roles",
+    label: "บทบาท",
+    required: true,
+    aliases: ["role", "roles", "userrole", "ตำแหน่งในระบบ"],
+    width: 28,
+    example: "อาจารย์ที่ปรึกษา, ผู้บริหาร",
+    inTemplate: false,
+  },
+];
+
+export const STUDENT_COLUMNS: readonly RosterColumn<StudentColumnKey>[] = [
+  {
+    key: "studentId",
+    label: "รหัสนักศึกษา",
+    required: true,
+    aliases: [
+      "รหัสนิสิต",
+      "รหัสประจำตัว",
+      "รหัสประจำตัวนักศึกษา",
+      "studentid",
+      "student_id",
+    ],
+    width: 16,
+    example: "693060126-7",
+    inTemplate: true,
+  },
+  {
+    key: "name",
+    label: "ชื่อ-นามสกุล",
+    required: true,
+    aliases: ["ชื่อ-สกุล", "ชื่อนักศึกษา", "ชื่อนิสิต", "name", "fullname"],
+    width: 30,
+    example: "นางสาวใจดี ตัวอย่าง",
+    inTemplate: true,
+  },
+  {
+    key: "studyYear",
+    label: "ชั้นปี",
+    required: true,
+    aliases: ["ชั้นปีที่", "ปี", "studyyear", "year"],
+    width: 8,
+    example: "1",
+    inTemplate: true,
+  },
+  {
+    key: "section",
+    label: "กลุ่ม/เซค",
+    required: true,
+    aliases: ["กลุ่ม", "เซค", "section", "sec", "group"],
+    width: 12,
+    example: "1",
+    inTemplate: true,
+  },
+  {
+    key: "email",
+    label: "อีเมล",
+    required: false,
+    aliases: ["อีเมลนักศึกษา", "email", "e-mail"],
+    width: 30,
+    example: "jaidee.t@kkumail.com",
+    inTemplate: true,
+  },
+  {
+    key: "phone",
+    label: "เบอร์โทรศัพท์",
+    required: false,
+    aliases: ["เบอร์โทร", "โทรศัพท์", "เบอร์มือถือ", "phone"],
+    width: 16,
+    example: "0812345678",
+    inTemplate: true,
+  },
+  {
+    key: "guardianPhone",
+    label: "เบอร์ผู้ปกครอง",
+    required: false,
+    aliases: ["เบอร์โทรผู้ปกครอง", "guardianphone"],
+    width: 16,
+    example: "0898765432",
+    inTemplate: true,
+  },
+  {
+    key: "advisorEmail",
+    label: "อีเมลอาจารย์ที่ปรึกษา",
+    required: true,
+    aliases: ["อีเมลอาจารย์", "advisoremail"],
+    width: 32,
+    example: "somjai.t@university.ac.th",
+    inTemplate: true,
+  },
+  {
+    key: "advisorTitle",
+    label: "คำนำหน้าอาจารย์",
+    required: false,
+    aliases: ["ตำแหน่งอาจารย์", "advisortitle"],
+    width: 16,
+    example: "ผศ.ดร.",
+    inTemplate: false,
+  },
+  {
+    key: "advisorName",
+    label: "ชื่ออาจารย์ที่ปรึกษา",
+    required: false,
+    aliases: ["ชื่ออาจารย์", "ที่ปรึกษา", "อาจารย์ที่ปรึกษา", "advisorname", "advisor"],
+    width: 30,
+    example: "สมใจ ตัวอย่าง",
+    inTemplate: false,
+  },
+];
+
+/** ทำหัวตารางให้เทียบกันได้: ตัวพิมพ์เล็ก ตัดช่องว่าง ดอกจัน และขีดล่าง */
+export const normalizeHeader = (value: string): string =>
+  value.toLowerCase().replace(/[\s*_]+/g, "");
+
+/** สร้างตารางค้นหา หัวตาราง -> คีย์คอลัมน์ จากชื่อจริงและชื่อเรียกอื่น */
+export const buildHeaderLookup = <Key extends string>(
+  columns: readonly RosterColumn<Key>[],
+): Map<string, Key> => {
+  const lookup = new Map<string, Key>();
+  for (const column of columns) {
+    for (const alias of [column.label, ...column.aliases]) {
+      lookup.set(normalizeHeader(alias), column.key);
+    }
+  }
+  return lookup;
+};

@@ -10,6 +10,7 @@ import { formatAuditMetadata, getAdminUserAuditMetadata } from "../lib/audit-met
 import { buildExecutiveDashboardStats } from "../lib/executive-analytics";
 import { normalizePersonNameForRole } from "../lib/name-prefix";
 import { prisma } from "../lib/prisma";
+import { accountStatusData, scheduledDeletionDate } from "../lib/account-retention";
 import {
   buildUserHasRoleWhere,
   getAssignedRoles,
@@ -18,6 +19,7 @@ import {
   ManagedStaffRole,
   splitPrimaryAndAdditionalStaffRoles,
 } from "../lib/roles";
+import { normalizeStudentPhoneInput } from "../lib/student-contact-phones";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR, normalizeStudyYear } from "../lib/study-year";
 import { createTemporaryPassword } from "../lib/temporary-password";
 import { formatStudentIdForResponse } from "../lib/user-format";
@@ -93,6 +95,8 @@ const importStudentRowSchema = z.object({
   email: z.union([z.string().trim().email(), z.literal(""), z.undefined()]).optional(),
   studyYear: z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR),
   section: z.string().trim().min(1).max(50),
+  phone: z.string().trim().max(32).optional(),
+  guardianPhone: z.string().trim().max(32).optional(),
 });
 
 const importStudentsSchema = z.object({
@@ -232,6 +236,9 @@ type ImportStudentRow = {
   email: string | null;
   studyYear: number;
   section: string;
+  /** undefined = ไม่ได้ส่งมา (ไม่แก้ค่าเดิม) */
+  phone?: string;
+  guardianPhone?: string;
 };
 
 type ImportStaffRow = {
@@ -490,9 +497,14 @@ const syncStudentInstructorAssignments = async (
 };
 
 const hasStudentProfileChanges = (
-  student: Pick<StudentRecord, "name" | "email" | "studyYear" | "section" | "isActive">,
+  student: Pick<StudentRecord, "name" | "email" | "studyYear" | "section" | "isActive"> & {
+    phone?: string | null;
+    guardianPhone?: string | null;
+  },
   row: ImportStudentRow
 ): boolean =>
+  (row.phone !== undefined && row.phone !== student.phone) ||
+  (row.guardianPhone !== undefined && row.guardianPhone !== student.guardianPhone) ||
   normalizePersonNameForRole(student.name, Role.STUDENT) !==
   normalizePersonNameForRole(row.name, Role.STUDENT) ||
   normalizeEmail(student.email) !== normalizeEmail(row.email) ||
@@ -576,6 +588,7 @@ const mapManagedUser = (user: {
   role: Role;
   additionalRoles?: Role[];
   isActive: boolean;
+  deactivatedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   studentAssignments?: Array<{
@@ -608,6 +621,7 @@ const mapManagedUser = (user: {
   instructorIds: (user.studentInstructorAssignments || []).map((assignment) => assignment.instructor.id),
   instructorNames: (user.studentInstructorAssignments || []).map((assignment) => assignment.instructor.name),
   status: user.isActive ? "active" : "inactive",
+  deletionDate: scheduledDeletionDate(user),
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 });
@@ -782,6 +796,7 @@ const managedUserSelect = {
   role: true,
   additionalRoles: true,
   isActive: true,
+  deactivatedAt: true,
   createdAt: true,
   updatedAt: true,
   studentAssignments: {
@@ -992,7 +1007,7 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
         role: Role.STUDENT,
         password: passwordHash,
         mustChangePassword: true,
-        isActive: parsed.data.status === "active",
+        ...accountStatusData(parsed.data.status === "active"),
       },
       select: {
         id: true,
@@ -1107,7 +1122,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               employeeId: resolvedEmployeeId,
               studyYear: payload.studyYear,
               section: payload.section,
-              isActive: payload.isActive,
+              ...accountStatusData(payload.isActive),
               password: passwordHash,
               mustChangePassword: true,
             },
@@ -1295,7 +1310,7 @@ export const updateStudent = async (req: Request, res: Response): Promise<void> 
           email,
           studyYear,
           section,
-          isActive: parsed.data.status === "active",
+          ...accountStatusData(parsed.data.status === "active", existing.isActive),
         },
         select: {
           id: true,
@@ -1421,7 +1436,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           employeeId: payload.employeeId,
           studyYear: payload.studyYear,
           section: payload.section,
-          isActive: payload.isActive,
+          ...accountStatusData(payload.isActive, existing.isActive),
         },
         select: {
           id: true,
@@ -1698,6 +1713,10 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         email: normalizeEmail(row.email),
         studyYear: normalizeStudyYear(row.studyYear),
         section: normalizeSection(row.section),
+        // เบอร์ว่างไม่ลบค่าเดิม — แก้เฉพาะเมื่อไฟล์มีเบอร์
+        phone: (row.phone && normalizeStudentPhoneInput(row.phone, "เบอร์โทรศัพท์")) || undefined,
+        guardianPhone:
+          (row.guardianPhone && normalizeStudentPhoneInput(row.guardianPhone, "เบอร์ผู้ปกครอง")) || undefined,
       });
     } catch (error) {
       res.status(400).json({
@@ -1765,6 +1784,8 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         email: true,
         studyYear: true,
         section: true,
+        phone: true,
+        guardianPhone: true,
         isActive: true,
         createdAt: true,
         updatedAt: true,
@@ -1821,7 +1842,9 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
               email: row.email,
               studyYear: row.studyYear,
               section: row.section,
-              isActive: true,
+              ...(row.phone ? { phone: row.phone } : {}),
+              ...(row.guardianPhone ? { guardianPhone: row.guardianPhone } : {}),
+              ...accountStatusData(true),
             },
           });
 
@@ -1843,6 +1866,8 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
             email: row.email,
             studyYear: row.studyYear,
             section: row.section,
+            phone: row.phone ?? null,
+            guardianPhone: row.guardianPhone ?? null,
             role: Role.STUDENT,
             password: passwordHash,
             mustChangePassword: true,
@@ -2205,7 +2230,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
                 role: nextRoles.primaryRole,
                 additionalRoles: nextRoles.additionalRoles,
                 employeeId,
-                isActive: true,
+                ...accountStatusData(true),
               },
               select: {
                 id: true,

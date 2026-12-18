@@ -66,17 +66,14 @@ npm run test:integration
 สำหรับรอบ pilot ใช้ [เกณฑ์ staging, smoke และ restore](docs/faculty-pilot.md)
 
 ```bash
-cp .env.faculty.example .env.faculty
-mkdir -p secrets/faculty
-# ตั้ง HTTPS origin จริงและสร้าง secret files ตาม docs/docker-faculty.md (อย่า commit)
-chmod +x scripts/check-faculty-deploy.sh
-./scripts/check-faculty-deploy.sh
-docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --build
+bash scripts/setup-faculty-server.sh https://โดเมนจริง   # ครั้งแรก: สร้าง .env.faculty และ secrets
+bash scripts/deploy-faculty.sh --seed-admin            # ครั้งแรก: เปิดระบบและสร้าง Admin
+bash scripts/deploy-faculty.sh                         # อัปเดต: สำรองก่อนแล้วเปิดรุ่นใหม่
 ```
 
 ## การตั้งค่าข้อมูลสุขภาพนักศึกษา
 
 - ใช้ `HEALTH_DATA_CONSENT_VERSION` ใน `server/src/lib/health-data-consent.ts` เมื่อเผยแพร่ประกาศฉบับใหม่ นักศึกษาต้องยินยอมฉบับปัจจุบันก่อนเริ่มส่งข้อมูลสุขภาพผ่านแบบประเมิน แชท AI หรือขอคำปรึกษา
 - ให้คณะกำหนด `HEALTH_DATA_RETENTION_DAYS` เป็นวันเต็ม งานรันเมื่อเริ่มเซิร์ฟเวอร์และทุก 24 ชั่วโมง โดยเว้นว่างเพื่อปิดงาน งานเลือกบัญชีบทบาทนักศึกษาที่ปิดใช้งานและไม่ได้เปลี่ยนข้อมูลบัญชีตั้งแต่ก่อนจุดตัด ใช้เวลาที่แก้ไขหรือเวลาของเหตุการณ์ที่เกี่ยวข้อง และข้ามทั้งบัญชีถ้ามีการดูแลใหม่ เคสหรือรอบแบบประเมินเปิดอยู่ หรือมีคำขอลบที่รอพิจารณา
-- ผู้ดูแลตรวจภาระเก็บรักษาก่อนอนุมัติลบบัญชี ระบบลบเวชระเบียนรายคนที่เชื่อมโยงกับบัญชี เก็บยอดรวมที่ไม่ระบุตัวตน และคงประวัติ audit หลังตัดตัวระบุที่เกี่ยวข้อง งานลบไฟล์โปรไฟล์ลองใหม่ได้จากงานประจำวันเมื่อระบบจัดเก็บไม่พร้อม
+- บัญชีนักศึกษาที่ปิดใช้งานครบ 2 ปี (นับจาก `User.deactivatedAt`) ถูกลบถาวรพร้อมประวัติสุขภาพตอนเริ่มเซิร์ฟเวอร์และทุก 24 ชั่วโมง ยกเว้นบัญชีที่ยังมีเคสหรือนัดค้าง ระยะเวลาอยู่ใน `server/src/lib/account-retention.ts` ระบบคงประวัติ audit หลังตัดตัวระบุ และลองลบไฟล์โปรไฟล์ซ้ำได้จากงานประจำวัน
 - ก่อนเปิดแชท AI ให้คณะยืนยันข้อกำหนดการเก็บและลบข้อมูลกับ KKU Gen รวมถึงขั้นตอนจัดการสำเนาสำรองของคณะ

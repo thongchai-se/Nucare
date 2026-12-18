@@ -81,6 +81,10 @@ async function main() {
       assert.equal((await request("/api/auth/login", "", rejection, "POST", "192.0.2.20")).status, expected);
     }
     assert.equal((await request("/api/auth/login", "", rejection, "POST", "192.0.2.21")).status, 401);
+    // บัญชีอื่นใน IP เดียวกันยังล็อกอินได้ เพราะเครือข่ายมหาวิทยาลัยใช้ IP ร่วมกัน
+    assert.equal((await request(
+      "/api/auth/login", "", { ...rejection, identifier: admin.email }, "POST", "192.0.2.20",
+    )).status, 401);
     const initial = await login(student.email, temporary);
     assert.equal(initial.body.user.mustChangePassword, true);
     const denied = await request("/api/student/dashboard", initial.cookies);
@@ -191,7 +195,7 @@ async function main() {
     assert.equal(listening.status, 200);
     assert.equal(listening.headers.get("cache-control"), "no-store");
     assert.equal((await listening.json()).reply.blockedReason, null);
-    const planning = await request(chatPath, active.cookies, { ...chatInput, intent: "plan" });
+    const planning = await request(chatPath, active.cookies, { ...chatInput, content: "Fixture: กังวลเรื่องสอบ", intent: "plan" });
     assert.equal(planning.status, 200);
     assert.match((await planning.json()).reply.content, /ทำได้ในวันนี้/);
     const blocked = await request(chatPath, active.cookies, { ...chatInput, content: "ช่วยเฉลยโจทย์นี้ให้หน่อย กังวลมาก" });

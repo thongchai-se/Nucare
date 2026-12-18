@@ -8,7 +8,7 @@ import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
-/** ตรวจความยินยอม การส่งออก และการอนุมัติลบจาก Express พร้อม PostgreSQL สำหรับทดสอบเท่านั้น */
+/** ตรวจความยินยอม การส่งออก และการลบบัญชีที่ปิดครบกำหนดจาก Express พร้อม PostgreSQL สำหรับทดสอบเท่านั้น */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
@@ -26,6 +26,8 @@ async function main() {
   const { prisma } = await import("../src/lib/prisma");
   const { uploadOwnerKey } = await import("../src/lib/upload-storage");
   const { welfareStatusUpdateWhere } = await import("../src/lib/student-development-welfare-note");
+  const { purgeExpiredStudentAccounts } = await import("../src/lib/student-erasure");
+  const { accountRetentionCutoff } = await import("../src/lib/account-retention");
   const { writeTrafficLog } = await import("../src/lib/traffic-log");
   const { requireHealthDataConsentForWrite, HealthDataConsentRequiredError } = await import("../src/lib/health-data-consent");
   const http = app.listen(0, "127.0.0.1");
@@ -48,6 +50,7 @@ async function main() {
       return res;
     };
     const credential = randomUUID();
+    const privacyStudentId = String(Date.now()).slice(-9) + "-" + String(Math.floor(Math.random() * 10));
     const password = await bcrypt.hash(credential, 4);
     const account = async (role: Role) => {
       const fixture = await prisma.user.create({
@@ -67,16 +70,15 @@ async function main() {
     const previousCoordinator = await account(Role.STUDENT_DEVELOPMENT);
     const nextCoordinator = await account(Role.STUDENT_DEVELOPMENT);
     const consentPath = "/api/student/me/health-consent";
-    const erasurePath = "/api/student/me/erasure-request";
     const exportPath = "/api/student/me/data-export";
-    const adminPath = "/api/admin/erasure-requests";
     const startPath = "/api/student/surveys/start";
     const chatPath = "/api/student/chat";
     const message = { personaId: "peer-female", content: "ข้อความสังเคราะห์สำหรับทดสอบ" };
 
     await request("GET", exportPath, 401);
     await request("GET", exportPath, 403, advisor.cookie);
-    await request("GET", adminPath, 403, student.cookie);
+    await request("GET", "/api/student/me/erasure-request", 404, student.cookie);
+    await request("GET", "/api/admin/erasure-requests", 404, admin.cookie);
     const check = await (await request("GET", consentPath, 200, student.cookie)).json();
     assert.equal(check.granted, false);
     const missingConsent = await request("GET", startPath, 403, student.cookie);
@@ -160,23 +162,9 @@ async function main() {
     await mkdir(ownerFolder, { recursive: true });
     const file = path.join(ownerFolder, "fixture-profile.json");
     await writeFile(file, "{}");
-    const rejected = await request("POST", erasurePath, 201, other.cookie, { reason: "Synthetic review refusal" });
-    const rejectedId = (await rejected.json()).request.id as string;
-    requestIds.push(rejectedId);
-    await request("PATCH", `${adminPath}/${rejectedId}`, 200, admin.cookie, { status: "REJECTED", reason: "Synthetic decision" });
-    const rejectedStatus = await (await request("GET", erasurePath, 200, other.cookie)).json();
-    assert.equal(rejectedStatus.request.status, "REJECTED");
-
-    const submitted = await request("POST", erasurePath, 201, student.cookie, { reason: "Synthetic deletion request" });
-    const requestId = (await submitted.json()).request.id as string;
-    requestIds.push(requestId);
-    await request("POST", erasurePath, 409, student.cookie, { reason: "Duplicate" });
-    const reviewList = await (await request("GET", adminPath, 200, admin.cookie)).json();
-    assert.ok(reviewList.requests.some(({ id }: { id: string }) => id === requestId));
     assert.equal(await prisma.auditLog.count({ where: { actorUserId: student.id, action: "student.data-export.download" } }), 3);
-    const exactAudit = await prisma.auditLog.findFirstOrThrow({ where: { actorUserId: student.id, action: "student.erasure.request" } });
+    const exactAudit = await prisma.auditLog.findFirstOrThrow({ where: { actorUserId: student.id, action: "student.data-export.download" } });
 
-    await request("PATCH", `${adminPath}/${requestId}`, 403, advisor.cookie, { status: "APPROVED" });
     const traffic = await prisma.trafficLog.create({ data: {
       actorUserId: student.id, ipAddress: "192.0.2.10", userAgent: "Fixture Agent", method: "GET",
       path: "/api/test/" + encodeURIComponent(student.email!), statusCode: 200,
@@ -185,7 +173,44 @@ async function main() {
       actorUserId: advisor.id, method: "GET", path: "/api/test/" + student.id, statusCode: 200,
     } });
     trafficIds.push(traffic.id, referenceTraffic.id);
-    const approval = await (await request("PATCH", adminPath + "/" + requestId, 200, admin.cookie, { status: "APPROVED" })).json();
+
+    const closeAccount = (id: string, deactivatedAt: Date | null) =>
+      prisma.user.update({ where: { id }, data: { isActive: false, deactivatedAt } });
+    const cutoff = accountRetentionCutoff();
+    const exists = async (id: string) => (await prisma.user.count({ where: { id } })) === 1;
+    const closeBody = (status: string) => ({
+      studentId: privacyStudentId, name: "Student Privacy Fixture", email: other.email, studyYear: 4, section: "1", status,
+    });
+    // ปิดผ่าน API แล้วบันทึกซ้ำต้องไม่เลื่อนวันปิด ส่วนการเปิดใหม่ต้องล้างวันปิด
+    await request("PUT", "/api/admin/students/" + other.id, 200, admin.cookie, closeBody("inactive"));
+    const closedAt = (await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).deactivatedAt;
+    assert.ok(closedAt);
+    await request("PUT", "/api/admin/students/" + other.id, 200, admin.cookie, closeBody("inactive"));
+    assert.deepEqual((await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).deactivatedAt, closedAt);
+    const roster = async (status: string) =>
+      (await (await request("GET", "/api/admin/roster?directory=students&status=" + status + "&search=" + privacyStudentId, 200, admin.cookie)).json()).users;
+    assert.equal((await roster("inactive"))[0].deletionDate.slice(0, 4), String(closedAt.getUTCFullYear() + 2));
+    assert.equal((await roster("expiring")).length, 0);
+
+    // ยังไม่ครบกำหนด ไม่มีวันปิด และยังมีเคสค้าง ต้องไม่ถูกลบ
+    await closeAccount(student.id, new Date(cutoff.getTime() + 60_000));
+    await purgeExpiredStudentAccounts(prisma, cutoff);
+    assert.ok(await exists(student.id));
+    await closeAccount(student.id, null);
+    await purgeExpiredStudentAccounts(prisma, cutoff);
+    assert.ok(await exists(student.id));
+    await closeAccount(student.id, cutoff);
+    await purgeExpiredStudentAccounts(prisma, cutoff);
+    assert.ok(await exists(student.id));
+    await prisma.user.update({ where: { id: other.id }, data: { deactivatedAt: cutoff } });
+    assert.equal((await roster("expiring")).length, 1);
+    await request("PUT", "/api/admin/students/" + other.id, 200, admin.cookie, closeBody("active"));
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: other.id } })).deactivatedAt, null);
+
+    await prisma.consultationRequest.updateMany({ where: { studentId: student.id }, data: { status: "CLOSED" } });
+    await prisma.caseReferral.updateMany({ where: { studentId: student.id }, data: { status: "CLOSED" } });
+    await prisma.emergencyCase.updateMany({ where: { studentId: student.id }, data: { status: "RESOLVED" } });
+    assert.equal(await purgeExpiredStudentAccounts(prisma, cutoff), 1);
     const anonymizedTraffic = await prisma.trafficLog.findUniqueOrThrow({ where: { id: traffic.id } });
     assert.equal(anonymizedTraffic.actorUserId, null);
     assert.equal(anonymizedTraffic.ipAddress, null);
@@ -196,13 +221,13 @@ async function main() {
     assert.equal(anonymizedReference.path, "/subject-erased");
     await writeTrafficLog({ actorUserId: student.id, method: "GET", path: "/api/test/" + student.id, statusCode: 200 });
     assert.equal(await prisma.trafficLog.count({ where: { actorUserId: student.id } }), 0);
-    assert.equal(approval.filesPending, false);
     await request("GET", consentPath, 401, student.cookie);
-    await request("PATCH", `${adminPath}/${requestId}`, 409, admin.cookie, { status: "APPROVED" });
     assert.equal(await prisma.user.count({ where: { id: student.id } }), 0);
     assert.equal(await prisma.consultationRequest.count({ where: { studentId: student.id } }), 0);
     assert.equal(await prisma.healthDataConsent.count({ where: { studentId: student.id } }), 0);
-    const record = await prisma.erasureRequest.findUniqueOrThrow({ where: { id: requestId } });
+    const record = await prisma.erasureRequest.findFirstOrThrow({ where: { createdAt: { gte: auditBefore } }, orderBy: { createdAt: "desc" } });
+    requestIds.push(record.id);
+    assert.equal(record.profileCleanupKey, null);
     assert.equal(record.studentId, null);
     assert.equal(record.reason, null);
     assert.equal(record.status, "APPROVED");

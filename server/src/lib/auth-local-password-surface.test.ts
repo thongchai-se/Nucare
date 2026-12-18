@@ -10,7 +10,7 @@ describe("auth local password surface (SSO-ready)", () => {
   it("APS-01 เปลี่ยนรหัสได้ด้วย session ของตนเองโดยไม่มี reset สาธารณะ", () => {
     const source = readFileSync(new URL("../routes/auth.routes.ts", import.meta.url), "utf8");
     assert.equal(source.includes("forgot-password"), false);
-    assert.match(source, /"\/change-password", authenticateCredentialSession, loginRateLimit, changePassword/);
+    assert.match(source, /"\/change-password", authenticateCredentialSession, changePasswordRateLimit, changePassword/);
     assert.equal(source.includes("reset-password"), false);
     assert.match(source, /\/login/);
   });

@@ -1,4 +1,5 @@
-import { ErasureRequestStatus, Prisma, Role } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { accountRetentionCutoff, expiredStudentAccountWhere } from "./account-retention";
 import { writeAuditLog } from "./audit-log";
 import { logger } from "./logger";
 import { lockPrivacyAccount } from "./health-data-consent";
@@ -6,17 +7,7 @@ import { deleteAccountProfileFiles } from "./account-profile-storage";
 import { uploadOwnerKey } from "./upload-storage";
 
 type StudentIdentity = { id: string; studentId: string | null; email: string | null };
-type Reviewer = { actorUserId: string; ipAddress: string | null };
-type Decision = { status: "APPROVED" } | { status: "REJECTED"; reason: string };
-type ReviewResult =
-  | { outcome: "not-found" | "conflict" | "ineligible" }
-  | { outcome: "reviewed"; profileCleanupKey: string | null };
-
-/** ตรวจว่าการลบทั้งบัญชีจะไม่ลบบัญชีที่ยังมีบทบาทบุคลากร */
-export function isStudentErasureAccount(account: { role: Role; additionalRoles: Role[]; employeeId: string | null }) {
-  return account.role === Role.STUDENT && account.additionalRoles.every((role) => role === Role.STUDENT) && !account.employeeId;
-}
-
+const BATCH_SIZE = 50;
 const escapeLogSearch = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
 /** เก็บเหตุการณ์ audit แต่ตัดตัวระบุและคำอธิบายที่โยงถึงนิสิต */
@@ -75,48 +66,53 @@ export async function eraseStudentPersonalData(tx: Prisma.TransactionClient, stu
   await tx.user.delete({ where: { id: student.id } });
 }
 
-/** บันทึกผลพร้อม audit ในธุรกรรมเดียว ล็อกบัญชีก่อนแก้คำขอเพื่อป้องกันการอนุมัติซ้ำ */
-export async function reviewStudentErasure(
-  tx: Prisma.TransactionClient, requestId: string, decision: Decision, reviewer: Reviewer,
-): Promise<ReviewResult> {
-  const request = await tx.erasureRequest.findUnique({ where: { id: requestId } });
-  if (!request) return { outcome: "not-found" };
-  if (!request.studentId || request.status !== ErasureRequestStatus.PENDING) {
-    return request.status === ErasureRequestStatus.APPROVED && request.profileCleanupKey && decision.status === "APPROVED"
-      ? { outcome: "reviewed", profileCleanupKey: request.profileCleanupKey }
-      : { outcome: "conflict" };
+/** ลบบัญชีนักศึกษาที่ปิดครบกำหนด โดยตรวจเงื่อนไขซ้ำหลังล็อกเพื่อกันการเปิดบัญชีหรือเพิ่มเคสระหว่างทาง */
+export async function purgeExpiredStudentAccounts(
+  db: Pick<PrismaClient, "user" | "$transaction">, cutoff = accountRetentionCutoff(),
+): Promise<number> {
+  const where = expiredStudentAccountWhere(cutoff);
+  let after: string | undefined;
+  let deleted = 0;
+  while (true) {
+    const batch: { id: string }[] = await db.user.findMany({
+      where: { ...where, id: { gt: after } }, orderBy: { id: "asc" }, select: { id: true }, take: BATCH_SIZE,
+    });
+    if (!batch.length) return deleted;
+    after = batch[batch.length - 1].id;
+    for (const { id } of batch) {
+      try {
+        const cleanup = await db.$transaction(async (tx) => {
+          await lockPrivacyAccount(tx, id);
+          const student = await tx.user.findFirst({
+            where: { ...where, id }, select: { id: true, studentId: true, email: true },
+          });
+          if (!student) return null;
+          const key = uploadOwnerKey(id);
+          // แถวนี้ไม่มีตัวระบุนักศึกษา ใช้เป็นหลักฐานการลบและคิวลบไฟล์โปรไฟล์
+          const record = await tx.erasureRequest.create({
+            data: { status: "APPROVED", reviewedAt: new Date(), profileCleanupKey: key }, select: { id: true },
+          });
+          await eraseStudentPersonalData(tx, student);
+          await writeAuditLog({
+            action: "system.account-retention.delete", entityType: "ErasureRequest", entityId: record.id,
+            description: `cutoff=${cutoff.toISOString()} outcome=DELETED`,
+          }, tx);
+          return { recordId: record.id, key };
+        }, { timeout: 30_000 });
+        if (!cleanup) continue;
+        deleted += 1;
+        await finishErasureProfileCleanup(db, cleanup.recordId, cleanup.key);
+      } catch {
+        // บัญชีที่ลบไม่สำเร็จต้องไม่ขวางบัญชีอื่น และจะลองใหม่ในรอบถัดไป
+        logger.error("account-retention.delete_failed");
+      }
+    }
   }
-  if (request.studentId === reviewer.actorUserId) return { outcome: "ineligible" };
-
-  await lockPrivacyAccount(tx, request.studentId);
-  const student = await tx.user.findUnique({
-    where: { id: request.studentId },
-    select: { id: true, role: true, additionalRoles: true, employeeId: true, studentId: true, email: true },
-  });
-  if (!student) return { outcome: "conflict" };
-  if (decision.status === "APPROVED" && !isStudentErasureAccount(student)) return { outcome: "ineligible" };
-
-  const profileCleanupKey = decision.status === "APPROVED" ? uploadOwnerKey(student.id) : null;
-  const changed = await tx.erasureRequest.updateMany({
-    where: { id: requestId, studentId: student.id, status: ErasureRequestStatus.PENDING },
-    data: {
-      status: decision.status, reviewerId: reviewer.actorUserId, reviewedAt: new Date(),
-      reviewReason: decision.status === "REJECTED" ? decision.reason : null, profileCleanupKey,
-    },
-  });
-  if (!changed.count) return { outcome: "conflict" };
-
-  if (profileCleanupKey) await eraseStudentPersonalData(tx, student);
-  await writeAuditLog({
-    ...reviewer, action: decision.status === "APPROVED" ? "admin.erasure.approve" : "admin.erasure.reject",
-    entityType: "ErasureRequest", entityId: requestId, description: `outcome=${decision.status}`,
-  }, tx);
-  return { outcome: "reviewed", profileCleanupKey };
 }
 
 /** ลบไฟล์หลัง commit และคงคิวไว้เมื่อไฟล์หรือ audit ยังทำไม่สำเร็จ */
 export async function finishErasureProfileCleanup(
-  db: Pick<import("@prisma/client").PrismaClient, "$transaction">, requestId: string, key: string,
+  db: Pick<PrismaClient, "$transaction">, requestId: string, key: string,
 ) {
   try {
     await deleteAccountProfileFiles(key);

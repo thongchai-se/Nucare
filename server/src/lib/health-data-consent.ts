@@ -5,7 +5,7 @@ import { hasAssignedRole } from "./roles";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 
-export const HEALTH_DATA_CONSENT_VERSION = "2026-12-13";
+export const HEALTH_DATA_CONSENT_VERSION = "2026-12-18";
 export const HEALTH_DATA_CONSENT_REQUIRED = "HEALTH_DATA_CONSENT_REQUIRED";
 export const healthConsentInput = z.strictObject({
   version: z.string().max(32),

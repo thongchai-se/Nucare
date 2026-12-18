@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Clock, Play, PlayCircle } from "lucide-react";
 import { HomeGalleryDialog } from "@/components/site-media/home-gallery-dialog";
 import { InlineLoader, SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
@@ -16,6 +16,11 @@ import type { SiteMediaItemDto } from "@/lib/site-media-api";
 const MEDIA_PAGE_SIZE = 9;
 const HOME_ACTIVITY_CARD_VISIBILITY = ["flex", "hidden sm:flex", "hidden lg:flex"] as const;
 
+/** ใช้ลิงก์เดียวกันสำหรับเปิดและแชร์รายละเอียดกิจกรรมบนหน้าแรก */
+function activityHash(id: string) {
+  return `#activity-${encodeURIComponent(id)}`;
+}
+
 function YoutubePlayerCard({
   title,
   url,
@@ -26,8 +31,13 @@ function YoutubePlayerCard({
   library: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
+  const playerRef = useRef<HTMLIFrameElement>(null);
   const youtubeId = getYoutubeEmbedId(url);
   const youtubePoster = youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg` : null;
+
+  useEffect(() => {
+    if (playing && !library) playerRef.current?.focus({ preventScroll: true });
+  }, [playing, library]);
 
   if (!youtubeId) {
     return (
@@ -44,6 +54,7 @@ function YoutubePlayerCard({
     <div className="relative aspect-video w-full">
       {playing ? (
         <iframe
+          ref={playerRef}
           title={title || "วิดีโอประชาสัมพันธ์"}
           src={`https://www.youtube-nocookie.com/embed/${youtubeId}?autoplay=1&rel=0&modestbranding=1`}
           className="absolute inset-0 h-full w-full"
@@ -126,8 +137,8 @@ function ActivityCollectionSkeleton({ preview }: { preview: boolean }) {
           <div key={visibility} className={`${cardStyle} ${preview ? visibility : "flex"} flex-col`}>
             <SkeletonBlock className="aspect-video w-full rounded-none" />
             <div className={`space-y-3 px-4 pb-4 pt-5 ${preview ? "sm:min-h-32" : "min-h-44"}`}>
-              <SkeletonBlock className="mx-auto h-4 w-3/4" />
-              <SkeletonBlock className="mx-auto h-4 w-1/2" />
+              <SkeletonBlock className={`h-4 w-3/4 ${preview ? "" : "mx-auto"}`} />
+              <SkeletonBlock className={`h-4 w-1/2 ${preview ? "" : "mx-auto"}`} />
               <SkeletonBlock className="h-3 w-24" />
             </div>
           </div>
@@ -141,6 +152,7 @@ function ActivityCollectionSkeleton({ preview }: { preview: boolean }) {
 export function ActivityCollection({ preview = false }: { preview?: boolean }) {
   const { items, isLoading } = usePublicSiteMedia("HOME_GALLERY", preview);
   const [selected, setSelected] = useState<HomeGalleryItem | null>(null);
+  const [hash, setHash] = useState("");
   const filter = useMediaCategory(items);
   const pagination = useListPagination(filter.visible, filter.selected, {
     fixedRowsPerPage: MEDIA_PAGE_SIZE,
@@ -148,37 +160,75 @@ export function ActivityCollection({ preview = false }: { preview?: boolean }) {
   const pageItems = preview
     ? pagination.pageItems.slice(0, HOME_ACTIVITY_CARD_VISIBILITY.length)
     : pagination.pageItems;
+
+  useEffect(() => {
+    if (!preview) return;
+    const syncHash = () => setHash(window.location.hash);
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, [preview]);
+
+  const linkedActivity = preview ? pageItems.find((item) => activityHash(item.id) === hash) : undefined;
+  const activeActivity = linkedActivity
+    ? { ...linkedActivity, src: linkedActivity.imageUrl, alt: linkedActivity.altText || linkedActivity.title }
+    : selected;
+
+  /** ล้างเฉพาะลิงก์กิจกรรมที่เปิดอยู่ โดยรักษา query ของหน้าไว้ */
+  const closeActivity = () => {
+    if (linkedActivity && window.location.hash === hash) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setHash("");
+    }
+    setSelected(null);
+  };
+
   return (
     <section>
       {preview && <CollectionHeading title="กิจกรรมล่าสุด" href="/activities" linkText="ดูกิจกรรมทั้งหมด" />}
       {!preview && <CategoryButtons label="หมวดกิจกรรม" {...filter} />}
       {isLoading ? <ActivityCollectionSkeleton preview={preview} /> : pagination.total ? (
-        <div className="flex flex-wrap justify-center gap-[var(--activity-gap)] [--activity-gap:1.25rem]">
-          {pageItems.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`${cardStyle} ${preview ? HOME_ACTIVITY_CARD_VISIBILITY[index] : "flex"} group w-full min-w-0 flex-none flex-col text-left shadow-sm transition-colors hover:border-blue-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-[calc((100%_-_var(--activity-gap))/2)] lg:w-[calc((100%_-_2*var(--activity-gap))/3)]`}
-              onClick={() => setSelected({ ...item, src: item.imageUrl, alt: item.altText || item.title })}
-              aria-label={`ดูรายละเอียดกิจกรรม ${item.title || item.altText || `กิจกรรมลำดับที่ ${index + 1}`}`}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img loading="lazy" src={item.imageUrl} alt={item.altText || item.title}
-                className="aspect-video w-full shrink-0 bg-slate-100 object-cover" />
-              <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-5">
-                <span className={`${preview ? "line-clamp-2 sm:min-h-12" : "line-clamp-4 h-24"} break-words text-center text-base font-medium leading-6 text-slate-800`}>
-                  {item.title || item.altText || "กิจกรรม"}
+        <div className={`flex flex-wrap gap-[var(--activity-gap)] [--activity-gap:1.25rem] ${preview ? "" : "justify-center"}`}>
+          {pageItems.map((item, index) => {
+            const title = item.title || item.altText || "กิจกรรม";
+            const label = `ดูรายละเอียดกิจกรรม ${item.title || item.altText || `กิจกรรมลำดับที่ ${index + 1}`}`;
+            const className = `${cardStyle} ${preview ? HOME_ACTIVITY_CARD_VISIBILITY[index] : "flex"} group w-full min-w-0 flex-none flex-col text-left shadow-sm transition-colors hover:border-blue-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 sm:w-[calc((100%_-_var(--activity-gap))/2)] lg:w-[calc((100%_-_2*var(--activity-gap))/3)]`;
+            const contents = (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img loading="lazy" src={item.imageUrl} alt={item.altText || item.title}
+                  className="aspect-video w-full shrink-0 bg-slate-100 object-cover" />
+                <span className="flex w-full flex-1 flex-col px-4 pb-4 pt-5">
+                  <span className={`${preview ? "line-clamp-2 sm:min-h-12" : "line-clamp-4 h-24 text-center"} break-words text-base font-medium leading-6 text-slate-800`}>
+                    {title}
+                  </span>
+                  <span className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
+                    <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                    <time dateTime={item.createdAt}>{activityDate.format(new Date(item.createdAt))}</time>
+                  </span>
+                  <span className={`mt-1 self-start text-sm font-semibold leading-5 ${preview ? "text-slate-600" : "text-blue-800 underline underline-offset-2 group-hover:text-blue-950"}`}>
+                    อ่านต่อ
+                  </span>
                 </span>
-                <span className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
-                  <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-                  <time dateTime={item.createdAt}>{activityDate.format(new Date(item.createdAt))}</time>
-                </span>
-                <span className="mt-1 self-start text-sm font-semibold leading-5 text-blue-800 underline underline-offset-2 group-hover:text-blue-950">
-                  อ่านต่อ
-                </span>
-              </span>
-            </button>
-          ))}
+              </>
+            );
+
+            return preview ? (
+              <a key={item.id} href={activityHash(item.id)} aria-label={label} aria-haspopup="dialog" className={className}>
+                {contents}
+              </a>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={label}
+                className={className}
+                onClick={() => setSelected({ ...item, src: item.imageUrl, alt: item.altText || item.title })}
+              >
+                {contents}
+              </button>
+            );
+          })}
           {!preview && (
             <ListPaginationFooter
               total={pagination.total}
@@ -194,7 +244,7 @@ export function ActivityCollection({ preview = false }: { preview?: boolean }) {
           )}
         </div>
       ) : <p className="text-slate-600">ยังไม่มีกิจกรรมที่เผยแพร่</p>}
-      {selected && <HomeGalleryDialog item={selected} onClose={() => setSelected(null)} />}
+      {activeActivity && <HomeGalleryDialog item={activeActivity} onClose={closeActivity} />}
     </section>
   );
 }
@@ -207,7 +257,7 @@ function VideoMediaCard({ item, library }: { item: SiteMediaItemDto; library: bo
       </div>
       {item.title && (library
         ? <h3 className="break-words px-4 py-3 font-semibold text-slate-900">{item.title}</h3>
-        : <h2 className="mt-3 break-words font-semibold text-slate-900">{item.title}</h2>)}
+        : <h3 className="mt-3 break-words font-semibold text-slate-900">{item.title}</h3>)}
     </article>
   );
 }
@@ -219,13 +269,17 @@ function HomeFeaturedVideo() {
 
   return (
     <section
-      aria-label="คลิปประจำหน้าแรก"
-      className="grid items-center gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-6 lg:gap-10"
+      aria-labelledby="featured-video-heading"
+      className="grid items-center gap-x-6 gap-y-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-x-10"
     >
+      <div className="sm:col-span-2">
+        <h2 id="featured-video-heading" className="text-2xl font-semibold text-slate-900">วิดีโอแนะนำ</h2>
+        <p className="mt-1 text-sm leading-relaxed text-slate-600 sm:text-base">คลิปประชาสัมพันธ์สำหรับนักศึกษาพยาบาล</p>
+      </div>
       <div className="relative mx-auto aspect-[3/2] w-full max-w-56 sm:max-w-none">
         <Image
           src="/home-media/student-cat-watercolor.webp"
-          alt="ภาพวาดนักศึกษานั่งพักกับหนังสือและแมวสีส้ม"
+          alt=""
           fill
           sizes="(min-width: 1280px) 470px, (min-width: 640px) 40vw, 224px"
           className="object-contain"

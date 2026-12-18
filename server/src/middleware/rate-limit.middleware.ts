@@ -1,5 +1,6 @@
 import rateLimit from "express-rate-limit";
 import { Request, Response } from "express";
+import { loginAttemptKey } from "../lib/login-attempt-key";
 import { writeRateLimitSecurityAudit } from "../lib/security-audit-write";
 
 const parsePositiveInt = (value: string | undefined, fallback: number): number => {
@@ -87,10 +88,32 @@ export const apiWriteRateLimit = createLimiter(
   }
 );
 
+const LOGIN_LIMIT_MESSAGE = "ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่อีกครั้งภายหลัง";
+
+/** จำกัดการใส่รหัสผิดรวมต่อ IP — เพดานสูงเพราะเครือข่ายมหาวิทยาลัยใช้ IP ขาออกร่วมกัน */
+export const loginIpRateLimit = createAuthLimiter(
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_IP_MAX, 200),
+  LOGIN_LIMIT_MESSAGE,
+  { skipSuccessfulRequests: true, securityScope: "login-ip" }
+);
+
+/** จำกัดการใส่รหัสผิดต่อบัญชีจาก IP เดียวกัน — คนหนึ่งพิมพ์ผิดไม่กระทบคนอื่นในเครือข่าย */
 export const loginRateLimit = createAuthLimiter(
   parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
-  "ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่อีกครั้งภายหลัง",
+  LOGIN_LIMIT_MESSAGE,
   {
+    keyGenerator: (req) => loginAttemptKey(req.ip, req.body),
+    skipSuccessfulRequests: true,
+    securityScope: "login",
+  }
+);
+
+/** จำกัดการเดารหัสเดิมตอนเปลี่ยนรหัสผ่าน นับตามบัญชีที่ล็อกอินอยู่ */
+export const changePasswordRateLimit = createAuthLimiter(
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
+  LOGIN_LIMIT_MESSAGE,
+  {
+    keyGenerator: authenticatedUserKey,
     skipSuccessfulRequests: true,
     securityScope: "login",
   }

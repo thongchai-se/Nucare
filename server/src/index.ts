@@ -12,7 +12,7 @@ import { resolveUnhandledHttpError } from "./lib/http-error-message";
 import { resolveSiteMediaFile } from "./lib/site-media";
 import { purgeExpiredAuditLogs } from "./lib/audit-log";
 import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthDataRetentionDays } from "./lib/health-data-retention";
-import { finishErasureProfileCleanup } from "./lib/student-erasure";
+import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
 import { scheduleAppointmentExpiry } from "./lib/appointment-lifecycle";
@@ -286,7 +286,7 @@ app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
 const LOG_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let studentPrivacyMaintenanceRunning = false;
 
-/** ล้างไฟล์ที่ค้างจากคำขอลบและรันงานล้างข้อมูลสุขภาพตามนโยบายที่ตั้งไว้ */
+/** ล้างไฟล์ที่ค้าง ลบบัญชีนักศึกษาที่ปิดครบ 2 ปี และรันงานล้างข้อมูลสุขภาพตามนโยบายที่ตั้งไว้ */
 const runStudentPrivacyMaintenance = async (days: number | null): Promise<void> => {
   if (studentPrivacyMaintenanceRunning) return;
   studentPrivacyMaintenanceRunning = true;
@@ -298,6 +298,8 @@ const runStudentPrivacyMaintenance = async (days: number | null): Promise<void> 
     for (const request of pending) {
       if (request.profileCleanupKey) await finishErasureProfileCleanup(prisma, request.id, request.profileCleanupKey);
     }
+    const accounts = await purgeExpiredStudentAccounts(prisma);
+    if (accounts) logger.info("account-retention.deleted", { accounts });
     if (days !== null) {
       const students = await purgeExpiredStudentHealthData(prisma, healthRetentionCutoff(days));
       if (students) logger.info("health-data-retention.purged", { students });

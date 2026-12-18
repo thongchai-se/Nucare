@@ -1,46 +1,33 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
 import { HealthConsentDialog } from "@/components/student/health-consent";
-import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { formatThaiDate } from "@/lib/student-dashboard";
-import {
-  ERASURE_REQUEST_URL, ERASURE_STATUS_LABELS, erasureReasonSchema, HEALTH_CONSENT_URL,
-  type ErasureRequestSummary, type HealthConsentState,
-} from "@/lib/student-privacy";
-import { UI_DIALOG_CANCEL, UI_DIALOG_DANGER } from "@/lib/ui-classes";
+import { HEALTH_CONSENT_URL, type HealthConsentState } from "@/lib/student-privacy";
+import { UI_DIALOG_CANCEL } from "@/lib/ui-classes";
 
 export function StudentPrivacyPanel() {
   const [consent, setConsent] = useState<HealthConsentState | null>(null);
-  const [request, setRequest] = useState<ErasureRequestSummary | null>(null);
-  const [dialog, setDialog] = useState<"grant" | "withdraw" | "erase" | null>(null);
-  const [reason, setReason] = useState("");
+  const [dialog, setDialog] = useState<"grant" | "withdraw" | null>(null);
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
-  const [dialogError, setDialogError] = useState("");
   const [notice, setNotice] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const titleId = useId();
 
   useEffect(() => {
     const controller = new AbortController();
-    const config = { signal: controller.signal };
-    void Promise.all([
-      api.get<HealthConsentState>(HEALTH_CONSENT_URL, config),
-      api.get<{ request: ErasureRequestSummary | null }>(ERASURE_REQUEST_URL, config),
-    ]).then(([consentResponse, requestResponse]) => {
+    void api.get<HealthConsentState>(HEALTH_CONSENT_URL, { signal: controller.signal }).then(({ data }) => {
       if (controller.signal.aborted) return;
-      setConsent(consentResponse.data);
-      setRequest(requestResponse.data.request);
+      setConsent(data);
     }).catch((error) => {
       if (controller.signal.aborted) return;
       setLoadFailed(true);
@@ -85,29 +72,6 @@ export function StudentPrivacyPanel() {
     }
   };
 
-  const submitErasure = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (busy) return;
-    const input = erasureReasonSchema.safeParse(reason);
-    if (!input.success) {
-      setDialogError("กรุณาระบุเหตุผล 1–500 ตัวอักษร");
-      return;
-    }
-    setBusy(true);
-    setDialogError("");
-    try {
-      const { data } = await api.post<{ request: ErasureRequestSummary }>(ERASURE_REQUEST_URL, { reason: input.data });
-      setRequest(data.request);
-      setDialog(null);
-      setReason("");
-      setNotice("ส่งคำขอลบข้อมูลแล้ว");
-    } catch (error) {
-      setDialogError(getApiErrorMessage(error, "ส่งคำขอลบข้อมูลไม่สำเร็จ"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const closeForm = () => {
     if (!busy) setDialog(null);
   };
@@ -144,19 +108,7 @@ export function StudentPrivacyPanel() {
         <button type="button" className={UI_DIALOG_CANCEL} disabled={downloading} onClick={() => void download()}>
           {downloading ? "กำลังดาวน์โหลด…" : "ดาวน์โหลดข้อมูลของฉัน (JSON)"}
         </button>
-        <button type="button" className={UI_DIALOG_CANCEL} disabled={!consent || request?.status === "PENDING"} onClick={() => {
-          setReason("");
-          setDialogError("");
-          setDialog("erase");
-        }}>ส่งคำขอลบข้อมูล</button>
       </div>
-      {request ? (
-        <div className="space-y-1 text-sm text-slate-700">
-          <p>คำขอลบข้อมูลล่าสุด {ERASURE_STATUS_LABELS[request.status]} • {formatThaiDate(request.createdAt)}</p>
-          {request.reviewReason ? <p className="break-words">เหตุผลจากผู้พิจารณา {request.reviewReason}</p> : null}
-        </div>
-      ) : null}
-
       {dialog === "grant" && consent ? <HealthConsentDialog version={consent.version} onDecline={closeForm} onAccept={(state) => {
         setConsent(state);
         setDialog(null);
@@ -166,25 +118,6 @@ export function StudentPrivacyPanel() {
         description="คุณจะเริ่มแบบประเมิน แชท AI หรือส่งคำขอปรึกษาใหม่ไม่ได้จนกว่าจะให้ความยินยอมอีกครั้ง ข้อมูลเดิมยังอยู่ตามนโยบายของคณะ"
         confirmLabel="ถอนความยินยอม" focusCancel loading={busy} onCancel={closeForm} onConfirm={() => void withdraw()}
       />
-      {dialog === "erase" ? (
-        <AppDialogShell labelledBy={titleId} onEscape={busy ? undefined : closeForm}>
-          <AppDialogHeader titleId={titleId} title="ส่งคำขอลบข้อมูล" onClose={closeForm} busy={busy} />
-          <form className="space-y-4 overflow-y-auto px-5 py-4 sm:px-6" onSubmit={submitErasure}>
-            <p className="text-sm leading-6 text-slate-700">เมื่อผู้ดูแลอนุมัติ ระบบจะลบบัญชีและข้อมูลที่เชื่อมโยง คุณจะเข้าสู่ระบบด้วยบัญชีนี้ไม่ได้อีก</p>
-            <div>
-              <label htmlFor="student-erasure-reason" className="block text-sm font-semibold text-slate-900">เหตุผลที่ขอลบข้อมูล</label>
-              <textarea id="student-erasure-reason" className="mt-1 w-full rounded-lg border border-slate-300 p-3 text-sm"
-                required maxLength={500} rows={4} value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy}
-                aria-invalid={!!dialogError} aria-describedby={dialogError ? "student-erasure-error" : undefined} />
-              {dialogError ? <div id="student-erasure-error"><InlineAlert>{dialogError}</InlineAlert></div> : null}
-            </div>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-center">
-              <button type="button" className={UI_DIALOG_CANCEL} onClick={closeForm} disabled={busy}>ยกเลิก</button>
-              <button type="submit" className={UI_DIALOG_DANGER} disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งคำขอ"}</button>
-            </div>
-          </form>
-        </AppDialogShell>
-      ) : null}
       <RoleToast open={!!notice} title={notice} onClose={() => setNotice("")} />
     </section>
   );

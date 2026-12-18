@@ -41,11 +41,34 @@ git rev-parse HEAD
 ก่อนอัปเกรดระบบที่มีข้อมูล ให้สำรองฐานข้อมูลและ media volume ตาม [คู่มือสำรอง](faculty-backup-runbook.md)
 เก็บไฟล์ `.env.faculty` และ secret files บนเครื่องคณะ ใช้ค่าคนละชุดกับ staging และเก็บไฟล์ migration ทุกตัวที่มากับ commit
 
+## ติดตั้งแบบย่อ (ครั้งแรก)
+
+เครื่องต้องมี Docker Engine พร้อม Compose v2, Git และ OpenSSL แทน `https://โดเมนจริง` ด้วยโดเมนที่คณะให้
+
+```bash
+bash scripts/setup-faculty-server.sh https://โดเมนจริง
+bash scripts/deploy-faculty.sh --seed-admin
+```
+
+1. สคริปต์แรกสร้าง `.env.faculty` และรหัสลับแบบสุ่มใน `secrets/faculty/` ไม่เขียนทับไฟล์เดิม
+2. สคริปต์ที่สองตรวจค่า build เปิดระบบ และสร้างบัญชี Admin
+3. ตั้ง HTTPS reverse proxy จาก [ตัวอย่าง Nginx](../deploy/nginx/nucare.conf.example) แล้วเปิด `https://โดเมนจริง/api/health`
+4. สำรอง `secrets/faculty/field_encryption_keys.txt` ไว้นอกเครื่อง ถ้าไฟล์นี้หายจะอ่านข้อความสุขภาพที่เข้ารหัสไม่ได้
+
+ล็อกอินครั้งแรกด้วย `adminnucare@gmail.com` และรหัสใน `secrets/faculty/admin_seed_password.txt`
+
+อัปเดตครั้งต่อไปใช้ `bash scripts/deploy-faculty.sh` สคริปต์สำรองข้อมูลก่อน และหยุดถ้าสำรองไม่สำเร็จ
+
+ปุ่ม KKU SSO ยังปิดอยู่ ระบบใช้อีเมลหรือรหัสนักศึกษากับรหัสผ่านจนกว่าจะเชื่อม SSO
+
+ขั้นตอนที่ 1 ถึง 5 ด้านล่างใช้เมื่อต้องการตั้งค่าเองทีละขั้น
+
 ## 1) สร้างไฟล์ตั้งค่าบนเซิร์ฟเวอร์
 
 ```bash
 cp .env.faculty.example .env.faculty
 # ตั้ง NUCARE_PUBLIC_APP_ORIGIN เป็น HTTPS origin จริงของคณะ
+# เปลี่ยน path ของ secret ทุกตัวจาก ./secrets/ เป็น ./secrets/faculty/
 ```
 
 อย่า commit `.env.faculty`
@@ -86,6 +109,9 @@ openssl rand -hex 32 | tr -d '\n' > secrets/faculty/postgres_password.txt
 openssl rand -base64 48 | tr -d '\n' > secrets/faculty/jwt_access_secret.txt
 openssl rand -base64 48 | tr -d '\n' > secrets/faculty/jwt_refresh_secret.txt
 
+# กุญแจเข้ารหัสข้อความสุขภาพ — สำรองไว้นอกเครื่องด้วย
+printf 'k1:%s\n' "$(openssl rand -base64 32)" > secrets/faculty/field_encryption_keys.txt
+
 # รหัสผ่านบัญชี Admin (adminnucare@gmail.com) — หนึ่งบรรทัด ไม่มีช่องว่างหัวท้าย
 nano secrets/faculty/admin_seed_password.txt
 ```
@@ -119,6 +145,7 @@ sudo chown 1000:1000 secrets/faculty/*.txt
 - `secrets/faculty/database_url.txt`
 - `secrets/faculty/jwt_access_secret.txt`
 - `secrets/faculty/jwt_refresh_secret.txt`
+- `secrets/faculty/field_encryption_keys.txt`
 - `secrets/faculty/admin_seed_password.txt`
 
 ## 3) ตรวจก่อน Deploy
@@ -230,7 +257,7 @@ bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump \
 
 1. ให้ผู้ดูแลคณะตั้งโดเมน ใบรับรอง TLS และ reverse proxy ไปยัง `127.0.0.1:89` บนเครื่องเดียวกัน พร้อมเปลี่ยนเส้นทาง HTTP สาธารณะไป HTTPS หาก proxy อยู่คนละเครื่อง ให้ตั้ง bind address และ firewall เพื่อให้เฉพาะ proxy ติดต่อ upstream ได้
 2. ตั้ง `NUCARE_PUBLIC_APP_ORIGIN` เป็น HTTPS origin จริง คง `NUCARE_AUTH_COOKIE_SECURE=true` และ `NUCARE_AUTH_COOKIE_ALLOW_INSECURE=false`
-3. ให้ HTTPS proxy เขียนทับ `X-Forwarded-For` ด้วย IP ต้นทางที่เชื่อถือได้ เช่น `proxy_set_header X-Forwarded-For $remote_addr;` สำหรับ Nginx ที่รับคำขอโดยตรงจากผู้ใช้ Faculty Compose ใช้ `NUCARE_TRUST_PROXY_HOPS=1` และให้ Next ส่ง header นี้ถึง API ตรวจการแบ่งโควตา login จากอย่างน้อยสอง IP จริงก่อนเปิด pilot และให้ request body limit รองรับ `NUCARE_JSON_BODY_LIMIT` ซึ่งมีค่าเริ่มต้น 4 MB
+3. ให้ HTTPS proxy เขียนทับ `X-Forwarded-For` ด้วย IP ต้นทางที่เชื่อถือได้ เช่น `proxy_set_header X-Forwarded-For $remote_addr;` สำหรับ Nginx ที่รับคำขอโดยตรงจากผู้ใช้ Faculty Compose ใช้ `NUCARE_TRUST_PROXY_HOPS=1` และให้ Next ส่ง header นี้ถึง API ระบบนับการใส่รหัสผิดต่อบัญชีและ IP (`NUCARE_AUTH_RATE_LIMIT_MAX`) พร้อมเพดานรวมต่อ IP (`NUCARE_AUTH_RATE_LIMIT_IP_MAX`) ตรวจการแบ่งโควตา login จากอย่างน้อยสอง IP จริงก่อนเปิด pilot และให้ request body limit รองรับ `NUCARE_JSON_BODY_LIMIT` ซึ่งมีค่าเริ่มต้น 4 MB
 4. สร้าง image ใหม่และตรวจสุขภาพ รวมถึงทดสอบ login กับ refresh ผ่าน HTTPS:
    ```bash
    docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --build --wait

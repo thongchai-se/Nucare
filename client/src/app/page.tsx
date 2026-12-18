@@ -23,8 +23,12 @@ import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { getSafeNextPath } from "@/lib/auth-routes";
 import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
+import { UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 
-const SUPPORT_ACTION_CLASS = "inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-lg bg-blue-800 px-2.5 py-2.5 text-center text-sm font-semibold text-white ui-press ui-wave hover:bg-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 sm:gap-2 sm:px-5";
+const ASSESSMENT_PATH = "/student/assessment";
+const ADVISOR_PATH = "/student/advisor";
+const FEATURE_ACTION_CLASS = "min-h-11 max-w-full text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
+const SUPPORT_ACTION_CLASS = `${UI_BUTTON_PRIMARY} ${FEATURE_ACTION_CLASS}`;
 
 type LoginRequest = { nextPath: string | null };
 
@@ -111,8 +115,8 @@ export default function HomePage() {
 
         <HomeMediaSection />
 
-        <section id="support" aria-labelledby="support-heading" className="border-t border-slate-100 bg-white py-10 sm:py-12 lg:py-16">
-          <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 sm:gap-10 sm:px-6 lg:gap-12 lg:px-8">
+        <section id="support" aria-labelledby="support-heading" className="border-t border-slate-100 bg-white py-6 sm:py-8 lg:py-10">
+          <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 sm:px-6 lg:gap-8 lg:px-8">
             <div className="grid grid-cols-2 items-center gap-x-3 gap-y-4 md:grid-cols-[minmax(0,0.88fr)_minmax(0,1fr)] md:gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-x-10">
               <div className="contents md:block lg:w-full lg:max-w-[22rem] lg:justify-self-end">
                 <h2 id="support-heading" className="col-span-2 text-pretty text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">
@@ -131,7 +135,7 @@ export default function HomePage() {
                   ) : showGuestActions || isStudentUser ? (
                     <button
                       type="button"
-                      onClick={() => goToStudentFeature("/student/assessment")}
+                      onClick={() => goToStudentFeature(ASSESSMENT_PATH)}
                       className={SUPPORT_ACTION_CLASS}
                     >
                       ดูแบบประเมิน <ArrowRight className="ui-arrow size-4 shrink-0" aria-hidden="true" />
@@ -155,7 +159,7 @@ export default function HomePage() {
             </div>
 
             <HomeSupportPathways
-              onOpenAdvisor={() => goToStudentFeature("/student/advisor")}
+              onOpenAdvisor={() => goToStudentFeature(ADVISOR_PATH)}
               onOpenChat={studentAiChatEnabled ? () => goToStudentFeature("/student/chat") : undefined}
               accountLoading={loading}
               chatSettingLoading={settingsLoading}

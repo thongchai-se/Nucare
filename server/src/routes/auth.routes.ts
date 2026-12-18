@@ -2,7 +2,7 @@ import { Router, type Request, type RequestHandler, type Response } from "expres
 import { getAccountAvatar, getAccountProfile, updateAccountProfile } from "../controllers/account-profile.controller";
 import { changePassword, login, logout, me, session, refresh } from "../controllers/auth.controller";
 import { authenticateCredentialSession, authenticateToken } from "../middleware/auth.middleware";
-import { loginRateLimit, refreshRateLimit } from "../middleware/rate-limit.middleware";
+import { changePasswordRateLimit, loginIpRateLimit, loginRateLimit, refreshRateLimit } from "../middleware/rate-limit.middleware";
 
 const router = Router();
 
@@ -16,14 +16,14 @@ router.use((_req, res, next) => {
   next();
 });
 
-router.post("/login", loginRateLimit, login);
+router.post("/login", loginIpRateLimit, loginRateLimit, login);
 router.post("/logout", logout);
 router.get("/session", session);
 router.get("/me", authenticateCredentialSession, me);
 router.get("/profile", authenticateToken, handleProfile(getAccountProfile));
 router.patch("/profile", authenticateToken, handleProfile(updateAccountProfile));
 router.get("/profile/avatar/:userId", authenticateToken, handleProfile(getAccountAvatar));
-router.post("/change-password", authenticateCredentialSession, loginRateLimit, changePassword);
+router.post("/change-password", authenticateCredentialSession, changePasswordRateLimit, changePassword);
 router.post("/refresh", refreshRateLimit, refresh);
 
 export default router;

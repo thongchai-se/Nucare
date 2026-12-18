@@ -26,7 +26,7 @@ import { requirePilotFeature } from "../lib/pilot-features";
 import { openConsultationRoutes } from "./open-consultation.routes";
 import { requireHealthDataConsent } from "../lib/health-data-consent";
 import {
-  downloadStudentData, getHealthConsent, getStudentErasureRequest, setHealthConsent, submitStudentErasureRequest,
+  downloadStudentData, getHealthConsent, setHealthConsent,
 } from "../controllers/student-privacy.controller";
 import {
   assessmentSubmitRateLimit,
@@ -43,8 +43,6 @@ router.use(authenticateToken, authorizeRoles(Role.STUDENT));
 router.get("/me/health-consent", getHealthConsent);
 router.put("/me/health-consent", setHealthConsent);
 router.get("/me/data-export", studentDataExportRateLimit, downloadStudentData);
-router.get("/me/erasure-request", getStudentErasureRequest);
-router.post("/me/erasure-request", submitStudentErasureRequest);
 router.use("/consultation-room", openConsultationRoutes("STUDENT"));
 router.get("/dashboard", getStudentDashboard);
 router.get("/consultation-teachers", listConsultationTeachers);

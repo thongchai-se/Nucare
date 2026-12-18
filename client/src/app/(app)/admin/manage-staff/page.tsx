@@ -4,7 +4,7 @@ import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, ShieldAlert } from "lucide-react";
+import { Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/roster-table";
 import {
   UI_ACTION_PRIMARY_COMPACT,
+  UI_BUTTON_DANGER,
   UI_DIALOG_CANCEL,
   UI_DIALOG_DANGER,
 } from "@/lib/ui-classes";
@@ -166,8 +167,7 @@ export default function ManageStaffPage() {
   useEffect(() => {
     router.prefetch("/admin");
     router.prefetch("/admin/manage-students");
-    router.prefetch("/admin/import-students");
-    router.prefetch("/admin/import-staff");
+    router.prefetch("/admin/import");
   }, [router]);
 
   useEffect(() => {
@@ -474,13 +474,13 @@ export default function ManageStaffPage() {
         open={Boolean(pendingDeleteUser)}
         loading={Boolean(pendingDeleteUser && deletingId === pendingDeleteUser.id)}
         placement="admin-content"
-        title="ยืนยันการลบผู้ใช้งาน"
+        title="ลบบัญชีบุคลากร?"
         description={
           pendingDeleteUser
-            ? `คุณแน่ใจหรือไม่ว่าต้องการลบผู้ใช้ ${pendingDeleteUser.name} (${pendingDeleteUser.employeeId || pendingDeleteUser.email || pendingDeleteUser.id})`
+            ? `${pendingDeleteUser.name} (${pendingDeleteUser.employeeId || pendingDeleteUser.email || pendingDeleteUser.id}) จะถูกลบถาวรและกู้คืนไม่ได้`
             : ""
         }
-        confirmLabel="ลบข้อมูล"
+        confirmLabel="ลบถาวร"
         cancelLabel="ยกเลิก"
         onCancel={() => {
           if (!deletingId) {
@@ -558,7 +558,7 @@ export default function ManageStaffPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <Link
-              href="/admin/import-staff"
+              href="/admin/import"
               className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
             >
               นำเข้าบุคลากร
@@ -902,22 +902,21 @@ export default function ManageStaffPage() {
             </div>
 
             {modalMode === "edit" && editingManagedUser ? (
-              <div className="space-y-3 lg:col-span-2">
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
-                  <p className="text-sm font-semibold text-red-800">Danger Zone</p>
-                  <p className="mt-1 text-xs leading-5 text-red-700">
-                    ปุ่มลบถูกย้ายมาไว้ท้ายฟอร์ม เพื่อให้ตรวจข้อมูลให้ครบก่อนตัดสินใจลบบัญชีบุคลากร
-                  </p>
-                  <button
-                    type="button"
-                    disabled={deletingId === editingManagedUser.id}
-                    onClick={() => handleDeleteUser(editingManagedUser)}
-                    className="mt-4 inline-flex items-center justify-center rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีบุคลากร"}
-                  </button>
+              <section aria-labelledby="delete-account-heading" className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+                <div className="min-w-0">
+                  <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
                 </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={deletingId === editingManagedUser.id}
+                  onClick={() => handleDeleteUser(editingManagedUser)}
+                  className={`${UI_BUTTON_DANGER} w-full shrink-0 sm:w-auto`}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีบุคลากร"}
+                </button>
+              </section>
             ) : null}
 
             </div>

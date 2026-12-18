@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, ShieldAlert, X } from "lucide-react";
+import { Pencil, Plus, ShieldAlert, Trash2, X } from "lucide-react";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
@@ -23,15 +23,17 @@ import {
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { UI_ACTION_PRIMARY_COMPACT, UI_DIALOG_CLOSE } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 import {
   MAX_STUDY_YEAR,
   normalizeStudyYear,
   STUDY_YEAR_OPTIONS,
 } from "@/lib/study-year";
+import { formatThaiDate } from "@/lib/student-dashboard";
 import { formatStudentIdInput, STUDENT_ID_FORMAT_MESSAGE, STUDENT_ID_PATTERN } from "@/lib/student-id";
 
 type UserStatus = "active" | "inactive";
+type StatusFilter = "ALL" | UserStatus | "expiring";
 
 type ApiUser = {
   id: string;
@@ -48,6 +50,7 @@ type ApiUser = {
   instructorIds?: string[];
   instructorNames?: string[];
   status: UserStatus;
+  deletionDate: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -116,13 +119,23 @@ const normalizeStudentId = (raw: string): string => {
   return normalized;
 };
 
+/** แสดงกำหนดลบของบัญชีที่ปิดอยู่ บัญชีที่เลยกำหนดยังรอปิดเคสหรือรอรอบลบถัดไป */
+function DeletionDate({ value }: { value: string | null }) {
+  if (!value) return null;
+  return (
+    <p className="mt-1 text-xs text-slate-600">
+      {new Date(value) <= new Date() ? "ครบกำหนดลบแล้ว" : `ลบ ${formatThaiDate(value)}`}
+    </p>
+  );
+}
+
 export default function ManageStudentsPage() {
   const router = useRouter();
   const { user, loading, logout } = useAuth();
 
   const [searchKeyword, setSearchKeyword] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | UserStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
@@ -165,7 +178,7 @@ export default function ManageStudentsPage() {
   useEffect(() => {
     router.prefetch("/admin");
     router.prefetch("/admin/manage-staff");
-    router.prefetch("/admin/import-students");
+    router.prefetch("/admin/import");
   }, [router]);
 
   useEffect(() => {
@@ -557,13 +570,13 @@ export default function ManageStudentsPage() {
         open={Boolean(pendingDeleteUser)}
         loading={Boolean(pendingDeleteUser && deletingId === pendingDeleteUser.id)}
         placement="admin-content"
-        title="ยืนยันการลบนักศึกษา"
+        title="ลบบัญชีนักศึกษา?"
         description={
           pendingDeleteUser
-            ? `คุณแน่ใจหรือไม่ว่าต้องการลบนักศึกษา ${pendingDeleteUser.name} (${pendingDeleteUser.studentId || pendingDeleteUser.email || pendingDeleteUser.id})`
+            ? `${pendingDeleteUser.name} (${pendingDeleteUser.studentId || pendingDeleteUser.email || pendingDeleteUser.id}) จะถูกลบถาวรและกู้คืนไม่ได้`
             : ""
         }
-        confirmLabel="ลบข้อมูล"
+        confirmLabel="ลบถาวร"
         cancelLabel="ยกเลิก"
         onCancel={() => {
           if (!deletingId) {
@@ -631,12 +644,13 @@ export default function ManageStudentsPage() {
               </RosterSelectFilter>
               <RosterSelectFilter
                 value={statusFilter}
-                onChange={(value) => { setStatusFilter(value as "ALL" | UserStatus); setCurrentPage(1); }}
+                onChange={(value) => { setStatusFilter(value as StatusFilter); setCurrentPage(1); }}
                 aria-label="กรองสถานะ"
               >
                 <option value="ALL">ทุกสถานะ</option>
                 <option value="active">ใช้งาน</option>
                 <option value="inactive">ระงับ</option>
+                <option value="expiring">ใกล้ถูกลบ (30 วัน)</option>
               </RosterSelectFilter>
             </RosterToolbarEnd>
           </div>
@@ -693,6 +707,7 @@ export default function ManageStudentsPage() {
                         <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                         {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                       </span>
+                      <DeletionDate value={managedUser.deletionDate} />
                       <button type="button" onClick={() => openEditModal(managedUser)} className={UI_ACTION_PRIMARY_COMPACT}>
                         <Pencil className="h-3.5 w-3.5" />
                         แก้ไข
@@ -752,6 +767,7 @@ export default function ManageStudentsPage() {
                             <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                             {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                           </span>
+                          <DeletionDate value={managedUser.deletionDate} />
                         </td>
                         <td className="px-6 py-4 text-right">
                           <button type="button" onClick={() => openEditModal(managedUser)} className={UI_ACTION_PRIMARY_COMPACT}>
@@ -947,22 +963,27 @@ export default function ManageStudentsPage() {
                 <option value="active">ใช้งาน</option>
                 <option value="inactive">ระงับ</option>
               </select>
+              {formStatus === "inactive" ? (
+                <p className="mt-1 text-xs leading-5 text-slate-500">บัญชีที่ระงับครบ 2 ปีจะถูกลบถาวรพร้อมประวัติทั้งหมด</p>
+              ) : null}
             </div>
 
             {modalMode === "edit" && editingManagedUser ? (
-              <div className="space-y-3 lg:col-span-2">
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
-                  <p className="text-sm font-semibold text-red-800">Danger Zone</p>
-                  <button
-                    type="button"
-                    disabled={deletingId === editingManagedUser.id}
-                    onClick={() => handleDeleteUser(editingManagedUser)}
-                    className="mt-4 inline-flex items-center justify-center rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีนักศึกษา"}
-                  </button>
+              <section aria-labelledby="delete-account-heading" className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+                <div className="min-w-0">
+                  <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
                 </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={deletingId === editingManagedUser.id}
+                  onClick={() => handleDeleteUser(editingManagedUser)}
+                  className={`${UI_BUTTON_DANGER} w-full shrink-0 sm:w-auto`}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีนักศึกษา"}
+                </button>
+              </section>
             ) : null}
 
             <div className="flex justify-center gap-3 pt-2 lg:col-span-2">

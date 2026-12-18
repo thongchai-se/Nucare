@@ -44,7 +44,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
           </div>
 
           <div>
-            <h4 className="mb-5 inline-block border-b border-blue-700 pb-2 text-lg font-bold">Contact Us</h4>
+            <h4 className="mb-5 inline-block border-b border-blue-700 pb-2 text-lg font-bold">{compact ? "ติดต่อเรา" : "Contact Us"}</h4>
             <ul className="space-y-3 text-sm text-blue-100">
               <li>
                 โทร :{" "}

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# ติดตั้งหรืออัปเดต NUCare บนเซิร์ฟเวอร์คณะ: ตรวจค่า → สำรองข้อมูลเดิม → build → เปิดระบบ → ตรวจสุขภาพ
+# ใช้: bash scripts/deploy-faculty.sh            (อัปเดตหรือเปิดระบบ)
+#      bash scripts/deploy-faculty.sh --seed-admin (ติดตั้งครั้งแรก สร้างบัญชี Admin ด้วย)
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+ENV_FILE="${ENV_FILE:-.env.faculty}"
+seed_admin=false
+case "${1:-}" in
+  "") ;;
+  --seed-admin) seed_admin=true ;;
+  *) printf 'ERR ไม่รู้จักตัวเลือก %s\n' "$1" >&2; exit 2 ;;
+esac
+
+ENV_FILE="$ENV_FILE" bash scripts/check-faculty-deploy.sh
+
+resolved="$(docker compose --env-file "$ENV_FILE" -f docker-compose.faculty.yml config --environment)"
+value() { sed -n "s/^$1=//p" <<< "${resolved//$'\r'/}" | tail -n 1; }
+project="$(value NUCARE_RESOURCE_PREFIX)"
+compose=(docker compose -p "${project:-nucare}" --env-file "$ENV_FILE" -f docker-compose.faculty.yml)
+[[ "$(value NUCARE_EMAIL_PROVIDER)" != smtp ]] || compose+=(-f docker-compose.faculty.smtp.yml)
+[[ "$(value NUCARE_STUDENT_AI_CHAT_ENABLED)" != true ]] || compose+=(-f docker-compose.faculty.ai.yml)
+
+# หยุดก่อนแตะระบบเดิมถ้าสำรองไม่สำเร็จ เพราะ migration จะรันตอน server เริ่ม
+if [[ -n "$("${compose[@]}" ps --status running --quiet backup)" ]]; then
+  echo "-- backup before update --"
+  "${compose[@]}" exec -T backup env NUCARE_BACKUP_RUN_ONCE=true /bin/sh /usr/local/bin/backup-loop.sh
+elif [[ -n "$("${compose[@]}" ps --all --quiet db)" ]]; then
+  echo "ERR พบฐานข้อมูลเดิมแต่ service backup ไม่ทำงาน ให้เปิดและสำรองข้อมูลก่อนอัปเดต" >&2
+  exit 1
+fi
+
+echo "-- build --"
+"${compose[@]}" build server
+"${compose[@]}" build client
+echo "-- start --"
+"${compose[@]}" up -d --wait --wait-timeout 240
+
+if [[ "$seed_admin" == true ]]; then
+  "${compose[@]}" exec -T server npm run prisma:seed
+fi
+
+"${compose[@]}" exec -T client node -e \
+  "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>{console.log('ready',r.status);process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"
+"${compose[@]}" ps
+echo "OK  ระบบพร้อมหลัง reverse proxy ตรวจต่อที่ $(value NUCARE_PUBLIC_APP_ORIGIN)/api/health"

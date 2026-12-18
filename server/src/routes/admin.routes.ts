@@ -26,13 +26,11 @@ import {
   getAdminSystemHealth,
   patchAdminSiteSettings,
 } from "../controllers/site-settings.controller";
+import { importAdvisorAssignments } from "../controllers/advisor-assignment.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
-import { decideStudentErasureRequest, listStudentErasureRequests } from "../controllers/student-privacy.controller";
 
 const router = Router();
 
-router.get("/erasure-requests", authenticateToken, authorizeRoles(Role.ADMIN), listStudentErasureRequests);
-router.patch("/erasure-requests/:requestId", authenticateToken, authorizeRoles(Role.ADMIN), decideStudentErasureRequest);
 
 router.post(
   "/students/check-existing",
@@ -144,6 +142,13 @@ router.post(
   authenticateToken,
   authorizeRoles(Role.ADMIN),
   importStudents
+);
+
+router.post(
+  "/advisor-assignments/import",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  importAdvisorAssignments
 );
 
 router.post(

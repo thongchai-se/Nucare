@@ -71,6 +71,8 @@ jobs:
           trap 'rm -f -- .env.test' EXIT
           printf 'DATABASE_URL=%s\nDIRECT_URL=%s\n' "$DATABASE_URL" "$DIRECT_URL" > .env.test
           npm run test:sqa
+      - name: Verify first-time Faculty setup
+        run: bash scripts/setup-faculty-server.test.sh
       - name: Verify staging config isolation
         run: bash scripts/check-faculty-deploy.test.sh
       - name: Build and smoke-test Faculty Compose
