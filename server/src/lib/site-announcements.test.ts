@@ -23,6 +23,14 @@ test("public settings serialize text-only or image-only notices and omit disable
   assert.equal(validatePublicAnnouncementContent({ ...draft, enabled: true }, true), null);
 });
 
+test("stored notices keep images saved with both legacy and grouped file names", () => {
+  const draft = readPublicAnnouncement(null);
+  for (const imagePath of ["stamp1-0123456789.webp", "announcements-20261218-0123456789abcdef0123.png"]) {
+    assert.equal(readPublicAnnouncement({ ...draft, enabled: true, imagePath }).imagePath, imagePath);
+  }
+  assert.equal(readPublicAnnouncement({ ...draft, enabled: true, imagePath: "../secret.png" }).enabled, false);
+});
+
 test("student policy exposes only selected pending waves and retains the legacy default", () => {
   const initial = readStudentAnnouncement(null);
   assert.equal(initial.surveyMode, "legacy");

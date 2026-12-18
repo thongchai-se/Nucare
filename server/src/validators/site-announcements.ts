@@ -53,7 +53,8 @@ export const storedPublicAnnouncementSchema = z.object({
   ...fields,
   snoozeDays: snoozeDays.default(DEFAULT_ANNOUNCEMENT_SNOOZE_DAYS),
   revision: z.string(),
-  imagePath: z.string().regex(/^[a-z0-9]+-[a-f0-9]{10}\.(jpg|png|webp)$/).nullable(),
+  // รับทั้งชื่อไฟล์เดิมและชื่อที่จัดเข้าหมวดตามปีและเดือน
+  imagePath: z.string().regex(/^(?:[a-z0-9]+-[a-f0-9]{10}|announcements-\d{8}-[a-f0-9]{20})\.(jpg|png|webp)$/).nullable(),
   imageAlt,
 });
 
