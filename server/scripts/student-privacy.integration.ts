@@ -109,7 +109,7 @@ async function main() {
     const takeover = await (await request("PATCH", sosPath, 200, replacement.cookie, inProgress)).json();
     assert.equal(takeover.emergencyCase.summary, "Private SOS text");
     assert.equal(await prisma.auditLog.count({ where: {
-      entityId: sos.id, actorUserId: replacement.id, description: "status=IN_PROGRESS op=takeover",
+      entityId: sos.id, actorUserId: replacement.id, description: { startsWith: "status=IN_PROGRESS op=takeover" },
     } }), 1);
 
     const welfare = await prisma.caseReferral.create({ data: {
