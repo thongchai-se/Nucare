@@ -3,14 +3,17 @@
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Loader2, MessageCircle } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CrisisContacts } from "@/components/crisis-contacts";
 import { StudentTaskHeader } from "@/components/student/student-task-header";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { usePageExitGuard, type PageExitAction, type PageExitGuardRef } from "@/hooks/use-page-exit-guard";
 import api from "@/lib/axios";
+import { studentAppointmentPath, studentConsultationPath } from "@/lib/open-consultation";
 import { promptForHealthConsent } from "@/lib/student-privacy";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
 import {
@@ -20,7 +23,14 @@ import {
   type StudentSurveyAnswers,
   type StudentSurveyItem,
 } from "@/lib/student-survey";
-import { UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
+import {
+  UI_BUTTON_GHOST,
+  UI_BUTTON_PRIMARY,
+  UI_BUTTON_SECONDARY,
+  UI_DIALOG_CANCEL,
+  UI_DIALOG_PRIMARY,
+  UI_STATUS_ACTIVE,
+} from "@/lib/ui-classes";
 import type { SurveyAnswerValue, SurveyQuestion } from "@/types/survey";
 
 const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
@@ -122,13 +132,16 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
   const [index, setIndex] = useState(0);
   const [issue, setIssue] = useState<{ index: number | null; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [supportRecommended, setSupportRecommended] = useState(false);
   const [pendingExit, setPendingExit] = useState<PageExitAction | null>(null);
   const questionHeading = useRef<HTMLHeadingElement>(null);
+  const supportHeading = useRef<HTMLHeadingElement>(null);
   const questionRail = useRef<HTMLOListElement>(null);
   const currentStep = useRef<HTMLButtonElement>(null);
   const questionId = useId();
   const descriptionId = useId();
   const errorId = useId();
+  const supportHeadingId = useId();
 
   const total = survey.questions.length;
   const question = survey.questions[index];
@@ -187,14 +200,16 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
 
     setIssue(null);
     setSubmitting(true);
+    let showSupportOptions = false;
     try {
-      await api.post(
+      const response = await api.post<{ supportRecommended?: boolean }>(
         `/api/student/surveys/${encodeURIComponent(survey.id)}/responses`,
         {
           ...submission.payload,
           ...(submission.payload.answers.some((answer) => answer.retainAnswer) ? { retainedAnswerAudience: "EXECUTIVE_ADMIN" } : {}),
         },
       );
+      showSupportOptions = response.data?.supportRecommended === true;
     } catch (error) {
       promptForHealthConsent(error);
       setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
@@ -203,9 +218,19 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     }
 
     setAnswers({});
+    setSubmitting(false);
+    if (showSupportOptions) {
+      setSupportRecommended(true);
+      return;
+    }
     pushToast({ title: "ส่งแบบสอบถามสำเร็จ", tone: "success" });
     returnToList();
   };
+
+  useEffect(() => {
+    if (!supportRecommended) return;
+    supportHeading.current?.focus({ preventScroll: true });
+  }, [supportRecommended]);
 
   const handleStepKeys = (event: KeyboardEvent<HTMLButtonElement>, step: number) => {
     const destinations: Record<string, number | undefined> = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: total - 1 };
@@ -214,6 +239,46 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     event.preventDefault();
     questionRail.current?.children[target]?.querySelector("button")?.focus();
   };
+
+  if (supportRecommended) {
+    return (
+      <div className="space-y-4 lg:space-y-6">
+        <StudentTaskHeader backLabel={backLabel} onBack={returnToList} title={survey.title} />
+        <section
+          aria-labelledby={supportHeadingId}
+          className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-8"
+        >
+          <h2
+            id={supportHeadingId}
+            ref={supportHeading}
+            tabIndex={-1}
+            className="font-display text-xl font-medium leading-snug text-slate-950 focus:!outline-none sm:text-2xl"
+          >
+            ส่งคำตอบเรียบร้อยแล้ว
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-slate-700 sm:text-base">
+            ระบบบันทึกคำตอบของคุณแล้ว หากตอนนี้รู้สึกหนักใจหรืออยากพูดคุยกับใครสักคน คุณสามารถคุยกับผู้เชี่ยวชาญหรือติดต่อสายด่วนได้ทันที
+          </p>
+
+          <CrisisContacts className="mt-5" />
+
+          <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+            <Link href={studentConsultationPath} className={`${UI_BUTTON_PRIMARY} min-h-11`}>
+              <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
+              แชทกับผู้เชี่ยวชาญ
+            </Link>
+            <Link href={studentAppointmentPath} className={`${UI_BUTTON_SECONDARY} min-h-11`}>
+              <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
+              ขอนัดหมาย
+            </Link>
+            <button type="button" onClick={returnToList} className={`${UI_BUTTON_GHOST} min-h-11`}>
+              กลับหน้าแบบประเมิน
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 lg:space-y-6">

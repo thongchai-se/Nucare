@@ -4,11 +4,11 @@
 
 @media (max-width: 1023px) {
   .studentCanvas {
-    --consultation-reserved-space: 18rem;
+    --consultation-reserved-space: 21rem;
   }
 
   .studentCanvas:has(.input:focus) {
-    --consultation-reserved-space: 13.5rem;
+    --consultation-reserved-space: 16.5rem;
   }
 
   .studentCanvas:has(.input:focus) > section {
@@ -55,11 +55,11 @@
 
 @media (min-width: 640px) and (max-width: 1023px) {
   .studentCanvas {
-    --consultation-reserved-space: 19rem;
+    --consultation-reserved-space: 22rem;
   }
 
   .studentCanvas:has(.input:focus) {
-    --consultation-reserved-space: 14.5rem;
+    --consultation-reserved-space: 17.5rem;
   }
 }
 

@@ -28,6 +28,10 @@ export type PublicSiteSettings = {
   contactFaxDisplay: string;
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
   updatedAt?: string;
 };
 
@@ -48,4 +52,8 @@ export const PUBLIC_SITE_SETTINGS_FALLBACK: PublicSiteSettings = {
   contactFaxDisplay: facultyFaxDisplay,
   contactOfficeHoursLabel: facultyOfficeHoursLabel,
   contactOfficeHours: facultyOfficeHours,
+  chatEnabled: true,
+  chatDays: [1, 2, 3, 4, 5],
+  chatStart: "08:30",
+  chatEnd: "16:30",
 };
