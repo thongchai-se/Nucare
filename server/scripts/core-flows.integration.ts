@@ -336,6 +336,7 @@ async function main() {
     const specialistRequestPath = "/api/student/counseling-requests";
     const validationStudent = await createFixture(Role.STUDENT);
     const validationSession = await login(validationStudent.email, temporary);
+    await grantHealthConsent(validationStudent.id);
     for (const payload of [{ preferredChannel: "ONLINE" }, { specialistId: recipient.id, preferredChannel: "MESSAGE" }]) {
       assert.equal((await request(specialistRequestPath, validationSession.cookies, payload)).status, 400);
     }
@@ -819,6 +820,7 @@ async function main() {
       data: { surveyId: overviewFixture.id, label: "Synthetic overview round", opensAt: new Date() },
     });
     const firstScoredStudent = await createFixture(Role.STUDENT);
+    await grantHealthConsent(firstScoredStudent.id);
     const secondScoredStudent = await createFixture(Role.STUDENT);
     const blockedTypeChange = await request(surveyPath, developmentSession.cookies, {
       ...screeningDraft,
