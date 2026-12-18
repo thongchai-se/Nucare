@@ -37,6 +37,7 @@ async function main() {
   const { lockActiveAdminChanges } = await import("../src/lib/active-admin-lock");
   const { buildActiveAdminCountWhere } = await import("../src/lib/roles");
   const { listExecutiveReferralCases } = await import("../src/lib/executive-referral-cases");
+  const { WELFARE_REFERRAL_LABEL } = await import("../src/lib/student-development-case-view");
   const { recordHighRiskScreening } = await import("../src/lib/high-risk-screening-notify");
   const http = app.listen(0, "127.0.0.1");
   const fixtureIds: string[] = [];
@@ -961,27 +962,33 @@ async function main() {
     const executiveHistory = await request(executiveHistoryPath, executiveSession.cookies);
     assert.equal(executiveHistory.status, 200);
     const executiveTimeline = await executiveHistory.json();
-    assert.ok(executiveTimeline.timeline.some((entry: { retainedResponseId?: string }) => entry.retainedResponseId === response.id));
+    // ผู้บริหารเห็นผลรายรอบ แต่ต้องไม่เห็นคำตอบดิบหรือรหัสที่ใช้เปิดคำตอบ
+    assert.ok(executiveTimeline.timeline.some((entry: { id: string }) => entry.id === `response:${response.id}`));
+    assert.ok(!JSON.stringify(executiveTimeline).includes("retainedResponseId"));
     assert.ok(!JSON.stringify(executiveTimeline).includes(retainedValue));
-    const executiveAnswer = await request(executiveAnswerPath, executiveSession.cookies);
-    assert.equal(executiveAnswer.status, 200);
-    assert.equal(executiveAnswer.headers.get("cache-control"), "private, no-store");
-    assert.deepEqual((await executiveAnswer.json()).answers, expectedRetainedAnswers);
+    assert.equal((await request(executiveAnswerPath, executiveSession.cookies)).status, 404);
     const executiveExport = await request(executiveExportPath, executiveSession.cookies);
     assert.equal(executiveExport.status, 200);
     assert.equal(executiveExport.headers.get("cache-control"), "private, no-store");
     const executiveExportData = await executiveExport.json();
-    assert.deepEqual(executiveExportData.answers, expectedRetainedAnswers.map((answer) => ({ responseId: response.id, ...answer })));
-    assert.deepEqual(executiveExportData.responses.map(({ responseId }: { responseId: string }) => responseId), [response.id]);
+    assert.equal("answers" in executiveExportData, false);
+    assert.ok(!JSON.stringify(executiveExportData).includes(retainedValue));
+    const exportedResult = executiveExportData.responses.find(({ responseId }: { responseId: string }) => responseId === `response:${response.id}`);
+    assert.equal(exportedResult?.totalScore, 7);
     assert.equal((await request(executiveExportPath, assigned.cookies)).status, 403);
     assert.equal((await request(`/api/executive/students/${stranger.id}/assessment-history/${response.id}/answers`, executiveSession.cookies)).status, 404);
     assert.equal((await request(`/api/executive/students/${firstScoredStudent.id}/assessment-history/${pinnedResult.id}/answers`, executiveSession.cookies)).status, 404);
-    assert.equal((await request(`/api/executive/students/${firstScoredStudent.id}/assessment-history/export`, executiveSession.cookies)).status, 404);
+    const careTeamExport = await request(`/api/executive/students/${firstScoredStudent.id}/assessment-history/export`, executiveSession.cookies);
+    assert.equal(careTeamExport.status, 200);
+    assert.ok(!(await careTeamExport.text()).includes(retainedValue));
     const answerAudits = await prisma.auditLog.findMany({
-      where: { action: { in: ["admin.survey.answers.export", "executive.survey.answers.read", "executive.survey.answers.export"] } },
+      where: { action: { in: ["admin.survey.answers.export", "executive.assessment-history.view", "executive.assessment-history.export"] } },
       select: { action: true, description: true },
     });
-    assert.equal(answerAudits.length, 3);
+    assert.deepEqual(answerAudits.map(({ action }) => action).sort(), [
+      "admin.survey.answers.export", "executive.assessment-history.export",
+      "executive.assessment-history.export", "executive.assessment-history.view",
+    ]);
     assert.ok(!JSON.stringify(answerAudits).includes(retainedValue));
     process.env.EXECUTIVE_DETAILS_ENABLED = "false";
     assert.equal((await request(executiveAnswerPath, executiveSession.cookies)).status, 403);
@@ -1142,22 +1149,28 @@ async function main() {
       reason: index === 0 ? referralNeedle : "Synthetic pagination case",
       createdAt: new Date(Date.now() - (302 - index) * 60_000),
     })) });
+    const searchNeedle = randomUUID();
+    const searchableReferral = await prisma.caseReferral.create({ data: {
+      studentId: student.id, advisorId: advisor.id, target: "COUNSELING_CENTER", status: "CLOSED", reason: searchNeedle,
+    } });
     const referralFilter = { studyYear: 4, target: "STUDENT_DEVELOPMENT", status: "PENDING" } as const;
     const firstReferralPage = await listExecutiveReferralCases(prisma, { ...referralFilter, page: 1 });
     const lastReferralPage = await listExecutiveReferralCases(prisma, { ...referralFilter, page: 31 });
     assert.equal(firstReferralPage.stats.total, 301);
     assert.equal(firstReferralPage.items.length, 10);
     assert.equal(lastReferralPage.items.length, 1);
-    assert.equal(lastReferralPage.items[0].reason, referralNeedle);
-    const referralSearch = await listExecutiveReferralCases(prisma, { studyYear: "ALL", search: referralNeedle, page: 1 });
+    // เหตุผลของงานสวัสดิการต้องไม่แสดงและค้นไม่พบจากฝั่งผู้บริหาร
+    assert.equal(lastReferralPage.items[0].reason, WELFARE_REFERRAL_LABEL);
+    assert.equal((await listExecutiveReferralCases(prisma, { studyYear: "ALL", search: referralNeedle, page: 1 })).stats.total, 0);
+    const referralSearch = await listExecutiveReferralCases(prisma, { studyYear: "ALL", search: searchNeedle, page: 1 });
     assert.equal(referralSearch.stats.total, 1);
-    assert.equal(referralSearch.items[0]?.id, lastReferralPage.items[0].id);
+    assert.equal(referralSearch.items[0]?.id, searchableReferral.id);
     const privateReferralSearch = await request("/api/executive/referrals", executiveSession.cookies, {
-      search: referralNeedle, page: "1", studyYear: "4",
+      search: searchNeedle, page: "1", studyYear: "4",
     });
     assert.equal(privateReferralSearch.status, 200);
     assert.match(privateReferralSearch.headers.get("cache-control") ?? "", /no-store/);
-    assert.equal((await privateReferralSearch.json()).items[0]?.id, lastReferralPage.items[0].id);
+    assert.equal((await privateReferralSearch.json()).items[0]?.id, searchableReferral.id);
     process.env.EXECUTIVE_DETAILS_ENABLED = "false";
 
     const otherAdmin = await createFixture(Role.ADMIN);
