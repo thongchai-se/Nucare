@@ -4,11 +4,13 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Building2,
+  Clock,
   HardDrive,
   RefreshCw,
   Server,
   ShieldAlert,
 } from "lucide-react";
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
@@ -17,10 +19,16 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import {
+  CHAT_DAY_OPTIONS,
+  chatHoursSettingsSchema,
+  type ChatHoursSettings,
+} from "@/lib/open-consultation";
+import {
   UI_BUTTON_PRIMARY,
   UI_BUTTON_SECONDARY,
   UI_DIALOG_CANCEL,
   UI_DIALOG_DANGER,
+  UI_FILTER_CHIP,
 } from "@/lib/ui-classes";
 import api from "@/lib/axios";
 
@@ -45,6 +53,10 @@ type SiteSettingsAdmin = {
   contactFaxDisplay: string;
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
   updatedAt: string;
 };
 
@@ -79,8 +91,11 @@ export function SettingsView() {
   const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
   const [brandForm, setBrandForm] = useState<BrandFormState | null>(null);
   const [brandError, setBrandError] = useState<string | null>(null);
+  const [chatForm, setChatForm] = useState<ChatHoursSettings | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [savingMaintenance, setSavingMaintenance] = useState(false);
   const [savingBrand, setSavingBrand] = useState(false);
+  const [savingChat, setSavingChat] = useState(false);
   const [confirmCloseMaintenance, setConfirmCloseMaintenance] = useState(false);
   const [confirmOpenSystem, setConfirmOpenSystem] = useState(false);
   const [maintenanceConfirmText, setMaintenanceConfirmText] = useState("");
@@ -121,6 +136,12 @@ export function SettingsView() {
         contactFaxDisplay: nextSettings.contactFaxDisplay,
         contactOfficeHoursLabel: nextSettings.contactOfficeHoursLabel,
         contactOfficeHours: nextSettings.contactOfficeHours,
+      });
+      setChatForm({
+        chatEnabled: nextSettings.chatEnabled ?? true,
+        chatDays: Array.isArray(nextSettings.chatDays) ? [...nextSettings.chatDays].sort((a, b) => a - b) : [1, 2, 3, 4, 5],
+        chatStart: nextSettings.chatStart ?? "08:30",
+        chatEnd: nextSettings.chatEnd ?? "16:30",
       });
       setHealth(healthRes.data);
     } catch (err) {
@@ -190,6 +211,43 @@ export function SettingsView() {
       setMaintenanceError(getApiErrorMessage(err, "บันทึกข้อความไม่สำเร็จ"));
     } finally {
       setSavingMaintenance(false);
+    }
+  };
+
+  const toggleChatDay = (day: number) => {
+    if (!chatForm) return;
+    setChatError(null);
+    const hasDay = chatForm.chatDays.includes(day);
+    const nextDays = hasDay
+      ? chatForm.chatDays.filter((item) => item !== day)
+      : [...chatForm.chatDays, day].sort((left, right) => left - right);
+    setChatForm({ ...chatForm, chatDays: nextDays });
+  };
+
+  /** ตรวจด้วย Zod ก่อนบันทึกเวลาทำการแชทผู้เชี่ยวชาญ */
+  const saveChatHours = async () => {
+    if (!chatForm) return;
+    const parsed = chatHoursSettingsSchema.safeParse(chatForm);
+    if (!parsed.success) {
+      setChatError(parsed.error.issues[0]?.message ?? "กรุณาตรวจสอบเวลาทำการแชท");
+      return;
+    }
+    setSavingChat(true);
+    setChatError(null);
+    try {
+      const response = await api.patch<SiteSettingsAdmin>("/api/admin/system/settings", parsed.data);
+      setSettings(response.data);
+      setChatForm({
+        chatEnabled: response.data.chatEnabled,
+        chatDays: [...response.data.chatDays].sort((left, right) => left - right),
+        chatStart: response.data.chatStart,
+        chatEnd: response.data.chatEnd,
+      });
+      pushToast({ title: "บันทึกเวลาทำการแชทแล้ว", tone: "success" });
+    } catch (err) {
+      setChatError(getApiErrorMessage(err, "บันทึกเวลาทำการแชทไม่สำเร็จ"));
+    } finally {
+      setSavingChat(false);
     }
   };
 
@@ -411,6 +469,105 @@ export function SettingsView() {
         </div>
         {maintenanceError ? (
           <InlineAlert tone="error" className="mt-3">{maintenanceError}</InlineAlert>
+        ) : null}
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex items-center gap-2">
+          <Clock className="h-5 w-5 text-[#0057A8]" />
+          <h3 className="font-bold text-slate-800">เวลาทำการแชทผู้เชี่ยวชาญ</h3>
+        </div>
+        {chatForm ? (
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
+              <AnimatedCheckbox
+                checked={chatForm.chatEnabled}
+                onChange={() => {
+                  setChatError(null);
+                  setChatForm({ ...chatForm, chatEnabled: !chatForm.chatEnabled });
+                }}
+              />
+              <span>เปิดรับการเปิดห้องแชทใหม่กับผู้เชี่ยวชาญ</span>
+            </label>
+
+            <div>
+              <p className={labelClassName}>วันเปิดทำการ</p>
+              <div role="group" aria-label="วันเปิดทำการแชท" className="mt-1.5 flex flex-wrap gap-2">
+                {CHAT_DAY_OPTIONS.map((option) => {
+                  const active = chatForm.chatDays.includes(option.value);
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={savingChat}
+                      onClick={() => toggleChatDay(option.value)}
+                      className={`${UI_FILTER_CHIP.base} min-h-10 ${
+                        active ? UI_FILTER_CHIP.active : UI_FILTER_CHIP.inactive
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelClassName} htmlFor="chat-start-time">
+                  เวลาเริ่มเปิดรับแชท (Asia/Bangkok)
+                </label>
+                <input
+                  id="chat-start-time"
+                  type="time"
+                  step={60}
+                  value={chatForm.chatStart}
+                  onChange={(event) => {
+                    setChatError(null);
+                    setChatForm({ ...chatForm, chatStart: event.target.value });
+                  }}
+                  className={`${inputClassName} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className={labelClassName} htmlFor="chat-end-time">
+                  เวลาปิดรับแชท (Asia/Bangkok)
+                </label>
+                <input
+                  id="chat-end-time"
+                  type="time"
+                  step={60}
+                  value={chatForm.chatEnd}
+                  onChange={(event) => {
+                    setChatError(null);
+                    setChatForm({ ...chatForm, chatEnd: event.target.value });
+                  }}
+                  className={`${inputClassName} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              ห้องสนทนาที่เปิดอยู่แล้วจะคุยต่อได้จนจบแม้เลยเวลาปิดทำการ
+            </p>
+          </div>
+        ) : null}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={UI_BUTTON_PRIMARY}
+            onClick={() => void saveChatHours()}
+            disabled={savingChat || !chatForm}
+          >
+            {savingChat ? (
+              <span className="loader h-4 w-4 text-white" aria-hidden="true" />
+            ) : null}
+            บันทึกเวลาทำการแชท
+          </button>
+        </div>
+        {chatError ? (
+          <InlineAlert tone="error" className="mt-3">{chatError}</InlineAlert>
         ) : null}
       </section>
 

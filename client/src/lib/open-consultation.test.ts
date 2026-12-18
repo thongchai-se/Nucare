@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getConsultationClosingSeconds, getConsultationPollDelay, getConsultationPollInterval, mergeConsultationSnapshot, type ConsultationMessage, type ConsultationSnapshot } from "./open-consultation";
+import {
+  chatHoursSettingsSchema,
+  CONSULTATION_LONG_WAIT_MS,
+  formatChatServiceHours,
+  getConsultationClosingSeconds,
+  getConsultationPollDelay,
+  getConsultationPollInterval,
+  isLongConsultationWait,
+  mergeConsultationSnapshot,
+  type ConsultationMessage,
+  type ConsultationSnapshot,
+} from "./open-consultation";
 
 const createdAt = new Date(0).toISOString();
 const message = (sequence: number): ConsultationMessage => ({ sequence, author: "STUDENT", body: "ข้อความทดสอบ", createdAt });
@@ -58,4 +69,74 @@ test("counts down by the deadline, catches up after skipped ticks and stops at z
   assert.equal(getConsultationClosingSeconds(deadline, 7_999), 1);
   assert.equal(getConsultationClosingSeconds(deadline, 8_000), 0);
   assert.equal(getConsultationClosingSeconds(deadline, 42_000), 0);
+});
+
+test("validates chat hours on the client with Zod and formats Thai service hours", () => {
+  assert.equal(
+    chatHoursSettingsSchema.safeParse({
+      chatEnabled: true,
+      chatDays: [1, 2, 3, 4, 5],
+      chatStart: "08:30",
+      chatEnd: "16:30",
+    }).success,
+    true,
+  );
+  assert.equal(
+    chatHoursSettingsSchema.safeParse({
+      chatEnabled: false,
+      chatDays: [],
+      chatStart: "08:30",
+      chatEnd: "16:30",
+    }).success,
+    true,
+  );
+  assert.equal(
+    chatHoursSettingsSchema.safeParse({
+      chatEnabled: true,
+      chatDays: [],
+      chatStart: "08:30",
+      chatEnd: "16:30",
+    }).success,
+    false,
+  );
+  assert.equal(
+    chatHoursSettingsSchema.safeParse({
+      chatEnabled: true,
+      chatDays: [1],
+      chatStart: "16:30",
+      chatEnd: "08:30",
+    }).success,
+    false,
+  );
+  assert.equal(
+    chatHoursSettingsSchema.safeParse({
+      chatEnabled: true,
+      chatDays: [1],
+      chatStart: "08:30",
+      chatEnd: "08:30",
+    }).success,
+    false,
+  );
+
+  assert.equal(
+    formatChatServiceHours({ chatEnabled: true, chatDays: [1, 2, 3, 4, 5], chatStart: "08:30", chatEnd: "16:30" }),
+    "จันทร์–ศุกร์ เวลา 08:30–16:30 น.",
+  );
+  assert.equal(
+    formatChatServiceHours({ chatEnabled: true, chatDays: [1, 3, 5], chatStart: "09:00", chatEnd: "15:00" }),
+    "จันทร์, พุธ, ศุกร์ เวลา 09:00–15:00 น.",
+  );
+  assert.equal(
+    formatChatServiceHours({ chatEnabled: false, chatDays: [1, 2, 3, 4, 5], chatStart: "08:30", chatEnd: "16:30" }),
+    "ปิดรับการเปิดห้องแชทชั่วคราว",
+  );
+});
+
+test("flags unclaimed queue rooms only after waiting more than 10 minutes", () => {
+  const start = Date.parse("2026-12-21T02:00:00.000Z");
+  const waitingRoom = { joined: false, createdAt: "2026-12-21T02:00:00.000Z" };
+  assert.equal(isLongConsultationWait(waitingRoom, start + CONSULTATION_LONG_WAIT_MS), false);
+  assert.equal(isLongConsultationWait(waitingRoom, start + CONSULTATION_LONG_WAIT_MS + 1), true);
+  assert.equal(isLongConsultationWait({ ...waitingRoom, joined: true }, start + CONSULTATION_LONG_WAIT_MS + 60_000), false);
+  assert.equal(isLongConsultationWait(null, start + CONSULTATION_LONG_WAIT_MS + 60_000), false);
 });

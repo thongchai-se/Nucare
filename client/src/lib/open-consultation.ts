@@ -4,6 +4,88 @@ export const consultationModeSchema = z.enum(["ANONYMOUS", "IDENTIFIED"]);
 export const consultationMessageMaxLength = 2000;
 export const consultationMessageSchema = z.string().trim().min(1).max(consultationMessageMaxLength);
 export const studentConsultationPath = "/student/advisor/consultation-room";
+export const studentAppointmentPath = "/student/advisor?choose=appointment";
+
+export const CONSULTATION_LONG_WAIT_MS = 10 * 60 * 1000;
+export const CHAT_TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export const CHAT_DAY_OPTIONS = [
+  { value: 1, label: "จันทร์" },
+  { value: 2, label: "อังคาร" },
+  { value: 3, label: "พุธ" },
+  { value: 4, label: "พฤหัสบดี" },
+  { value: 5, label: "ศุกร์" },
+  { value: 6, label: "เสาร์" },
+  { value: 7, label: "อาทิตย์" },
+] as const;
+
+const DAY_LABEL_BY_VALUE: Record<number, string> = Object.fromEntries(
+  CHAT_DAY_OPTIONS.map((option) => [option.value, option.label]),
+);
+
+/** แปลงเวลา HH:mm เป็นนาทีนับจากเที่ยงคืน คืน null เมื่อรูปแบบไม่ถูกต้อง */
+export function parseChatTimeMinutes(value: string): number | null {
+  const match = CHAT_TIME_PATTERN.exec(value.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export const chatHoursSettingsSchema = z
+  .object({
+    chatEnabled: z.boolean(),
+    chatDays: z
+      .array(z.number().int().min(1).max(7))
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, "วันเปิดทำการต้องไม่ซ้ำกัน"),
+    chatStart: z.string().trim().regex(CHAT_TIME_PATTERN, "เวลาต้องอยู่ในรูปแบบ HH:mm"),
+    chatEnd: z.string().trim().regex(CHAT_TIME_PATTERN, "เวลาต้องอยู่ในรูปแบบ HH:mm"),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const start = parseChatTimeMinutes(value.chatStart);
+    const end = parseChatTimeMinutes(value.chatEnd);
+    if (start !== null && end !== null && start >= end) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["chatEnd"],
+        message: "เวลาเริ่มเปิดรับแชทต้องน้อยกว่าเวลาปิดรับแชท",
+      });
+    }
+    if (value.chatEnabled && value.chatDays.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["chatDays"],
+        message: "กรุณาเลือกวันเปิดทำการอย่างน้อย 1 วันเมื่อเปิดใช้งานแชท",
+      });
+    }
+  });
+
+export type ChatHoursSettings = z.infer<typeof chatHoursSettingsSchema>;
+
+/** สรุปวันและเวลาทำการแชทเป็นข้อความภาษาไทยสั้นสำหรับแสดงบนหน้าเลือกโหมด */
+export function formatChatServiceHours(hours: ChatHoursSettings): string {
+  const sortedDays = Array.from(
+    new Set(hours.chatDays.filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)),
+  ).sort((left, right) => left - right);
+
+  if (!hours.chatEnabled || sortedDays.length === 0) {
+    return "ปิดรับการเปิดห้องแชทชั่วคราว";
+  }
+
+  let dayText: string;
+  const isContiguous = sortedDays.every(
+    (day, index) => index === 0 || day === sortedDays[index - 1] + 1,
+  );
+  if (sortedDays.length === 7) {
+    dayText = "ทุกวัน";
+  } else if (isContiguous && sortedDays.length >= 2) {
+    dayText = `${DAY_LABEL_BY_VALUE[sortedDays[0]]}–${DAY_LABEL_BY_VALUE[sortedDays[sortedDays.length - 1]]}`;
+  } else {
+    dayText = sortedDays.map((day) => DAY_LABEL_BY_VALUE[day]).join(", ");
+  }
+
+  return `${dayText} เวลา ${hours.chatStart}–${hours.chatEnd} น.`;
+}
 
 export type ConsultationMode = z.infer<typeof consultationModeSchema>;
 export const consultationModes = {
@@ -32,8 +114,22 @@ export type ConsultationSnapshot = {
   nextRoom: ConsultationRoomSummary | null;
   messages: ConsultationMessage[];
   hasEarlier: boolean;
+  hours?: ChatHoursSettings;
+  open?: boolean;
+  nextOpensAt?: string | null;
 };
 export type ConsultationCursor = { roomId: string; after: number } | { roomId: string; before: number };
+
+/** ตรวจว่านิสิตรอผู้เชี่ยวชาญรับห้องนานเกิน 10 นาทีหรือยัง โดยยังรักษาคิวเดิมไว้ */
+export function isLongConsultationWait(
+  room: Pick<ConsultationRoom, "joined" | "createdAt"> | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  if (!room || room.joined) return false;
+  const createdMs = Date.parse(room.createdAt);
+  if (Number.isNaN(createdMs)) return false;
+  return nowMs - createdMs > CONSULTATION_LONG_WAIT_MS;
+}
 
 /** นับจากเส้นตายที่เทียบกับนาฬิกา monotonic เพื่อไม่ให้เวลาของเครื่องกระทบการแสดงผล */
 export function getConsultationClosingSeconds(deadline: number, now: number): number {

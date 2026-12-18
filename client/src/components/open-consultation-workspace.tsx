@@ -1,9 +1,11 @@
 "use client";
 
 import { isAxiosError } from "axios";
-import { LogOut, MessageSquare, Send } from "lucide-react";
+import { CalendarDays, ChevronDown, Clock, LogOut, MessageSquare, Send, UserCheck } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CrisisContacts } from "@/components/crisis-contacts";
 import { RoleToast } from "@/components/role-toast";
 import { ConsultationImageChoice } from "@/components/student/consultation-image-choice";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -14,28 +16,47 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { promptForHealthConsent } from "@/lib/student-privacy";
 import {
+  CONSULTATION_LONG_WAIT_MS,
   consultationMessageMaxLength,
   consultationMessageSchema,
   consultationModes,
   consultationModeSchema,
+  formatChatServiceHours,
   getConsultationClosingSeconds,
   getConsultationPollInterval,
+  isLongConsultationWait,
   mergeConsultationSnapshot,
+  studentAppointmentPath,
+  type ChatHoursSettings,
   type ConsultationAuthor,
   type ConsultationCursor,
   type ConsultationMode,
   type ConsultationSnapshot,
 } from "@/lib/open-consultation";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDateTime } from "@/lib/student-dashboard";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
+import {
+  UI_ACTION_PRIMARY_COMPACT,
+  UI_ACTION_SECONDARY_COMPACT,
+  UI_BUTTON_PRIMARY,
+  UI_BUTTON_SECONDARY,
+  UI_STATUS_DONE,
+  UI_STATUS_NEUTRAL,
+} from "@/lib/ui-classes";
 import styles from "./open-consultation-workspace.module.css";
 
 const clock = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" });
 const emptySnapshot: ConsultationSnapshot = { room: null, nextRoom: null, messages: [], hasEarlier: false };
+const fallbackChatHours: ChatHoursSettings = {
+  chatEnabled: true,
+  chatDays: [1, 2, 3, 4, 5],
+  chatStart: "08:30",
+  chatEnd: "16:30",
+};
 
 type Operation =
   | { path: "start"; mode: ConsultationMode }
-  | { path: "claim" | "end" | "hospital-referral"; roomId: string }
+  | { path: "claim" | "end" | "hospital-referral" | "reveal"; roomId: string }
   | { path: "messages"; roomId: string; body: string; clientMessageId: string };
 
 export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode }: {
@@ -48,6 +69,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const [snapshot, setSnapshot] = useState<ConsultationSnapshot | null>(null);
   const [pendingMode, setPendingMode] = useState<ConsultationMode | null>(null);
   const [hospitalRoomId, setHospitalRoomId] = useState<string | null>(null);
+  const [revealRoomId, setRevealRoomId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [readingEarlier, setReadingEarlier] = useState(false);
   const [pendingExit, setPendingExit] = useState<{ roomId: string; joined: boolean; proceed?: PageExitAction } | null>(null);
@@ -55,6 +77,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [waitNowMs, setWaitNowMs] = useState(() => Date.now());
   const latest = useRef<ConsultationSnapshot | null>(null);
   const entryMode = useRef(student ? initialMode : undefined);
   const leftRoomId = useRef<string | null>(null);
@@ -80,7 +103,14 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
     try {
       const response = await api.get<ConsultationSnapshot>(endpoint, { params: cursor, signal: controller.signal });
       if (controller.signal.aborted) return false;
-      const data = response.data.room?.id === leftRoomId.current ? emptySnapshot : response.data;
+      const data = response.data.room?.id === leftRoomId.current
+        ? {
+            ...emptySnapshot,
+            hours: response.data.hours,
+            open: response.data.open,
+            nextOpensAt: response.data.nextOpensAt,
+          }
+        : response.data;
       if (previous?.room && previous.room.id !== data.room?.id) {
         focusStep.current = true;
         setNotice(previous.room.closing?.hospitalReferred ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว" : previous.room.joined ? "จบการสนทนาแล้ว" : "คิวสิ้นสุดแล้ว");
@@ -92,11 +122,12 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
         setSecondsLeft(getConsultationClosingSeconds(closingDeadline.current, now));
       }
       const next = mergeConsultationSnapshot(previous, data, cursor);
-      // รับโหมดจากลิงก์ครั้งแรกหลังอ่านห้องสำเร็จ ห้องเดิมมีลำดับก่อนเสมอ
-      if (entryMode.current && !next.room) setPendingMode(entryMode.current);
+      // รับโหมดจากลิงก์ครั้งแรกหลังอ่านห้องสำเร็จเมื่ออยู่ในเวลาทำการ ห้องเดิมมีลำดับก่อนเสมอ
+      if (entryMode.current && !next.room && next.open !== false) setPendingMode(entryMode.current);
       entryMode.current = undefined;
       latest.current = next;
       setSnapshot(next);
+      setWaitNowMs(Date.now());
       setLoadError("");
       return true;
     } catch (error) {
@@ -128,19 +159,28 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       await api.post(`${endpoint}/${path}`, payload, { signal: controller.signal });
       if (controller.signal.aborted) return false;
       if (path === "start" || path === "claim") focusStep.current = true;
+      if (path === "reveal") {
+        setNotice("เปิดเผยตัวตนกับผู้เชี่ยวชาญแล้ว");
+      }
       if (path === "end" || path === "hospital-referral") {
         const joined = latest.current?.room?.joined;
         leftRoomId.current = latest.current?.room?.id ?? null;
         focusStep.current = true;
-        latest.current = emptySnapshot;
-        setSnapshot(emptySnapshot);
+        const cleared: ConsultationSnapshot = {
+          ...emptySnapshot,
+          hours: latest.current?.hours,
+          open: latest.current?.open,
+          nextOpensAt: latest.current?.nextOpensAt,
+        };
+        latest.current = cleared;
+        setSnapshot(cleared);
         setNotice(path === "hospital-referral" ? "บันทึกการส่งต่อโรงพยาบาลแล้ว" : joined ? "ออกจากห้องแล้ว" : "ยกเลิกคิวแล้ว");
       }
       if (reloadRoom) await refresh();
       return !controller.signal.aborted;
     } catch (error) {
       if (controller.signal.aborted) return false;
-      if (path === "start") promptForHealthConsent(error);
+      if (path === "start" || path === "reveal") promptForHealthConsent(error);
       setActionError(getApiErrorMessage(error, "ดำเนินการไม่สำเร็จ กรุณาลองใหม่"));
       if (isAxiosError(error) && (error.response?.status === 404 || error.response?.status === 409)) await refresh();
       return false;
@@ -159,6 +199,25 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const closesAt = closing?.endsAt;
   const peer = room?.mode === "ANONYMOUS" ? consultationModes.ANONYMOUS.title : room?.peerName || (student ? "ผู้เชี่ยวชาญ" : "นิสิต");
   const roomHeadingId = useId();
+  const chatHours = snapshot?.hours ?? fallbackChatHours;
+  const chatClosed = student && snapshot?.open === false;
+  const longWait = student && isLongConsultationWait(room, waitNowMs);
+
+  useEffect(() => {
+    if (!student || !room || room.joined) return;
+    const createdMs = Date.parse(room.createdAt);
+    if (Number.isNaN(createdMs)) return;
+    const now = Date.now();
+    const elapsed = now - createdMs;
+    if (elapsed > CONSULTATION_LONG_WAIT_MS) {
+      setWaitNowMs(now);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setWaitNowMs(Date.now());
+    }, CONSULTATION_LONG_WAIT_MS - elapsed + 50);
+    return () => window.clearTimeout(timer);
+  }, [room, student]);
 
   const requestExit = useCallback((proceed?: PageExitAction) => {
     const activeRoom = latest.current?.room;
@@ -229,20 +288,49 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       {!snapshot && !loadError ? <InlineLoader variant="chat" label="กำลังโหลดห้องสนทนา" /> : null}
       {snapshot && !room && student ? (
         <>
+          <div role="status" className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`${STATUS_BADGE_COMPACT} ${chatClosed ? UI_STATUS_NEUTRAL : UI_STATUS_DONE}`}>
+                {chatClosed ? "นอกเวลาทำการ" : "เปิดทำการ"}
+              </span>
+              <p className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-800">
+                <Clock className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+                <span className="break-words">เวลาทำการแชท: {formatChatServiceHours(chatHours)}</span>
+              </p>
+            </div>
+            {chatClosed ? (
+              <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm leading-6 text-slate-700">
+                  {snapshot.nextOpensAt
+                    ? `เปิดรับแชทอีกครั้ง ${formatThaiDateTime(snapshot.nextOpensAt, "Asia/Bangkok")}`
+                    : "ขณะนี้ปิดรับการเปิดห้องแชทใหม่ชั่วคราว"}
+                </p>
+                <Link href={studentAppointmentPath} className={`${UI_BUTTON_PRIMARY} min-h-11 shrink-0`}>
+                  <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
+                  ขอนัดหมาย
+                </Link>
+              </div>
+            ) : null}
+          </div>
+
           <div role="group" aria-label="เลือกโหมดการสนทนา" className="grid min-w-0 grid-cols-2 gap-3 sm:gap-5">
             {consultationModeSchema.options.map((value) => {
               const option = consultationModes[value];
               return (
-                <ConsultationImageChoice key={value} {...option} disabled={busy}
+                <ConsultationImageChoice key={value} {...option} disabled={busy || chatClosed}
                   buttonRef={value === "ANONYMOUS" ? (element) => { stepFocusTarget.current = element; } : undefined}
                   onClick={(event) => {
+                    if (chatClosed) return;
                     event.currentTarget.focus({ preventScroll: true });
                     setPendingMode(value);
                   }} />
               );
             })}
           </div>
-          {pendingMode ? (
+
+          <CrisisContacts />
+
+          {pendingMode && !chatClosed ? (
             <ConfirmDialog open loading={busy} tone="primary" title={consultationModes[pendingMode].title}
               description={consultationModes[pendingMode].description}
               confirmLabel={busy ? "กำลังเข้าห้อง…" : "ยืนยันเข้าห้อง"}
@@ -286,12 +374,69 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
               {room.joined ? "ออกจากห้อง" : "ยกเลิกคิว"}
             </button>
           </div>
+
+          {student && !room.joined ? (
+            longWait ? (
+              <div role="status" className="space-y-2.5 border-b border-slate-200 bg-amber-50/60 px-3 py-3 sm:px-6">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm leading-6 text-slate-800">
+                    ยังไม่มีผู้เชี่ยวชาญรับห้องสนทนา ระบบยังเก็บคิวของคุณไว้ คุณรอต่อได้หรือขอนัดหมายล่วงหน้า
+                  </p>
+                  <Link href={studentAppointmentPath} className={`${UI_ACTION_PRIMARY_COMPACT} min-h-10 shrink-0`}>
+                    <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+                    ขอนัดหมาย
+                  </Link>
+                </div>
+                <CrisisContacts compact />
+              </div>
+            ) : (
+              <div className="border-b border-slate-200 bg-slate-50 px-3 py-2 sm:px-6">
+                <CrisisContacts compact />
+              </div>
+            )
+          ) : null}
+
+          {student && room.joined ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 sm:px-6">
+              <CrisisContacts compact />
+              {room.mode === "ANONYMOUS" ? (
+                <button
+                  type="button"
+                  disabled={busy || Boolean(closing)}
+                  onClick={() => setRevealRoomId(room.id)}
+                  className={`${UI_ACTION_SECONDARY_COMPACT} min-h-10 shrink-0`}
+                >
+                  <UserCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                  เปิดเผยตัวตนกับผู้เชี่ยวชาญ
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {!student && room.joined && room.mode === "IDENTIFIED" ? (
             <div className="flex justify-end border-b border-slate-200 px-3 py-2 sm:px-6">
               <button type="button" className={UI_BUTTON_SECONDARY} disabled={busy || Boolean(closing)}
                 onClick={() => setHospitalRoomId(room.id)}>ส่งต่อโรงพยาบาลและปิดห้อง</button>
             </div>
           ) : null}
+
+          {!student && room.joined ? (
+            /* แนวทางเบื้องต้นรอการอนุมัติจากคณะ (Guidance pending faculty approval — keep out of UI text) */
+            <details className="group border-b border-slate-200 bg-slate-50/80 px-3 py-2 sm:px-6">
+              <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-1 text-sm font-semibold text-slate-800 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 [&::-webkit-details-marker]:hidden">
+                <span>แนวทางเมื่อนิสิตอาจอยู่ในอันตราย</span>
+                <ChevronDown className="size-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <ul className="mt-2 list-disc space-y-1.5 pb-1 pl-5 text-sm leading-6 text-slate-700">
+                <li>ถามตรงไปตรงมาเรื่องความปลอดภัยและสถานที่ที่นิสิตอยู่ตอนนี้</li>
+                <li>อยู่พูดคุยต่อเนื่องในบทสนทนา ไม่ปล่อยให้นิสิตอยู่ลำพัง</li>
+                <li>แจ้งสายด่วนสุขภาพจิต 1323 (24 ชั่วโมง) หรือฉุกเฉิน 1669</li>
+                <li>ชวนให้นิสิตเลือก “เปิดเผยตัวตนกับผู้เชี่ยวชาญ” ในห้องแชทเพื่อให้ช่วยเหลือต่อได้</li>
+                <li>แจ้งหัวหน้าทีมตามแนวทางของคณะ</li>
+              </ul>
+            </details>
+          ) : null}
+
           <ConsultationThread key={room.id} snapshot={snapshot} audience={audience} peer={peer} busy={busy} waiting={!room.joined}
             closingSeconds={closing ? secondsLeft : null}
             loadingEarlier={readingEarlier}
@@ -308,6 +453,16 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
         description={pendingExit?.joined ? "ห้องจะปิดสำหรับอีกฝ่ายและระบบจะลบข้อความ" : "ระบบจะยกเลิกคิวสนทนาของคุณ"}
         cancelLabel={pendingExit?.joined ? "คุยต่อ" : "รอต่อ"} confirmLabel="ออกจากห้อง"
         onCancel={() => setPendingExit(null)} onConfirm={() => { void confirmExit(); }} />
+      <ConfirmDialog open={Boolean(revealRoomId && room?.id === revealRoomId && room.mode === "ANONYMOUS")} loading={busy} tone="primary"
+        title="เปิดเผยตัวตนกับผู้เชี่ยวชาญ?"
+        description="ผู้เชี่ยวชาญในห้องนี้จะเห็นชื่อของคุณ และไม่สามารถเปลี่ยนกลับเป็นไม่ระบุตัวตนได้ในห้องนี้"
+        cancelLabel="ยังไม่เปิดเผย"
+        confirmLabel={busy ? "กำลังเปิดเผยตัวตน…" : "ยืนยันเปิดเผยตัวตน"}
+        onCancel={() => setRevealRoomId(null)}
+        onConfirm={() => {
+          if (!revealRoomId) return;
+          void perform({ path: "reveal", roomId: revealRoomId }).then(() => setRevealRoomId(null));
+        }} />
       <ConfirmDialog open={Boolean(hospitalRoomId && room?.id === hospitalRoomId)} loading={busy} tone="danger"
         title="ส่งต่อโรงพยาบาลและปิดห้อง"
         description="ระบบจะบันทึกผลการส่งต่อ ปิดห้อง และลบข้อความสนทนา"

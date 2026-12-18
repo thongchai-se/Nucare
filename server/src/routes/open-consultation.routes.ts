@@ -11,6 +11,7 @@ import {
   OpenConsultationError,
   readOpenConsultation,
   referIdentifiedRoomToHospital,
+  revealOpenConsultationIdentity,
   sendOpenConsultationMessage,
   startOpenConsultation,
   type OpenConsultationActor,
@@ -72,6 +73,10 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
   if (author === "STUDENT") {
     router.post("/start", requireHealthDataConsent, openConsultationWriteRateLimit, handle(startSchema, "body", async (actor, input, res) => {
       await startOpenConsultation(actor.id, input.mode);
+      res.sendStatus(204);
+    }));
+    router.post("/reveal", requireHealthDataConsent, openConsultationWriteRateLimit, handle(roomSchema, "body", async (actor, input, res) => {
+      await revealOpenConsultationIdentity(actor, input.roomId);
       res.sendStatus(204);
     }));
   } else {
