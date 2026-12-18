@@ -23,7 +23,6 @@ export async function checkDatabaseHealth(
           timedOut = true;
           reject(new Error("Database health check timed out"));
         }, timeoutMs);
-        timer.unref?.();
       }),
     ]);
 
