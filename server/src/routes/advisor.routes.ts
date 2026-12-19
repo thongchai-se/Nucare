@@ -18,6 +18,7 @@ import {
   makeCreateReferralFromScreening,
   makeGetScreeningReviewDetail,
   makeListScreeningReviews,
+  makeRecordScreeningFollowUp,
 } from "../controllers/screening-review.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 
@@ -32,6 +33,7 @@ router.use(
 router.get("/screening-reviews", makeListScreeningReviews("advisor"));
 router.get("/screening-reviews/:responseId", makeGetScreeningReviewDetail("advisor"));
 router.post("/screening-reviews/:responseId/acknowledge", makeAcknowledgeScreeningReview("advisor"));
+router.post("/screening-reviews/:responseId/follow-up", makeRecordScreeningFollowUp("advisor"));
 router.post(
   "/screening-reviews/:responseId/referrals",
   makeCreateReferralFromScreening("advisor")

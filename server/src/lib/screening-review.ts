@@ -1,5 +1,4 @@
 import {
-  AlertPriority,
   AlertStatus,
   AlertType,
   Prisma,
@@ -18,8 +17,10 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { resolveReferralSenderKind } from "./care-teacher";
 import { prisma } from "./prisma";
+import { loadScreeningFollowUps, UNREACHED_CONTACT, type ScreeningFollowUpState } from "./screening-follow-up";
+import { notifyReferralReceived } from "./referral-reminder";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
-import { buildUserHasRoleWhere, hasAssignedRole } from "./roles";
+import { hasAssignedRole } from "./roles";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
 
 /** ระดับความเสี่ยงที่เข้าคิวทบทวน (ไม่รวม NORMAL) */
@@ -34,6 +35,7 @@ export const SCREENING_REVIEW_MAX_CANDIDATES = 1000;
 /** ชื่อ action ใน audit log (ใช้ derive สถานะ "รับทราบแล้ว") */
 export const SCREENING_REVIEW_ACK_ACTION = "screening-review.acknowledge";
 export const SCREENING_REVIEW_VIEW_ACTION = "screening-review.view-detail";
+export const SCREENING_REVIEW_FOLLOW_UP_ACTION = "screening-review.follow-up";
 export const SCREENING_REVIEW_REFER_ACTION = "screening-review.refer";
 
 export const SCREENING_REVIEW_SOURCE_TYPE = "SurveyResponse";
@@ -63,6 +65,8 @@ export type ScreeningReviewItem = {
   submittedAt: Date;
   status: ScreeningReviewStatus;
   acknowledgedAt: Date | null;
+  /** อาจารย์ที่ปรึกษารับทราบหรือมีผู้ติดตามจริงแล้วหรือยัง */
+  followUp: ScreeningFollowUpState;
   activeReferrals: ScreeningReviewReferralInfo[];
 };
 
@@ -256,6 +260,7 @@ export function toScreeningReviewItem(input: {
   };
   activeReferrals: ScreeningReviewReferralInfo[];
   acknowledgedAt: Date | null;
+  followUp: ScreeningFollowUpState;
 }): ScreeningReviewItem {
   const { response } = input;
   return {
@@ -275,6 +280,7 @@ export function toScreeningReviewItem(input: {
       acknowledged: input.acknowledgedAt !== null,
     }),
     acknowledgedAt: input.acknowledgedAt,
+    followUp: input.followUp,
     activeReferrals: input.activeReferrals,
   };
 }
@@ -405,16 +411,19 @@ export async function listScreeningReviews(input: {
     referralsByStudent.set(referral.studentId, list);
   }
 
-  const ackRows = await prisma.auditLog.findMany({
-    where: {
-      actorUserId: input.actorUserId,
-      action: SCREENING_REVIEW_ACK_ACTION,
-      entityType: SCREENING_REVIEW_SOURCE_TYPE,
-      entityId: { in: current.map((row) => row.id) },
-    },
-    select: { entityId: true, createdAt: true },
-    orderBy: { createdAt: "desc" },
-  });
+  const [ackRows, followUps] = await Promise.all([
+    prisma.auditLog.findMany({
+      where: {
+        actorUserId: input.actorUserId,
+        action: SCREENING_REVIEW_ACK_ACTION,
+        entityType: SCREENING_REVIEW_SOURCE_TYPE,
+        entityId: { in: current.map((row) => row.id) },
+      },
+      select: { entityId: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+    }),
+    loadScreeningFollowUps(current, SCREENING_REVIEW_ACK_ACTION, SCREENING_REVIEW_SOURCE_TYPE),
+  ]);
   const ackByResponseId = new Map<string, Date>();
   for (const ack of ackRows) {
     if (ack.entityId && !ackByResponseId.has(ack.entityId)) {
@@ -429,6 +438,7 @@ export async function listScreeningReviews(input: {
         response: row,
         activeReferrals: referralsByStudent.get(row.studentId) ?? [],
         acknowledgedAt: ackByResponseId.get(row.id) ?? null,
+        followUp: followUps.get(row.id) ?? "WAITING",
       })
     )
     .filter((item) => matchesScreeningReviewStatus(item.status, statusFilter))
@@ -532,6 +542,64 @@ export async function acknowledgeScreeningReview(input: {
   });
 
   return { ok: true, alreadyAcknowledged: false };
+}
+
+/** ชื่อเรื่องคงที่ ไม่บอกระดับหรือคะแนนในประวัติการดูแล */
+const SCREENING_FOLLOW_UP_TOPIC = "ติดตามผลประเมิน";
+
+/**
+ * บันทึกการติดตามเป็นบันทึกดูแล และปิดแจ้งเตือนทุกสำเนาของผลนั้นในธุรกรรมเดียว
+ * หากยังติดต่อไม่ได้ ถือเป็นการรับทราบของผู้บันทึกเท่านั้นและระบบยังเตือนต่อ
+ */
+export async function recordScreeningFollowUp(input: {
+  actorUserId: string;
+  roles: readonly Role[];
+  viewer?: ScreeningReviewViewer;
+  responseId: string;
+  contactType: string;
+  note: string;
+  ipAddress?: string | null;
+}): Promise<{ ok: true } | { ok: false; code: "NOT_FOUND" | "NOT_ELIGIBLE" }> {
+  const loaded = await loadAuthorizedResponse(input);
+  if (!loaded.ok) {
+    return loaded;
+  }
+  const now = new Date();
+  const unreached = input.contactType === UNREACHED_CONTACT;
+  await prisma.$transaction(async (tx) => {
+    await tx.careRecord.create({
+      data: {
+        studentId: loaded.response.studentId,
+        advisorId: input.actorUserId,
+        careDate: now,
+        careType: input.contactType,
+        topic: SCREENING_FOLLOW_UP_TOPIC,
+        action: input.note,
+      },
+    });
+    await tx.alert.updateMany({
+      where: {
+        type: AlertType.HIGH_RISK_SCREENING,
+        studentId: loaded.response.studentId,
+        sourceType: SCREENING_REVIEW_SOURCE_TYPE,
+        sourceId: loaded.response.id,
+        status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
+        ...(unreached ? { recipientUserId: input.actorUserId } : {}),
+      },
+      data: unreached
+        ? { status: AlertStatus.ACKNOWLEDGED, acknowledgedAt: now }
+        : { status: AlertStatus.CLOSED, closedAt: now },
+    });
+    await writeAuditLog({
+      actorUserId: input.actorUserId,
+      action: SCREENING_REVIEW_FOLLOW_UP_ACTION,
+      entityType: SCREENING_REVIEW_SOURCE_TYPE,
+      entityId: loaded.response.id,
+      description: formatAuditMetadata({ op: "record_screening_follow_up" }),
+      ipAddress: input.ipAddress,
+    }, tx);
+  });
+  return { ok: true };
 }
 
 export type ScreeningReviewDetail = {
@@ -712,30 +780,7 @@ export async function createReferralFromScreening(input: {
     throw error;
   }
 
-  const recipientRole =
-    input.target === ReferralTarget.COUNSELING_CENTER ? Role.MENTAL_HEALTH : Role.STUDENT_DEVELOPMENT;
-  const recipients = await prisma.user.findMany({
-    where: { AND: [buildUserHasRoleWhere(recipientRole), { isActive: true }] },
-    select: { id: true },
-  });
-  if (recipients.length > 0) {
-    await prisma.alert.createMany({
-      data: recipients.map((user) => ({
-        recipientUserId: user.id,
-        actorUserId: input.actorUserId,
-        studentId,
-        type: AlertType.REFERRAL_RECEIVED,
-        priority: isUrgent ? AlertPriority.HIGH : AlertPriority.MEDIUM,
-        title:
-          input.target === ReferralTarget.STUDENT_DEVELOPMENT
-            ? "เคสประสานการดูแลใหม่"
-            : "มีเคสส่งต่อใหม่",
-        message: input.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : reason,
-        sourceType: "CaseReferral",
-        sourceId: referral.id,
-      })),
-    });
-  }
+  await notifyReferralReceived({ ...referral, studentId }, input.actorUserId);
 
   await writeAuditLog({
     actorUserId: input.actorUserId,

@@ -65,6 +65,10 @@ export type AdvisorReferralItem = {
   isUrgent: boolean;
   status: ReferralStatus;
   hospitalReferredAt?: string | null;
+  /** ผลหลังส่งโรงพยาบาล ว่าง = ผู้เชี่ยวชาญยังไม่บันทึก */
+  hospitalOutcome?: string | null;
+  /** ผู้เชี่ยวชาญยังต้องติดตามผลจากโรงพยาบาลต่อ */
+  hospitalOpen?: boolean;
   createdAt: string;
   updatedAt: string;
   currentOwnerName: string | null;

@@ -1,6 +1,7 @@
 "use client";
 
 import { Megaphone, Send } from "lucide-react";
+import { ReferralUpdates } from "@/components/referral-updates";
 import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import {
@@ -60,6 +61,8 @@ export function TrackingView({
           ส่งแจ้งเตือนทั้งหมด
         </button>
       </div>
+
+      <ReferralUpdates />
 
       <ScreeningReviewQueue
         basePath="/api/student-development/screening-reviews"

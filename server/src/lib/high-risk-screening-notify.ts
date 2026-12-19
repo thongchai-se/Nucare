@@ -4,6 +4,7 @@ import { escalationHours, HOUR_MS } from "./escalation-config";
 import { activeRecipientWhere, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
+import { followedUpSql } from "./screening-follow-up";
 
 const MAX_ESCALATIONS = 3;
 const selectRecipient = { id: true, email: true } as const;
@@ -55,16 +56,18 @@ export async function recordHighRiskScreening(
 
 type GroupRow = {
   recipientUserId: string;
-  status: string;
+  createdAt: Date;
   acknowledgedAt: Date | null;
-  closedAt: Date | null;
   dueAt: Date | null;
   escalationCount: number;
   lastEscalatedAt: Date | null;
   isEscalation: boolean;
 };
 
-/** ล็อกทุกสำเนาตามลำดับเดียวกัน เพื่อให้การรับเรื่องและการเตือนทำทีละงานต่อผล */
+/**
+ * ล็อกทุกสำเนาตามลำดับเดียวกัน เพื่อให้การรับเรื่องและการเตือนทำทีละงานต่อผล
+ * การรับทราบเลื่อนรอบเตือนออกไปหนึ่งช่วงเท่านั้น หยุดเตือนเมื่อมีการติดตามจริง
+ */
 export async function claimScreeningReminder(
   tx: Prisma.TransactionClient,
   source: ScreeningSource,
@@ -72,7 +75,7 @@ export async function claimScreeningReminder(
   intervalMs: number,
 ) {
   const rows = await tx.$queryRaw<GroupRow[]>`
-    SELECT "recipientUserId", status, "acknowledgedAt", "closedAt", "dueAt",
+    SELECT "recipientUserId", "createdAt", "acknowledgedAt", "dueAt",
            "escalationCount", "lastEscalatedAt", "isEscalation"
     FROM "Alert" WHERE type = 'HIGH_RISK_SCREENING'
       AND "sourceType" = ${source.sourceType} AND "sourceId" = ${source.sourceId}
@@ -80,10 +83,17 @@ export async function claimScreeningReminder(
     ORDER BY id FOR UPDATE`;
   const cutoff = new Date(now.getTime() - intervalMs);
   if (!rows.length || rows.some(row =>
-    row.status !== "OPEN" || row.acknowledgedAt || row.closedAt ||
     !row.dueAt || row.dueAt > now || row.escalationCount >= MAX_ESCALATIONS ||
+    (row.acknowledgedAt && row.acknowledgedAt > cutoff) ||
     (row.lastEscalatedAt && row.lastEscalatedAt > cutoff)
   )) return;
+  const since = new Date(Math.min(...rows.map(row => row.createdAt.getTime())));
+  const [state] = await tx.$queryRaw<{ stop: boolean }[]>`
+    SELECT ${followedUpSql({
+      studentId: Prisma.sql`${source.studentId}`, sourceType: Prisma.sql`${source.sourceType}`,
+      sourceId: Prisma.sql`${source.sourceId}`, since: Prisma.sql`${since}`,
+    })} OR NOT EXISTS (SELECT 1 FROM "User" u WHERE u.id = ${source.studentId} AND u."isActive") AS stop`;
+  if (state.stop) return;
 
   const originalIds = rows.filter(row => !row.isEscalation).map(row => row.recipientUserId);
   const staff = await followUpStaff(tx);
@@ -98,7 +108,7 @@ export async function claimScreeningReminder(
   const count = rows[0].escalationCount;
   const claimed = await tx.alert.updateMany({
     where: {
-      ...source, type: screeningAlert.type, status: "OPEN", acknowledgedAt: null, closedAt: null,
+      ...source, type: screeningAlert.type,
       dueAt: { lte: now }, escalationCount: count,
       OR: [{ lastEscalatedAt: null }, { lastEscalatedAt: { lte: cutoff } }],
     },
@@ -117,27 +127,28 @@ export async function claimScreeningReminder(
   });
 }
 
-/** เลือกทีละกลุ่มด้วยคีย์ต้นทาง ข้ามกลุ่มที่มีคนรับเรื่องหรือปิดสำเนาใดแล้ว */
+/** เลือกทีละกลุ่มด้วยคีย์ต้นทาง ข้ามกลุ่มที่ติดตามแล้วหรือเพิ่งรับทราบ */
 export async function dueScreenings(now: Date, intervalMs: number, after?: ScreeningSource) {
   const cursor = after ? Prisma.sql`
     AND (a."sourceType", a."sourceId", a."studentId") >
         (${after.sourceType}, ${after.sourceId}, ${after.studentId})` : Prisma.empty;
   const cutoff = new Date(now.getTime() - intervalMs);
   return prisma.$queryRaw<ScreeningSource[]>`
-    SELECT DISTINCT a."sourceType", a."sourceId", a."studentId"
+    SELECT a."sourceType", a."sourceId", a."studentId"
     FROM "Alert" a
-    WHERE a.type = 'HIGH_RISK_SCREENING' AND a.status = 'OPEN'
+    JOIN "User" u ON u.id = a."studentId" AND u."isActive"
+    WHERE a.type = 'HIGH_RISK_SCREENING'
       AND a."sourceType" IN ('StudentAssessment', 'SurveyResponse')
-      AND a."sourceId" IS NOT NULL AND a."studentId" IS NOT NULL
-      AND a."dueAt" <= ${now} AND a."escalationCount" < ${MAX_ESCALATIONS}
-      AND (a."lastEscalatedAt" IS NULL OR a."lastEscalatedAt" <= ${cutoff})
+      AND a."sourceId" IS NOT NULL
       ${cursor}
-      AND NOT EXISTS (
-        SELECT 1 FROM "Alert" b
-        WHERE b.type = a.type AND b."sourceType" = a."sourceType"
-          AND b."sourceId" = a."sourceId" AND b."studentId" = a."studentId"
-          AND (b.status <> 'OPEN' OR b."acknowledgedAt" IS NOT NULL OR b."closedAt" IS NOT NULL)
-      )
+    GROUP BY a."sourceType", a."sourceId", a."studentId"
+    HAVING bool_and(a."dueAt" IS NOT NULL AND a."dueAt" <= ${now} AND a."escalationCount" < ${MAX_ESCALATIONS}
+        AND (a."lastEscalatedAt" IS NULL OR a."lastEscalatedAt" <= ${cutoff})
+        AND (a."acknowledgedAt" IS NULL OR a."acknowledgedAt" <= ${cutoff}))
+      AND NOT ${followedUpSql({
+        studentId: Prisma.sql`a."studentId"`, sourceType: Prisma.sql`a."sourceType"`,
+        sourceId: Prisma.sql`a."sourceId"`, since: Prisma.sql`min(a."createdAt")`,
+      })}
     ORDER BY a."sourceType", a."sourceId", a."studentId"
     LIMIT 100`;
 }

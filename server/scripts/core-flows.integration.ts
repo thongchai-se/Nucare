@@ -1054,9 +1054,27 @@ async function main() {
       assert.equal(copies.length, fallback.notified);
       assert.ok(copies.every(row => row.escalationCount === 1 && !row.message.includes("Synthetic")));
       await prisma.alert.update({ where: { id: copies[0].id }, data: { status: "ACKNOWLEDGED", acknowledgedAt: due } });
+      // รับทราบแล้วเลื่อนได้หนึ่งช่วง จากนั้นเตือนต่อจนกว่าจะมีการติดตามจริง
       const next = new Date(+due + interval);
-      assert.ok(!(await dueScreenings(next, interval)).some(row => row.sourceId === sourceId));
+      const justAcknowledged = new Date(+next - 1);
+      assert.ok(!(await dueScreenings(justAcknowledged, interval)).some(row => row.sourceId === sourceId));
+      const remindable = async () => (await dueScreenings(next, interval)).some(row => row.sourceId === sourceId);
+      const openCase = await prisma.caseReferral.findFirst({
+        where: { studentId: student.id, OR: [{ status: { in: ["PENDING", "ACCEPTED"] } }, { advisorId: { not: null }, createdAt: { gte: first.createdAt } }] },
+      });
+      assert.equal(openCase, null);
+      assert.equal(await remindable(), true);
+      const unreached = { studentId: student.id, advisorId: advisor.id, careDate: new Date(), topic: "Synthetic", action: "Synthetic" };
+      await prisma.careRecord.create({ data: { ...unreached, careType: "ยังติดต่อไม่ได้" } });
+      assert.equal(await remindable(), true);
+      const contact = await prisma.careRecord.create({ data: { ...unreached, careType: "โทรศัพท์" } });
+      assert.equal(await remindable(), false);
       assert.equal(await prisma.$transaction(tx => claimScreeningReminder(tx, group, next, interval)), undefined);
+      await prisma.careRecord.delete({ where: { id: contact.id } });
+      await prisma.alert.update({ where: { id: copies[0].id }, data: { status: "CLOSED", closedAt: due } });
+      assert.equal(await remindable(), true);
+      await prisma.alert.update({ where: { id: copies[0].id }, data: { resolutionNote: "Synthetic" } });
+      assert.equal(await remindable(), false);
       assert.equal(await prisma.alert.count({ where: { sourceId, recipientUserId: advisor.id } }), 0);
     } finally {
       await prisma.user.update({ where: { id: advisor.id }, data: { isActive: true } });
@@ -1349,6 +1367,7 @@ async function main() {
         prisma.trafficLog.deleteMany({ where: { actorUserId: { in: fixtureIds } } }),
         prisma.mentalHealthAppointment.deleteMany({ where: { studentId: { in: fixtureIds } } }),
         prisma.studentAdvisorAssignment.deleteMany({ where: { studentId: { in: fixtureIds } } }),
+        prisma.careRecord.deleteMany({ where: { studentId: { in: fixtureIds } } }),
         prisma.consultationRequest.deleteMany({ where: { studentId: { in: fixtureIds } } }),
         prisma.caseReferral.deleteMany({ where: { studentId: { in: fixtureIds } } }),
         prisma.surveyResponse.deleteMany({ where: { surveyId: { in: fixtureSurveyIds } } }),

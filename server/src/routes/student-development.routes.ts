@@ -12,6 +12,7 @@ import {
   makeCreateReferralFromScreening,
   makeGetScreeningReviewDetail,
   makeListScreeningReviews,
+  makeRecordScreeningFollowUp,
 } from "../controllers/screening-review.controller";
 import {
   createSiteMedia,
@@ -74,6 +75,7 @@ router.post("/referrals/:referralId/claim", claimStudentDevelopmentReferral);
 router.get("/screening-reviews", makeListScreeningReviews("staff"));
 router.get("/screening-reviews/:responseId", makeGetScreeningReviewDetail("staff"));
 router.post("/screening-reviews/:responseId/acknowledge", makeAcknowledgeScreeningReview("staff"));
+router.post("/screening-reviews/:responseId/follow-up", makeRecordScreeningFollowUp("staff"));
 router.post("/screening-reviews/:responseId/referrals", makeCreateReferralFromScreening("staff"));
 
 /** จัดการแบบสอบถาม รอบ และผลตอบของคณะ */

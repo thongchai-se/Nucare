@@ -14,6 +14,7 @@ import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
+import { ReferralUpdates } from "@/components/referral-updates";
 import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_SCHEDULED, UI_TEXT_LINK } from "@/lib/ui-classes";
@@ -215,6 +216,8 @@ export function DashboardView(props: DashboardViewProps) {
           />
         </DashboardPanel>
       )}
+
+      <ReferralUpdates onOpenReferrals={() => onNavigate("referrals")} />
 
       <ScreeningReviewQueue basePath="/api/advisor/screening-reviews" viewer="advisor" />
 

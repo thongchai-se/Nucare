@@ -29,6 +29,7 @@ import {
   listAuditLogsQuerySchema,
 } from "../validators/audit-logs";
 import { logger } from "../lib/logger";
+import { notifyOrphanedCases } from "../lib/case-takeover";
 
 const DEFAULT_IMPORT_BCRYPT_ROUNDS = 10;
 const DEFAULT_IMPORT_CONCURRENCY = 12;
@@ -1517,6 +1518,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
     if (result.lostSpecialist) {
       await openDueSpecialistRequests(new Date(), { requestedSpecialistId: userId })
         .catch(() => logger.error("specialist_request.scan_failed"));
+      await notifyOrphanedCases(userId).catch(() => logger.error("case_takeover.notify_failed"));
     }
 
     res.status(200).json({

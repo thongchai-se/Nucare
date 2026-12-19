@@ -5,6 +5,12 @@ import { buildUserHasRoleWhere } from "./roles";
 
 export type Recipient = { id: string; email: string | null };
 
+/** อีเมลถึงบุคลากรเรื่องเคสส่งต่อ ไม่มีชื่อนิสิตหรือรายละเอียดของเคส */
+export const referralProgressEmail = {
+  subject: "[NUCare] มีความคืบหน้าของเคสส่งต่อ",
+  text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด",
+};
+
 /** ตัดผู้บริหารทั้งบทบาทหลักและบทบาทเสริมออกจากผู้รับ */
 export function activeRecipientWhere(role: Role): Prisma.UserWhereInput {
   return {

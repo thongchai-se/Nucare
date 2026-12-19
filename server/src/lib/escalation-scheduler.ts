@@ -2,6 +2,7 @@ import { escalationHours, HOUR_MS } from "./escalation-config";
 import { claimScreeningReminder, dueScreenings } from "./high-risk-screening-notify";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
+import { remindUnacceptedReferrals } from "./referral-reminder";
 import { openDueSpecialistRequests } from "./specialist-request-escalation";
 
 async function remindDueScreenings(now: Date) {
@@ -32,6 +33,7 @@ export function scheduleEscalations() {
       await Promise.all([
         remindDueScreenings(now).catch(() => logger.error("screening.scan_failed")),
         openDueSpecialistRequests(now).catch(() => logger.error("specialist_request.scan_failed")),
+        remindUnacceptedReferrals(now).catch(() => logger.error("referral.scan_failed")),
       ]);
     } finally {
       running = false;

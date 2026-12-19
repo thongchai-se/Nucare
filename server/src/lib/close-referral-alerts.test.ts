@@ -4,11 +4,11 @@ import { AlertStatus, AlertType } from "@prisma/client";
 import { buildCloseReferralAlertWhere } from "./close-referral-alerts";
 
 describe("closeReferralReceivedAlerts where", () => {
-  it("CRA-01 ปิดเฉพาะ REFERRAL_RECEIVED ของ referral นั้นที่ยังเปิด", () => {
+  it("CRA-01 ปิดเฉพาะแจ้งเตือนรอรับของ referral นั้นที่ยังเปิด", () => {
     assert.deepEqual(buildCloseReferralAlertWhere("ref-1"), {
       sourceType: "CaseReferral",
       sourceId: "ref-1",
-      type: AlertType.REFERRAL_RECEIVED,
+      OR: [{ type: AlertType.REFERRAL_RECEIVED }, { type: AlertType.ADVISOR_FOLLOW_UP, isEscalation: true }],
       status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
     });
   });

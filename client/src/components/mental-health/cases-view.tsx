@@ -160,6 +160,8 @@ type CasesViewProps = {
   today: string;
   /** งานที่ต้องเห็นก่อนรายชื่อ — ซ่อนบนจอแคบเมื่อเปิดรายละเอียดเคส */
   banner?: ReactNode;
+  /** เนื้อหาท้ายรายการ ซ่อนบนจอแคบเมื่อเปิดเคสอยู่ */
+  footer?: ReactNode;
   updatingAppointment: boolean;
   onAcceptCase: (referralId: string) => void | Promise<void>;
   onCloseCase: (referralId: string) => void | Promise<void>;
@@ -211,6 +213,7 @@ export function CasesView({
   awaitingAppointmentsByReferral,
   today,
   banner = null,
+  footer = null,
   updatingAppointment,
   onAcceptCase,
   onCloseCase,
@@ -791,6 +794,8 @@ export function CasesView({
           </section>
         ) : null}
       </div>
+
+      {footer ? <div className={showDetail ? "hidden xl:block" : ""}>{footer}</div> : null}
     </div>
   );
 }

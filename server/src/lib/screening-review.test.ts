@@ -225,7 +225,7 @@ describe("toScreeningReviewItem", () => {
   };
 
   it("maps privacy-safe fields only (no score or answers)", () => {
-    const item = toScreeningReviewItem({ response, activeReferrals: [], acknowledgedAt: null });
+    const item = toScreeningReviewItem({ response, activeReferrals: [], acknowledgedAt: null, followUp: "WAITING" });
     assert.equal(item.studentCode, "651234567-8");
     assert.equal(item.riskLevel, "high");
     assert.equal(item.section, "-");
@@ -240,6 +240,7 @@ describe("toScreeningReviewItem", () => {
       response,
       activeReferrals: [{ id: "c1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING }],
       acknowledgedAt: at("2026-11-02T00:00:00Z"),
+      followUp: "FOLLOWED_UP",
     });
     assert.equal(item.status, "REFERRED");
     assert.equal(item.activeReferrals.length, 1);

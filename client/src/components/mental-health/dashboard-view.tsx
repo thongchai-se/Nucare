@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Activity, AlertTriangle, ArrowRightLeft, CalendarDays, ClipboardList, MapPin, Phone, Users } from "lucide-react";
+import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
@@ -29,6 +30,9 @@ import type {
 } from "./types";
 
 type DashboardViewProps = {
+  /** เคสที่ผู้ดูแลเดิมใช้งานระบบไม่ได้แล้ว */
+  unattendedCaseCount: number;
+  hospitalFollowUpCount: number;
   pendingReferrals: MentalHealthReferral[];
   activeCases: MentalHealthCase[];
   todayAppointments: MentalHealthAppointment[];
@@ -61,6 +65,8 @@ const alertPriority: Record<MentalHealthAlert["priority"], { label: string; clas
 
 /** หน้าหลักของผู้เชี่ยวชาญ เรียงงานตามความเร่งด่วน: คำขอด่วน ผลนัดที่ค้าง คิวและนัดวันนี้ แล้วจึงเคสที่ดูแล */
 export function DashboardView({
+  unattendedCaseCount,
+  hospitalFollowUpCount,
   pendingReferrals,
   activeCases,
   todayAppointments,
@@ -178,6 +184,25 @@ export function DashboardView({
             </div>
           </DashboardPanel>
         </div>
+      ) : null}
+
+      {unattendedCaseCount > 0 ? (
+        <DashboardAlert
+          tone="red"
+          icon={Users}
+          title={`${unattendedCaseCount} เคสไม่มีผู้ดูแล`}
+          description="ผู้ดูแลเดิมไม่อยู่ในทีมแล้ว"
+          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_PRIMARY_COMPACT}>ไปรับช่วงเคส</button>}
+        />
+      ) : null}
+      {hospitalFollowUpCount > 0 ? (
+        <DashboardAlert
+          tone="amber"
+          icon={ClipboardList}
+          title={`รอผลจากโรงพยาบาล ${hospitalFollowUpCount} คน`}
+          description="ติดต่อนักศึกษาหรือผู้ปกครอง แล้วบันทึกผล"
+          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_SECONDARY_COMPACT}>ไปบันทึกผล</button>}
+        />
       ) : null}
 
       {awaitingAppointments.length > 0 ? (

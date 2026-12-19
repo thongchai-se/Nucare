@@ -22,7 +22,7 @@ import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import { UI_DIALOG_CLOSE, UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL } from "@/lib/ui-classes";
+import { UI_DIALOG_CLOSE, UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { ObservationRoadmap } from "./observation-roadmap";
 import type { AdvisorReferralItem, ReferralStatus, ReferralTarget } from "./types";
 
@@ -44,7 +44,18 @@ const FILTER_META: Array<{ id: ReferralFilter; label: string; empty: string }> =
   { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
 ];
 
-function statusHint(status: ReferralStatus): string {
+/** ป้ายสถานะ เคสส่งโรงพยาบาลที่ยังต้องติดตามใช้สีรอดำเนินการ แม้เคสในระบบปิดแล้ว */
+function referralBadge(referral: AdvisorReferralItem, status: { label: string; className: string }) {
+  return {
+    label: referral.hospitalReferredAt ? referral.hospitalOutcome ?? "ส่งต่อโรงพยาบาล" : status.label,
+    className: `${STATUS_BADGE_COMPACT} ${referral.hospitalOpen ? UI_STATUS_PENDING : status.className}`,
+  };
+}
+
+function statusHint({ status, hospitalOpen }: AdvisorReferralItem): string {
+  if (hospitalOpen) {
+    return "ผู้เชี่ยวชาญกำลังติดตามผลจากโรงพยาบาล";
+  }
   if (status === "PENDING") {
     return "รอทีมปลายทางรับเคส — คุณสามารถติดตามจากหมุดด้านล่างได้";
   }
@@ -186,7 +197,7 @@ export function ReferralHistoryView({
               emptyMessage={emptyLabel}
             >
               {pageItems.map((referral) => {
-                const status = referralStatusMap[referral.status];
+                const badge = referralBadge(referral, referralStatusMap[referral.status]);
                 const code = formatStudentIdDisplay(referral.studentCode);
                 return (
                   <RosterRow key={referral.id} onClick={() => setSelectedId(referral.id)}>
@@ -205,7 +216,7 @@ export function ReferralHistoryView({
                     </RosterTd>
                     <RosterTd>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`${STATUS_BADGE_COMPACT} ${status.className}`}>{referral.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : status.label}</span>
+                        <span className={badge.className}>{badge.label}</span>
                         {referral.isUrgent ? (
                           <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>SOS</span>
                         ) : null}
@@ -218,7 +229,7 @@ export function ReferralHistoryView({
 
             <RosterMobileList emptyMessage={emptyLabel}>
               {pageItems.map((referral) => {
-                const status = referralStatusMap[referral.status];
+                const badge = referralBadge(referral, referralStatusMap[referral.status]);
                 const code = formatStudentIdDisplay(referral.studentCode);
                 return (
                   <button
@@ -234,8 +245,8 @@ export function ReferralHistoryView({
                           meta={`${code} · ${referralTargetMap[referral.target]}`}
                           avatarText={code}
                         />
-                        <span className={`shrink-0 ${STATUS_BADGE_COMPACT} ${status.className}`}>
-                          {referral.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : status.label}
+                        <span className={`shrink-0 ${badge.className}`}>
+                          {badge.label}
                         </span>
                       </div>
                       <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
@@ -286,14 +297,14 @@ export function ReferralHistoryView({
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-xs font-semibold text-slate-600">สถานะที่ติดตามได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className={`${STATUS_BADGE_COMPACT} ${referralStatusMap[selected.status].className}`}>
-                  {selected.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : referralStatusMap[selected.status].label}
+                <span className={referralBadge(selected, referralStatusMap[selected.status]).className}>
+                  {referralBadge(selected, referralStatusMap[selected.status]).label}
                 </span>
                 {selected.isUrgent ? (
                   <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต (SOS)</span>
                 ) : null}
               </div>
-              <p className="mt-2 text-sm text-slate-700">{statusHint(selected.status)}</p>
+              <p className="mt-2 text-sm text-slate-700">{statusHint(selected)}</p>
             </div>
 
             <div className="space-y-1.5">

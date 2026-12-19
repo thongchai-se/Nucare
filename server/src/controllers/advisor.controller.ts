@@ -1,7 +1,5 @@
 import {
-  AlertPriority,
   AlertStatus,
-  AlertType,
   BehaviorSeverity,
   CareTeacherKind,
   ConsultationOfferStatus,
@@ -27,6 +25,8 @@ import {
 } from "../lib/behavior-observation";
 import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
+import { HOSPITAL_OUTCOME_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
+import { notifyReferralReceived } from "../lib/referral-reminder";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
@@ -67,7 +67,6 @@ import {
   hasCrisisWellnessSignal,
   loadWellnessSignalsByStudentId,
 } from "../lib/student-wellness-summary";
-import { buildUserHasRoleWhere } from "../lib/roles";
 import {
   formatStudentIdForResponse,
   getUserInitials,
@@ -450,6 +449,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         isUrgent: true,
         status: true,
         hospitalReferredAt: true,
+        closedReason: true,
         createdAt: true,
         updatedAt: true,
         student: {
@@ -497,8 +497,10 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
       referrals: referrals.map((referral) => {
         const latestCareRecord = referral.specializedCareRecords[0] ?? null;
         const acceptedOwner = acceptedOwnerByReferralId.get(referral.id) ?? null;
-        const currentOwnerName = latestCareRecord?.mentalHealthUser.name ?? acceptedOwner?.actorName ?? null;
+        const currentOwnerName = acceptedOwner?.actorName ?? latestCareRecord?.mentalHealthUser.name ?? null;
         const reason = visibleWelfareReferralReason(referral, userId);
+        const outcome = hospitalOutcomeOf(referral.closedReason);
+        const hospitalOutcome = referral.hospitalReferredAt && outcome ? HOSPITAL_OUTCOME_LABEL[outcome] : null;
 
         return {
           id: referral.id,
@@ -511,6 +513,8 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           isUrgent: referral.isUrgent,
           status: referral.status,
           hospitalReferredAt: referral.hospitalReferredAt,
+          hospitalOutcome,
+          hospitalOpen: Boolean(referral.hospitalReferredAt) && needsHospitalFollowUp(referral.closedReason),
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
           currentOwnerName,
@@ -526,7 +530,10 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
             isUrgent: referral.isUrgent,
             acceptedAt: acceptedOwner?.createdAt ?? (referral.status === "PENDING" ? null : referral.updatedAt),
             acceptedByName: currentOwnerName,
-            closedAt: referral.status === "CLOSED" ? referral.updatedAt : null,
+            closedAt: referral.status === "CLOSED" ? referral.hospitalReferredAt ?? referral.updatedAt : null,
+            hospital: referral.hospitalReferredAt
+              ? { outcome: hospitalOutcome, updatedAt: referral.updatedAt }
+              : null,
             careSessionCount: referral._count.specializedCareRecords,
             latestCareSessionAt: latestCareRecord?.sessionDate ?? null,
             latestCareProviderName: latestCareRecord?.mentalHealthUser.name ?? null,
@@ -1427,38 +1434,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const recipientRole =
-      parsedBody.data.target === ReferralTarget.COUNSELING_CENTER
-        ? Role.MENTAL_HEALTH
-        : Role.STUDENT_DEVELOPMENT;
-
-    const recipientUsers = await prisma.user.findMany({
-      where: {
-        AND: [buildUserHasRoleWhere(recipientRole), { isActive: true }],
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (recipientUsers.length > 0) {
-      await prisma.alert.createMany({
-        data: recipientUsers.map((user) => ({
-          recipientUserId: user.id,
-          actorUserId: advisorId,
-          studentId: student.id,
-          type: AlertType.REFERRAL_RECEIVED,
-          priority: isUrgent ? AlertPriority.HIGH : AlertPriority.MEDIUM,
-          title:
-            referral.target === ReferralTarget.STUDENT_DEVELOPMENT
-              ? "เคสประสานการดูแลใหม่"
-              : "มีเคสส่งต่อใหม่",
-          message: referral.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : reason,
-          sourceType: "CaseReferral",
-          sourceId: referral.id,
-        })),
-      });
-    }
+    await notifyReferralReceived({ ...referral, studentId: student.id }, advisorId);
 
     await writeAuditLog({
       actorUserId: advisorId,

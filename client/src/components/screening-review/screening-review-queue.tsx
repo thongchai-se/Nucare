@@ -2,7 +2,7 @@
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, ClipboardCheck, Send, ShieldAlert, X } from "lucide-react";
+import { Check, ClipboardCheck, ClipboardPen, Send, ShieldAlert, X } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -13,6 +13,8 @@ import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
+import { followUpLabel } from "@/lib/screening-follow-up";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
   UI_ACTION_PRIMARY_COMPACT,
   UI_ACTION_SECONDARY_COMPACT,
@@ -20,10 +22,15 @@ import {
   UI_BUTTON_PRIMARY,
   UI_CALLOUT_INFO,
   UI_DIALOG_CLOSE,
+  UI_STATUS_DANGER,
+  UI_STATUS_DONE,
+  UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
+import { ScreeningFollowUpDialog } from "./screening-follow-up-dialog";
 
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
+type FollowUpState = "WAITING" | "ACKNOWLEDGED" | "FOLLOWED_UP";
 type ReviewStatus = "PENDING" | "ACKNOWLEDGED" | "REFERRED";
 
 export type ScreeningReviewItem = {
@@ -40,6 +47,7 @@ export type ScreeningReviewItem = {
   submittedAt: string;
   status: ReviewStatus;
   acknowledgedAt: string | null;
+  followUp: FollowUpState;
   activeReferrals: Array<{ id: string; target: ReferralTarget; status: ReferralStatus }>;
 };
 
@@ -64,6 +72,12 @@ const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
   PENDING: "รอรับเคส",
   ACCEPTED: "กำลังดูแล",
   CLOSED: "ปิดเคสแล้ว",
+};
+
+const FOLLOW_UP_CLASS: Record<FollowUpState, string> = {
+  WAITING: UI_STATUS_DANGER,
+  ACKNOWLEDGED: UI_STATUS_PENDING,
+  FOLLOWED_UP: UI_STATUS_DONE,
 };
 
 const RISK_FILTERS: Array<{ value: RiskFilter; label: string }> = [
@@ -96,6 +110,7 @@ export function ScreeningReviewQueue({
   const [includeReferred, setIncludeReferred] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [referTarget, setReferTarget] = useState<ScreeningReviewItem | null>(null);
+  const [followUpTarget, setFollowUpTarget] = useState<ScreeningReviewItem | null>(null);
   const latestRequest = useRef<AbortController | null>(null);
   const scope = `${basePath}:${includeReferred}`;
   const showQueuePreview = loading && loadedScope !== scope;
@@ -154,7 +169,12 @@ export function ScreeningReviewQueue({
       setItems((current) =>
         current.map((row) =>
           row.responseId === item.responseId && row.status === "PENDING"
-            ? { ...row, status: "ACKNOWLEDGED", acknowledgedAt: new Date().toISOString() }
+            ? {
+                ...row,
+                status: "ACKNOWLEDGED",
+                acknowledgedAt: new Date().toISOString(),
+                followUp: viewer === "advisor" && row.followUp === "WAITING" ? "ACKNOWLEDGED" : row.followUp,
+              }
             : row
         )
       );
@@ -170,7 +190,7 @@ export function ScreeningReviewQueue({
     <DashboardPanel
       icon={ShieldAlert}
       title="ผลคัดกรองที่ควรทบทวน"
-      description="พิจารณารายการแล้วเลือกรับทราบ หรือสร้างการส่งต่อเอง"
+      description="ติดต่อนักศึกษาแล้วบันทึกการติดตาม หรือสร้างส่งต่อ"
       flush
     >
       <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
@@ -244,9 +264,9 @@ export function ScreeningReviewQueue({
                     >
                       เสี่ยง{item.riskLevel === "high" ? "สูง" : "ปานกลาง"}
                     </span>
-                    {item.status === "ACKNOWLEDGED" ? (
-                      <span className="inline-flex whitespace-nowrap rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                        รับทราบแล้ว
+                    {item.status !== "REFERRED" ? (
+                      <span className={`${STATUS_BADGE_COMPACT} ${FOLLOW_UP_CLASS[item.followUp]}`}>
+                        {followUpLabel(item, viewer)}
                       </span>
                     ) : null}
                     {referrals.map((referral) => (
@@ -265,7 +285,7 @@ export function ScreeningReviewQueue({
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  {item.status === "PENDING" ? (
+                  {item.status === "PENDING" && item.followUp !== "FOLLOWED_UP" ? (
                     <button
                       type="button"
                       disabled={busy}
@@ -278,9 +298,18 @@ export function ScreeningReviewQueue({
                   ) : null}
                   <button
                     type="button"
+                    disabled={busy}
+                    onClick={() => setFollowUpTarget(item)}
+                    className={item.followUp === "FOLLOWED_UP" ? UI_ACTION_SECONDARY_COMPACT : UI_ACTION_PRIMARY_COMPACT}
+                  >
+                    <ClipboardPen className="h-3.5 w-3.5" aria-hidden />
+                    บันทึกการติดตาม
+                  </button>
+                  <button
+                    type="button"
                     disabled={busy || !canRefer}
                     onClick={() => setReferTarget(item)}
-                    className={UI_ACTION_PRIMARY_COMPACT}
+                    className={UI_ACTION_SECONDARY_COMPACT}
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden />
                     สร้างส่งต่อ
@@ -303,6 +332,19 @@ export function ScreeningReviewQueue({
           canGoNext={pagination.canGoNext}
           onPrev={() => pagination.setCurrentPage(pagination.currentPage - 1)}
           onNext={() => pagination.setCurrentPage(pagination.currentPage + 1)}
+        />
+      ) : null}
+
+      {followUpTarget ? (
+        <ScreeningFollowUpDialog
+          basePath={basePath}
+          item={followUpTarget}
+          onClose={() => setFollowUpTarget(null)}
+          onSaved={(message) => {
+            setFollowUpTarget(null);
+            setNotice(message);
+            void load();
+          }}
         />
       ) : null}
 

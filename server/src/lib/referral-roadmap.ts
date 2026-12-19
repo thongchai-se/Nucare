@@ -22,6 +22,8 @@ export type ReferralRoadmapInput = {
   careSessionCount: number;
   latestCareSessionAt?: Date | null;
   latestCareProviderName?: string | null;
+  /** มีเมื่อปิดเคสด้วยการส่งโรงพยาบาล outcome ว่าง = รอผล */
+  hospital?: { outcome: string | null; updatedAt: Date } | null;
 };
 
 /**
@@ -76,11 +78,19 @@ export function buildReferralRoadmap(input: ReferralRoadmapInput): ReferralRoadm
     const closedAt = input.closedAt ?? input.latestCareSessionAt ?? input.createdAt;
     steps.push({
       key: "closed",
-      label: "ปิดเคส",
+      label: input.hospital ? "ส่งต่อโรงพยาบาล" : "ปิดเคส",
       at: closedAt.toISOString(),
       kind: "closed",
-      detail: "เคสถูกปิดการติดตามแล้ว",
+      detail: !input.hospital ? "เคสถูกปิดการติดตามแล้ว" : input.hospital.outcome ? undefined : "รอผู้เชี่ยวชาญบันทึกผล",
     });
+    if (input.hospital?.outcome) {
+      steps.push({
+        key: "hospital",
+        label: input.hospital.outcome,
+        at: input.hospital.updatedAt.toISOString(),
+        kind: "closed",
+      });
+    }
   }
 
   return steps;

@@ -101,7 +101,22 @@ async function main() {
     const survey = await prisma.survey.create({ data: { title: "Fixture Survey" } });
     surveys.push(survey.id);
     const wave = await prisma.surveyWave.create({ data: { surveyId: survey.id, label: "Fixture Wave", opensAt: new Date() } });
-    const answer = await prisma.surveyResponse.create({ data: { surveyId: survey.id, waveId: wave.id, studentId: student.id } });
+    const answer = await prisma.surveyResponse.create({
+      data: { surveyId: survey.id, waveId: wave.id, studentId: directStudent.id, riskLevel: "HIGH" },
+    });
+    // อาจารย์รับทราบ เจ้าหน้าที่ยังเห็นว่ายังไม่ติดตาม จนมีบันทึกที่ติดต่อได้จริง
+    const queueItem = async () => (await read("/api/student-development/screening-reviews?status=ALL", development.cookie)).items
+      .find((item: { responseId: string }) => item.responseId === answer.id);
+    const review = `/api/advisor/screening-reviews/${answer.id}`;
+    assert.equal((await queueItem()).followUp, "WAITING");
+    assert.equal((await request(review + "/acknowledge", instructor.cookie, {})).status, 200);
+    assert.equal((await queueItem()).followUp, "ACKNOWLEDGED");
+    assert.equal((await request(review + "/follow-up", advisor.cookie, { contactType: "โทรศัพท์", note: "Fixture" })).status, 404);
+    assert.equal((await request(review + "/follow-up", instructor.cookie, { contactType: "โทรศัพท์", note: "" })).status, 400);
+    assert.equal((await request(review + "/follow-up", instructor.cookie, { contactType: "ยังติดต่อไม่ได้", note: "Fixture" })).status, 201);
+    assert.equal((await queueItem()).followUp, "ACKNOWLEDGED");
+    assert.equal((await request(review + "/follow-up", instructor.cookie, { contactType: "โทรศัพท์", note: "Fixture" })).status, 201);
+    assert.equal((await queueItem()).followUp, "FOLLOWED_UP");
     await prisma.caseReferral.create({ data: {
       studentId: student.id, advisorId: advisor.id, reason: "Fixture from survey", target: "STUDENT_DEVELOPMENT",
       sourceType: "SurveyResponse", sourceId: answer.id,
@@ -119,10 +134,79 @@ async function main() {
       studentId: student.id, mentalHealthUserId: specialist.id, referralId,
       scheduledAt: new Date(Date.now() + 3_600_000), location: "Fixture appointment",
     } });
+    const hospitalPath = casePath + "/hospital-outcome";
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 404);
+
+    // รับช่วงเคส: เห็นเฉพาะข้อมูลขั้นต่ำ กันเจ้าของเปลี่ยนระหว่างยืนยัน และย้ายสิทธิ์พร้อมนัด
+    const takeOver = casePath + "/take-over";
+    const dashboard = (cookie: string) => read("/api/mental-health/dashboard", cookie);
+    const teamCase = (await dashboard(otherSpecialist.cookie)).teamCases.find((item: { referralId: string }) => item.referralId === referralId);
+    assert.equal(teamCase.ownerId, specialist.id);
+    assert.equal(teamCase.ownerAvailable, true);
+    assert.ok(!JSON.stringify(teamCase).includes("Fixture referral"));
+    assert.equal((await request(casePath + "/history", otherSpecialist.cookie)).status, 403);
+    assert.equal((await request(takeOver, advisor.cookie, { currentOwnerId: specialist.id })).status, 403);
+    assert.equal((await request(takeOver, otherSpecialist.cookie, { currentOwnerId: advisor.id })).status, 409);
+    const attempts = await Promise.all([1, 2].map(() => request(takeOver, otherSpecialist.cookie, { currentOwnerId: specialist.id })));
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [200, 409]);
+    assert.equal((await request(casePath + "/history", otherSpecialist.cookie)).status, 200);
+    assert.equal((await request(casePath + "/history", specialist.cookie)).status, 403);
+    assert.equal((await prisma.mentalHealthAppointment.findUniqueOrThrow({ where: { id: appointment.id } })).status, "CANCELLED");
+    for (const recipientUserId of [specialist.id, instructor.id, student.id]) {
+      assert.equal(await prisma.alert.count({ where: { recipientUserId, actorUserId: otherSpecialist.id, sourceId: referralId } }), 1);
+    }
+    assert.equal((await request(takeOver, specialist.cookie, { currentOwnerId: otherSpecialist.id })).status, 200);
+
+    // คำขอตรงของนิสิตผูกกับผู้ที่เลือก ผู้รับช่วงต้องเปิดประวัติและปิดเคสได้
+    const directCase = await prisma.caseReferral.findFirstOrThrow({ where: { studentId: directStudent.id, advisorId: null } });
+    const directPath = `/api/mental-health/referrals/${directCase.id}`;
+    assert.equal((await request(directPath + "/status", specialist.cookie, { status: "ACCEPTED" }, "PATCH")).status, 200);
+    assert.equal((await request(directPath + "/take-over", otherSpecialist.cookie, { currentOwnerId: specialist.id })).status, 200);
+    assert.equal((await request(directPath + "/history", otherSpecialist.cookie)).status, 200);
+    assert.equal((await request(directPath + "/status", specialist.cookie, { status: "CLOSED" }, "PATCH")).status, 404);
+    assert.equal((await request(directPath + "/status", otherSpecialist.cookie, { status: "CLOSED" }, "PATCH")).status, 200);
+
     const hospital = await request(casePath + "/hospital-referral", specialist.cookie, {});
     assert.equal(hospital.status, 200);
     assert.equal((await prisma.mentalHealthAppointment.findUniqueOrThrow({ where: { id: appointment.id } })).status, "CANCELLED");
     assert.equal((await request(casePath + "/hospital-referral", specialist.cookie, {})).status, 404);
+
+    assert.equal(await prisma.alert.count({
+      where: { recipientUserId: instructor.id, sourceId: referralId, title: "ส่งต่อนักศึกษาไปโรงพยาบาลแล้ว" },
+    }), 1);
+    const advisorCase = async () => (await read("/api/advisor/referrals", instructor.cookie)).referrals
+      .find((item: { id: string }) => item.id === referralId);
+    assert.equal((await advisorCase()).hospitalOutcome, null);
+    assert.equal((await dashboard(specialist.cookie)).hospitalFollowUps.length, 1);
+    assert.equal((await request(hospitalPath, otherSpecialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 404);
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "STOPPED" }, "PATCH")).status, 400);
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "UNREACHABLE", note: "Fixture private" }, "PATCH")).status, 200);
+    assert.equal((await advisorCase()).hospitalOutcome, "ติดต่อนักศึกษาไม่ได้");
+    assert.equal((await advisorCase()).hospitalOpen, true);
+    assert.ok(!JSON.stringify(await advisorCase()).includes("Fixture private"));
+    assert.equal((await dashboard(specialist.cookie)).hospitalFollowUps[0].note, "Fixture private");
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 200);
+    assert.equal((await dashboard(specialist.cookie)).hospitalFollowUps.length, 0);
+    assert.equal((await advisorCase()).hospitalOpen, false);
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 404);
+
+    // เคสส่งต่อที่ไม่มีผู้รับ เตือนหนึ่งชุดแม้ตรวจพร้อมกัน และไม่เตือนเมื่อรับแล้ว
+    const welfare = await prisma.caseReferral.findFirstOrThrow({ where: { advisorId: advisor.id, target: "STUDENT_DEVELOPMENT" } });
+    const { remindUnacceptedReferrals } = await import("../src/lib/referral-reminder");
+    const reminders = () => prisma.alert.count({ where: { sourceId: welfare.id, recipientUserId: development.id, isEscalation: true } });
+    const later = (hours: number) => new Date(+welfare.createdAt + hours * 3_600_000);
+    await remindUnacceptedReferrals(later(23));
+    assert.equal(await reminders(), 0);
+    await Promise.all([remindUnacceptedReferrals(later(24)), remindUnacceptedReferrals(later(24))]);
+    assert.equal(await reminders(), 1);
+    assert.equal(await prisma.alert.count({ where: { sourceId: welfare.id, recipientUserId: advisor.id } }), 1);
+    for (const hours of [48, 72, 96]) await remindUnacceptedReferrals(later(hours));
+    assert.equal(await reminders(), 3);
+    const senderOpen = () => prisma.alert.count({ where: { sourceId: welfare.id, recipientUserId: advisor.id, status: "OPEN" } });
+    assert.equal(await senderOpen(), 1);
+    const { closeReferralReceivedAlerts } = await import("../src/lib/close-referral-alerts");
+    await closeReferralReceivedAlerts(welfare.id);
+    assert.equal(await senderOpen(), 0);
 
     const studentRoom = "/api/student/consultation-room";
     const specialistRoom = "/api/mental-health/consultation-room";
@@ -160,6 +244,7 @@ async function main() {
     await prisma.siteSettings.update({ where: { id: SITE_SETTINGS_ID }, data: { chatEnabled, chatDays, chatStart, chatEnd } });
     await prisma.survey.deleteMany({ where: { id: { in: surveys } } });
     await prisma.studentAdvisorAssignment.deleteMany({ where: { advisorId: { in: users } } });
+    await prisma.careRecord.deleteMany({ where: { advisorId: { in: users } } });
     await prisma.consultationRequest.deleteMany({ where: { teacherId: { in: users } } });
     await prisma.caseReferral.deleteMany({ where: { advisorId: { in: users } } });
     await prisma.user.deleteMany({ where: { id: { in: users } } });

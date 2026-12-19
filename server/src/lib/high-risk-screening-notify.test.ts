@@ -13,15 +13,17 @@ const now = new Date("2026-12-19T09:00:00Z");
 const source = { studentId: "student", sourceId: "result", sourceType: "SurveyResponse" } as const;
 const user = (id: string) => ({ id, email: id + "@example.invalid" });
 const original = {
-  recipientUserId: "advisor", status: "OPEN", dueAt: now, lastEscalatedAt: null as Date | null,
-  escalationCount: 0, isEscalation: false, acknowledgedAt: null as Date | null, closedAt: null as Date | null,
+  recipientUserId: "advisor", createdAt: new Date(+now - 24 * HOUR_MS), dueAt: now, lastEscalatedAt: null as Date | null,
+  escalationCount: 0, isEscalation: false, acknowledgedAt: null as Date | null,
 };
 
-function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true) {
+function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true, stop = false) {
   const alerts: Prisma.AlertCreateManyInput[] = [];
   let count = rows[0].escalationCount;
   const tx = {
-    $queryRaw: async () => rows.map(row => ({ ...row })),
+    // คำสั่งแรกล็อกสำเนา คำสั่งที่สองถามว่าติดตามแล้วหรือยัง
+    $queryRaw: async (sql: TemplateStringsArray) =>
+      sql.join("").includes("FOR UPDATE") ? rows.map(row => ({ ...row })) : [{ stop }],
     studentAdvisorAssignment: {
       findMany: async () => assigned ? [{ advisor: user("advisor") }, { advisor: user("advisor") }] : [],
     },
@@ -44,7 +46,7 @@ function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true
         assert.equal(where.sourceId, source.sourceId);
         assert.equal(where.sourceType, source.sourceType);
         assert.equal(where.studentId, source.studentId);
-        assert.equal(where.status, "OPEN");
+        assert.equal(where.status, undefined);
         if (where.escalationCount !== count) return { count: 0 };
         count++;
         return { count: rows.length };
@@ -60,11 +62,12 @@ function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true
 
 describe("escalationHours", () => {
   it("defaults, inclusive limits and invalid startup values", () => {
-    assert.deepEqual(escalationHours({}), { highRisk: 24, specialist: 24 });
+    assert.deepEqual(escalationHours({}), { highRisk: 24, specialist: 24, referral: 24, urgentReferral: 4 });
     assert.deepEqual(escalationHours({
       HIGH_RISK_ESCALATION_HOURS: "1", SPECIALIST_REQUEST_ESCALATION_HOURS: "168",
-    }), { highRisk: 1, specialist: 168 });
-    for (const key of ["HIGH_RISK_ESCALATION_HOURS", "SPECIALIST_REQUEST_ESCALATION_HOURS"]) {
+      REFERRAL_ESCALATION_HOURS: "48", URGENT_REFERRAL_ESCALATION_HOURS: "2",
+    }), { highRisk: 1, specialist: 168, referral: 48, urgentReferral: 2 });
+    for (const key of ["HIGH_RISK", "SPECIALIST_REQUEST", "REFERRAL", "URGENT_REFERRAL"].map(name => `${name}_ESCALATION_HOURS`)) {
       for (const raw of ["", "0", "-1", "169", "1.5", "2h", "1e2"]) {
         assert.throws(() => escalationHours({ [key]: raw }), new RegExp(key));
       }
@@ -101,12 +104,11 @@ describe("high-risk follow-up", () => {
     ]);
   });
 
-  it("skips early, too frequent, completed and exhausted groups", async () => {
+  it("skips early, too frequent, just acknowledged and exhausted groups", async () => {
     for (const state of [
       { dueAt: new Date(+now + 1) },
       { escalationCount: 1, lastEscalatedAt: new Date(+now - HOUR_MS + 1) },
-      { escalationCount: 3 }, { status: "ACKNOWLEDGED" }, { status: "CLOSED" },
-      { acknowledgedAt: now }, { closedAt: now },
+      { escalationCount: 3 }, { acknowledgedAt: now }, { acknowledgedAt: new Date(+now - HOUR_MS + 1) },
     ]) {
       const { tx, alerts } = fixture([{ ...original, ...state }]);
       assert.equal(await claimScreeningReminder(tx, source, now, HOUR_MS), undefined);
@@ -114,12 +116,18 @@ describe("high-risk follow-up", () => {
     }
   });
 
-  it("an acknowledged or dismissed escalation stops every recipient", async () => {
-    for (const status of ["ACKNOWLEDGED", "CLOSED"]) {
-      const { tx, alerts } = fixture([original, { ...original, isEscalation: true, status, recipientUserId: "sd" }]);
-      assert.equal(await claimScreeningReminder(tx, source, now, HOUR_MS), undefined);
-      assert.equal(alerts.length, 0);
-    }
+  it("acknowledging only delays the reminder by one interval", async () => {
+    const { tx, alerts } = fixture([original, {
+      ...original, isEscalation: true, recipientUserId: "sd", acknowledgedAt: new Date(+now - HOUR_MS),
+    }]);
+    assert.ok(await claimScreeningReminder(tx, source, now, HOUR_MS));
+    assert.equal(alerts.length, 2);
+  });
+
+  it("stops once someone followed up", async () => {
+    const { tx, alerts } = fixture(undefined, undefined, undefined, true);
+    assert.equal(await claimScreeningReminder(tx, source, now, HOUR_MS), undefined);
+    assert.equal(alerts.length, 0);
   });
 
   it("two processes reading the same due group produce one batch and defer email", async t => {

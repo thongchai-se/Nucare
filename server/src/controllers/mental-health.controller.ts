@@ -36,6 +36,7 @@ import {
   canTransitionMentalHealthReferralStatus,
   mentalHealthReferralTransitionError,
 } from "../lib/mental-health-referral-status";
+import { COUNSELING_TEAM_SOURCE, listHospitalFollowUps, listTeamCases } from "../lib/case-takeover";
 import { mentalHealthReferralQueueScope, scopeMentalHealthDashboardCareSessions } from "../lib/mental-health-access";
 import {
   canUpdateEmergencyCase,
@@ -215,7 +216,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       },
     };
 
-    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments] = await Promise.all([
+    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments, teamCases, hospitalFollowUps] = await Promise.all([
       // คิว PENDING ที่ยังไม่ปฏิเสธ + เคส ACCEPTED ที่ตนรับเท่านั้น (กันโชว์เคสคนอื่นแล้วประวัติ 403)
       prisma.caseReferral.findMany({
         where: {
@@ -276,6 +277,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             { type: AlertType.HIGH_RISK_SCREENING },
             { type: AlertType.REFERRAL_RECEIVED },
             { type: AlertType.SOS_OPENED },
+            // ความคืบหน้าของเคสที่ดูแล เช่น มีผู้รับช่วง
+            { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: { in: ["CaseReferral", COUNSELING_TEAM_SOURCE] } },
           ],
         },
         orderBy: { createdAt: "desc" },
@@ -315,6 +318,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           },
         },
       }),
+      listTeamCases(userId),
+      listHospitalFollowUps(userId),
     ]);
 
     // บัญชีหลายบทบาทอาจได้รับแจ้งเคสสวัสดิการ — แดชบอร์ดทีมปรึกษาโชว์เฉพาะเคสศูนย์
@@ -405,6 +410,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       }),
       alerts,
       appointments: appointments.map(serializeMentalHealthAppointment),
+      teamCases,
+      hospitalFollowUps,
     });
   } catch (error) {
     logger.error("Get mental health dashboard error:", error);

@@ -101,6 +101,33 @@ export type MentalHealthCase = {
   latestPendingScheduleOffer?: MentalHealthScheduleOffer | null;
 };
 
+/** ข้อมูลขั้นต่ำของเคสที่คนอื่นในทีมดูแล */
+export type TeamCase = {
+  referralId: string;
+  stage: "CARE" | "HOSPITAL";
+  studentName: string;
+  studentCode: string | null;
+  year: string;
+  ownerId: string | null;
+  ownerName: string | null;
+  ownerAvailable: boolean;
+  lastActivityAt: string;
+};
+
+export type HospitalOutcome = "ARRIVED" | "NOT_ARRIVED" | "UNREACHABLE" | "STOPPED";
+
+export type HospitalFollowUp = {
+  referralId: string;
+  studentName: string;
+  studentCode: string | null;
+  year: string;
+  phone: string | null;
+  guardianPhone: string | null;
+  hospitalReferredAt: string;
+  latest: string | null;
+  note: string | null;
+};
+
 export type MentalHealthAppointmentStatus = "SCHEDULED" | "AWAITING_OUTCOME" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
 
 export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED" | "AWAITING_OUTCOME">;
