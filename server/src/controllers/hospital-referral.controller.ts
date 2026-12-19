@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { buildCloseReferralAlertWhere } from "../lib/close-referral-alerts";
 import { prisma } from "../lib/prisma";
+import { sendStudentUpdateEmail } from "../lib/student-notification";
 import { logger } from "../lib/logger";
 
 const params = z.strictObject({ referralId: z.string().trim().min(1).max(64) });
@@ -29,7 +30,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
       const [closed] = await tx.caseReferral.updateManyAndReturn({
         where: { id: referralId, target: "COUNSELING_CENTER", status: "ACCEPTED", acceptedByUserId: specialistId },
         data: { status: "CLOSED", hospitalReferredAt: now, closedReason: label },
-        select: { id: true, studentId: true, status: true, hospitalReferredAt: true },
+        select: { id: true, status: true, hospitalReferredAt: true, student: { select: { id: true, email: true } } },
       });
       if (!closed) return null;
       const cancelled = await tx.mentalHealthAppointment.updateMany({
@@ -45,7 +46,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
       });
       await tx.alert.create({
         data: {
-          recipientUserId: closed.studentId, actorUserId: specialistId, studentId: closed.studentId,
+          recipientUserId: closed.student.id, actorUserId: specialistId, studentId: closed.student.id,
           type: "ADVISOR_FOLLOW_UP", sourceType: "CaseReferral", sourceId: referralId,
           title: label,
           message: cancelled.count ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว และยกเลิกนัดในระบบของเคสนี้" : "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลและปิดเคสแล้ว",
@@ -55,13 +56,15 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
         actorUserId: specialistId, action: "mental-health.referral.hospital", entityType: "CaseReferral",
         entityId: referralId, description: label, ipAddress: getRequestIpAddress(req),
       }, tx);
-      return { id: closed.id, status: closed.status, hospitalReferredAt: closed.hospitalReferredAt };
+      return closed;
     });
     if (!referral) {
       res.status(404).json({ message: "ไม่พบเคสที่อยู่ในการดูแลและส่งต่อได้" });
       return;
     }
-    res.json({ message: "บันทึกการส่งต่อโรงพยาบาลและปิดเคสแล้ว", referral });
+    const { student, ...result } = referral;
+    sendStudentUpdateEmail(student.email);
+    res.json({ message: "บันทึกการส่งต่อโรงพยาบาลและปิดเคสแล้ว", referral: result });
   } catch {
     logger.error("[hospital-referral] case update failed");
     res.status(500).json({ message: "บันทึกการส่งต่อโรงพยาบาลไม่สำเร็จ กรุณาลองใหม่" });

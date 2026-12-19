@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ClipboardEdit, Home, MessageSquare, UserRound } from "lucide-react";
+import { StudentNavBadge } from "@/components/student/student-updates";
 import {
   STUDENT_NAV_ADVISOR,
   STUDENT_NAV_ASSESSMENT,
@@ -67,6 +68,7 @@ export function StudentMobileBottomNav() {
             >
               <span className="relative">
                 <Icon className="h-5 w-5 shrink-0" />
+                {item.match === "home" ? <StudentNavBadge className="absolute -right-3 -top-2" /> : null}
               </span>
               <span className="max-w-full truncate">{item.label}</span>
             </Link>

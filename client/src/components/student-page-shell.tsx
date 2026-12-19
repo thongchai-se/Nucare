@@ -14,6 +14,7 @@ import {
 import { FacultyLogo } from "@/components/faculty-logo";
 import { facultyFullName } from "@/lib/brand";
 import { StudentMobileBottomNav } from "@/components/student-mobile-bottom-nav";
+import { StudentNavBadge, StudentUpdatesProvider } from "@/components/student/student-updates";
 import { StudentAccountMenu } from "@/components/student/student-account-menu";
 import { HealthConsentRequiredDialog } from "@/components/student/health-consent";
 import type { PageExitGuardRef } from "@/hooks/use-page-exit-guard";
@@ -141,6 +142,7 @@ export function StudentPageShell({
   }
 
   return (
+    <StudentUpdatesProvider>
     <main className={`flex min-h-screen flex-col text-slate-800 ${canvasClassName}`}>
       <nav className="fixed z-50 w-full border-b border-white/70 bg-white/90 backdrop-blur-md transition-all duration-300">
         <div className="mx-auto max-w-[116rem] px-3 sm:px-4 lg:px-5">
@@ -176,6 +178,7 @@ export function StudentPageShell({
                     >
                       <Icon className="h-4 w-4" />
                       {item.label}
+                      {item.id === "home" ? <StudentNavBadge /> : null}
                     </Link>
                   );
                 })}
@@ -202,5 +205,6 @@ export function StudentPageShell({
       <StudentMobileBottomNav />
       <HealthConsentRequiredDialog />
     </main>
+    </StudentUpdatesProvider>
   );
 }

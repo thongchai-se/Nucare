@@ -4,6 +4,7 @@ import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { SELECTED_SPECIALIST_REQUEST_LABEL, STUDENT_COUNSELING_SOURCE } from "./student-counseling-request";
+import { studentUpdateEmail } from "./student-notification";
 
 export const specialistRoleWhere = activeRecipientWhere(Role.MENTAL_HEALTH);
 
@@ -66,7 +67,7 @@ export async function openSpecialistRequest(
     type: AlertType.ADVISOR_FOLLOW_UP,
     title: "เปิดคำขอให้ทีมรับแล้ว",
     message: "ผู้เชี่ยวชาญคนอื่นในทีมสามารถดูและรับคำขอของคุณได้แล้ว",
-  });
+  }, studentUpdateEmail());
   return async () => { await Promise.all([sendTeam(), sendStudent()]); };
 }
 

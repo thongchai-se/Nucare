@@ -25,7 +25,7 @@ import {
   listReporterObservations,
   searchStudentsForObservation,
 } from "../lib/behavior-observation";
-import { notifyUser } from "../lib/notify-user";
+import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -893,25 +893,13 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         ? updatedRequest.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" })
         : null;
       const detail = whenLabel ? `${statusLabel} · ${whenLabel}` : statusLabel;
-      void notifyUser({
-        recipientUserId: updatedRequest.student.id,
-        recipientEmail: updatedRequest.student.email,
-        channels: { inApp: true, email: Boolean(updatedRequest.student.email) },
-        alert: {
-          actorUserId: advisorId,
-          studentId: updatedRequest.student.id,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: `อัปเดตคำขอปรึกษา: ${statusLabel}`,
-          message: `${updatedRequest.topic} — ${detail}`,
-          sourceType: "ConsultationRequest",
-          sourceId: updatedRequest.id,
-        },
-        email: {
-          subject: `NuCare: คำขอปรึกษา${statusLabel}`,
-          text: `เรียน ${updatedRequest.student.name}\n\nคำขอปรึกษาเรื่อง "${updatedRequest.topic}" ${statusLabel}${whenLabel ? `\nวันเวลานัด: ${whenLabel}` : ""}\n\nเข้าสู่ระบบ NuCare เพื่อดูรายละเอียด`,
-        },
-      }).catch(() => logger.error("Consultation status notification delivery failed"));
+      await notifyStudent(updatedRequest.student, {
+        actorUserId: advisorId,
+        title: `อัปเดตคำขอปรึกษา: ${statusLabel}`,
+        message: `${updatedRequest.topic} — ${detail}`,
+        sourceType: "ConsultationRequest",
+        sourceId: updatedRequest.id,
+      });
     }
 
     res.status(200).json({

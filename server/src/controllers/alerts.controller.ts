@@ -8,6 +8,7 @@ import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter
 import { hasAssignedRole } from "../lib/roles";
 import { activeCareStudentWhere, careAlertScope, pendingCareReminder, STUDENT_CARE_ALERT_SOURCE } from "../lib/student-care";
 import { logger } from "../lib/logger";
+import { acknowledgeStudentUpdates, listUnreadStudentUpdates } from "../lib/student-notification";
 
 const alertParamSchema = z.object({
   alertId: z.string().trim().min(1),
@@ -52,6 +53,44 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
   } catch (error) {
     logger.error("List alerts error:", error);
     res.status(500).json({ message: "Failed to list alerts" });
+  }
+};
+
+const studentUpdatesSeenSchema = z.strictObject({ seenUntil: z.iso.datetime() });
+
+/** ความคืบหน้าที่นิสิตยังไม่อ่าน พร้อมจำนวนสำหรับป้ายบนเมนู */
+export const listStudentUpdates = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  try {
+    res.json(await listUnreadStudentUpdates(userId));
+  } catch {
+    logger.error("student_notification.list_failed");
+    res.status(500).json({ message: "โหลดการแจ้งเตือนไม่สำเร็จ" });
+  }
+};
+
+/** รับทราบทุกรายการที่นิสิตเห็นแล้ว */
+export const acknowledgeAllStudentUpdates = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const parsed = studentUpdatesSeenSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง" });
+    return;
+  }
+  try {
+    const acknowledged = await acknowledgeStudentUpdates(userId, new Date(parsed.data.seenUntil));
+    res.json({ acknowledged });
+  } catch {
+    logger.error("student_notification.acknowledge_failed");
+    res.status(500).json({ message: "บันทึกว่าอ่านแล้วไม่สำเร็จ" });
   }
 };
 

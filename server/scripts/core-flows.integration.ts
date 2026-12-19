@@ -464,6 +464,21 @@ async function main() {
       assert.equal((await request(`${specialistRequestPath}/${id}/cancel`, validationSession.cookies, {})).status, 200);
     }
 
+    // นิสิตอ่านและรับทราบได้เฉพาะความคืบหน้าของตนเอง
+    const updatesPath = "/api/alerts/student-updates";
+    const unread = await (await request(updatesPath, validationSession.cookies)).json();
+    assert.ok(unread.unreadCount >= 6 && unread.updates.length === 5);
+    assert.ok(unread.updates.some(({ title }: { title: string }) => title === "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"));
+    assert.ok(!JSON.stringify(unread).includes("Synthetic team note"));
+    assert.equal((await request(updatesPath, otherSpecialistSession.cookies)).status, 403);
+    const seen = { seenUntil: unread.updates[0].createdAt };
+    assert.equal((await request(`${updatesPath}/acknowledge`, validationSession.cookies, {}, "PATCH")).status, 400);
+    assert.equal((await request(`/api/alerts/${unread.updates[0].id}/acknowledge`, strangerSession.cookies, {}, "PATCH")).status, 404);
+    assert.equal((await request(`${updatesPath}/acknowledge`, strangerSession.cookies, seen, "PATCH")).status, 200);
+    assert.equal((await (await request(updatesPath, validationSession.cookies)).json()).unreadCount, unread.unreadCount);
+    assert.equal((await request(`${updatesPath}/acknowledge`, validationSession.cookies, seen, "PATCH")).status, 200);
+    assert.equal((await (await request(updatesPath, validationSession.cookies)).json()).unreadCount, 0);
+
     const nextFromSpecialist = await request("/api/student/consultation-requests", strangerSession.cookies, consultation);
     assert.equal(nextFromSpecialist.status, 201);
     const { request: newlyEligibleAdvisorRequest } = await nextFromSpecialist.json();

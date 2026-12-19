@@ -8,6 +8,7 @@ import { StudentPageShell } from "@/components/student-page-shell";
 import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/components/student/student-appointments-calendar";
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
+import { StudentUpdatesSection } from "@/components/student/student-updates";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
 import { SiteAnnouncementDialog } from "@/components/site-announcement-dialog";
 import { useServiceEvaluationPopup } from "@/components/service-evaluation/evaluation-popup";
@@ -158,6 +159,7 @@ function StudentHome({ studentId }: { studentId: string }) {
 
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)] lg:gap-6">
         <div className="grid min-w-0 gap-5 lg:gap-6">
+          <StudentUpdatesSection className={sectionClass} />
           <section id="orientation-survey" aria-labelledby="home-assessments" className={`${sectionClass} scroll-mt-24`}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <h2 id="home-assessments" className="flex min-w-0 items-center gap-2.5 font-display text-lg font-medium text-slate-950">

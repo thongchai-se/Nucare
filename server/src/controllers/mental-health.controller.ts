@@ -55,6 +55,7 @@ import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-re
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
 import { notifyUser } from "../lib/notify-user";
+import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import { hasAssignedRole } from "../lib/roles";
@@ -502,28 +503,15 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       });
     }
 
-    const studentLabel =
-      formatStudentIdForResponse(existing.student.studentId) || existing.student.name;
     const statusLabel = emergencyCaseStatusLabel(nextStatus);
 
-    await notifyUser({
-      recipientUserId: existing.student.id,
-      recipientEmail: existing.student.email,
-      channels: { inApp: true, email: Boolean(existing.student.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: existing.student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.HIGH,
-        title: `ทีมดูแลอัปเดตคำขอช่วยเหลือด่วน: ${statusLabel}`,
-        message: `สถานะคำขอของคุณเป็น「${statusLabel}」 หากฉุกเฉินให้โทร 1323 ได้ทันที`,
-        sourceType: "EmergencyCase",
-        sourceId: emergencyCase.id,
-      },
-      email: {
-        subject: `NuCare: คำขอช่วยเหลือด่วน — ${statusLabel}`,
-        text: `เรียน ${existing.student.name}\n\nทีมดูแลอัปเดตคำขอช่วยเหลือด่วนของคุณเป็น「${statusLabel}」\nรหัส: ${studentLabel}\n\nหากฉุกเฉินให้โทร 1323 ได้ทันที`,
-      },
+    await notifyStudent(existing.student, {
+      actorUserId: userId,
+      priority: AlertPriority.HIGH,
+      title: `ทีมดูแลอัปเดตคำขอช่วยเหลือด่วน: ${statusLabel}`,
+      message: `สถานะคำขอของคุณเป็น「${statusLabel}」 หากฉุกเฉินให้โทร 1323 ได้ทันที`,
+      sourceType: "EmergencyCase",
+      sourceId: emergencyCase.id,
     });
 
     res.status(200).json({
@@ -768,25 +756,13 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
       timeZone: "Asia/Bangkok",
     });
     const locationLabel = appointment.location?.trim() || "ตามที่นัดหมาย";
-    void notifyUser({
-      recipientUserId: student.id,
-      recipientEmail: student.email,
-      channels: { inApp: true, email: Boolean(student.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.MEDIUM,
-        title: "มีการนัดหมายกับทีมสุขภาพจิต",
-        message: `วันเวลา ${whenLabel} · สถานที่ ${locationLabel}`,
-        sourceType: "MentalHealthAppointment",
-        sourceId: appointment.id,
-      },
-      email: {
-        subject: "NuCare: มีการนัดหมายกับทีมสุขภาพจิต",
-        text: `เรียน ${student.name}\n\nมีการนัดหมายกับทีมสุขภาพจิต\nวันเวลา: ${whenLabel}\nสถานที่: ${locationLabel}\n\nเข้าสู่ระบบเพื่อดูรายละเอียด`,
-      },
-    }).catch(() => logger.error("Mental health appointment notification delivery failed"));
+    await notifyStudent(student, {
+      actorUserId: userId,
+      title: "มีการนัดหมายกับทีมสุขภาพจิต",
+      message: `วันเวลา ${whenLabel} · สถานที่ ${locationLabel}`,
+      sourceType: "MentalHealthAppointment",
+      sourceId: appointment.id,
+    });
 
     res.status(201).json({
       message: "สร้างนัดหมายสำเร็จ",
@@ -797,6 +773,15 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
     res.status(500).json({ message: "Failed to create appointment" });
   }
 };
+
+/** ข้อความถึงนิสิตเมื่อนัดถูกยกเลิกหรือบันทึกว่าไม่มาตามนัด */
+const appointmentEndedUpdate = (actorUserId: string, sourceId: string, noShow = false) => ({
+  actorUserId,
+  sourceType: "MentalHealthAppointment" as const,
+  sourceId,
+  title: noShow ? "บันทึกว่าไม่ได้มาตามนัดผู้เชี่ยวชาญ" : "นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
+  message: "หากต้องการนัดใหม่ ส่งคำขอได้ในหน้าขอคำปรึกษา",
+});
 
 /** ยกเลิกนัดของผู้เชี่ยวชาญที่ยังไม่ได้บันทึกผล */
 export const cancelMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
@@ -820,6 +805,7 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
         id: true,
         status: true,
         mentalHealthUserId: true,
+        student: { select: { id: true, email: true } },
       },
     });
 
@@ -858,6 +844,8 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       },
     });
 
+    await notifyStudent(existing.student, appointmentEndedUpdate(userId, appointment.id));
+
     await writeAuditLog({
       actorUserId: userId,
       action: "mental-health.appointment.cancel",
@@ -890,7 +878,7 @@ export const clearScheduledMentalHealthAppointments = async (req: Request, res: 
   }
 
   try {
-    const result = await prisma.mentalHealthAppointment.updateMany({
+    const cancelled = await prisma.mentalHealthAppointment.updateManyAndReturn({
       where: {
         mentalHealthUserId: userId,
         status: MentalHealthAppointmentStatus.SCHEDULED,
@@ -900,25 +888,64 @@ export const clearScheduledMentalHealthAppointments = async (req: Request, res: 
         status: MentalHealthAppointmentStatus.CANCELLED,
         cancelledAt: new Date(),
       },
+      select: { id: true, student: { select: { id: true, email: true } } },
     });
+    for (const { id, student } of cancelled) {
+      await notifyStudent(student, appointmentEndedUpdate(userId, id));
+    }
 
     await writeAuditLog({
       actorUserId: userId,
       action: "mental-health.appointment.clear-scheduled",
       entityType: "MentalHealthAppointment",
-      description: formatAuditMetadata({ op: "cancel_upcoming", count: result.count }),
+      description: formatAuditMetadata({ op: "cancel_upcoming", count: cancelled.length }),
       ipAddress: getRequestIpAddress(req),
     });
 
     res.status(200).json({
       message: "ยกเลิกนัดหมายที่ยังไม่ถึงแล้ว",
-      cancelledCount: result.count,
+      cancelledCount: cancelled.length,
     });
   } catch (error) {
     logger.error("Clear mental health appointments error:", error);
     res.status(500).json({ message: "Failed to clear appointments" });
   }
 };
+
+/** แจ้งอาจารย์ผู้ส่งต่อ คำขอที่นิสิตส่งเองไม่มีผู้รับส่วนนี้ */
+async function notifyReferralAdvisor(
+  referral: {
+    id: string;
+    reason: string;
+    student: { id: string; name: string; studentId: string | null };
+    advisor: { id: string; name: string; email: string | null } | null;
+  },
+  actorUserId: string,
+  statusLabel: string,
+): Promise<void> {
+  const { advisor, student } = referral;
+  if (!advisor) return;
+  const studentLabel = formatStudentIdForResponse(student.studentId) || student.name;
+  await notifyUser({
+    recipientUserId: advisor.id,
+    recipientEmail: advisor.email,
+    channels: { inApp: true, email: Boolean(advisor.email) },
+    alert: {
+      actorUserId,
+      studentId: student.id,
+      type: AlertType.ADVISOR_FOLLOW_UP,
+      priority: AlertPriority.MEDIUM,
+      title: statusLabel,
+      message: `${student.name} (${studentLabel}) · ${referral.reason.slice(0, 180)}`,
+      sourceType: "CaseReferral",
+      sourceId: referral.id,
+    },
+    email: {
+      subject: `NuCare: ${statusLabel}`,
+      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${referral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+    },
+  });
+}
 
 /** อัปเดตสถานะคิวส่งต่อตามลำดับ PENDING→ACCEPTED→CLOSED และแจ้งที่ปรึกษา */
 export const updateReferralStatus = async (req: Request, res: Response): Promise<void> => {
@@ -952,6 +979,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
             id: true,
             name: true,
             studentId: true,
+            email: true,
           },
         },
         advisor: {
@@ -1112,31 +1140,13 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       });
 
       if (outcome.kind === "closed") {
-        const studentLabel =
-          formatStudentIdForResponse(existingReferral.student.studentId) ||
-          existingReferral.student.name;
-        const statusLabel = existingReferral.advisor
-          ? "ผู้เชี่ยวชาญปฏิเสธคิวส่งต่อครบแล้ว"
-          : "ผู้เชี่ยวชาญไม่สามารถรับคำขอได้ คุณเลือกผู้เชี่ยวชาญคนอื่นได้";
-
-        await notifyUser({
-          recipientUserId: existingReferral.advisor?.id ?? existingReferral.student.id,
-          recipientEmail: existingReferral.advisor?.email,
-          channels: { inApp: true, email: Boolean(existingReferral.advisor?.email) },
-          alert: {
-            actorUserId: userId,
-            studentId: existingReferral.student.id,
-            type: AlertType.ADVISOR_FOLLOW_UP,
-            priority: AlertPriority.MEDIUM,
-            title: statusLabel,
-            message: existingReferral.advisor ? `${existingReferral.student.name} (${studentLabel}) · ${existingReferral.reason.slice(0, 180)}` : statusLabel,
-            sourceType: "CaseReferral",
-            sourceId: referral.id,
-          },
-          email: {
-            subject: `NuCare: ${statusLabel}`,
-            text: `เรียน ${existingReferral.advisor?.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${existingReferral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
-          },
+        await notifyReferralAdvisor(existingReferral, userId, "ผู้เชี่ยวชาญปฏิเสธคิวส่งต่อครบแล้ว");
+        await notifyStudent(existingReferral.student, {
+          actorUserId: userId,
+          title: "ผู้เชี่ยวชาญยังไม่สามารถรับคำขอได้",
+          message: "คุณเลือกผู้เชี่ยวชาญคนอื่นได้ในหน้าขอคำปรึกษา",
+          sourceType: "CaseReferral",
+          sourceId: referral.id,
         });
 
         await closeReferralReceivedAlerts(referral.id);
@@ -1211,31 +1221,20 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       },
     });
 
-    const studentLabel =
-      formatStudentIdForResponse(existingReferral.student.studentId) || existingReferral.student.name;
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
         ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"
         : "ผู้เชี่ยวชาญปิดเคสแล้ว";
 
-    await notifyUser({
-      recipientUserId: existingReferral.advisor?.id ?? existingReferral.student.id,
-      recipientEmail: existingReferral.advisor?.email,
-      channels: { inApp: true, email: Boolean(existingReferral.advisor?.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: existingReferral.student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.MEDIUM,
-        title: statusLabel,
-        message: existingReferral.advisor ? `${existingReferral.student.name} (${studentLabel}) · ${existingReferral.reason.slice(0, 180)}` : statusLabel,
-        sourceType: "CaseReferral",
-        sourceId: referral.id,
-      },
-      email: {
-        subject: `NuCare: ${statusLabel}`,
-        text: `เรียน ${existingReferral.advisor?.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${existingReferral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
-      },
+    await notifyReferralAdvisor(existingReferral, userId, statusLabel);
+    await notifyStudent(existingReferral.student, {
+      actorUserId: userId,
+      title: statusLabel,
+      message: nextStatus === ReferralStatus.ACCEPTED
+        ? "ดูสถานะและนัดหมายได้ในหน้าขอคำปรึกษา"
+        : "หากต้องการความช่วยเหลือเพิ่ม ส่งคำขอใหม่ได้ในหน้าขอคำปรึกษา",
+      sourceType: "CaseReferral",
+      sourceId: referral.id,
     });
 
     await closeReferralReceivedAlerts(referral.id);
@@ -1447,26 +1446,9 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
       },
     });
 
-    if (nextStatus === MentalHealthAppointmentStatus.CANCELLED) {
-      await notifyUser({
-        recipientUserId: existing.studentId,
-        recipientEmail: existing.student.email,
-        channels: { inApp: true, email: Boolean(existing.student.email) },
-        alert: {
-          actorUserId: userId,
-          studentId: existing.studentId,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: "นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
-          message: "กรุณาติดต่อทีมผู้เชี่ยวชาญหากต้องการนัดใหม่",
-          sourceType: "MentalHealthAppointment",
-          sourceId: appointment.id,
-        },
-        email: {
-          subject: "NuCare: นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
-          text: `เรียน ${existing.student.name}\n\nนัดหมายกับทีมสุขภาพจิตถูกยกเลิกแล้ว\nหากต้องการนัดใหม่ กรุณาติดต่อผ่านระบบหรือตามช่องทางที่คณะกำหนด`,
-        },
-      });
+    if (nextStatus !== MentalHealthAppointmentStatus.COMPLETED) {
+      await notifyStudent({ id: existing.studentId, email: existing.student.email },
+        appointmentEndedUpdate(userId, appointment.id, nextStatus === MentalHealthAppointmentStatus.NO_SHOW));
     }
 
     await writeAuditLog({

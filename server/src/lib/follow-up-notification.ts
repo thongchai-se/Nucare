@@ -19,6 +19,7 @@ export async function recordFollowUp(
   tx: Prisma.TransactionClient,
   users: Recipient[],
   alert: NotifyUserAlertInput,
+  email = { subject: `[NUCare] ${alert.title}`, text: alert.message },
 ) {
   const recipients = users.map(({ id, email }) => ({ userId: id, email }));
   await notifyManyUsers({ tx, recipients, channels: { inApp: true }, alert });
@@ -26,7 +27,7 @@ export async function recordFollowUp(
     await notifyManyUsers({
       recipients,
       channels: { inApp: false, email: true },
-      email: { subject: `[NUCare] ${alert.title}`, text: alert.message },
+      email,
     });
   };
 }

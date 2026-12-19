@@ -26,6 +26,8 @@ export function isAssessmentReminderAlert(alert: StudentHomeAlertDto): boolean {
   if (alert.sourceType === "StudentDevelopmentReminder" || alert.sourceType === "SurveyWave") {
     return true;
   }
+  // แจ้งเตือนที่ระบุแหล่งที่มาแล้วตัดสินจากแหล่งที่มาเท่านั้น คำในข้อความใช้กับข้อมูลเก่าที่ไม่มีแหล่งที่มา
+  if (alert.sourceType) return false;
   const haystack = `${alert.title} ${alert.message}`;
   return /แบบประเมิน|คัดกรอง|สุขภาพจิต/.test(haystack);
 }

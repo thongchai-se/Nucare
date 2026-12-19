@@ -57,6 +57,12 @@ describe("student home alerts", () => {
     assert.equal(isAssessmentReminderAlert(sample("4", { title: "นัดคุย" })), false);
   });
 
+  it("SHA-07 ข้อความตอบกลับที่มีคำว่าสุขภาพจิตไม่ถือเป็นการเตือนทำแบบประเมิน", () => {
+    assert.equal(isAssessmentReminderAlert(
+      sample("5", { sourceType: "CaseReferral", title: "ทีมสุขภาพจิตรับคำขอแล้ว" }),
+    ), false);
+  });
+
   it("SHA-02 เลือกเตือนแบบประเมิน OPEN ล่าสุด", () => {
     const picked = pickStudentAssessmentReminderPopup([
       sample("old", {
