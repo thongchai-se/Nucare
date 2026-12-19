@@ -1,3 +1,4 @@
+import { ACTIVE_CONSULTATION_STATUSES } from "./active-consultation";
 import { Prisma, Role } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
@@ -31,7 +32,7 @@ export function inactiveHealthRetentionScope(cutoff: Date): Prisma.UserWhereInpu
     erasureRequests: { none: { status: "PENDING" } },
     openConsultationAsStudent: { is: null },
     ephemeralChatSessionsAsStudent: { none: {} },
-    studentConsultationRequests: { none: { OR: [recent, { status: { notIn: ["CLOSED", "CANCELLED"] } }] } },
+    studentConsultationRequests: { none: { OR: [recent, { status: { in: ACTIVE_CONSULTATION_STATUSES } }] } },
     mentalHealthAppointmentsAsStudent: { none: { OR: [recent, { scheduledAt: { gte: cutoff } }, { status: "SCHEDULED" }] } },
     studentReferrals: { none: { OR: [recent, { status: { not: "CLOSED" } }] } },
     studentEmergencyCases: { none: { OR: [recent, { status: { not: "RESOLVED" } }] } },

@@ -1,3 +1,4 @@
+import { ACTIVE_CONSULTATION_STATUSES } from "./active-consultation";
 import type { Prisma } from "@prisma/client";
 import { Role } from "@prisma/client";
 
@@ -40,7 +41,7 @@ export function expiredStudentAccountWhere(cutoff: Date): Prisma.UserWhereInput 
   return {
     ...studentOnlyInactive,
     deactivatedAt: { lte: cutoff },
-    studentConsultationRequests: { none: { status: { notIn: ["CLOSED", "CANCELLED"] } } },
+    studentConsultationRequests: { none: { status: { in: ACTIVE_CONSULTATION_STATUSES } } },
     mentalHealthAppointmentsAsStudent: { none: { status: "SCHEDULED" } },
     studentReferrals: { none: { status: { not: "CLOSED" } } },
     studentEmergencyCases: { none: { status: { not: "RESOLVED" } } },

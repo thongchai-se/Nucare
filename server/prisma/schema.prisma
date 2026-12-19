@@ -69,6 +69,7 @@ enum ReferralStatus {
 }
 
 enum ConsultationRequestStatus {
+  AWAITING_OUTCOME
   PENDING
   ACCEPTED
   SCHEDULED
@@ -141,6 +142,7 @@ enum EmergencyCaseStatus {
 }
 
 enum MentalHealthAppointmentStatus {
+  AWAITING_OUTCOME
   SCHEDULED
   COMPLETED
   CANCELLED

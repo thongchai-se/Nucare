@@ -105,6 +105,7 @@ type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -215,7 +216,7 @@ type ConsultationScheduleOfferItem = {
   waitingOn: "ADVISOR" | "STUDENT" | null;
 };
 
-type ConsultationTab = "pending" | "accepted" | "scheduled" | "closed";
+type ConsultationTab = "awaiting" | "pending" | "accepted" | "scheduled" | "closed";
 
 type AdvisorConsultationRequestItem = {
   id: string;
@@ -348,6 +349,7 @@ const consultationStatusMap: Record<
     label: "นัดหมายแล้ว",
     className: UI_STATUS_SCHEDULED,
   },
+  AWAITING_OUTCOME: { label: "รอบันทึกผล", className: UI_STATUS_PENDING },
   CANCEL_REQUESTED: {
     label: "นศขอยกเลิก",
     className: UI_STATUS_DANGER,
@@ -480,13 +482,9 @@ function AdvisorDashboardContent() {
   const [consultationAction, setConsultationAction] = useState<null | {
     requestId: string;
     status: "SCHEDULE" | "CLOSED" | "CANCELLED";
-    /** ยืนยันคำขอยกเลิกของนิสิต หรืออาจารย์ยกเลิกเอง */
-    cancelMode?: "confirm" | "direct";
     studentName?: string;
     preferredChannel?: string;
     preferredChannelLabel?: string;
-    /** สถานะคำขอก่อนปิด/ยืนยันยกเลิก */
-    currentStatus?: ConsultationRequestStatus;
   }>(null);
   const [scheduledAtLocal, setScheduledAtLocal] = useState("");
   const [scheduleLocationLocal, setScheduleLocationLocal] = useState("");
@@ -558,21 +556,13 @@ function AdvisorDashboardContent() {
     [consultationRequests]
   );
 
-  const cancellingConsultationCount = useMemo(
-    () => consultationRequests.filter((request) => request.status === "CANCEL_REQUESTED").length,
-    [consultationRequests]
-  );
-
-  const cancelRequestedInAcceptedCount = useMemo(
-    () =>
-      consultationRequests.filter(
-        (request) => request.status === "CANCEL_REQUESTED" && Boolean(request.acceptedAt)
-      ).length,
+  const awaitingOutcomeCount = useMemo(
+    () => consultationRequests.filter((request) => request.status === "AWAITING_OUTCOME").length,
     [consultationRequests]
   );
 
   const actionableConsultationCount =
-    pendingConsultationCount + acceptedConsultationCount + cancellingConsultationCount;
+    pendingConsultationCount + acceptedConsultationCount + awaitingOutcomeCount;
 
   const scheduledConsultationCount = useMemo(
     () => consultationRequests.filter((request) => request.status === "SCHEDULED").length,
@@ -635,12 +625,13 @@ function AdvisorDashboardContent() {
   const adviseeBackLabel = openedFromSignals ? "กลับหน้าสัญญาณเข้า" : "กลับรายชื่อ";
   const requestedConsultationTab = searchParams.get("tab");
   const consultationTab: ConsultationTab =
+    requestedConsultationTab === "awaiting" ||
     requestedConsultationTab === "accepted" ||
     requestedConsultationTab === "scheduled" ||
     requestedConsultationTab === "closed" ||
     requestedConsultationTab === "pending"
       ? requestedConsultationTab
-      : "pending";
+      : awaitingOutcomeCount ? "awaiting" : "pending";
   const rawActiveView: ActiveView = isAdvisorView(requestedView) && (requestedView !== "profile" || !hasRole(user, "ADMIN"))
     ? requestedView : "dashboard";
   const redirectEmptyRoster = rawActiveView === "advisees" && initialAdvisorReady &&
@@ -1226,7 +1217,6 @@ function AdvisorDashboardContent() {
       studentName: request?.studentName,
       preferredChannel: request?.preferredChannel,
       preferredChannelLabel: request?.preferredChannelLabel,
-      currentStatus: request?.status,
     });
     setAppointmentError("");
     setScheduledAtLocal("");
@@ -1240,59 +1230,37 @@ function AdvisorDashboardContent() {
       requestId,
       status: "CLOSED",
       studentName: request?.studentName,
-      currentStatus: request?.status,
     });
     setCloseNote("");
   };
 
   const handleConsultationCloseOpen = (requestId: string) => {
     const request = consultationRequests.find((item) => item.id === requestId);
-    const canCloseScheduled = request?.status === "SCHEDULED";
+    const canCloseScheduled = request?.status === "SCHEDULED" || request?.status === "AWAITING_OUTCOME";
     const canCloseMessageAccepted =
       request?.status === "ACCEPTED" && request.preferredChannel === "MESSAGE";
     if (!canCloseScheduled && !canCloseMessageAccepted) {
-      setServerError("ปิดเคสได้เมื่อมีนัดยืนยันแล้ว — หากนิสิตต้องการเลิกคิว ให้รอให้นิสิตกดยกเลิกก่อน");
+      setServerError("ปิดเคสได้เมื่อมีนัดยืนยันแล้ว");
       return;
     }
     openConsultationCloseModal(requestId);
   };
 
-  /** เปิดยืนยันยกเลิกเมื่อนิสิตขอยกเลิกแล้ว */
-  const handleConsultationConfirmCancelOpen = (requestId: string) => {
-    const request = consultationRequests.find((item) => item.id === requestId);
-    if (request?.status !== "CANCEL_REQUESTED") {
-      setServerError("ยืนยันยกเลิกได้เมื่อนิสิตขอยกเลิกแล้วเท่านั้น");
-      return;
-    }
-    setConsultationAction({
-      requestId,
-      status: "CANCELLED",
-      cancelMode: "confirm",
-      studentName: request.studentName,
-      currentStatus: request.status,
-    });
-    setCloseNote("");
-    setCancelReason("");
-    setCancelDetail("");
-  };
-
-  /** อาจารย์ยกเลิกคิวเองจาก PENDING/ACCEPTED — ต้องเลือกเหตุผล */
+  /** อาจารย์ต้องเลือกเหตุผลก่อนยกเลิก */
   const handleConsultationDirectCancelOpen = (requestId: string, noShow?: boolean) => {
     if (noShow) {
       setPendingNoShowId(requestId);
       return;
     }
     const request = consultationRequests.find((item) => item.id === requestId);
-    if (request?.status !== "PENDING" && request?.status !== "ACCEPTED" && request?.status !== "SCHEDULED") {
+    if (request?.status !== "PENDING" && request?.status !== "ACCEPTED" && request?.status !== "SCHEDULED" && request?.status !== "AWAITING_OUTCOME") {
       setServerError("คำขอนี้ไม่สามารถยกเลิกได้แล้ว");
       return;
     }
     setConsultationAction({
       requestId,
       status: "CANCELLED",
-      cancelMode: "direct",
       studentName: request.studentName,
-      currentStatus: request.status,
     });
     setCloseNote("");
     setCancelReason("");
@@ -1352,30 +1320,23 @@ function AdvisorDashboardContent() {
     }
 
     if (consultationAction.status === "CANCELLED") {
-      if (consultationAction.cancelMode === "direct") {
-        if (!cancelReason.trim()) {
-          setServerError("กรุณาเลือกเหตุผลการยกเลิก");
-          return;
-        }
-        if (
-          cancelReason === ADVISOR_CANCEL_REASON_OTHER &&
-          cancelDetail.trim().length < 3
-        ) {
-          setServerError("กรุณาระบุรายละเอียดเพิ่มเติมเมื่อเลือกอื่นๆ");
-          return;
-        }
-        await applyConsultationStatusUpdate(consultationAction.requestId, "CANCELLED", {
-          cancelReason: cancelReason.trim(),
-          cancelDetail:
-            cancelReason === ADVISOR_CANCEL_REASON_OTHER
-              ? cancelDetail.trim()
-              : undefined,
-        });
+      if (!cancelReason.trim()) {
+        setServerError("กรุณาเลือกเหตุผลการยกเลิก");
         return;
       }
-
+      if (
+        cancelReason === ADVISOR_CANCEL_REASON_OTHER &&
+        cancelDetail.trim().length < 3
+      ) {
+        setServerError("กรุณาระบุรายละเอียดเพิ่มเติมเมื่อเลือกอื่นๆ");
+        return;
+      }
       await applyConsultationStatusUpdate(consultationAction.requestId, "CANCELLED", {
-        advisorNote: closeNote.trim() || undefined,
+        cancelReason: cancelReason.trim(),
+        cancelDetail:
+          cancelReason === ADVISOR_CANCEL_REASON_OTHER
+            ? cancelDetail.trim()
+            : undefined,
       });
       return;
     }
@@ -1394,9 +1355,9 @@ function AdvisorDashboardContent() {
   }
 
   const openConsultationsPreferTab = (): ConsultationTab => {
-    const cancelInPending = cancellingConsultationCount - cancelRequestedInAcceptedCount;
-    if (pendingConsultationCount > 0 || cancelInPending > 0) return "pending";
-    if (acceptedConsultationCount > 0 || cancelRequestedInAcceptedCount > 0) return "accepted";
+    if (awaitingOutcomeCount) return "awaiting";
+    if (pendingConsultationCount > 0) return "pending";
+    if (acceptedConsultationCount > 0) return "accepted";
     if (scheduledConsultationCount > 0) return "scheduled";
     return "pending";
   };
@@ -1543,7 +1504,7 @@ function AdvisorDashboardContent() {
                           (request.status === "PENDING" ||
                             request.status === "ACCEPTED" ||
                             request.status === "SCHEDULED" ||
-                            request.status === "CANCEL_REQUESTED")
+                            request.status === "AWAITING_OUTCOME")
                       ).length,
                       pendingSignalCount: incomingAlerts.filter(
                         (alert) =>
@@ -1558,16 +1519,10 @@ function AdvisorDashboardContent() {
                       const forStudent = consultationRequests.filter(
                         (request) => request.studentId === selectedStudent.id
                       );
-                      const tab =
-                        forStudent.some((request) => request.status === "PENDING")
-                          ? "pending"
-                          : forStudent.some((request) => request.status === "ACCEPTED")
-                            ? "accepted"
-                            : forStudent.some((request) => request.status === "SCHEDULED")
-                              ? "scheduled"
-                              : forStudent.some((request) => request.status === "CANCEL_REQUESTED")
-                                ? "accepted"
-                                : "closed";
+                      const tab = forStudent.some(({ status }) => status === "AWAITING_OUTCOME") ? "awaiting"
+                        : forStudent.some(({ status }) => status === "PENDING") ? "pending"
+                        : forStudent.some(({ status }) => status === "ACCEPTED") ? "accepted"
+                        : forStudent.some(({ status }) => status === "SCHEDULED") ? "scheduled" : "closed";
                       navigateTo("consultations", { tab });
                     }}
                     onOpenReferral={() => openReferralModal(selectedStudent)}
@@ -1621,7 +1576,6 @@ function AdvisorDashboardContent() {
                       void fetchReferrals();
                       showToast("ส่งต่อเคสแล้ว", "success");
                     }}
-                    onConfirmCancel={handleConsultationConfirmCancelOpen}
                     onDirectCancel={handleConsultationDirectCancelOpen}
                     onScheduleAppointment={openScheduleAppointment}
                     onTabChange={setConsultationTab}
@@ -1913,9 +1867,7 @@ function AdvisorDashboardContent() {
                 {consultationAction.status === "SCHEDULE"
                   ? "นัดหมาย"
                   : consultationAction.status === "CANCELLED"
-                    ? consultationAction.cancelMode === "direct"
-                      ? "ยกเลิกคำขอปรึกษา"
-                      : "นศขอยกเลิก — กดยืนยัน"
+                    ? "ยกเลิกคำขอปรึกษา"
                     : "ปิดเคส"}
               </h3>
               {consultationAction.studentName && (
@@ -2020,11 +1972,10 @@ function AdvisorDashboardContent() {
                     />
                   </div>
                 </>
-              ) : consultationAction.status === "CANCELLED" &&
-                consultationAction.cancelMode === "direct" ? (
+              ) : consultationAction.status === "CANCELLED" ? (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">
-                    ยกเลิกคิวได้เลยโดยไม่รอนิสิต — เลือกเหตุผลให้ชัดเจน นิสิตจะเห็นสถานะยกเลิกสีเหลือง
+                    นิสิตจะเห็นเหตุผลที่เลือกเมื่อยกเลิกแล้ว
                   </p>
                   <div className="space-y-1">
                     <label htmlFor="consultation-cancel-reason" className="text-xs font-bold text-slate-700">
@@ -2068,14 +2019,10 @@ function AdvisorDashboardContent() {
               ) : (
                 <div className="space-y-1">
                   <p className="text-xs text-slate-500">
-                    {consultationAction.status === "CANCELLED"
-                      ? "รับทราบคำขอยกเลิกของนิสิต แล้วยืนยันเพื่อปิดคิวเป็นสถานะยกเลิก"
-                      : "บันทึกสรุปสั้น ๆ หลังพูดคุย แล้วปิดเคส"}
+                    บันทึกสรุปสั้น ๆ หลังพูดคุย แล้วปิดเคส
                   </p>
                   <label htmlFor="consultation-close-note" className="text-xs font-bold text-slate-700">
-                    {consultationAction.status === "CANCELLED"
-                      ? "หมายเหตุถึงนิสิต (ถ้ามี)"
-                      : "สรุปการปรึกษา (ถ้ามี)"}
+                    สรุปการปรึกษา (ถ้ามี)
                   </label>
                   <textarea
                     id="consultation-close-note"
@@ -2083,11 +2030,7 @@ function AdvisorDashboardContent() {
                     value={closeNote}
                     onChange={(event) => setCloseNote(event.target.value)}
                     disabled={isUpdatingConsultation}
-                    placeholder={
-                      consultationAction.status === "CANCELLED"
-                        ? "เช่น รับทราบแล้ว หากต้องการคุยใหม่ส่งคำขอได้อีกครั้ง..."
-                        : "สรุปประเด็นที่คุยและข้อเสนอแนะ..."
-                    }
+                    placeholder="สรุปประเด็นที่คุยและข้อเสนอแนะ..."
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
                   />
                 </div>

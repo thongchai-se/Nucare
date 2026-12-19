@@ -28,7 +28,7 @@ import {
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
-import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
+import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
 import {
   ACTIVE_REFERRAL_STATUSES,
@@ -39,15 +39,14 @@ import { buildReferralRoadmap } from "../lib/referral-roadmap";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import {
   canAdvisorCloseCompletedConsultation,
-  canAdvisorConfirmCancelConsultation,
   canAdvisorDirectCancelConsultation,
+  canRecordConsultationOutcome,
   consultationChannelLabel,
 } from "../lib/consultation-channels";
 import { referralTargetLabel as mapReferralTargetLabel } from "../lib/referral-labels";
 import {
   CANCELLED_CASE_LABEL,
   consultationClosedStatusLabel,
-  formatAdvisorConfirmCancelNote,
   formatAdvisorDirectCancelNote,
   isAdvisorCancelReason,
   validateAdvisorCancelReasonInput,
@@ -122,7 +121,7 @@ export const updateConsultationRequestStatusSchema = z
     scheduleLocation: z.string().trim().min(1).max(2048).optional(),
     noShow: z.literal(true).optional(),
     advisorNote: z.string().trim().max(1200).optional(),
-    /** เหตุผลยกเลิกเมื่ออาจารย์ยกเลิกเองจาก PENDING/ACCEPTED */
+    /** เหตุผลเมื่ออาจารย์ยกเลิกคำขอหรือนัด */
     cancelReason: z.string().trim().max(200).optional(),
     cancelDetail: z.string().trim().max(500).optional(),
   })
@@ -550,7 +549,7 @@ export const listAdvisorConsultationRequests = async (req: Request, res: Respons
   }
 
   try {
-    await ensureAppointmentsExpired();
+    await ensureAppointmentDayCurrent();
     const requests = await prisma.consultationRequest.findMany({
       where: {
         teacherId: advisorId,
@@ -659,7 +658,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
   }
 
   try {
-    await ensureAppointmentsExpired();
+    await ensureAppointmentDayCurrent();
     const existingRequest = await prisma.consultationRequest.findFirst({
       where: {
         id: parsedParams.data.requestId,
@@ -695,18 +694,17 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       res.status(409).json({ message: "หากมีนัดอยู่แล้ว ให้ยกเลิกนัดเดิมก่อน" });
       return;
     }
-    if (noShow && (existingRequest.status !== ConsultationRequestStatus.SCHEDULED || !existingRequest.scheduledAt || existingRequest.scheduledAt > now)) {
+    const hasAppointment = canRecordConsultationOutcome(existingRequest.status);
+    if (noShow && (!hasAppointment || !existingRequest.scheduledAt || existingRequest.scheduledAt > now)) {
       res.status(409).json({ message: "บันทึกว่าไม่มาตามนัดได้เมื่อถึงเวลานัดแล้ว" });
       return;
     }
 
     let cancelAdvisorNote: string | null = null;
     if (nextStatus === ConsultationRequestStatus.CANCELLED) {
-      const confirmingStudentCancel = canAdvisorConfirmCancelConsultation(existingRequest.status);
-      const directCancel = canAdvisorDirectCancelConsultation(existingRequest.status) || existingRequest.status === ConsultationRequestStatus.SCHEDULED;
-      if (!confirmingStudentCancel && !directCancel) {
+      if (!canAdvisorDirectCancelConsultation(existingRequest.status)) {
         res.status(400).json({
-          message: "ยกเลิกได้เมื่อคิวยังไม่ยืนยันนัด หรือเมื่อนิสิตขอยกเลิกแล้วเท่านั้น",
+          message: "ไม่สามารถยกเลิกคำขอที่สิ้นสุดแล้ว",
           code: "CANCEL_NOT_ALLOWED",
         });
         return;
@@ -714,7 +712,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
 
       if (noShow) {
         cancelAdvisorNote = "ไม่มาตามนัด";
-      } else if (directCancel) {
+      } else {
         const reasonError = validateAdvisorCancelReasonInput(
           parsedBody.data.cancelReason,
           parsedBody.data.cancelDetail
@@ -730,11 +728,6 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
           return;
         }
         cancelAdvisorNote = formatAdvisorDirectCancelNote(reason, parsedBody.data.cancelDetail);
-      } else {
-        cancelAdvisorNote = formatAdvisorConfirmCancelNote(
-          existingRequest.advisorNote,
-          rawAdvisorNote
-        );
       }
     }
 
@@ -894,7 +887,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
           : nextStatus === ConsultationRequestStatus.ACCEPTED
             ? "รับคำขอแล้ว"
             : nextStatus === ConsultationRequestStatus.CANCELLED
-              ? CANCELLED_CASE_LABEL
+              ? (noShow ? "ไม่มาตามนัด" : CANCELLED_CASE_LABEL)
               : consultationClosedStatusLabel(updatedRequest.status, updatedRequest.advisorNote);
       const whenLabel = updatedRequest.scheduledAt
         ? updatedRequest.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" })

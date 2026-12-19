@@ -49,62 +49,28 @@ type ConsultationRequestsViewProps = {
   onAcceptRequest: (requestId: string) => void;
   onScheduleAppointment: (requestId: string) => void;
   onCloseRequest: (requestId: string) => void;
-  onConfirmCancel: (requestId: string) => void;
   onDirectCancel: (requestId: string, noShow?: boolean) => void;
   onReferralCreated: () => void;
 };
 
 
 const TAB_META: Array<{ id: ConsultationTab; label: string; empty: string }> = [
+  { id: "awaiting", label: "รอบันทึกผล", empty: "ไม่มีนัดที่รอบันทึกผล" },
   { id: "pending", label: "รอรับคำขอ", empty: "ไม่มีคำขอที่รอรับ" },
   { id: "accepted", label: "รอนัด", empty: "ไม่มีคำขอที่รอนัด" },
   { id: "scheduled", label: "นัดหมายแล้ว", empty: "ยังไม่มีนัดที่ยืนยันแล้ว" },
   { id: "closed", label: "ปิด/ยกเลิก", empty: "ยังไม่มีคำขอที่ปิดหรือยกเลิก" },
 ];
 
-/** คำขอยกเลิกของนิสิตอยู่คิวเดิม — รับแล้วไปแท็บรอเจรจา ไม่เช่นนั้นอยู่รอรับ */
-function isCancelRequestedInTab(
-  request: AdvisorConsultationRequestItem,
-  tab: ConsultationTab
-): boolean {
-  if (request.status !== "CANCEL_REQUESTED") {
-    return false;
-  }
-  if (tab === "accepted") {
-    return Boolean(request.acceptedAt);
-  }
-  if (tab === "pending") {
-    return !request.acceptedAt;
-  }
-  return false;
-}
-
-function matchesConsultationTab(
-  request: AdvisorConsultationRequestItem,
-  tab: ConsultationTab
-): boolean {
-  if (tab === "closed") {
-    return request.status === "CLOSED" || request.status === "CANCELLED";
-  }
-  if (isCancelRequestedInTab(request, tab)) {
-    return true;
-  }
-  if (tab === "pending") return request.status === "PENDING";
-  if (tab === "accepted") return request.status === "ACCEPTED";
-  return request.status === "SCHEDULED";
-}
-
-/** ดันรายการที่นิสิตขอยกเลิกขึ้นก่อนในคิว */
-function sortCancelRequestedFirst(
-  rows: AdvisorConsultationRequestItem[]
-): AdvisorConsultationRequestItem[] {
-  return [...rows].sort((left, right) => {
-    const leftCancel = left.status === "CANCEL_REQUESTED" ? 0 : 1;
-    const rightCancel = right.status === "CANCEL_REQUESTED" ? 0 : 1;
-    if (leftCancel !== rightCancel) return leftCancel - rightCancel;
-    return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
-  });
-}
+const tabByStatus: Record<ConsultationRequestStatus, ConsultationTab> = {
+  AWAITING_OUTCOME: "awaiting",
+  PENDING: "pending",
+  ACCEPTED: "accepted",
+  SCHEDULED: "scheduled",
+  CANCEL_REQUESTED: "closed",
+  CLOSED: "closed",
+  CANCELLED: "closed",
+};
 
 export function ConsultationRequestsView({
   consultationRequests,
@@ -116,46 +82,20 @@ export function ConsultationRequestsView({
   onAcceptRequest,
   onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
   onReferralCreated,
 }: ConsultationRequestsViewProps) {
 
-  const counts = useMemo(() => {
-    let pending = 0;
-    let accepted = 0;
-    let scheduled = 0;
-    let closed = 0;
-    for (const item of consultationRequests) {
-      if (item.status === "PENDING" || isCancelRequestedInTab(item, "pending")) pending += 1;
-      else if (item.status === "ACCEPTED" || isCancelRequestedInTab(item, "accepted")) {
-        accepted += 1;
-      } else if (item.status === "SCHEDULED") scheduled += 1;
-      else if (item.status === "CLOSED" || item.status === "CANCELLED") closed += 1;
-    }
-    return {
-      pending,
-      accepted,
-      scheduled,
-      closed,
-    };
+  const countByTab = useMemo(() => {
+    const counts: Record<ConsultationTab, number> = { awaiting: 0, pending: 0, accepted: 0, scheduled: 0, closed: 0 };
+    for (const { status } of consultationRequests) counts[tabByStatus[status]]++;
+    return counts;
   }, [consultationRequests]);
 
-  const countByTab: Record<ConsultationTab, number> = {
-    pending: counts.pending,
-    accepted: counts.accepted,
-    scheduled: counts.scheduled,
-    closed: counts.closed,
-  };
-
   const filtered = useMemo(() => {
-    const rows = consultationRequests.filter((item) => matchesConsultationTab(item, activeTab));
-    if (activeTab === "scheduled") {
-      return sortScheduledByAppointment(rows);
-    }
-    if (activeTab === "pending") {
-      return sortCancelRequestedFirst(rows);
-    }
+    const rows = consultationRequests.filter((item) => tabByStatus[item.status] === activeTab);
+    if (activeTab === "scheduled" || activeTab === "awaiting") return sortScheduledByAppointment(rows);
+    if (activeTab === "pending") return rows.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     return rows;
   }, [activeTab, consultationRequests]);
 
@@ -165,7 +105,7 @@ export function ConsultationRequestsView({
   const emptyLabel = TAB_META.find((tab) => tab.id === activeTab)?.empty ?? "ไม่มีรายการ";
 
   const showActionsColumn = activeTab !== "closed";
-  const tabGridClass = "grid grid-cols-2 gap-3 sm:grid-cols-4";
+  const tabGridClass = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5";
 
   const scheduledColumns = showActionsColumn
     ? [
@@ -238,7 +178,6 @@ export function ConsultationRequestsView({
                     formatThaiDateTime={formatThaiDateTime}
                     onScheduleAppointment={onScheduleAppointment}
                     onCloseRequest={onCloseRequest}
-                    onConfirmCancel={onConfirmCancel}
                     onDirectCancel={onDirectCancel}
                     onReferralCreated={onReferralCreated}
                     onAcceptRequest={onAcceptRequest}
@@ -253,7 +192,6 @@ export function ConsultationRequestsView({
                     onAcceptRequest={onAcceptRequest}
                     onScheduleAppointment={onScheduleAppointment}
                     onCloseRequest={onCloseRequest}
-                    onConfirmCancel={onConfirmCancel}
                     onDirectCancel={onDirectCancel}
                     onReferralCreated={onReferralCreated}
                     showActions={showActionsColumn}
@@ -272,7 +210,6 @@ export function ConsultationRequestsView({
                   onAcceptRequest={onAcceptRequest}
                   onScheduleAppointment={onScheduleAppointment}
                   onCloseRequest={onCloseRequest}
-                  onConfirmCancel={onConfirmCancel}
                   onDirectCancel={onDirectCancel}
                   onReferralCreated={onReferralCreated}
                   emphasizeSchedule={activeTab === "scheduled"}
@@ -307,7 +244,6 @@ type RowActionsProps = {
   onAcceptRequest: (requestId: string) => void;
   onScheduleAppointment: (requestId: string) => void;
   onCloseRequest: (requestId: string) => void;
-  onConfirmCancel: (requestId: string) => void;
   onDirectCancel: (requestId: string, noShow?: boolean) => void;
   onReferralCreated: () => void;
   emphasizeSchedule?: boolean;
@@ -344,14 +280,14 @@ function ConsultationActions({
   onAcceptRequest,
   onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
   onReferralCreated,
 }: Omit<RowActionsProps, "consultationStatusMap" | "formatThaiDateTime" | "emphasizeSchedule">) {
+  const hasAppointment = request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME";
   const compactAction = "whitespace-nowrap px-2.5 py-1.5";
 
   return (
-    <div className="inline-flex max-w-full flex-nowrap items-center justify-end gap-1.5">
+    <div className="inline-flex max-w-full flex-wrap sm:flex-nowrap items-center justify-end gap-1.5">
       {request.teacherKind === "INSTRUCTOR" && (request.status === "ACCEPTED" || request.status === "SCHEDULED") ? (
         <ConsultationReferralAction requestId={request.id} studentName={request.studentName} onSent={onReferralCreated} />
       ) : null}
@@ -370,13 +306,13 @@ function ConsultationActions({
           นัดหมาย
         </button>
       ) : null}
-      {request.status === "SCHEDULED" && request.scheduledAt && Date.parse(request.scheduledAt) <= Date.now() ? (
+      {hasAppointment && request.scheduledAt && Date.parse(request.scheduledAt) <= Date.now() ? (
         <button type="button" onClick={() => onDirectCancel(request.id, true)} className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}>
           ไม่มาตามนัด
         </button>
       ) : null}
 
-      {request.status === "SCHEDULED" ||
+      {hasAppointment ||
       (request.status === "ACCEPTED" && request.preferredChannel === "MESSAGE") ? (
         <button
           type="button"
@@ -387,25 +323,16 @@ function ConsultationActions({
         </button>
       ) : null}
 
-      {request.status === "PENDING" || request.status === "ACCEPTED" || request.status === "SCHEDULED" ? (
+      {request.status === "PENDING" || request.status === "ACCEPTED" || hasAppointment ? (
         <button
           type="button"
           onClick={() => onDirectCancel(request.id)}
           className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}
         >
-          {request.status === "SCHEDULED" ? "ยกเลิกนัด" : "ยกเลิกคำขอ"}
+          {hasAppointment ? "ยกเลิกนัด" : "ยกเลิกคำขอ"}
         </button>
       ) : null}
 
-      {request.status === "CANCEL_REQUESTED" ? (
-        <button
-          type="button"
-          onClick={() => onConfirmCancel(request.id)}
-          className={`${UI_ACTION_PRIMARY_COMPACT} ${compactAction}`}
-        >
-          <ConfirmSubmitLabel>ยกเลิก</ConfirmSubmitLabel>
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -416,7 +343,6 @@ function ScheduledTableRow({
   onAcceptRequest,
   onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
   onReferralCreated,
   showActions = true,
@@ -462,7 +388,6 @@ function ScheduledTableRow({
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />
@@ -479,7 +404,6 @@ function ConsultationTableRow({
   onAcceptRequest,
   onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
   onReferralCreated,
   showActions = true,
@@ -537,7 +461,6 @@ function ConsultationTableRow({
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />
@@ -554,7 +477,6 @@ function ConsultationMobileCard({
   onAcceptRequest,
   onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
   onReferralCreated,
   emphasizeSchedule = false,
@@ -615,7 +537,6 @@ function ConsultationMobileCard({
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />

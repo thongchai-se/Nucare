@@ -21,7 +21,7 @@ const OPEN_CONSULTATION_STATUSES: ConsultationRequestStatus[] = [
   ConsultationRequestStatus.PENDING,
   ConsultationRequestStatus.ACCEPTED,
   ConsultationRequestStatus.SCHEDULED,
-  ConsultationRequestStatus.CANCEL_REQUESTED,
+  ConsultationRequestStatus.AWAITING_OUTCOME,
 ];
 
 const OPEN_REFERRAL_STATUSES: ReferralStatus[] = [
@@ -162,6 +162,8 @@ const consultationStatusLabel = (status: ConsultationRequestStatus): string => {
       return "รับแล้ว";
     case ConsultationRequestStatus.SCHEDULED:
       return "นัดหมายแล้ว";
+    case ConsultationRequestStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case ConsultationRequestStatus.CANCEL_REQUESTED:
       return "นศขอยกเลิก";
     case ConsultationRequestStatus.CLOSED:

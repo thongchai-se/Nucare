@@ -48,10 +48,7 @@ export function scheduleLocationPlaceholder(channel: ConsultationPreferredChanne
   return "เช่น ห้องที่ปรึกษาชั้น 2";
 }
 
-/**
- * นิสิตขอยกเลิกได้เมื่อยังไม่ยืนยันนัดและยังไม่ได้อยู่ในคิวยืนยันยกเลิก
- * — PENDING หรือ ACCEPTED
- */
+/** ยกเลิกคำขอก่อนนัดได้ทันที */
 export function canStudentCancelConsultation(status: ConsultationRequestStatus): boolean {
   return (
     status === ConsultationRequestStatus.PENDING ||
@@ -59,20 +56,14 @@ export function canStudentCancelConsultation(status: ConsultationRequestStatus):
   );
 }
 
-/** อาจารย์ยืนยันยกเลิกได้เมื่อนิสิตขอยกเลิกแล้ว */
-export function canAdvisorConfirmCancelConsultation(status: ConsultationRequestStatus): boolean {
-  return status === ConsultationRequestStatus.CANCEL_REQUESTED;
+/** สถานะนัดที่ผู้ดูแลยังบันทึกผลได้ */
+export function canRecordConsultationOutcome(status: ConsultationRequestStatus): boolean {
+  return status === ConsultationRequestStatus.SCHEDULED || status === ConsultationRequestStatus.AWAITING_OUTCOME;
 }
 
-/**
- * อาจารย์ยกเลิกคิวได้เองก่อนนัดยืนยัน (ไม่ต้องรอนิสิต)
- * — PENDING หรือ ACCEPTED
- */
+/** อาจารย์ยกเลิกคำขอหรือนัดที่ยังไม่ได้บันทึกผลได้ */
 export function canAdvisorDirectCancelConsultation(status: ConsultationRequestStatus): boolean {
-  return (
-    status === ConsultationRequestStatus.PENDING ||
-    status === ConsultationRequestStatus.ACCEPTED
-  );
+  return canStudentCancelConsultation(status) || canRecordConsultationOutcome(status);
 }
 
 /**
@@ -83,11 +74,6 @@ export function canAdvisorCloseCompletedConsultation(
   status: ConsultationRequestStatus,
   channel?: ConsultationPreferredChannel
 ): boolean {
-  if (channel === ConsultationPreferredChannel.MESSAGE) {
-    return (
-      status === ConsultationRequestStatus.ACCEPTED ||
-      status === ConsultationRequestStatus.SCHEDULED
-    );
-  }
-  return status === ConsultationRequestStatus.SCHEDULED;
+  return canRecordConsultationOutcome(status) ||
+    (channel === ConsultationPreferredChannel.MESSAGE && status === ConsultationRequestStatus.ACCEPTED);
 }

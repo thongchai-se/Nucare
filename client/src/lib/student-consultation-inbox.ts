@@ -248,7 +248,7 @@ export function countStudentDashboardActions(
   };
 }
 
-/** มีคำขอเปิดอยู่หรือไม่ (PENDING|ACCEPTED|SCHEDULED|CANCEL_REQUESTED) */
+/** มีคำขอเปิดอยู่หรือไม่ (PENDING|ACCEPTED|SCHEDULED) */
 export function hasOpenStudentConsultation(
   requests: Array<{ status: string }>
 ): boolean {
@@ -256,7 +256,6 @@ export function hasOpenStudentConsultation(
     (request) =>
       request.status === "PENDING" ||
       request.status === "ACCEPTED" ||
-      request.status === "SCHEDULED" ||
-      request.status === "CANCEL_REQUESTED"
+      request.status === "SCHEDULED"
   );
 }

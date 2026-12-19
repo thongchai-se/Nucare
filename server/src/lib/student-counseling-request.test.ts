@@ -74,7 +74,7 @@ describe("findStudentConsultationConflict", () => {
     return {
       consultationRequest: { findFirst: async ({ where }: { where: { studentId: string; status: { in: string[] } } }) => {
         assert.equal(where.studentId, "student");
-        assert.deepEqual(where.status.in, ["PENDING", "ACCEPTED", "SCHEDULED", "CANCEL_REQUESTED"]);
+        assert.deepEqual(where.status.in, ["PENDING", "ACCEPTED", "SCHEDULED"]);
         return advisor;
       } },
       caseReferral: { findFirst: async ({ where }: { where: { studentId: string; target: ReferralTarget; status: { in: string[] } } }) => {
@@ -86,12 +86,12 @@ describe("findStudentConsultationConflict", () => {
     } as unknown as Parameters<typeof findStudentConsultationConflict>[0];
   }
 
-  it("บล็อกผู้เชี่ยวชาญเมื่อคำขออาจารย์ยังรอยืนยันยกเลิก", async () => {
+  it("บล็อกผู้เชี่ยวชาญเมื่อคำขออาจารย์ยังรอรับ", async () => {
     const conflict = await findStudentConsultationConflict(
-      database({ id: "advisor-case", status: "CANCEL_REQUESTED" }, null), "student", "specialist"
+      database({ id: "advisor-case", status: "PENDING" }, null), "student", "specialist"
     );
     assert.equal(conflict?.code, "ACTIVE_CONSULTATION");
-    assert.equal(conflict?.openStatus, "CANCEL_REQUESTED");
+    assert.equal(conflict?.openStatus, "PENDING");
     assert.match(conflict?.message ?? "", /อาจารย์ที่ปรึกษา/);
   });
 

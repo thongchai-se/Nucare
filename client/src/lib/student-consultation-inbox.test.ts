@@ -331,8 +331,11 @@ describe("student-consultation-inbox", () => {
       false
     );
     assert.equal(
-      hasOpenStudentConsultation([baseRequest({ id: "cancelling", status: "CANCEL_REQUESTED" })]),
-      true
+      hasOpenStudentConsultation([
+        baseRequest({ id: "legacy", status: "CANCEL_REQUESTED" }),
+        baseRequest({ id: "past", status: "AWAITING_OUTCOME" }),
+      ]),
+      false
     );
     assert.equal(
       hasOpenStudentConsultation([baseRequest({ id: "cancelled", status: "CANCELLED" })]),

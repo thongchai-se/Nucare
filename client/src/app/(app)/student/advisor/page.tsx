@@ -37,6 +37,8 @@ import { studentConsultationPath } from "@/lib/open-consultation";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
   UI_STATUS_ACTIVE,
+  UI_STATUS_DONE,
+  UI_STATUS_CANCEL,
   UI_STATUS_NEUTRAL,
   UI_STATUS_SCHEDULED,
   UI_DIALOG_CLOSE,
@@ -72,6 +74,21 @@ import {
   normalizePreferredChannelOptions,
   resolvePreferredChannelLabel,
 } from "@/lib/student-dashboard";
+
+type SpecialistHistoryItem = {
+  id: string;
+  providerName: string;
+  updatedAt: string;
+  scheduledAt: string;
+  status: "AWAITING_OUTCOME" | "COMPLETED" | "NO_SHOW" | "CANCELLED";
+};
+
+const specialistStatusMeta = {
+  AWAITING_OUTCOME: consultationStatusMeta.AWAITING_OUTCOME,
+  COMPLETED: { label: "พบแล้ว", className: UI_STATUS_DONE },
+  NO_SHOW: { label: "ไม่มาตามนัด", className: UI_STATUS_NEUTRAL },
+  CANCELLED: { label: "ยกเลิก", className: UI_STATUS_CANCEL },
+} satisfies Record<SpecialistHistoryItem["status"], { label: string; className: string }>;
 
 type StudentToastState = {
   description: string;
@@ -192,6 +209,7 @@ function StudentAdvisorContent() {
   const [careTeam, setCareTeam] = useState<StudentCareTeamMember[]>([]);
   const [consultationRequests, setConsultationRequests] = useState<StudentConsultationRequest[]>([]);
   const [openAdvisorConsultation, setOpenAdvisorConsultation] = useState<Pick<StudentConsultationRequest, "id" | "status"> | null>(null);
+  const [specialistHistory, setSpecialistHistory] = useState<SpecialistHistoryItem[]>([]);
   const [mentalHealthAppointments, setMentalHealthAppointments] = useState<
     StudentMentalHealthAppointmentPreview[]
   >([]);
@@ -229,12 +247,14 @@ function StudentAdvisorContent() {
         openAdvisorConsultation?: Pick<StudentConsultationRequest, "id" | "status"> | null;
         openCounselingReferral?: StudentCounselingRequest | null;
         consultationRequests?: StudentConsultationRequest[];
+        mentalHealthAppointmentHistory?: SpecialistHistoryItem[];
         mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
       }>("/api/student/dashboard");
 
       setOpenAdvisorConsultation(data.openAdvisorConsultation ?? null);
       setSpecialistRequest(data.openCounselingReferral ?? null);
       setConsultationRequests(data.consultationRequests ?? []);
+      setSpecialistHistory(data.mentalHealthAppointmentHistory ?? []);
       setMentalHealthAppointments(data.mentalHealthAppointments ?? []);
       return true;
     } catch (error) {
@@ -265,7 +285,7 @@ function StudentAdvisorContent() {
     void loadAdvisorPage(true);
   }, [appointmentDay, loadAdvisorPage, showingAiOptions]);
 
-  const hasOpenConsultation = Boolean(openAdvisorConsultation) || hasOpenStudentConsultation(consultationRequests);
+  const hasOpenConsultation = hasOpenStudentConsultation(openAdvisorConsultation ? [openAdvisorConsultation, ...consultationRequests] : consultationRequests);
   const consultationBlocked = hasOpenConsultation || Boolean(specialistRequest);
   const specialistAccepted = specialistRequest?.status === "ACCEPTED";
   const specialistName = specialistRequest?.provider?.name;
@@ -375,11 +395,11 @@ function StudentAdvisorContent() {
   const cancellingAppointment = pendingCancellation?.status === "SCHEDULED";
   /** ประวัติแยกจากคิวต้องตอบ — เรียงอัปเดตล่าสุด O(n log n) */
   const historyRequests = useMemo(() => {
-    return [...consultationRequests]
+    return [...consultationRequests, ...specialistHistory]
       .sort(
         (left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()
       );
-  }, [consultationRequests]);
+  }, [consultationRequests, specialistHistory]);
   const historyPagination = useListPagination(historyRequests, historyRequests.length, {
     fixedRowsPerPage: STUDENT_LIST_PREVIEW_LIMIT,
   });
@@ -449,12 +469,12 @@ function StudentAdvisorContent() {
       }
       setToast({
         open: true,
-        tone: response.data.request.status === "CANCELLED" ? "success" : "warning",
-        title: response.data.request.status === "CANCELLED" ? "ยกเลิกนัดแล้ว" : "ส่งคำขอยกเลิกแล้ว",
-        description: response.data.request.status === "CANCELLED" ? "ดูนัดที่ยกเลิกได้ในประวัติ" : "รออาจารย์ยืนยัน เมื่อยืนยันแล้วจึงส่งคำขอใหม่ได้",
+        tone: "success",
+        title: cancellingAppointment ? "ยกเลิกนัดแล้ว" : "ยกเลิกคำขอแล้ว",
+        description: "ส่งคำขอปรึกษาใหม่ได้ทันที",
       });
     } catch (error) {
-      setServerError(getApiErrorMessage(error, "ไม่สามารถส่งคำขอยกเลิกได้"));
+      setServerError(getApiErrorMessage(error, "ไม่สามารถยกเลิกได้"));
     } finally {
       setCancellingRequestId(null);
       setPendingCancelRequestId(null);
@@ -513,11 +533,11 @@ function StudentAdvisorContent() {
         open={Boolean(pendingCancelRequestId)}
         loading={Boolean(pendingCancelRequestId && cancellingRequestId === pendingCancelRequestId)}
         centerTitle={!cancellingAppointment}
-        title={cancellingAppointment ? "ยกเลิกนัด" : "ขอยกเลิกคำขอ"}
+        title={cancellingAppointment ? "ยกเลิกนัด" : "ยกเลิกคำขอ"}
         description={cancellingAppointment
           ? "เลือกเหตุผลและยืนยันเพื่อยกเลิกนัด"
-          : "เลือกเหตุผลแล้วส่งให้อาจารย์ยืนยัน"}
-        confirmLabel={cancellingAppointment ? "ยืนยันยกเลิกนัด" : "ส่งคำขอยกเลิก"}
+          : "เลือกเหตุผลเพื่อยกเลิกคำขอและแจ้งอาจารย์"}
+        confirmLabel={cancellingAppointment ? "ยืนยันยกเลิกนัด" : "ยืนยันยกเลิกคำขอ"}
         cancelLabel="เก็บคำขอไว้"
         selectPlaceholder="เลือกเหตุผลที่ตรงที่สุด"
         options={STUDENT_CANCEL_REASONS.map((reason) => ({
@@ -671,13 +691,25 @@ function StudentAdvisorContent() {
           >
             <div className="border-b border-[var(--advisor-line)] px-4 py-4 sm:px-5 sm:py-5">
               <h2 id="consultation-history-heading" className="flex items-center justify-between gap-2 font-display text-lg font-medium sm:text-xl">
-                ประวัติคำขอปรึกษาอาจารย์ <ClipboardList className="size-5 shrink-0" aria-hidden="true" />
+                ประวัติการปรึกษา <ClipboardList className="size-5 shrink-0" aria-hidden="true" />
               </h2>
             </div>
 
             {historyRequests.length > 0 ? (
               <div className="divide-y divide-[var(--advisor-line)]">
                 {visibleHistory.map((request) => {
+                  if ("providerName" in request) {
+                    const meta = specialistStatusMeta[request.status];
+                    return (
+                      <div key={`specialist-${request.id}`} className="flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
+                        <div>
+                          <p className="text-sm font-bold">{formatThaiDateTime(request.scheduledAt, "Asia/Bangkok")}</p>
+                          <p className={`${styles.muted} mt-1 text-xs`}>นัดผู้เชี่ยวชาญ · {request.providerName}</p>
+                        </div>
+                        <span className={`${STATUS_BADGE_COMPACT} ${meta.className}`}>{meta.label}</span>
+                      </div>
+                    );
+                  }
                   const statusMeta = consultationStatusMeta[request.status];
                   const studentNote = sanitizeStudentFacingNote(request.note);
                   const advisorNote = sanitizeStudentFacingNote(request.advisorNote);
@@ -694,6 +726,7 @@ function StudentAdvisorContent() {
                     request.status === "CANCELLED" ||
                     request.status === "CANCEL_REQUESTED"
                       ? consultationClosedBadgeClassName(request.status, request.advisorNote)
+                      : request.status === "AWAITING_OUTCOME" ? statusMeta.className
                       : request.status === "SCHEDULED" ? UI_STATUS_SCHEDULED
                       : request.status === "ACCEPTED" ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL;
                   const closeNoteLabel =
@@ -707,14 +740,14 @@ function StudentAdvisorContent() {
                     <div key={request.id} id={`request-${request.id}`} className="p-4 sm:p-5">
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0">
-                          {request.status === "SCHEDULED" && request.scheduledAt ? (
+                          {(request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME") && request.scheduledAt ? (
                             <p className="text-sm font-bold tabular-nums">
                               {formatThaiDateTime(request.scheduledAt, "Asia/Bangkok")}
                             </p>
                           ) : null}
                           <p
                             className={`${
-                              request.status === "SCHEDULED" && request.scheduledAt
+                              (request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME") && request.scheduledAt
                                 ? `mt-0.5 text-xs ${styles.muted}`
                                 : "text-sm font-bold"
                             } break-words`}

@@ -4,7 +4,6 @@ import { ConsultationPreferredChannel, ConsultationRequestStatus } from "@prisma
 import type { Request, Response } from "express";
 import {
   canAdvisorCloseCompletedConsultation,
-  canAdvisorConfirmCancelConsultation,
   canAdvisorDirectCancelConsultation,
   canStudentCancelConsultation,
   consultationChannelLabel,
@@ -40,7 +39,7 @@ describe("consultation-channels", () => {
     );
   });
 
-  it("นิสิตขอยกเลิกได้เฉพาะก่อนยืนยันนัด และอาจารย์ยืนยัน/ปิดตามสถานะ", () => {
+  it("นิสิตขอยกเลิกได้เฉพาะก่อนยืนยันนัด และอาจารย์ยกเลิก/ปิดตามสถานะ", () => {
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.PENDING), true);
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.ACCEPTED), true);
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.SCHEDULED), false);
@@ -48,11 +47,9 @@ describe("consultation-channels", () => {
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.CLOSED), false);
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.CANCELLED), false);
 
-    assert.equal(canAdvisorConfirmCancelConsultation(ConsultationRequestStatus.CANCEL_REQUESTED), true);
-    assert.equal(canAdvisorConfirmCancelConsultation(ConsultationRequestStatus.PENDING), false);
     assert.equal(canAdvisorDirectCancelConsultation(ConsultationRequestStatus.PENDING), true);
     assert.equal(canAdvisorDirectCancelConsultation(ConsultationRequestStatus.ACCEPTED), true);
-    assert.equal(canAdvisorDirectCancelConsultation(ConsultationRequestStatus.SCHEDULED), false);
+    assert.equal(canAdvisorDirectCancelConsultation(ConsultationRequestStatus.SCHEDULED), true);
     assert.equal(canAdvisorCloseCompletedConsultation(ConsultationRequestStatus.SCHEDULED), true);
     assert.equal(canAdvisorCloseCompletedConsultation(ConsultationRequestStatus.PENDING), false);
     assert.equal(
@@ -97,7 +94,7 @@ it("ยกเลิกนัดที่ยืนยันโดยตรวจ�
       findUniqueOrThrow: async () => saved,
     },
     consultationScheduleOffer: { updateMany: async () => { sideEffects++; } },
-    mentalHealthAppointment: { updateMany: async () => { return { count: 0 }; } },
+    mentalHealthAppointment: { updateManyAndReturn: async () => [] },
     alert: {
       updateMany: async () => { sideEffects++; },
       create: async () => { sideEffects++; return { id: "notice" }; },

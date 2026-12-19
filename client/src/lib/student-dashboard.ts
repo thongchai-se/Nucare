@@ -1,3 +1,4 @@
+import { UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { getNameInitials } from "@/lib/name-prefix";
 import type { ActiveStudentSurveyResult, StudentFacingSurvey, Survey } from "@/types/survey";
 
@@ -46,6 +47,7 @@ export type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -176,6 +178,7 @@ export const consultationStatusMeta: Record<
     label: "นัดหมายแล้ว",
     className: "border-cyan-200 bg-cyan-50 text-cyan-700",
   },
+  AWAITING_OUTCOME: { label: "รอบันทึกผล", className: UI_STATUS_PENDING },
   CANCEL_REQUESTED: {
     label: "นศขอยกเลิก",
     className: "border-amber-200 bg-amber-50 text-amber-800",

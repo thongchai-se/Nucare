@@ -110,6 +110,8 @@ const appointmentStatusLabel = (status: MentalHealthAppointmentStatus): string =
   switch (status) {
     case MentalHealthAppointmentStatus.SCHEDULED:
       return "นัดหมายแล้ว";
+    case MentalHealthAppointmentStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case MentalHealthAppointmentStatus.COMPLETED:
       return "พบแล้ว";
     case MentalHealthAppointmentStatus.CANCELLED:

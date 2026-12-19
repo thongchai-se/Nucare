@@ -15,7 +15,7 @@ import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthData
 import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
-import { scheduleAppointmentExpiry } from "./lib/appointment-lifecycle";
+import { scheduleAppointmentRollover } from "./lib/appointment-lifecycle";
 import { resolveAuthCookieSecure } from "./lib/auth-cookie";
 import { assertRequiredConfiguration } from "./lib/startup-config";
 import { isUnsafeMethodOriginAllowed, parseAllowedClientOrigins } from "./lib/request-origin";
@@ -382,7 +382,7 @@ const startServer = async (): Promise<void> => {
   await runChatMemoryMaintenance();
   await runDatabaseRetentionMaintenance();
   await runSurveyScheduleTick();
-  scheduleAppointmentExpiry();
+  scheduleAppointmentRollover();
   setInterval(() => {
     void runChatMemoryMaintenance();
     void runDatabaseRetentionMaintenance();
