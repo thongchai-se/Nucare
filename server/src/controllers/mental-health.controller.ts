@@ -262,6 +262,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
               name: true,
               studentId: true,
               studyYear: true,
+              phone: true,
+              guardianPhone: true,
             },
           },
         },

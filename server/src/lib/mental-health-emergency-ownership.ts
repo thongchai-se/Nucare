@@ -90,12 +90,19 @@ type EmergencyFeedItem = {
   summary: string;
   status: EmergencyCaseStatus;
   openedAt: Date;
-  student: { id: string; name: string; studentId: string | null; studyYear: number | null };
+  student: {
+    id: string;
+    name: string;
+    studentId: string | null;
+    studyYear: number | null;
+    phone: string | null;
+    guardianPhone: string | null;
+  };
 };
 
 /**
- * จัดรูปเคส SOS ตามสิทธิ์: owner เห็นสรุปเต็ม, คิวที่ยังไม่มีผู้รับเห็นเฉพาะข้อมูลขั้นต่ำ
- * (ไม่มี summary) ส่วนเคสของคนอื่นคืน null เพื่อให้ผู้เรียกตัดออกจากรายการ
+ * จัดรูปเคส SOS ตามสิทธิ์: owner เห็นสรุปและเบอร์ติดต่อ, คิวที่ยังไม่มีผู้รับเห็นเฉพาะข้อมูลขั้นต่ำ
+ * (ไม่มี summary และเบอร์) ส่วนเคสของคนอื่นคืน null เพื่อให้ผู้เรียกตัดออกจากรายการ
  */
 export function serializeEmergencyCaseForStaff(
   item: EmergencyFeedItem,
@@ -116,6 +123,9 @@ export function serializeEmergencyCaseForStaff(
     openedAt: item.openedAt,
     summary: access === "owner" ? item.summary : null,
     detailRestricted: access !== "owner",
+    contact: access === "owner"
+      ? { phone: item.student.phone, guardianPhone: item.student.guardianPhone }
+      : null,
     student: formatStudent(item.student),
   };
 }

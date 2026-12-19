@@ -42,6 +42,7 @@ export type MentalHealthAlert = {
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   title: string;
   message: string;
+  sourceId?: string | null;
   status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
   createdAt: string;
 };
@@ -50,6 +51,8 @@ export type MentalHealthEmergencyCase = {
   id: string;
   summary: string | null;
   detailRestricted: boolean;
+  /** เบอร์ติดต่อที่เซิร์ฟเวอร์ส่งให้เฉพาะผู้รับเรื่อง */
+  contact?: { phone: string | null; guardianPhone: string | null } | null;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
   openedAt: string;
   student: {

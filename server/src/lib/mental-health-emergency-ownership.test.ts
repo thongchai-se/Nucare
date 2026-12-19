@@ -9,8 +9,10 @@ import {
 } from "./mental-health-emergency-ownership";
 
 const { OPEN, IN_PROGRESS, RESOLVED } = EmergencyCaseStatus;
-const student = { id: "student", name: "Fixture", studentId: null, studyYear: 1 };
-const formatStudent = (row: typeof student) => ({ ...row, year: String(row.studyYear) });
+const student = { id: "student", name: "Fixture", studentId: null, studyYear: 1, phone: "0800000000", guardianPhone: null };
+const formatStudent = (row: { id: string; name: string; studentId: string | null; studyYear: number | null }) => ({
+  id: row.id, name: row.name, studentId: row.studentId, year: String(row.studyYear),
+});
 const openedAt = new Date("2026-12-13T00:00:00Z");
 
 function fixture(status: EmergencyCaseStatus, ownerUserId: string | null = null) {
@@ -74,6 +76,13 @@ test("the SOS queue and direct close only return a summary to the owner", async 
   assert.equal(serializeEmergencyCaseForStaff({ ...row, student }, "claimable", formatStudent)?.summary, null);
   assert.equal(serializeEmergencyCaseForStaff({ ...row, student }, "denied", formatStudent), null);
   assert.equal(serializeEmergencyCaseForStaff({ ...row, student }, "owner", formatStudent)?.summary, row.summary);
+  const claimable = serializeEmergencyCaseForStaff({ ...row, student }, "claimable", formatStudent);
+  assert.equal(claimable?.contact, null);
+  assert.ok(!JSON.stringify(claimable).includes(student.phone));
+  assert.deepEqual(
+    serializeEmergencyCaseForStaff({ ...row, student }, "owner", formatStudent)?.contact,
+    { phone: student.phone, guardianPhone: null },
+  );
   assert.equal((await updateOwnedEmergencyCase(tx, {
     id: row.id, status: OPEN, nextStatus: RESOLVED, actorUserId: "staff", ipAddress: null,
   }))?.summary, null);
