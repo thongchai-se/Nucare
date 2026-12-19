@@ -40,6 +40,7 @@ const CONSULTATION_STATUS_LABEL: Record<string, string> = {
   PENDING: "รอรับคำขอ",
   ACCEPTED: "รับคำขอแล้ว",
   SCHEDULED: "นัดหมายแล้ว",
+  AWAITING_OUTCOME: "รอบันทึกผล",
   CANCEL_REQUESTED: "นศขอยกเลิก",
   CLOSED: "ปิดเคสแล้ว",
   CANCELLED: "ยกเลิก",

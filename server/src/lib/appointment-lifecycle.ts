@@ -1,4 +1,4 @@
-import { AlertStatus, ConsultationOfferStatus, ConsultationRequestStatus, MentalHealthAppointmentStatus, type Prisma } from "@prisma/client";
+import { ConsultationOfferStatus, ConsultationRequestStatus, MentalHealthAppointmentStatus, type Prisma } from "@prisma/client";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 
@@ -23,34 +23,40 @@ export function getAsiaBangkokDayStart(now = new Date()): Date {
 
 export const nextAppointmentDayStart = (now: Date) => new Date(getAsiaBangkokDayStart(now).getTime() + 86_400_000);
 
-/** ตัดนัดที่ยังค้างจากวันก่อน โดยคงรายละเอียดนัดและปิดเฉพาะคิวที่เปลี่ยนสถานะสำเร็จ */
-export async function expireAppointments(tx: Prisma.TransactionClient, now: Date) {
+/** ย้ายนัดวันก่อนเข้าคิวรอบันทึกผล คงรายละเอียดและการแจ้งเตือนเดิม */
+export async function markPastAppointmentsAwaitingOutcome(tx: Prisma.TransactionClient, now: Date) {
   const cutoff = getAsiaBangkokDayStart(now);
   const consultations = await tx.consultationRequest.updateManyAndReturn({
     where: { status: ConsultationRequestStatus.SCHEDULED, scheduledAt: { lt: cutoff } },
-    data: { status: ConsultationRequestStatus.CANCELLED, closedAt: cutoff },
-    select: { id: true, alertId: true },
+    data: { status: ConsultationRequestStatus.AWAITING_OUTCOME },
+    select: { id: true },
   });
   if (consultations.length) {
     const ids = consultations.map(({ id }) => id);
-    const alertIds = consultations.flatMap(({ alertId }) => alertId ? [alertId] : []);
     await tx.consultationScheduleOffer.updateMany({
       where: { requestId: { in: ids }, status: ConsultationOfferStatus.PENDING },
       data: { status: ConsultationOfferStatus.CANCELLED },
     });
-    if (alertIds.length) await tx.alert.updateMany({ where: { id: { in: alertIds } }, data: { status: AlertStatus.CLOSED } });
   }
-  await tx.mentalHealthAppointment.updateMany({
+  const appointments = await tx.mentalHealthAppointment.updateManyAndReturn({
     where: { status: MentalHealthAppointmentStatus.SCHEDULED, scheduledAt: { lt: cutoff } },
-    data: { status: MentalHealthAppointmentStatus.CANCELLED, cancelledAt: cutoff },
+    data: { status: MentalHealthAppointmentStatus.AWAITING_OUTCOME },
+    select: { referralId: true },
   });
+  const referralIds = appointments.flatMap(({ referralId }) => referralId ? [referralId] : []);
+  if (referralIds.length) {
+    await tx.mentalHealthScheduleOffer.updateMany({
+      where: { referralId: { in: referralIds }, status: ConsultationOfferStatus.PENDING },
+      data: { status: ConsultationOfferStatus.CANCELLED },
+    });
+  }
 }
 
 let completedDay = 0;
 let running: Promise<void> | undefined;
 
 /** รันงานวันละครั้งต่อ process และลองใหม่หากฐานข้อมูลยังบันทึกไม่สำเร็จ */
-export async function ensureAppointmentsExpired() {
+export async function ensureAppointmentDayCurrent() {
   const now = new Date();
   const day = getAsiaBangkokDayStart(now).getTime();
   if (completedDay >= day) return;
@@ -58,21 +64,21 @@ export async function ensureAppointmentsExpired() {
     await running;
     if (completedDay >= day) return;
   }
-  running = prisma.$transaction((tx) => expireAppointments(tx, now), { timeout: 20_000 })
+  running = prisma.$transaction((tx) => markPastAppointmentsAwaitingOutcome(tx, now), { timeout: 20_000 })
     .then(() => { completedDay = day; })
     .finally(() => { running = undefined; });
   await running;
 }
 
-/** ตั้งงานปิดนัดตามเที่ยงคืนไทย แม้ไม่มีผู้ใช้งานเปิดหน้า */
-export function scheduleAppointmentExpiry() {
+/** ตั้งงานเปลี่ยนสถานะนัดตามเที่ยงคืนไทย แม้ไม่มีผู้ใช้งานเปิดหน้า */
+export function scheduleAppointmentRollover() {
   const tick = async () => {
     let retry = false;
     try {
-      await ensureAppointmentsExpired();
+      await ensureAppointmentDayCurrent();
     } catch {
       retry = true;
-      logger.error("appointments.daily_expiry_failed");
+      logger.error("appointments.daily_rollover_failed");
     }
     const now = new Date();
     setTimeout(() => void tick(), retry ? 60_000 : nextAppointmentDayStart(now).getTime() - now.getTime()).unref();

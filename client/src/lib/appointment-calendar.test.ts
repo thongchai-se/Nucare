@@ -8,8 +8,9 @@ test("lists confirmed appointments from both teams, in Bangkok date and time ord
   const mentalHealth = { id: "specialist", scheduledAt: "2026-12-31T17:10:00Z", location: null, providerName: "ทีมสุขภาพจิต" };
   const earlier = { ...mentalHealth, id: "earlier", scheduledAt: "2026-12-31T16:59:00Z" };
   const pending = { ...advisor, id: "pending", status: "PENDING" } as const;
+  const past = { ...advisor, id: "past", status: "AWAITING_OUTCOME" } as const;
   const invalid = { ...advisor, id: "invalid", scheduledAt: "invalid" };
-  const byDay = groupConfirmedStudentAppointments([advisor, pending, invalid], [mentalHealth, earlier]);
+  const byDay = groupConfirmedStudentAppointments([advisor, pending, past, invalid], [mentalHealth, earlier]);
 
   assert.deepEqual([...byDay], [
     ["2026-12-31", [{ kind: "mh", appointment: earlier }]],

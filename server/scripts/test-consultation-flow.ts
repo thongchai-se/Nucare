@@ -258,7 +258,7 @@ async function main() {
     { reason: "ตารางเวลาไม่สะดวกในช่วงนี้" }
   );
   assert(cancelA.status === 200, "student cancel accepted request A", `status=${cancelA.status}`);
-  assert(cancelA.json?.request?.status === "CANCEL_REQUESTED", "A is waiting for advisor cancellation", `got=${cancelA.json?.request?.status}`);
+  assert(cancelA.json?.request?.status === "CANCELLED", "A is cancelled immediately", `got=${cancelA.json?.request?.status}`);
   assert(
     String(cancelA.json?.request?.advisorNote || "").includes("ขอยกเลิก"),
     "A mid-queue close note stored",
@@ -266,7 +266,7 @@ async function main() {
   );
 
   for (const [label, expected] of [
-    ["A-accept", "CLOSED"],
+    ["A-accept", "CANCELLED"],
     ["B-schedule", "SCHEDULED"],
     ["C-close", "CLOSED"],
   ] as const) {

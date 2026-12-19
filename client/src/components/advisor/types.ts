@@ -5,6 +5,7 @@ export type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -86,7 +87,7 @@ export type ConsultationScheduleOfferItem = {
   waitingOn: "ADVISOR" | "STUDENT" | null;
 };
 
-export type ConsultationTab = "pending" | "accepted" | "scheduled" | "closed";
+export type ConsultationTab = "awaiting" | "pending" | "accepted" | "scheduled" | "closed";
 
 export type AdvisorConsultationRequestItem = {
   id: string;

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
 import { getScheduledAppointmentsByReferral } from "@/components/mental-health/case-appointments";
-import { CasesView } from "@/components/mental-health/cases-view";
+import { AppointmentOutcomeActions, CasesView } from "@/components/mental-health/cases-view";
 import { DashboardView } from "@/components/mental-health/dashboard-view";
 import { OpenConsultationWorkspace } from "@/components/open-consultation-workspace";
 import type {
@@ -24,6 +24,7 @@ import type {
   MentalHealthAppointmentOutcome,
   MentalHealthCase,
 } from "@/components/mental-health/types";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { RoleToast } from "@/components/role-toast";
 import { resolveActionToastPresentation } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
@@ -45,6 +46,7 @@ import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type Student
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import {
   UI_BUTTON_SECONDARY,
+  UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 
 type CareSession = {
@@ -425,6 +427,11 @@ function MentalHealthDashboardContent() {
     [activeCases, appointments]
   );
 
+  const awaitingOutcomes = useMemo(
+    () => appointments.filter(({ status }) => status === "AWAITING_OUTCOME"),
+    [appointments]
+  );
+
   const todayAppointments = useMemo(
     () =>
       appointments
@@ -779,20 +786,27 @@ function MentalHealthDashboardContent() {
     }
   };
 
-  const handleUpdateAppointmentStatus = (item: MentalHealthCase, status: MentalHealthAppointmentOutcome) => {
-    const appointment = scheduledAppointmentsByReferral.get(item.referralId);
+  const selectAppointmentOutcome = (
+    appointment: MentalHealthAppointment | undefined,
+    status: MentalHealthAppointmentOutcome,
+    item?: MentalHealthCase
+  ) => {
     if (!appointment || busyAppointmentId) return;
     if (status === "CANCELLED") {
       setPendingConfirm({
         kind: "appointment-cancel",
         appointmentId: appointment.id,
         title: "ยกเลิกนัดหมาย",
-        description: `ต้องการยกเลิกนัดของ ${item.name} หรือไม่? ระบบจะแจ้งให้นิสิตทราบ`,
+        description: `ต้องการยกเลิกนัดของ ${appointment.studentName} หรือไม่? ระบบจะแจ้งให้นิสิตทราบ`,
         confirmLabel: "ยืนยันยกเลิกนัด",
       });
       return;
     }
     void executeAppointmentStatusUpdate(appointment.id, status, item);
+  };
+
+  const handleUpdateAppointmentStatus = (item: MentalHealthCase, status: MentalHealthAppointmentOutcome) => {
+    selectAppointmentOutcome(scheduledAppointmentsByReferral.get(item.referralId), status, item);
   };
 
   const handleSubmitCareRecord = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -900,6 +914,7 @@ function MentalHealthDashboardContent() {
         />
         <StaffSidebarNavButton
           active={activeView === "cases"}
+          badge={awaitingOutcomes.length || undefined}
           icon={<Users size={20} />}
           label="เคสที่ดูแล"
           onClick={() => navigateTo("cases")}
@@ -1063,6 +1078,34 @@ function MentalHealthDashboardContent() {
                   searchQuery={searchQuery}
                   setSearchQuery={setSearchQuery}
                 />
+              ) : null}
+
+              {initialDashboardReady && activeView === "cases" && awaitingOutcomes.length > 0 ? (
+                <section aria-label="นัดรอบันทึกผล" className="mb-5 rounded-2xl border border-slate-200 bg-white">
+                  <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+                    {awaitingOutcomes.map((appointment) => (
+                      <li key={appointment.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <strong className="text-sm text-slate-900">{appointment.studentName}</strong>
+                            <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>รอบันทึกผล</span>
+                          </div>
+                          <p className="mt-1 break-words text-sm text-slate-600">
+                            {formatThaiDate(appointment.date)} · {formatTime(appointment.time)} · {appointment.location}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={`บันทึกผลนัดของ ${appointment.studentName}`}>
+                          <AppointmentOutcomeActions
+                            disabled={Boolean(busyAppointmentId)}
+                            onSelect={(status) => selectAppointmentOutcome(
+                              appointment, status, activeCases.find((item) => item.referralId === appointment.referralId)
+                            )}
+                          />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ) : null}
 
               {initialDashboardReady && activeView === "cases" ? (

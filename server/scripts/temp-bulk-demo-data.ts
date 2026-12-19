@@ -478,18 +478,17 @@ async function seedShowcase(staff: StaffBundle) {
     summary.care += 1;
   }
 
-  // student3 — CANCEL_REQUESTED + CANCELLED อีกเคส
+  // student3 — AWAITING_OUTCOME + CANCELLED อีกเคส
   {
     const student = s(3);
     await prisma.consultationRequest.create({
       data: {
         studentId: student.id,
         teacherId: advisor1.id,
-        topic: `[${BULK_TAG}] ขอเลื่อน/ยกเลิกนัดปรึกษา`,
+        topic: `[${BULK_TAG}] นัดปรึกษารอบันทึกผล`,
         preferredChannel: ConsultationPreferredChannel.PHONE,
-        status: ConsultationRequestStatus.CANCEL_REQUESTED,
-        advisorNote: "นิสิตขอเลื่อน",
-        scheduledAt: daysFromNow(1),
+        status: ConsultationRequestStatus.AWAITING_OUTCOME,
+        scheduledAt: daysAgo(1),
         scheduleLocation: "ห้องที่ปรึกษา",
         acceptedAt: daysAgo(3),
       },
@@ -1013,7 +1012,7 @@ async function seedBulk() {
     ConsultationRequestStatus.PENDING,
     ConsultationRequestStatus.ACCEPTED,
     ConsultationRequestStatus.SCHEDULED,
-    ConsultationRequestStatus.CANCEL_REQUESTED,
+    ConsultationRequestStatus.AWAITING_OUTCOME,
     ConsultationRequestStatus.CLOSED,
     ConsultationRequestStatus.CANCELLED,
   ];
@@ -1187,16 +1186,15 @@ async function seedBulk() {
           note: "ขอคำแนะนำเพิ่มเติม",
           status,
           advisorNote: status === ConsultationRequestStatus.PENDING ? null : "รับเรื่องแล้ว",
-          scheduledAt:
-            status === ConsultationRequestStatus.SCHEDULED ||
-            status === ConsultationRequestStatus.CLOSED ||
-            status === ConsultationRequestStatus.CANCEL_REQUESTED
+          scheduledAt: status === ConsultationRequestStatus.AWAITING_OUTCOME
+            ? daysAgo(1)
+            : status === ConsultationRequestStatus.SCHEDULED || status === ConsultationRequestStatus.CLOSED
               ? daysFromNow(1 + (index % 6))
               : null,
           scheduleLocation:
             status === ConsultationRequestStatus.SCHEDULED ||
             status === ConsultationRequestStatus.CLOSED ||
-            status === ConsultationRequestStatus.CANCEL_REQUESTED
+            status === ConsultationRequestStatus.AWAITING_OUTCOME
               ? "ห้องที่ปรึกษา"
               : null,
           acceptedAt:

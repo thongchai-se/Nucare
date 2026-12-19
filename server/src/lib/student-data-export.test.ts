@@ -38,9 +38,10 @@ test("export serializes visible survey totals and retained answers while excludi
       ],
     }],
     studentAssessments: [],
+    mentalHealthAppointmentsAsStudent: [{ id: "specialist", scheduledAt: now, status: "AWAITING_OUTCOME" }],
     studentConsultationRequests: [{
       id: "advisor-request", topic: "Advisor", note: "My advisor note", preferredChannel: "IN_PERSON",
-      status: "PENDING", createdAt: now,
+      status: "AWAITING_OUTCOME", createdAt: now,
     }],
     studentReferrals: [
       { id: "selected", sourceType: null, reason: "นิสิตขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "My specialist note",
@@ -60,6 +61,8 @@ test("export serializes visible survey totals and retained answers while excludi
   assert.equal(exported.surveyResponses[0].totalScore, 1);
   assert.deepEqual(exported.surveyResponses[0].answers, [{ questionId: "q1", prompt: "Question", order: 1, value: ["Answer"] }]);
   assert.equal(exported.consents.healthData[0].version, "fixture");
+  assert.equal(exported.mentalHealthAppointments[0].status, "AWAITING_OUTCOME");
+  assert.equal(exported.consultationRequests[0].status, "AWAITING_OUTCOME");
   assert.deepEqual(exported.consultationRequests.map(({ id }) => id), ["advisor-request"]);
   assert.deepEqual(exported.counselingRequests.map(({ id, studentRequestNote }) => [id, studentRequestNote]), [
     ["selected", "My specialist note"], ["legacy", "My legacy note"],

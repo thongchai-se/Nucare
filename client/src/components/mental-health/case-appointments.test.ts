@@ -31,8 +31,8 @@ test("shows the earliest scheduled appointment for the linked case", () => {
   );
 });
 
-test("allows a new booking after any outcome", () => {
-  for (const status of ["COMPLETED", "CANCELLED", "NO_SHOW"] as const) {
+test("allows a new booking when a previous appointment is awaiting or has an outcome", () => {
+  for (const status of ["AWAITING_OUTCOME", "COMPLETED", "CANCELLED", "NO_SHOW"] as const) {
     assert.equal(getScheduledAppointmentsByReferral(cases, [{ ...scheduled, status }]).size, 0);
   }
 });

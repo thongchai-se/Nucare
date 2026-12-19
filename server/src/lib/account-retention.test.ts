@@ -27,7 +27,7 @@ test("deletion scope requires a closed student-only account without open care", 
   assert.deepEqual(expiredStudentAccountWhere(cutoff), {
     role: "STUDENT", additionalRoles: { isEmpty: true }, employeeId: null, isActive: false,
     deactivatedAt: { lte: cutoff },
-    studentConsultationRequests: { none: { status: { notIn: ["CLOSED", "CANCELLED"] } } },
+    studentConsultationRequests: { none: { status: { in: ["PENDING", "ACCEPTED", "SCHEDULED"] } } },
     mentalHealthAppointmentsAsStudent: { none: { status: "SCHEDULED" } },
     studentReferrals: { none: { status: { not: "CLOSED" } } },
     studentEmergencyCases: { none: { status: { not: "RESOLVED" } } },

@@ -481,6 +481,30 @@ async function main() {
     const unassignedAdvisorSession = await login(unassignedAdvisor.email, temporary);
     assert.equal((await request(advisorHistoryPath, unassignedAdvisorSession.cookies)).status, 403);
     assert.equal((await request(`/api/advisor/consultation-requests/${confirmed.id}`, advisorSession.cookies, { status: "ACCEPTED" }, "PATCH")).status, 409);
+    // ยกเลิกก่อนนัดแล้วส่งคำขอใหม่ได้ทันทีโดยไม่ต้องรออาจารย์
+    for (const status of ["PENDING", "ACCEPTED"] as const) {
+      const created = await request("/api/student/consultation-requests", active.cookies, consultation);
+      assert.equal(created.status, 201);
+      const { request: current } = await created.json();
+      assert.equal(current.status, "PENDING");
+      if (status === "ACCEPTED") {
+        const accepted = await request(`/api/advisor/consultation-requests/${current.id}`, advisorSession.cookies, { status }, "PATCH");
+        assert.equal(accepted.status, 200);
+      }
+      const result = await request(`/api/student/consultation-requests/${current.id}/cancel`, active.cookies, reason);
+      assert.equal(result.status, 200);
+      const { request: closed } = await result.json();
+      assert.equal(closed.status, "CANCELLED");
+      assert.ok(closed.closedAt);
+      assert.equal(await prisma.alert.count({ where: { id: current.alertId, recipientUserId: advisor.id, status: "CLOSED" } }), 1);
+      assert.equal(await prisma.alert.count({
+        where: { sourceId: current.id, recipientUserId: advisor.id, title: "นิสิตยกเลิกคำขอปรึกษา" },
+      }), 1);
+    }
+    const specialistAfterCancel = await request(specialistRequestPath, active.cookies, { specialistId: recipient.id });
+    assert.equal(specialistAfterCancel.status, 201);
+    const { referral: afterCancelReferral } = await specialistAfterCancel.json();
+    assert.equal((await request(`${specialistRequestPath}/${afterCancelReferral.id}/cancel`, active.cookies, {})).status, 200);
     const rebooked = await request("/api/student/consultation-requests", active.cookies, consultation);
     assert.equal(rebooked.status, 201);
     const nextRequest = (await rebooked.json()).request;
@@ -500,11 +524,28 @@ async function main() {
     assert.equal(booked.status, 200);
     assert.equal((await booked.json()).request.status, "SCHEDULED");
     assert.equal(await prisma.auditLog.count({ where: { entityId: nextRequest.id, action: "advisor.consultation-request.update" } }), 1);
-    const { getAsiaBangkokDayStart } = await import("../src/lib/appointment-lifecycle");
-    await prisma.consultationRequest.update({ where: { id: nextRequest.id }, data: { scheduledAt: getAsiaBangkokDayStart() } });
+    const { getAsiaBangkokDayStart, markPastAppointmentsAwaitingOutcome } = await import("../src/lib/appointment-lifecycle");
+    const midnight = getAsiaBangkokDayStart();
+    const yesterday = new Date(midnight.getTime() - 1);
+    await prisma.consultationRequest.update({ where: { id: nextRequest.id }, data: { scheduledAt: yesterday } });
+    await prisma.$transaction((tx) => markPastAppointmentsAwaitingOutcome(tx, midnight));
+    const waiting = await prisma.consultationRequest.findUniqueOrThrow({ where: { id: nextRequest.id }, include: { alert: true } });
+    assert.equal(waiting.status, "AWAITING_OUTCOME");
+    assert.equal(waiting.closedAt, null);
+    assert.deepEqual(waiting.scheduledAt, yesterday);
+    assert.equal(waiting.alert?.status, "ACKNOWLEDGED");
+    assert.equal((await request(bookingPath, unassignedAdvisorSession.cookies, { status: "CLOSED" }, "PATCH")).status, 404);
+    const afterMidnight = await request("/api/student/dashboard", active.cookies);
+    assert.equal(afterMidnight.status, 200);
+    const afterMidnightDashboard = await afterMidnight.json();
+    assert.equal(afterMidnightDashboard.openAdvisorConsultation, null);
+    assert.equal(afterMidnightDashboard.canRequestExpertCounseling, true);
     const noShow = await request(bookingPath, advisorSession.cookies, { status: "CANCELLED", noShow: true }, "PATCH");
     assert.equal(noShow.status, 200);
-    assert.equal((await noShow.json()).request.advisorNote, "ไม่มาตามนัด");
+    const noShowRequest = (await noShow.json()).request;
+    assert.equal(noShowRequest.status, "CANCELLED");
+    assert.equal(noShowRequest.advisorNote, "ไม่มาตามนัด");
+    assert.ok(noShowRequest.closedAt);
 
     const owner = await login(admin.email, temporary);
     const removedReissuePath = `/api/admin/users/${student.id}/temporary-password`;

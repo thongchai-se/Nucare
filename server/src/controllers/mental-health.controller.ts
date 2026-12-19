@@ -13,7 +13,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
-import { ensureAppointmentsExpired } from "../lib/appointment-lifecycle";
+import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import {
   emergencyCaseStatusLabel,
   emergencyCaseTransitionError,
@@ -134,7 +134,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
   }
 
   try {
-    await ensureAppointmentsExpired();
+    await ensureAppointmentDayCurrent();
     const referralInclude = {
       student: {
         select: {
@@ -281,7 +281,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           mentalHealthUserId: userId,
           OR: [
-            { status: MentalHealthAppointmentStatus.SCHEDULED },
+            { status: { in: [MentalHealthAppointmentStatus.SCHEDULED, MentalHealthAppointmentStatus.AWAITING_OUTCOME] } },
             {
               status: {
                 in: [
@@ -296,7 +296,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             },
           ],
         },
-        orderBy: { scheduledAt: "desc" },
+        orderBy: [{ status: "asc" }, { scheduledAt: "desc" }],
         take: MENTAL_HEALTH_APPOINTMENT_FEED_MAX_RESULTS,
         include: {
           student: {
@@ -654,7 +654,7 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
   }
 
   try {
-    await ensureAppointmentsExpired();
+    await ensureAppointmentDayCurrent();
     const student = await prisma.user.findFirst({
       where: {
         id: parsed.data.studentId,
@@ -796,7 +796,7 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
   }
 };
 
-/** ยกเลิกนัดหมายสุขภาพจิตที่ยังอยู่ในสถานะ SCHEDULED */
+/** ยกเลิกนัดของผู้เชี่ยวชาญที่ยังไม่ได้บันทึกผล */
 export const cancelMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.MENTAL_HEALTH)) {
@@ -811,6 +811,7 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
   }
 
   try {
+    await ensureAppointmentDayCurrent();
     const existing = await prisma.mentalHealthAppointment.findUnique({
       where: { id: parsedParams.data.appointmentId },
       select: {
@@ -830,13 +831,13 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       return;
     }
 
-    if (existing.status !== MentalHealthAppointmentStatus.SCHEDULED) {
-      res.status(400).json({ message: "Only scheduled appointments can be cancelled" });
+    if (!canUpdateMentalHealthAppointmentStatus(existing.status, MentalHealthAppointmentStatus.CANCELLED)) {
+      res.status(400).json({ message: "นัดนี้บันทึกผลแล้ว" });
       return;
     }
 
     const appointment = await prisma.mentalHealthAppointment.update({
-      where: { id: existing.id, mentalHealthUserId: userId, status: MentalHealthAppointmentStatus.SCHEDULED },
+      where: { id: existing.id, mentalHealthUserId: userId, status: existing.status },
       data: {
         status: MentalHealthAppointmentStatus.CANCELLED,
         cancelledAt: new Date(),
@@ -891,6 +892,7 @@ export const clearScheduledMentalHealthAppointments = async (req: Request, res: 
       where: {
         mentalHealthUserId: userId,
         status: MentalHealthAppointmentStatus.SCHEDULED,
+        scheduledAt: { gt: new Date() },
       },
       data: {
         status: MentalHealthAppointmentStatus.CANCELLED,
@@ -1381,7 +1383,7 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
   }
 
   try {
-    await ensureAppointmentsExpired();
+    await ensureAppointmentDayCurrent();
     const existing = await prisma.mentalHealthAppointment.findUnique({
       where: { id: parsedParams.data.appointmentId },
       select: {
@@ -1415,12 +1417,12 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
       return;
     }
     if (!canUpdateMentalHealthAppointmentStatus(existing.status, nextStatus)) {
-      res.status(400).json({ message: "อัปเดตได้เฉพาะนัดที่ยังอยู่ในสถานะนัดหมาย" });
+      res.status(400).json({ message: "นัดนี้บันทึกผลแล้ว" });
       return;
     }
 
     const appointment = await prisma.mentalHealthAppointment.update({
-      where: { id: existing.id, mentalHealthUserId: userId, status: MentalHealthAppointmentStatus.SCHEDULED },
+      where: { id: existing.id, mentalHealthUserId: userId, status: existing.status },
       data: {
         status: nextStatus,
         cancelledAt: nextStatus === MentalHealthAppointmentStatus.CANCELLED ? new Date() : undefined,

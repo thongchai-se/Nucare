@@ -2,13 +2,13 @@
  * คำศัพท์และเหตุผลสำหรับปิด/ยกเลิกเคสปรึกษา (ฝั่ง client)
  * — ต้องสอดคล้องกับ server/src/lib/consultation-close.ts
  */
-import { UI_STATUS_CANCEL, UI_STATUS_DONE } from "@/lib/ui-classes";
+import { UI_STATUS_CANCEL, UI_STATUS_DONE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 
 /** ป้ายเมื่อปิดหลังพูดคุยจบ */
 export const CLOSED_CASE_LABEL = "ปิดเคสแล้ว";
-/** ป้ายเมื่อยกเลิกคิว (หลังอาจารย์ยืนยัน) */
+/** ป้ายเมื่อยกเลิกคิว */
 export const CANCELLED_CASE_LABEL = "ยกเลิก";
-/** ป้ายขณะรอยืนยันจากอาจารย์ */
+/** ป้ายคำขอยกเลิกรุ่นเดิม */
 export const CANCEL_REQUESTED_LABEL = "นศขอยกเลิก";
 
 /** marker ภายในระบบ */
@@ -88,6 +88,7 @@ export function consultationClosedStatusLabel(
   statusOrNote?: string | null,
   advisorNote?: string | null
 ): string {
+  if (statusOrNote === "AWAITING_OUTCOME") return "รอบันทึกผล";
   if (statusOrNote === "CANCELLED") {
     return advisorNote?.trim() === "ไม่มาตามนัด" ? "ไม่มาตามนัด" : CANCELLED_CASE_LABEL;
   }
@@ -104,7 +105,8 @@ export function consultationClosedStatusLabel(
 export function consultationClosedTone(
   statusOrNote?: string | null,
   advisorNote?: string | null
-): "cancelled" | "done" {
+): "cancelled" | "done" | "pending" {
+  if (statusOrNote === "AWAITING_OUTCOME") return "pending";
   if (statusOrNote === "CANCELLED" || statusOrNote === "CANCEL_REQUESTED") {
     return "cancelled";
   }
@@ -119,7 +121,9 @@ export function consultationClosedBadgeClassName(
   statusOrNote?: string | null,
   advisorNote?: string | null
 ): string {
-  return consultationClosedTone(statusOrNote, advisorNote) === "cancelled"
+  const tone = consultationClosedTone(statusOrNote, advisorNote);
+  if (tone === "pending") return UI_STATUS_PENDING;
+  return tone === "cancelled"
     ? UI_STATUS_CANCEL
     : UI_STATUS_DONE;
 }

@@ -26,8 +26,27 @@ import { stripSeedMarkers } from "@/lib/history-display";
 import { getNameInitials } from "@/lib/name-prefix";
 import { resolvePreferredChannelLabel } from "@/lib/student-dashboard";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_PENDING, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 import type { MentalHealthAppointment, MentalHealthAppointmentOutcome, MentalHealthCase, RiskClasses } from "./types";
+
+export function AppointmentOutcomeActions({ disabled, onSelect }: {
+  disabled: boolean;
+  onSelect: (status: MentalHealthAppointmentOutcome) => void;
+}) {
+  return (
+    <>
+      <button type="button" disabled={disabled} onClick={() => onSelect("COMPLETED")} className={UI_ACTION_PRIMARY_COMPACT}>
+        พบแล้ว
+      </button>
+      <button type="button" disabled={disabled} onClick={() => onSelect("NO_SHOW")} className={UI_ACTION_SECONDARY_COMPACT}>
+        ไม่มาตามนัด
+      </button>
+      <button type="button" disabled={disabled} onClick={() => onSelect("CANCELLED")} className={UI_ACTION_DANGER_COMPACT}>
+        ยกเลิกนัด
+      </button>
+    </>
+  );
+}
 
 type HistoryPanel = "care" | "appointments" | "overview";
 
@@ -144,6 +163,7 @@ const fieldLabelClass = "text-[10px] font-bold tracking-wide text-slate-600";
 
 const appointmentStatusLabel: Record<string, string> = {
   SCHEDULED: "นัดหมายแล้ว",
+  AWAITING_OUTCOME: "รอบันทึกผล",
   COMPLETED: "พบแล้ว",
   CANCELLED: "ยกเลิก",
   NO_SHOW: "ไม่มาตามนัด",
@@ -437,17 +457,7 @@ export function CasesView({
                     ) : (
                       <>
                         {scheduledAppointmentId ? (
-                          <>
-                            <button type="button" disabled={actionBusy} onClick={() => onUpdateAppointmentStatus(selectedCase, "COMPLETED")} className={UI_ACTION_PRIMARY_COMPACT}>
-                              พบแล้ว
-                            </button>
-                            <button type="button" disabled={actionBusy} onClick={() => onUpdateAppointmentStatus(selectedCase, "NO_SHOW")} className={UI_ACTION_SECONDARY_COMPACT}>
-                              ไม่มาตามนัด
-                            </button>
-                            <button type="button" disabled={actionBusy} onClick={() => onUpdateAppointmentStatus(selectedCase, "CANCELLED")} className={UI_ACTION_DANGER_COMPACT}>
-                              ยกเลิกนัด
-                            </button>
-                          </>
+                          <AppointmentOutcomeActions disabled={actionBusy} onSelect={(status) => onUpdateAppointmentStatus(selectedCase, status)} />
                         ) : (
                           <button type="button" disabled={actionBusy} onClick={() => openAppointmentModal(selectedCase)} className={UI_ACTION_PRIMARY_COMPACT}>
                             <CalendarDays className="h-4 w-4" aria-hidden="true" /> นัดหมาย
@@ -639,7 +649,7 @@ export function CasesView({
                                 <p className="mt-1 text-xs text-slate-600 [overflow-wrap:anywhere]">{item.location}</p>
                                 <p className="mt-1 text-xs text-slate-600">โดย {item.providerName}</p>
                               </div>
-                              <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-800">
+                              <span className={`${STATUS_BADGE_COMPACT} ${item.status === "AWAITING_OUTCOME" ? UI_STATUS_PENDING : UI_STATUS_NEUTRAL}`}>
                                 {appointmentStatusLabel[item.status] || "ไม่ทราบสถานะ"}
                               </span>
                             </div>

@@ -97,9 +97,9 @@ export type MentalHealthCase = {
   latestPendingScheduleOffer?: MentalHealthScheduleOffer | null;
 };
 
-export type MentalHealthAppointmentStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+export type MentalHealthAppointmentStatus = "SCHEDULED" | "AWAITING_OUTCOME" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
 
-export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED">;
+export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED" | "AWAITING_OUTCOME">;
 
 export type MentalHealthAppointment = {
   id: string;

@@ -41,6 +41,7 @@ export async function getCareOverview(period: Period) {
     UNION ALL
     SELECT 'sender', kind, NULL, COUNT(*)::int FROM senders GROUP BY kind
     UNION ALL
+    -- นับคำขอทุกสถานะตามวันส่ง รวมรอบันทึกผล โดยไม่อนุมานผลการนัด
     SELECT 'consult', NULL, NULL, COUNT(*)::int FROM "ConsultationRequest" c
       WHERE c."teacherKind" = 'INSTRUCTOR' AND ${within(Prisma.sql`c."createdAt"`)}
     UNION ALL

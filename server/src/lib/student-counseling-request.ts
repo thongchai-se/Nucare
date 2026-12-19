@@ -80,6 +80,22 @@ export function findOpenAdvisorConsultation(
   });
 }
 
+/** เคสที่เหลือเพียงบันทึกผลนัดเดิมไม่กั้นการส่งคำขอใหม่ */
+export function blockingCounselingReferralWhere(studentId: string): Prisma.CaseReferralWhereInput {
+  return {
+    studentId,
+    target: ReferralTarget.COUNSELING_CENTER,
+    status: { in: ACTIVE_REFERRAL_STATUSES },
+    NOT: {
+      status: ReferralStatus.ACCEPTED,
+      mentalHealthAppointments: {
+        some: { status: "AWAITING_OUTCOME" },
+        none: { status: "SCHEDULED" },
+      },
+    },
+  };
+}
+
 /** ตรวจทั้งสองช่องทางในธุรกรรมเดียว หลังล็อกแถวของนิสิตแล้ว */
 export async function findStudentConsultationConflict(
   db: Pick<Prisma.TransactionClient, "caseReferral" | "consultationRequest">,
@@ -99,7 +115,7 @@ export async function findStudentConsultationConflict(
   }
 
   const specialist = await db.caseReferral.findFirst({
-    where: { studentId, target: ReferralTarget.COUNSELING_CENTER, status: { in: ACTIVE_REFERRAL_STATUSES } },
+    where: blockingCounselingReferralWhere(studentId),
     orderBy: { updatedAt: "desc" },
     select: { id: true, status: true },
   });

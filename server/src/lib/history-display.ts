@@ -62,6 +62,8 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
     case ConsultationRequestStatus.SCHEDULED:
     case "SCHEDULED":
       return "นัดหมายแล้ว";
+    case ConsultationRequestStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case ConsultationRequestStatus.CANCEL_REQUESTED:
     case "CANCEL_REQUESTED":
       return "นศขอยกเลิก";

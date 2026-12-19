@@ -25,6 +25,10 @@ export function studentExportSelect(studentId: string, now: Date) {
         select: { questionCode: true, questionText: true, answerValue: true },
       } },
     },
+    mentalHealthAppointmentsAsStudent: {
+      orderBy: { scheduledAt: "asc" },
+      select: { id: true, scheduledAt: true, status: true },
+    },
     studentConsultationRequests: {
       orderBy: { createdAt: "asc" },
       select: { id: true, topic: true, note: true, preferredChannel: true, status: true, createdAt: true },
@@ -90,6 +94,7 @@ export function serializeStudentDataExport(row: ExportRow, userId: string, expor
     }),
     assessments: row.studentAssessments,
     consultationRequests: row.studentConsultationRequests,
+    mentalHealthAppointments: row.mentalHealthAppointmentsAsStudent,
     counselingRequests: row.studentReferrals.map(({ sourceType, reason, studentRequestNote, ...request }) => ({
       ...request,
       // คำขอแบบเดิมเก็บข้อความที่นิสิตกรอกต่อท้ายป้ายใน reason

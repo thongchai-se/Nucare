@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Prisma } from "@prisma/client";
-import { expireAppointments, nextAppointmentDayStart } from "./appointment-lifecycle";
+import { markPastAppointmentsAwaitingOutcome, nextAppointmentDayStart } from "./appointment-lifecycle";
 import {
   buildScheduledAt,
   serializeMentalHealthAppointment,
@@ -54,7 +54,7 @@ describe("mental-health appointments helpers", () => {
   });
 });
 
-describe("appointment expiry at Bangkok midnight", () => {
+describe("appointment rollover at Bangkok midnight", () => {
   it("identifies the next midnight and keeps current-day appointments scheduled", async () => {
     const midnight = new Date("2026-11-30T17:00:00.000Z");
     const oneMsBefore = new Date(midnight.getTime() - 1);
@@ -63,29 +63,37 @@ describe("appointment expiry at Bangkok midnight", () => {
 
     const appointmentAt = new Date("2026-11-30T08:00:00.000Z");
     const consultations = [{ id: "advisor", status: "SCHEDULED", scheduledAt: appointmentAt, alertId: "alert" },
+      { id: "old", status: "CANCELLED", scheduledAt: appointmentAt, alertId: null },
       { id: "attended", status: "CLOSED", scheduledAt: appointmentAt, alertId: null }];
-    const specialties = [{ status: "SCHEDULED", scheduledAt: appointmentAt }, { status: "NO_SHOW", scheduledAt: appointmentAt },
+    const specialties = [{ referralId: "referral", status: "SCHEDULED", scheduledAt: appointmentAt }, { status: "NO_SHOW", scheduledAt: appointmentAt },
       { status: "SCHEDULED", scheduledAt: midnight }];
     let relatedWrites = 0;
-    type Expiry = { where: { status: string; scheduledAt: { lt: Date } }; data: { status: string } };
-    const expire = (items: { status: string; scheduledAt: Date }[], command: Expiry) => items.filter((item) => {
+    type Rollover = { where: { status: string; scheduledAt: { lt: Date } }; data: { status: string } };
+    const transition = (items: { status: string; scheduledAt: Date }[], command: Rollover) => items.filter((item) => {
       if (item.status !== command.where.status || item.scheduledAt >= command.where.scheduledAt.lt) return false;
+      assert.deepEqual(command.data, { status: "AWAITING_OUTCOME" });
       item.status = command.data.status;
       return true;
     });
     const tx = {
-      consultationRequest: { updateManyAndReturn: async (command: Expiry) => expire(consultations, command) },
-      mentalHealthAppointment: { updateMany: async (command: Expiry) => expire(specialties, command) },
-      consultationScheduleOffer: { updateMany: async () => { relatedWrites++; } },
-      alert: { updateMany: async () => { relatedWrites++; } },
+      consultationRequest: { updateManyAndReturn: async (command: Rollover) => transition(consultations, command) },
+      mentalHealthAppointment: { updateManyAndReturn: async (command: Rollover) => transition(specialties, command) },
+      consultationScheduleOffer: { updateMany: async (command: unknown) => {
+        assert.deepEqual(command, { where: { requestId: { in: ["advisor"] }, status: "PENDING" }, data: { status: "CANCELLED" } });
+        relatedWrites++;
+      } },
+      mentalHealthScheduleOffer: { updateMany: async (command: unknown) => {
+        assert.deepEqual(command, { where: { referralId: { in: ["referral"] }, status: "PENDING" }, data: { status: "CANCELLED" } });
+        relatedWrites++;
+      } },
     } as unknown as Prisma.TransactionClient;
-    await expireAppointments(tx, oneMsBefore);
+    await markPastAppointmentsAwaitingOutcome(tx, oneMsBefore);
     assert.equal(consultations[0].status, "SCHEDULED");
     assert.equal(specialties[0].status, "SCHEDULED");
-    await expireAppointments(tx, midnight);
-    await expireAppointments(tx, midnight);
-    assert.deepEqual(consultations.map(({ status }) => status), ["CANCELLED", "CLOSED"]);
-    assert.deepEqual(specialties.map(({ status }) => status), ["CANCELLED", "NO_SHOW", "SCHEDULED"]);
+    await markPastAppointmentsAwaitingOutcome(tx, midnight);
+    await markPastAppointmentsAwaitingOutcome(tx, midnight);
+    assert.deepEqual(consultations.map(({ status }) => status), ["AWAITING_OUTCOME", "CANCELLED", "CLOSED"]);
+    assert.deepEqual(specialties.map(({ status }) => status), ["AWAITING_OUTCOME", "NO_SHOW", "SCHEDULED"]);
     assert.equal(consultations[0].scheduledAt, appointmentAt);
     assert.equal(relatedWrites, 2);
   });
