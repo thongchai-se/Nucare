@@ -414,6 +414,9 @@ export function CasesView({
                             {selectedRisk.label}
                           </span>
                         ) : null}
+                        {isQueue && selectedCase.openedToTeamAt ? (
+                          <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>เปิดให้ทีมรับแล้ว</span>
+                        ) : null}
                         {selectedCase.isUrgent ? (
                           <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                         ) : null}

@@ -5,9 +5,8 @@ import {
   RiskLevel,
   type Prisma,
 } from "@prisma/client";
-import { notifyHighRiskScreening, recordHighRiskScreening } from "./high-risk-screening-notify";
-import { prisma } from "./prisma";
-import { buildUserHasRoleWhere } from "./roles";
+import { recordHighRiskScreening } from "./high-risk-screening-notify";
+import { activeRecipientWhere } from "./follow-up-notification";
 
 export const getRiskLevelForAssessment = (
   instrument: AssessmentInstrument,
@@ -53,16 +52,20 @@ export const shouldEscalateToAdvancedAssessment = (
   return false;
 };
 
+/** บันทึกผลและแจ้งเตือนในธุรกรรมเดียว แล้วคืนงานส่งอีเมลหลัง commit */
 export const createScreeningAlerts = async (
+  tx: Prisma.TransactionClient,
+  assessmentId: string,
   studentId: string,
   totalScore: number,
   instrument: AssessmentInstrument
 ) => {
   if (instrument === AssessmentInstrument.Q9 && totalScore >= 5 && totalScore <= 9) {
-    const assignments = await prisma.studentAdvisorAssignment.findMany({
+    const assignments = await tx.studentAdvisorAssignment.findMany({
       where: {
         studentId,
         isActive: true,
+        advisor: activeRecipientWhere("ADVISOR"),
       },
       select: {
         advisorId: true,
@@ -70,16 +73,17 @@ export const createScreeningAlerts = async (
     });
 
     if (assignments.length > 0) {
-      await prisma.alert.createMany({
+      await tx.alert.createMany({
         data: assignments.map((assignment) => ({
           recipientUserId: assignment.advisorId,
           studentId,
           type: AlertType.ADVISOR_FOLLOW_UP,
           priority: AlertPriority.MEDIUM,
           title: "ติดตามนักศึกษาภายใน 1 สัปดาห์",
-          message: "นักศึกษามีคะแนน 9Q อยู่ในช่วง 5-9 คะแนน กรุณานัดพูดคุยติดตามผล",
+          message: "มีผลแบบประเมินที่ควรติดตาม กรุณานัดพูดคุยภายใน 1 สัปดาห์",
           dueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           sourceType: "StudentAssessment",
+          sourceId: assessmentId,
         })),
       });
     }
@@ -90,11 +94,12 @@ export const createScreeningAlerts = async (
     (instrument === AssessmentInstrument.Q8 && totalScore >= 1)
   ) {
     // แจ้งที่ปรึกษา (อีเมล+ในแอป) — ไม่สร้างคิว MH อัตโนมัติ
-    await notifyHighRiskScreening({
+    const { sendEmail } = await recordHighRiskScreening({
       studentId,
-      sourceLabel: instrument,
       sourceType: "StudentAssessment",
-    });
+      sourceId: assessmentId,
+    }, tx);
+    return sendEmail;
   }
 };
 
@@ -105,7 +110,6 @@ export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, 
   studentId: string;
   responseId: string;
   riskLevel: RiskLevel;
-  instrumentLabel?: string | null;
 }): Promise<(() => Promise<void>) | undefined> => {
   const { studentId, responseId, riskLevel } = input;
 
@@ -114,7 +118,7 @@ export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, 
       where: {
         studentId,
         isActive: true,
-        advisor: { isActive: true, ...buildUserHasRoleWhere("ADVISOR") },
+        advisor: activeRecipientWhere("ADVISOR"),
       },
       select: {
         advisorId: true,
@@ -141,7 +145,6 @@ export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, 
   if (riskLevel === RiskLevel.HIGH) {
     const { sendEmail } = await recordHighRiskScreening({
       studentId,
-      sourceLabel: input.instrumentLabel?.trim() || "แบบประเมิน",
       sourceType: "SurveyResponse",
       sourceId: responseId,
     }, tx);

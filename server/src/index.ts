@@ -15,6 +15,8 @@ import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthData
 import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
+import { escalationHours } from "./lib/escalation-config";
+import { scheduleEscalations } from "./lib/escalation-scheduler";
 import { scheduleAppointmentRollover } from "./lib/appointment-lifecycle";
 import { resolveAuthCookieSecure } from "./lib/auth-cookie";
 import { assertRequiredConfiguration } from "./lib/startup-config";
@@ -76,6 +78,7 @@ const sleep = (ms: number): Promise<void> =>
 
 const initializeApplication = async (maxRetries: number): Promise<void> => {
   assertRequiredConfiguration();
+  escalationHours();
 
   let lastError: unknown;
 
@@ -383,6 +386,7 @@ const startServer = async (): Promise<void> => {
   await runDatabaseRetentionMaintenance();
   await runSurveyScheduleTick();
   scheduleAppointmentRollover();
+  scheduleEscalations();
   setInterval(() => {
     void runChatMemoryMaintenance();
     void runDatabaseRetentionMaintenance();

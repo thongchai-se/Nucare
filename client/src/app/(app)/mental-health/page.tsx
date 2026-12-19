@@ -64,6 +64,7 @@ type DashboardReferral = {
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   reason: string;
   preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   createdAt: string;
   updatedAt: string;
@@ -131,6 +132,7 @@ type ActiveCase = {
   advisorName: string;
   reason: string;
   preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   acceptedByUserId: string | null;
@@ -383,6 +385,7 @@ function MentalHealthDashboardContent() {
       advisorName: referral.advisorName,
       reason: referral.reason,
       preferredChannel: referral.preferredChannel,
+      openedToTeamAt: referral.openedToTeamAt,
       isUrgent: referral.isUrgent,
       status: referral.status,
       acceptedByUserId: referral.acceptedByUserId ?? null,
@@ -506,7 +509,7 @@ function MentalHealthDashboardContent() {
   const getCaseStatusLabel = useCallback(
     (item: MentalHealthCase): string => {
       if (item.status === "PENDING") {
-        return "รอรับเคส";
+        return item.openedToTeamAt ? "เปิดให้ทีมรับแล้ว" : "รอรับเคส";
       }
 
       if (item.riskLevel === "high" || item.isUrgent) {
@@ -662,7 +665,7 @@ function MentalHealthDashboardContent() {
         referralId,
         title: isQueueReject ? "ปฏิเสธคิว" : "ปิดเคส",
         description: isQueueReject
-          ? "ปฏิเสธคิวนี้หรือไม่? คิวจะถูกซ่อนจากคุณก่อน — ถ้าผู้เชี่ยวชาญทุกคนปฏิเสธ ค่อยยกเลิกกลับไปแจ้งที่ปรึกษา"
+          ? "เมื่อปฏิเสธ คิวนี้จะถูกซ่อนจากคุณและให้ผู้เชี่ยวชาญคนอื่นในทีมรับได้"
           : "ปิดเคสนี้หรือไม่? จะออกจากรายการกำลังดูแล และไม่สามารถย้อนกลับได้",
         confirmLabel: isQueueReject ? "ปฏิเสธคิว" : "ปิดเคส",
       });

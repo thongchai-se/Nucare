@@ -84,6 +84,7 @@ export type MentalHealthCase = {
   advisorName: string;
   reason: string;
   preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   createdAt: string;

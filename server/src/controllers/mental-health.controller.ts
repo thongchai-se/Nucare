@@ -51,6 +51,7 @@ import {
   getMentalHealthStudentHistory,
   getMentalHealthStudentHistoryByReferral,
 } from "../lib/mental-health-student-history";
+import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
 import { notifyUser } from "../lib/notify-user";
@@ -354,6 +355,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           status: referral.status,
           reason: referral.studentRequestNote ?? referral.reason,
           preferredChannel: referral.studentRequestChannel,
+          openedToTeamAt: referral.openedToTeamAt,
           isUrgent: referral.isUrgent,
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
@@ -944,7 +946,6 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         id: true,
         status: true,
         reason: true,
-        requestedSpecialistId: true,
         acceptedByUserId: true,
         student: {
           select: {
@@ -1009,6 +1010,8 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       nextStatus === ReferralStatus.CLOSED
     ) {
       const outcome = await prisma.$transaction(async (tx) => {
+        // ล็อกก่อนอ่านการปฏิเสธ เพื่อไม่ให้รับเคสจากข้อมูลก่อนธุรกรรมอื่น commit
+        await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${existingReferral.id} FOR UPDATE`;
         const stillPending = await tx.caseReferral.findFirst({
           where: {
             id: existingReferral.id,
@@ -1016,7 +1019,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
             status: ReferralStatus.PENDING,
             ...mentalHealthReferralQueueScope(userId),
           },
-          select: { id: true },
+          select: { id: true, requestedSpecialistId: true, openedToTeamAt: true },
         });
         if (!stillPending) {
           return { kind: "conflict" as const };
@@ -1036,20 +1039,19 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           update: {},
         });
 
+        if (stillPending.requestedSpecialistId === userId && !stillPending.openedToTeamAt) {
+          const sendEmail = await openSpecialistRequest(tx, existingReferral.id, new Date(), userId);
+          if (!sendEmail) throw new Error("SPECIALIST_REQUEST_CHANGED");
+          return { kind: "hidden" as const, declinedUserIds: [userId], sendEmail };
+        }
+
         const [declines, activeExperts] = await Promise.all([
           tx.caseReferralDecline.findMany({
             where: { referralId: existingReferral.id },
             select: { userId: true },
           }),
           tx.user.findMany({
-            where: {
-              id: existingReferral.requestedSpecialistId ?? undefined,
-              isActive: true,
-              OR: [
-                { role: Role.MENTAL_HEALTH },
-                { additionalRoles: { has: Role.MENTAL_HEALTH } },
-              ],
-            },
+            where: specialistRoleWhere,
             select: { id: true },
           }),
         ]);
@@ -1067,8 +1069,8 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           const closed = await tx.caseReferral.updateMany({
             where: {
               id: existingReferral.id,
+              target: ReferralTarget.COUNSELING_CENTER,
               status: ReferralStatus.PENDING,
-              ...mentalHealthReferralQueueScope(userId),
             },
             data: { status: ReferralStatus.CLOSED },
           });
@@ -1098,6 +1100,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         return;
       }
 
+      if ("sendEmail" in outcome) await outcome.sendEmail?.();
       const referral = await prisma.caseReferral.findUniqueOrThrow({
         where: { id: existingReferral.id },
         select: {
@@ -1164,18 +1167,21 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
     }
 
     // กันแข่งกดรับ/ปิดพร้อมกัน: อัปเดตเฉพาะเมื่อสถานะปัจจุบันยังตรงเงื่อนไข
-    const claimed = await prisma.caseReferral.updateMany({
-      where: {
-        id: existingReferral.id,
-        target: ReferralTarget.COUNSELING_CENTER,
-        status: existingReferral.status,
-        ...mentalHealthReferralQueueScope(userId),
-        ...(nextStatus === ReferralStatus.ACCEPTED ? { declines: { none: { userId } } } : { acceptedByUserId: userId }),
-      },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
-      },
+    const claimed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${existingReferral.id} FOR UPDATE`;
+      return tx.caseReferral.updateMany({
+        where: {
+          id: existingReferral.id,
+          target: ReferralTarget.COUNSELING_CENTER,
+          status: existingReferral.status,
+          ...mentalHealthReferralQueueScope(userId),
+          ...(nextStatus === ReferralStatus.ACCEPTED ? { declines: { none: { userId } } } : { acceptedByUserId: userId }),
+        },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
+        },
+      });
     });
 
     if (claimed.count === 0) {
@@ -1253,7 +1259,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       referral,
     });
   } catch (error) {
-    logger.error("Update referral status error:", error);
+    logger.error("mental_health.referral_update_failed");
     res.status(500).json({ message: "อัปเดตสถานะไม่สำเร็จ กรุณาลองใหม่" });
   }
 };

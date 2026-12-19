@@ -1,4 +1,4 @@
-import { AlertPriority, type Prisma } from "@prisma/client";
+import { type Prisma } from "@prisma/client";
 import { sendAppEmail } from "./email";
 import { logger } from "./logger";
 import {
@@ -56,17 +56,12 @@ export async function notifyManyUsers(input: {
 
   let alertCount = 0;
   if (wantInApp && input.alert) {
+    const alert = input.alert;
     const created = await db.alert.createMany({
       data: recipients.map((recipient) => ({
+        ...alert,
         recipientUserId: recipient.userId,
-        actorUserId: input.alert?.actorUserId ?? null,
-        studentId: recipient.studentId ?? input.alert?.studentId ?? null,
-        type: input.alert!.type,
-        priority: input.alert!.priority ?? AlertPriority.MEDIUM,
-        title: input.alert!.title,
-        message: input.alert!.message,
-        sourceType: input.alert?.sourceType ?? null,
-        sourceId: input.alert?.sourceId ?? null,
+        studentId: recipient.studentId ?? alert.studentId ?? null,
       })),
     });
     alertCount = created.count;
@@ -98,7 +93,7 @@ export async function notifyManyUsers(input: {
         } else {
           emailSkipped += 1;
           if (!result.value.skipped) {
-            logger.error("notifyManyUsers.email_failed", { error: result.value.error });
+            logger.error("notifyManyUsers.email_failed");
           }
         }
       }

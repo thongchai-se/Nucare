@@ -618,6 +618,7 @@ model CaseReferral {
   advisorId             String?
   acceptedByUserId      String?
   requestedSpecialistId String?
+  openedToTeamAt        DateTime?
   /// ข้อความจากนิสิตสำหรับผู้เชี่ยวชาญที่เลือก
   studentRequestNote    String?
   /// รูปแบบนัดที่นิสิตสะดวกเมื่อเลือกผู้เชี่ยวชาญเอง
@@ -652,6 +653,7 @@ model CaseReferral {
   @@index([status, createdAt])
   @@index([acceptedByUserId, status])
   @@index([requestedSpecialistId, status])
+  @@index([target, status, openedToTeamAt, createdAt], map: "CaseReferral_team_queue_idx")
   @@index([sourceType, sourceId])
   @@index([createdAt])
   @@index([hospitalReferredAt])
@@ -683,6 +685,9 @@ model Alert {
   message         String
   status          AlertStatus   @default(OPEN)
   dueAt           DateTime?
+  escalationCount Int           @default(0)
+  lastEscalatedAt DateTime?
+  isEscalation    Boolean       @default(false)
   sourceType      String?
   sourceId        String?
   acknowledgedAt  DateTime?
@@ -696,6 +701,8 @@ model Alert {
   consultationRequest ConsultationRequest?
 
   @@index([recipientUserId, status, createdAt])
+  @@index([type, status, dueAt])
+  @@index([type, sourceType, sourceId, studentId])
   @@index([studentId, createdAt])
 }
 

@@ -213,6 +213,7 @@ function StudentAdvisorContent() {
   const [mentalHealthAppointments, setMentalHealthAppointments] = useState<
     StudentMentalHealthAppointmentPreview[]
   >([]);
+  const [escalationHours, setEscalationHours] = useState<number | null>(null);
   const [specialists, setSpecialists] = useState<StudentSpecialist[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(true);
   const [providerError, setProviderError] = useState("");
@@ -297,6 +298,7 @@ function StudentAdvisorContent() {
       const { data } = await api.get<ConsultationTeachersResponse>("/api/student/consultation-teachers", { signal });
       setCareTeam((data.teachers ?? []).filter((teacher) => teacher.isAssignedAdvisor));
       setSpecialists(data.specialists ?? []);
+      setEscalationHours(data.specialistRequestEscalationHours);
       setConsultationTopics(data.topics?.length ? data.topics : defaultConsultationTopics);
       setPreferredChannels(normalizePreferredChannelOptions(data.preferredChannels));
     } catch (error) {
@@ -639,7 +641,7 @@ function StudentAdvisorContent() {
               </div>
               {specialistRequest ? (
                 <span className={`${STATUS_BADGE_COMPACT} ${specialistAccepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL} col-start-2 justify-self-start px-2 py-1 !text-xs sm:col-start-3 sm:mt-0.5`}>
-                  {specialistAccepted ? "ผู้เชี่ยวชาญรับคำขอแล้ว" : "รอผู้เชี่ยวชาญตอบรับ"}
+                  {specialistAccepted ? "ผู้เชี่ยวชาญรับคำขอแล้ว" : specialistRequest.openedToTeamAt ? "เปิดให้ทีมรับแล้ว" : "รอผู้เชี่ยวชาญตอบรับ"}
                 </span>
               ) : null}
             </div>
@@ -955,6 +957,12 @@ function StudentAdvisorContent() {
           </div>
 
           <div className="shrink-0 border-t border-[var(--advisor-line)] p-5">
+            {!directoryOnly && isSpecialistRequest && escalationHours ? (
+              <p id="specialist-team-notice" className={`${styles.muted} mb-3 text-sm leading-6`}>
+                หากผู้เชี่ยวชาญที่เลือกยังไม่รับคำขอภายใน {escalationHours} ชั่วโมง หรือไม่พร้อมรับคำขอ
+                ผู้เชี่ยวชาญคนอื่นในทีมอาจเห็นและรับคำขอของคุณได้
+              </p>
+            ) : null}
             {consultationError ? <InlineAlert className="mb-3">{consultationError}</InlineAlert> : null}
             <div className="flex flex-col-reverse gap-3 sm:flex-row">
               <button
@@ -969,7 +977,8 @@ function StudentAdvisorContent() {
                 <button
                   type="button"
                   onClick={handleSubmitConsultationRequest}
-                  disabled={isSubmittingConsultation || consultationBlocked || !selectedProvider || !preferredConsultationChannel}
+                  aria-describedby={isSpecialistRequest ? "specialist-team-notice" : undefined}
+                  disabled={isSubmittingConsultation || consultationBlocked || !selectedProvider || !preferredConsultationChannel || (isSpecialistRequest && !escalationHours)}
                   className={`${styles.filledButton} flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60 sm:w-2/3`}
                 >
                   {isSubmittingConsultation ? (

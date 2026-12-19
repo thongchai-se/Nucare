@@ -9,11 +9,13 @@ import {
 } from "./mental-health-access";
 
 describe("mentalHealthReferralQueueScope", () => {
-  it("MHA-11 แยกผู้รับคำขอตรงจากคิวกลางและตัดคำขอตรงที่ผู้รับถูกลบ", () => {
+  it("MHA-11 แยกคำขอตรงก่อนเปิดทีมและจำกัดเคสที่รับแล้วเฉพาะเจ้าของ", () => {
     const owner = "mh-selected";
     assert.deepEqual(mentalHealthReferralQueueScope(owner), {
       OR: [
-        { requestedSpecialistId: owner },
+        { requestedSpecialistId: owner, openedToTeamAt: null },
+        { openedToTeamAt: { not: null }, status: "PENDING", declines: { none: { userId: owner } } },
+        { openedToTeamAt: { not: null }, acceptedByUserId: owner },
         { requestedSpecialistId: null, advisorId: { not: null } },
       ],
     });

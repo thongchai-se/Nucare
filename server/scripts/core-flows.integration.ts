@@ -21,6 +21,8 @@ function configureIntegrationEnvironment(): void {
   process.env.TRUST_PROXY_HOPS = "1";
   process.env.AUTH_RATE_LIMIT_MAX = "2";
   process.env.API_WRITE_RATE_LIMIT_MAX = "200";
+  process.env.SPECIALIST_REQUEST_ESCALATION_HOURS = "8";
+  process.env.HIGH_RISK_ESCALATION_HOURS = "2";
 }
 
 /** ทดสอบเส้นทางหลักและการปิดรับเคส SOS ใหม่ด้วยข้อมูลสังเคราะห์ */
@@ -38,7 +40,7 @@ async function main() {
   const { buildActiveAdminCountWhere } = await import("../src/lib/roles");
   const { listExecutiveReferralCases } = await import("../src/lib/executive-referral-cases");
   const { WELFARE_REFERRAL_LABEL } = await import("../src/lib/student-development-case-view");
-  const { recordHighRiskScreening } = await import("../src/lib/high-risk-screening-notify");
+  const { claimScreeningReminder, dueScreenings, recordHighRiskScreening } = await import("../src/lib/high-risk-screening-notify");
   const http = app.listen(0, "127.0.0.1");
   const fixtureIds: string[] = [];
   const rosterFixtureTag = `roster-${randomUUID()}`;
@@ -323,9 +325,10 @@ async function main() {
     const getDirectory = async (cookies: string) => {
       const response = await request("/api/student/consultation-teachers", cookies);
       assert.equal(response.status, 200);
-      return response.json() as Promise<{ teachers: Array<{ id: string }>; specialists: Array<{ id: string }> }>;
+      return response.json() as Promise<{ specialistRequestEscalationHours: number; teachers: Array<{ id: string }>; specialists: Array<{ id: string }> }>;
     };
     const studentDirectory = await getDirectory(active.cookies);
+    assert.equal(studentDirectory.specialistRequestEscalationHours, 8);
     assert.deepEqual(studentDirectory.teachers.map(({ id }) => id), [advisor.id]);
     assert.ok(studentDirectory.specialists.some(({ id }) => id === advisor.id));
     assert.ok(studentDirectory.specialists.some(({ id }) => id === recipient.id));
@@ -355,9 +358,11 @@ async function main() {
     assert.deepEqual(newSpecialistRequests.map(({ status }) => status).sort(), [201, 409]);
     const { referral: directReferral } = await newSpecialistRequests.find(({ status }) => status === 201)!.json();
     assert.equal(directReferral.provider.id, recipient.id);
+    assert.equal("email" in directReferral.provider, false);
     assert.equal(directReferral.preferredChannel, "ONLINE");
     const directRow = await prisma.caseReferral.findUniqueOrThrow({ where: { id: directReferral.id } });
     assert.equal(directRow.advisorId, null);
+    assert.equal(directRow.openedToTeamAt, null);
     assert.equal(directRow.studentRequestNote, "Synthetic private note");
     assert.equal(directRow.studentRequestChannel, "ONLINE");
     assert.deepEqual(await prisma.alert.findMany({
@@ -416,6 +421,49 @@ async function main() {
     assert.equal((await request(cancelSpecialistPath, strangerSession.cookies, {})).status, 404);
     assert.equal((await prisma.caseReferral.findUniqueOrThrow({ where: { id: directReferral.id } })).status, "CLOSED");
     assert.equal((await prisma.mentalHealthAppointment.findUniqueOrThrow({ where: { id: specialistAppointment.id } })).status, "CANCELLED");
+    // ทดสอบคำขอใหม่แยกจากเส้นทางที่ผู้รับเดิมรับเอง
+    for (const trigger of ["decline", "timeout", "deactivation"]) {
+      const pending = await request(specialistRequestPath, validationSession.cookies, {
+        specialistId: recipient.id, note: "Synthetic team note",
+      });
+      assert.equal(pending.status, 201);
+      const { referral: { id } } = await pending.json();
+      const path = `/api/mental-health/referrals/${id}`;
+      assert.equal((await request(`${path}/history`, otherSpecialistSession.cookies)).status, 404);
+      if (trigger === "decline") {
+        const decline = await request(`${path}/status`, selectedSpecialistSession.cookies, { status: "CLOSED" }, "PATCH");
+        assert.equal(decline.status, 200);
+        assert.equal((await decline.json()).declineOnly, true);
+      } else {
+        if (trigger === "timeout") {
+          await prisma.caseReferral.update({ where: { id }, data: { createdAt: new Date(Date.now() - 8 * 3_600_000) } });
+        } else {
+          await prisma.user.update({ where: { id: recipient.id }, data: { isActive: false } });
+        }
+        try {
+          assert.equal((await request("/api/student/dashboard", validationSession.cookies)).status, 200);
+        } finally {
+          if (trigger === "deactivation") await prisma.user.update({ where: { id: recipient.id }, data: { isActive: true } });
+        }
+      }
+      const opened = await prisma.caseReferral.findUniqueOrThrow({ where: { id } });
+      assert.ok(opened.openedToTeamAt);
+      assert.equal(opened.status, "PENDING");
+      assert.equal(opened.requestedSpecialistId, recipient.id);
+      const teamAlerts = await prisma.alert.findMany({ where: { sourceType: "CaseReferral", sourceId: id } });
+      assert.ok(!JSON.stringify(teamAlerts).includes("Synthetic team note"));
+      assert.equal(teamAlerts.filter(a => a.recipientUserId === validationStudent.id).length, 1);
+      assert.equal(teamAlerts.filter(a => a.recipientUserId === advisor.id).length, 1);
+      assert.ok(!teamAlerts.some(a => a.recipientUserId === executive.id));
+      const teamDashboard = await request("/api/mental-health/dashboard", otherSpecialistSession.cookies);
+      const item = (await teamDashboard.json()).referrals.find((row: { id: string }) => row.id === id);
+      assert.ok(item.openedToTeamAt);
+      assert.deepEqual(item.recentCareSessions, []);
+      assert.equal((await request(`${path}/status`, otherSpecialistSession.cookies, { status: "ACCEPTED" }, "PATCH")).status, 200);
+      assert.equal((await request(`${path}/history`, selectedSpecialistSession.cookies)).status, 404);
+      assert.equal((await request(`${specialistRequestPath}/${id}/cancel`, validationSession.cookies, {})).status, 200);
+    }
+
     const nextFromSpecialist = await request("/api/student/consultation-requests", strangerSession.cookies, consultation);
     assert.equal(nextFromSpecialist.status, 201);
     const { request: newlyEligibleAdvisorRequest } = await nextFromSpecialist.json();
@@ -969,12 +1017,30 @@ async function main() {
     try {
       const sourceId = randomUUID();
       const fallback = await prisma.$transaction((tx) => recordHighRiskScreening({
-        studentId: student.id, sourceId, sourceType: "SurveyResponse", sourceLabel: "Synthetic screening survey",
+        studentId: student.id, sourceId, sourceType: "SurveyResponse",
       }, tx));
       assert.equal(fallback.mode, "notify_staff_unassigned");
       assert.equal(await prisma.alert.count({
-        where: { sourceId, type: "HIGH_RISK_SCREENING", recipientUserId: admin.id },
+        where: { sourceId, type: "HIGH_RISK_SCREENING", recipientUserId: development.id },
       }), 1);
+      assert.equal(await prisma.alert.count({ where: { sourceId, recipientUserId: admin.id } }), 0);
+      assert.equal(await prisma.alert.count({ where: { sourceId, recipientUserId: executive.id } }), 0);
+      const first = await prisma.alert.findFirstOrThrow({ where: { sourceId } });
+      assert.ok(first.dueAt);
+      const due = first.dueAt;
+      const interval = 2 * 3_600_000;
+      const group = { studentId: student.id, sourceId, sourceType: "SurveyResponse" as const };
+      assert.ok((await dueScreenings(due, interval)).some(row => row.sourceId === sourceId));
+      const claims = await Promise.all([1, 2].map(() =>
+        prisma.$transaction(tx => claimScreeningReminder(tx, group, due, interval))));
+      assert.equal(claims.filter(Boolean).length, 1);
+      const copies = await prisma.alert.findMany({ where: { sourceId, isEscalation: true } });
+      assert.equal(copies.length, fallback.notified);
+      assert.ok(copies.every(row => row.escalationCount === 1 && !row.message.includes("Synthetic")));
+      await prisma.alert.update({ where: { id: copies[0].id }, data: { status: "ACKNOWLEDGED", acknowledgedAt: due } });
+      const next = new Date(+due + interval);
+      assert.ok(!(await dueScreenings(next, interval)).some(row => row.sourceId === sourceId));
+      assert.equal(await prisma.$transaction(tx => claimScreeningReminder(tx, group, next, interval)), undefined);
       assert.equal(await prisma.alert.count({ where: { sourceId, recipientUserId: advisor.id } }), 0);
     } finally {
       await prisma.user.update({ where: { id: advisor.id }, data: { isActive: true } });

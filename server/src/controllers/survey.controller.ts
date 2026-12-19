@@ -1933,7 +1933,6 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         studentId: userId,
         responseId: created.id,
         riskLevel,
-        instrumentLabel: instrument,
       });
       await writeAuditLog({
         actorUserId: userId,
@@ -1961,7 +1960,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       }),
     });
     // อีเมลเสริมเริ่มหลัง commit และไม่เปลี่ยนผลการส่งแบบประเมิน
-    void sendEmail?.().catch(() => logger.error("[survey] Screening email dispatch failed"));
+    void sendEmail?.().catch(() => logger.error("screening.email_failed"));
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
