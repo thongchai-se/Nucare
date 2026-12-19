@@ -69,7 +69,7 @@ export async function listUnreadStudentUpdates(studentId: string) {
     prisma.alert.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      take: 5,
+      take: 3,
       select: { id: true, title: true, message: true, sourceType: true, createdAt: true },
     }),
     prisma.alert.count({ where }),

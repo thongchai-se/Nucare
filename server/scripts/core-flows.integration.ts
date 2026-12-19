@@ -467,7 +467,7 @@ async function main() {
     // นิสิตอ่านและรับทราบได้เฉพาะความคืบหน้าของตนเอง
     const updatesPath = "/api/alerts/student-updates";
     const unread = await (await request(updatesPath, validationSession.cookies)).json();
-    assert.ok(unread.unreadCount >= 6 && unread.updates.length === 5);
+    assert.ok(unread.unreadCount >= 6 && unread.updates.length === 3);
     assert.ok(unread.updates.some(({ title }: { title: string }) => title === "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"));
     assert.ok(!JSON.stringify(unread).includes("Synthetic team note"));
     assert.equal((await request(updatesPath, otherSpecialistSession.cookies)).status, 403);
