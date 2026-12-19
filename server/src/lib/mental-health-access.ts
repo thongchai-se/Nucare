@@ -7,11 +7,16 @@ import {
 
 export type MentalHealthAccessLevel = "none" | "triage" | "clinical";
 
-/** ให้เฉพาะผู้เชี่ยวชาญที่ถูกเลือกเห็นคำขอตรง และคงคิวกลางที่มีผู้ส่งต่อไว้ */
+/** เปิดคำขอตรงให้ทีมเฉพาะระหว่างรอรับ หลังรับแล้วจำกัดไว้ที่เจ้าของเคส */
 export function mentalHealthReferralQueueScope(actorUserId: string): Prisma.CaseReferralWhereInput {
   return {
     OR: [
-      { requestedSpecialistId: actorUserId },
+      { requestedSpecialistId: actorUserId, openedToTeamAt: null },
+      {
+        openedToTeamAt: { not: null }, status: ReferralStatus.PENDING,
+        declines: { none: { userId: actorUserId } },
+      },
+      { openedToTeamAt: { not: null }, acceptedByUserId: actorUserId },
       { requestedSpecialistId: null, advisorId: { not: null } },
     ],
   };
@@ -160,7 +165,7 @@ export function scopeMentalHealthDashboardCareSessions(input: {
 /** ตัดเนื้อหาคลินิกจากเซสชันดูแลเมื่ออยู่โหมด triage */
 export function redactClinicalCareSessionFields<
   T extends { summary: string; interventionPlan: string; confidentialNotes?: string | null },
->(sessions: T[]): Array<T & { summary: string; interventionPlan: string; confidentialNotes: null }> {
+>(sessions: T[]): Array<Omit<T, "summary" | "interventionPlan" | "confidentialNotes"> & { summary: string; interventionPlan: string; confidentialNotes: null }> {
   return sessions.map((session) => ({
     ...session,
     summary: "",

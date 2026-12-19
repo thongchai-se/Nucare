@@ -32,12 +32,14 @@ export type StudentCounselingRequest = {
   id: string;
   status: "PENDING" | "ACCEPTED";
   provider: StudentSpecialist | null;
+  openedToTeamAt?: string | null;
   preferredChannel?: StudentRequestChannel | null;
   canCancel: boolean;
 };
 
 export type ConsultationTeachersResponse = {
   specialists: StudentSpecialist[];
+  specialistRequestEscalationHours: number;
   teachers: StudentCareTeamMember[];
   topics: string[];
   preferredChannels: Record<string, string>;

@@ -10,6 +10,7 @@ import { formatAuditMetadata, getAdminUserAuditMetadata } from "../lib/audit-met
 import { buildExecutiveDashboardStats } from "../lib/executive-analytics";
 import { normalizePersonNameForRole } from "../lib/name-prefix";
 import { prisma } from "../lib/prisma";
+import { openDueSpecialistRequests } from "../lib/specialist-request-escalation";
 import { accountStatusData, scheduledDeletionDate } from "../lib/account-retention";
 import {
   buildUserHasRoleWhere,
@@ -1496,12 +1497,20 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
         }),
         ipAddress: getRequestIpAddress(req),
       }, tx);
-      return { status: 200, updated } as const;
+      const lostSpecialist = existing.isActive && hasAssignedRole(existing, Role.MENTAL_HEALTH) &&
+        (!payload.isActive || !hasAssignedRole(payload, Role.MENTAL_HEALTH) || hasAssignedRole(payload, Role.EXECUTIVE));
+      return { status: 200, updated, lostSpecialist } as const;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     if (result.status !== 200) {
       res.status(result.status).json({ message: result.message });
       return;
+    }
+
+    // ตรวจคำขอทันทีหลังปิดบัญชีหรือเปลี่ยนบทบาท งานตามเวลาจะลองใหม่หากล้มเหลว
+    if (result.lostSpecialist) {
+      await openDueSpecialistRequests(new Date(), { requestedSpecialistId: userId })
+        .catch(() => logger.error("specialist_request.scan_failed"));
     }
 
     res.status(200).json({

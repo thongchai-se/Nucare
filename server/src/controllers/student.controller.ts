@@ -1,3 +1,6 @@
+import { escalationHours } from "../lib/escalation-config";
+import { recordFollowUp } from "../lib/follow-up-notification";
+import { openDueSpecialistRequests, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import {
   AlertPriority,
   AlertStatus,
@@ -119,7 +122,6 @@ const consultationRequestParamSchema = z.object({
 });
 
 const consultationTeacherRoleWhere = buildUserHasRoleWhere(Role.ADVISOR);
-const specialistRoleWhere = buildUserHasRoleWhere(Role.MENTAL_HEALTH);
 
 type ConsultationTeacherRecord = {
   id: string;
@@ -309,7 +311,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
 
   try {
     await ensureAppointmentDayCurrent();
-    await closeUnavailableDirectCounselingRequests(prisma, userId);
+    await openDueSpecialistRequests(new Date(), { studentId: userId });
     const [
       student,
       latestAssessments,
@@ -439,6 +441,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
               name: true,
             },
           },
+          openedToTeamAt: true,
           requestedSpecialist: { select: { id: true, name: true } },
           mentalHealthScheduleOffers: {
             where: {
@@ -523,7 +526,8 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
             reason: openCounselingReferral.reason,
             createdAt: openCounselingReferral.createdAt,
             preferredChannel: openCounselingReferral.studentRequestChannel,
-            provider: openCounselingReferral.acceptedBy ?? openCounselingReferral.requestedSpecialist,
+            provider: openCounselingReferral.acceptedBy ?? (openCounselingReferral.openedToTeamAt ? null : openCounselingReferral.requestedSpecialist),
+            openedToTeamAt: openCounselingReferral.openedToTeamAt,
             canCancel: openCounselingReferral.advisorId === null || openCounselingReferral.sourceType === STUDENT_COUNSELING_SOURCE,
             latestPendingScheduleOffer:
               pickLatestPendingMentalHealthOffer(mentalHealthScheduleOffers),
@@ -537,7 +541,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       ],
     });
   } catch (error) {
-    logger.error("Get student dashboard error:", error);
+    logger.error("student.dashboard_failed");
     res.status(500).json({ message: "Failed to fetch student dashboard" });
   }
 };
@@ -582,9 +586,9 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
     const totalScore = trustedAnswers.reduce((sum, answer) => sum + answer.score, 0);
     const riskLevel = getRiskLevelForAssessment(parsed.data.instrument, totalScore);
 
-    const assessment = await prisma.$transaction(async (tx) => {
+    const { assessment, sendEmail } = await prisma.$transaction(async (tx) => {
       await requireHealthDataConsentForWrite(tx, userId);
-      return tx.studentAssessment.create({
+      const assessment = await tx.studentAssessment.create({
         data: {
           studentId: userId,
           instrument: parsed.data.instrument,
@@ -604,9 +608,11 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
           answers: true,
         },
       });
+      const sendEmail = await createScreeningAlerts(tx, assessment.id, userId, totalScore, parsed.data.instrument);
+      return { assessment, sendEmail };
     });
 
-    await createScreeningAlerts(userId, totalScore, parsed.data.instrument);
+    void sendEmail?.().catch(() => logger.error("screening.email_failed"));
     await writeAuditLog({
       actorUserId: userId,
       action: "student.assessment.submit",
@@ -633,7 +639,7 @@ export const submitAssessment = async (req: Request, res: Response): Promise<voi
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    logger.error("Submit assessment error:", error);
+    logger.error("student.assessment_failed");
     res.status(500).json({ message: "Failed to submit assessment" });
   }
 };
@@ -677,7 +683,7 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
         select: { id: true, name: true, employeeId: true, image: true, role: true, additionalRoles: true },
       }),
       prisma.user.findMany({
-        where: { AND: [{ isActive: true, ...specialistRoleWhere }, searchFilter] },
+        where: { AND: [specialistRoleWhere, searchFilter] },
         orderBy: [{ name: "asc" }, { id: "asc" }],
         select: { id: true, name: true, image: true, role: true, additionalRoles: true },
       }),
@@ -700,6 +706,7 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
     res.status(200).json({
       teachers: advisorCards,
       specialists: specialistCards,
+      specialistRequestEscalationHours: escalationHours().specialist,
       topics: consultationTopics,
       preferredChannels: studentRequestChannelOptions(),
     });
@@ -833,6 +840,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
       .filter(Boolean)
       .join("\n");
 
+    await openDueSpecialistRequests(new Date(), { studentId: userId });
     const outcome = await prisma.$transaction(async (tx) => {
       // ล็อกแถวบัญชีนิสิตก่อนตรวจคำขอ เพื่อให้คำขอพร้อมกันเห็นผลที่บันทึกแล้ว
       await requireHealthDataConsentForWrite(tx, userId);
@@ -841,7 +849,6 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         select: { id: true },
       });
       if (!eligibleTeacher) return { kind: "unassigned" } as const;
-      await closeUnavailableDirectCounselingRequests(tx, userId);
       const conflict = await findStudentConsultationConflict(tx, userId, "advisor");
       if (conflict) return { kind: "conflict", conflict } as const;
 
@@ -1161,26 +1168,6 @@ export const cancelStudentMentalHealthAppointment = async (req: Request, res: Re
   }
 };
 
-/** ปิดคำขอที่ยังไม่มีผู้รับเมื่อผู้เชี่ยวชาญที่เลือกออกจากระบบหรือเปลี่ยนบทบาท */
-async function closeUnavailableDirectCounselingRequests(
-  db: Pick<Prisma.TransactionClient, "caseReferral">,
-  studentId: string
-): Promise<void> {
-  await db.caseReferral.updateMany({
-    where: {
-      studentId,
-      advisorId: null,
-      target: ReferralTarget.COUNSELING_CENTER,
-      status: ReferralStatus.PENDING,
-      OR: [
-        { requestedSpecialistId: null },
-        { requestedSpecialist: { is: { NOT: { isActive: true, ...specialistRoleWhere } } } },
-      ],
-    },
-    data: { status: ReferralStatus.CLOSED },
-  });
-}
-
 /** ยกเลิกเคสผู้เชี่ยวชาญที่นิสิตส่งเองและปิดนัดที่ผูกกับเคสในธุรกรรมเดียว */
 export const cancelStudentCounselingRequest = async (req: Request, res: Response): Promise<void> => {
   const studentId = req.user?.userId;
@@ -1208,7 +1195,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
           OR: [{ advisorId: null }, { sourceType: STUDENT_COUNSELING_SOURCE }],
         },
         data: { status: ReferralStatus.CLOSED, closedReason: "นิสิตยกเลิกคำขอปรึกษา" },
-        select: { acceptedByUserId: true, requestedSpecialistId: true },
+        select: { acceptedByUserId: true, requestedSpecialistId: true, openedToTeamAt: true },
       });
       if (!referral) return false;
 
@@ -1226,7 +1213,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
         },
         data: { status: AlertStatus.CLOSED, closedAt: now },
       });
-      const providerId = referral.acceptedByUserId ?? referral.requestedSpecialistId;
+      const providerId = referral.acceptedByUserId ?? (referral.openedToTeamAt ? null : referral.requestedSpecialistId);
       if (providerId) {
         await notifyUser({
           tx,
@@ -1266,7 +1253,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
   }
 };
 
-/** ส่งคำขอและแจ้งในระบบถึงผู้เชี่ยวชาญที่นิสิตเลือกไว้เท่านั้น */
+/** บันทึกคำขอถึงผู้เชี่ยวชาญที่เลือกและส่งอีเมลหลัง commit */
 async function requestSelectedSpecialist(
   req: Request,
   res: Response,
@@ -1277,17 +1264,16 @@ async function requestSelectedSpecialist(
     await requireHealthDataConsentForWrite(tx, studentId);
     const student = await tx.user.findUnique({
       where: { id: studentId, isActive: true },
-      select: { id: true, name: true },
+      select: { id: true },
     });
     if (!student) return { kind: "missing" } as const;
 
     const specialist = await tx.user.findFirst({
-      where: { id: specialistId, isActive: true, ...specialistRoleWhere },
-      select: { id: true, name: true },
+      where: { id: specialistId, ...specialistRoleWhere },
+      select: { id: true, name: true, email: true },
     });
     if (!specialist) return { kind: "unavailable" } as const;
 
-    await closeUnavailableDirectCounselingRequests(tx, student.id);
     const conflict = await findStudentConsultationConflict(tx, student.id, "specialist");
     if (conflict) return { kind: "conflict", conflict } as const;
 
@@ -1305,19 +1291,14 @@ async function requestSelectedSpecialist(
       },
       select: { id: true, status: true, reason: true, createdAt: true },
     });
-    await notifyUser({
-      tx,
-      recipientUserId: specialist.id,
-      channels: { inApp: true },
-      alert: {
-        actorUserId: student.id,
-        studentId: student.id,
-        type: AlertType.REFERRAL_RECEIVED,
-        title,
-        message: student.name,
-        sourceType: "CaseReferral",
-        sourceId: referral.id,
-      },
+    const sendEmail = await recordFollowUp(tx, [specialist], {
+      actorUserId: student.id,
+      studentId: student.id,
+      type: AlertType.REFERRAL_RECEIVED,
+      title,
+      message: "กรุณาเข้าสู่ระบบ NUCare เพื่อตรวจสอบคำขอปรึกษา",
+      sourceType: "CaseReferral",
+      sourceId: referral.id,
     });
     await writeAuditLog({
       actorUserId: student.id,
@@ -1327,7 +1308,11 @@ async function requestSelectedSpecialist(
       description: formatAuditMetadata({ op: "counseling_request" }),
       ipAddress: getRequestIpAddress(req),
     }, tx);
-    return { kind: "created", referral: { ...referral, preferredChannel: preferredChannel ?? null, provider: specialist, canCancel: true } } as const;
+    const provider = { id: specialist.id, name: specialist.name };
+    return {
+      kind: "created", sendEmail,
+      referral: { ...referral, preferredChannel: preferredChannel ?? null, provider, canCancel: true },
+    } as const;
   }, { timeout: 15000 });
 
   if (result.kind === "missing" || result.kind === "unavailable") {
@@ -1341,6 +1326,7 @@ async function requestSelectedSpecialist(
     return;
   }
 
+  void result.sendEmail().catch(() => logger.error("specialist_request.email_failed"));
   res.status(201).json({ message: "ส่งคำขอปรึกษาแล้ว", referral: result.referral });
 }
 
@@ -1363,6 +1349,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
 
   try {
     await ensureAppointmentDayCurrent();
+    await openDueSpecialistRequests(new Date(), { studentId: userId });
     const { specialistId, preferredChannel } = parsed.data;
     if (specialistId) {
       await requestSelectedSpecialist(req, res, userId, { specialistId, note: parsed.data.note, preferredChannel });
@@ -1403,7 +1390,6 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
 
     const outcome = await prisma.$transaction(async (tx) => {
       await requireHealthDataConsentForWrite(tx, userId);
-      await closeUnavailableDirectCounselingRequests(tx, userId);
       const conflict = await findStudentConsultationConflict(tx, userId, "specialist");
       if (conflict) return { kind: "conflict", conflict } as const;
       const referral = await tx.caseReferral.create({
@@ -1428,10 +1414,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
     const { referral } = outcome;
 
     const mentalHealthUsers = await prisma.user.findMany({
-      where: {
-        ...buildUserHasRoleWhere(Role.MENTAL_HEALTH),
-        isActive: true,
-      },
+      where: specialistRoleWhere,
       select: { id: true, email: true },
     });
 
@@ -1476,7 +1459,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
     });
   } catch (error) {
     if (sendHealthDataConsentError(error, res)) return;
-    logger.error("Create student counseling request error:", error);
+    logger.error("student.counseling_request_failed");
     res.status(500).json({ message: "Failed to create counseling request" });
   }
 };
