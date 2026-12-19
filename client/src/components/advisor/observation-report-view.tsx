@@ -362,10 +362,10 @@ export function ObservationReportView({
               </div>
               <div className={UI_PANEL_NEUTRAL}>
                 <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                  <Users size={12} /> ที่ปรึกษาที่รับแจ้ง
+                  <Users size={12} /> ผู้ที่รับแจ้ง
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {selectedRecord.advisorRecipients.join(", ") || "ยังไม่มีที่ปรึกษาที่รับแจ้ง"}
+                  {selectedRecord.advisorRecipients.join(", ") || "ยังไม่มีผู้รับแจ้ง"}
                 </p>
               </div>
             </div>

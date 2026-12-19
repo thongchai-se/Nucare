@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Users,
 } from "lucide-react";
+import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { useAuth } from "@/context/auth.context";
 import { formatAppointmentWhen, getAppointmentsByReferral } from "@/components/mental-health/case-appointments";
 import { AppointmentRow, CasesView } from "@/components/mental-health/cases-view";
@@ -46,7 +47,7 @@ import { HospitalFollowUps, HospitalOutcomeDialog, TeamCases } from "@/component
 import type { HospitalFollowUp, TeamCase } from "@/components/mental-health/types";
 import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type StudentRequestChannel } from "@/lib/student-dashboard";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
-import { UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 
 type CareSession = {
   id: string;
@@ -68,6 +69,7 @@ type DashboardReferral = {
   createdAt: string;
   updatedAt: string;
   advisorName: string;
+  openedBySelf?: boolean;
   acceptedByUserId?: string | null;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
@@ -79,7 +81,7 @@ type DashboardReferral = {
     studentId: string | null;
     name: string;
     year: string;
-    riskLevel: "high" | "medium" | "normal";
+    riskLevel: "high" | "medium" | "normal" | "none";
     latestAssessment: {
       totalScore: number | null;
       instrument: string;
@@ -103,8 +105,9 @@ type ActiveCase = {
   name: string;
   maskedStudentId: string;
   year: string;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   advisorName: string;
+  openedBySelf?: boolean;
   reason: string;
   preferredChannel?: StudentRequestChannel | null;
   openedToTeamAt?: string | null;
@@ -123,7 +126,7 @@ type ActiveCase = {
 
 const sortWorkspaceCases = (items: ActiveCase[]) =>
   [...items].sort((left, right) => {
-    const riskRank = { high: 0, medium: 1, normal: 2 };
+    const riskRank = { high: 0, medium: 1, none: 2, normal: 3 };
     const riskDiff = riskRank[left.riskLevel] - riskRank[right.riskLevel];
     if (riskDiff !== 0) {
       return riskDiff;
@@ -214,6 +217,10 @@ const getRiskClasses = (riskLevel: ActiveCase["riskLevel"] | DashboardReferral["
     };
   }
 
+  if (riskLevel === "none") {
+    return { badge: UI_STATUS_NEUTRAL, chip: UI_STATUS_NEUTRAL, text: "text-slate-700", label: "ยังไม่มีผลล่าสุด" };
+  }
+
   return {
     badge: "bg-emerald-700 text-white",
     chip: "bg-emerald-700 text-white",
@@ -228,6 +235,7 @@ function MentalHealthDashboardContent() {
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
   const mainContentRef = useRef<HTMLElement | null>(null);
+  const [intakeOpen, setIntakeOpen] = useState(false);
   const exitGuard = useRef<PageExitRequest | null>(null);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -367,6 +375,7 @@ function MentalHealthDashboardContent() {
       year: referral.student.year,
       riskLevel: referral.student.riskLevel,
       advisorName: referral.advisorName,
+      openedBySelf: referral.openedBySelf,
       reason: referral.reason,
       preferredChannel: referral.preferredChannel,
       openedToTeamAt: referral.openedToTeamAt,
@@ -1100,6 +1109,7 @@ function MentalHealthDashboardContent() {
                   getRiskClasses={getRiskClasses}
                   initialReferralId={focusReferralId}
                   mode="cases"
+                  action={<button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setIntakeOpen(true)}>เปิดเคส</button>}
                   footer={
                     <TeamCases
                       items={teamCases}
@@ -1166,6 +1176,21 @@ function MentalHealthDashboardContent() {
           </main>
         </div>
       </div>
+
+      {intakeOpen ? (
+        <CaseIntakeDialog
+          source={{ kind: "specialist" }}
+          onClose={() => setIntakeOpen(false)}
+          onCreated={({ referralId }) => {
+            setIntakeOpen(false);
+            void loadDashboard().then((ok) => {
+              if (!ok) return;
+              navigateTo("cases", referralId);
+              setNotice({ tone: "success", message: "เปิดเคสแล้ว" });
+            });
+          }}
+        />
+      ) : null}
 
       {hospitalTarget ? (
         <HospitalOutcomeDialog

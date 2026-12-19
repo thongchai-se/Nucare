@@ -1,7 +1,7 @@
 import { AlertPriority, AlertType, Prisma, Role } from "@prisma/client";
 import { screeningFollowUp } from "./email/messages";
 import { escalationHours, HOUR_MS } from "./escalation-config";
-import { activeRecipientWhere, recordFollowUp, type Recipient } from "./follow-up-notification";
+import { activeRecipientWhere, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { followedUpSql } from "./screening-follow-up";
@@ -20,15 +20,6 @@ type ScreeningSource = {
   sourceId: string;
 };
 
-/** ใช้ผู้ดูแลระบบเฉพาะเมื่อไม่มีเจ้าหน้าที่พัฒนานิสิตที่รับแจ้งได้ */
-async function followUpStaff(db: Prisma.TransactionClient) {
-  const staff = await db.user.findMany({
-    where: activeRecipientWhere(Role.STUDENT_DEVELOPMENT), select: selectRecipient,
-  });
-  if (staff.length) return staff;
-  return db.user.findMany({ where: activeRecipientWhere(Role.ADMIN), select: selectRecipient });
-}
-
 /** บันทึกผลที่ต้องติดตามให้ที่ปรึกษาก่อน ถ้าไม่มีจึงส่งให้เจ้าหน้าที่ */
 export async function recordHighRiskScreening(
   source: ScreeningSource,
@@ -40,7 +31,7 @@ export async function recordHighRiskScreening(
     select: { advisor: { select: selectRecipient } },
   });
   const advisors = new Map(assignments.map(({ advisor }) => [advisor.id, advisor]));
-  const users = advisors.size ? [...advisors.values()] : await followUpStaff(db);
+  const users = advisors.size ? [...advisors.values()] : await findFollowUpStaff(db);
   if (!users.length) logger.error("screening.no_eligible_recipient");
   const sendEmail = await recordFollowUp(db, users, {
     ...screeningAlert,
@@ -96,7 +87,7 @@ export async function claimScreeningReminder(
   if (state.stop) return;
 
   const originalIds = rows.filter(row => !row.isEscalation).map(row => row.recipientUserId);
-  const staff = await followUpStaff(tx);
+  const staff = await findFollowUpStaff(tx);
   const users = new Map<string, Recipient>(staff.map(user => [user.id, user]));
   const advisors = await tx.user.findMany({
     where: { id: { in: originalIds }, ...activeRecipientWhere(Role.ADVISOR) },

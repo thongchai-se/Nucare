@@ -604,6 +604,10 @@ function StudentDevelopmentDashboardContent() {
             )}
             {initialDashboardReady && activeView === "tracking" && (
               <TrackingView
+                onCaseOpened={() => {
+                  setToast({ show: true, message: "เปิดเคสแล้ว", tone: "success" });
+                  void loadDashboard();
+                }}
                 filteredPendingStudents={filteredPendingStudents}
                 searchKeyword={searchKeyword}
                 yearFilter={yearFilter}

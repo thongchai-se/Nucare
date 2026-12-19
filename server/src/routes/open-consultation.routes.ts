@@ -1,6 +1,7 @@
 import type { OpenConsultationAuthor } from "@prisma/client";
 import { Router, type RequestHandler, type Response } from "express";
 import { z } from "zod";
+import { createRoomIntake } from "../controllers/case-intake.controller";
 import { FRIENDLY_INTERNAL_ERROR } from "../lib/http-error-message";
 import { logger } from "../lib/logger";
 import {
@@ -87,6 +88,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
       await claimOpenConsultation(actor.id, input.roomId);
       res.sendStatus(204);
     }));
+    router.post("/case", openConsultationWriteRateLimit, createRoomIntake);
     router.post("/hospital-referral", openConsultationWriteRateLimit, handle(roomSchema, "body", async (actor, input, res) => {
       await referIdentifiedRoomToHospital(actor.id, input.roomId);
       res.sendStatus(204);

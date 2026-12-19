@@ -60,7 +60,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
           message: cancelled.count ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว และยกเลิกนัดในระบบของเคสนี้" : "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลและปิดเคสแล้ว",
         },
       });
-      const sendAdvisor = await recordFollowUp(tx, closed.advisor?.isActive ? [closed.advisor] : [], {
+      const sendAdvisor = await recordFollowUp(tx, closed.advisor?.isActive && closed.advisor.id !== specialistId ? [closed.advisor] : [], {
         actorUserId: specialistId, studentId: closed.student.id, type: "ADVISOR_FOLLOW_UP",
         sourceType: "CaseReferral", sourceId: referralId,
         title: "ส่งต่อนักศึกษาไปโรงพยาบาลแล้ว",

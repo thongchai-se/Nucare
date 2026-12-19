@@ -24,6 +24,7 @@ import {
   searchStudentsForObservation,
 } from "../lib/behavior-observation";
 import { notifyStudent } from "../lib/student-notification";
+import { observationSavedMessage } from "../lib/observation-notify";
 import { prisma } from "../lib/prisma";
 import { HOSPITAL_OUTCOME_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
 import { notifyReferralReceived } from "../lib/referral-reminder";
@@ -1541,7 +1542,7 @@ export const createObservationRecord = async (req: Request, res: Response): Prom
       return;
     }
 
-    const { behaviorRecord, notifiedAdvisorCount } = await createStudentObservation({
+    const saved = await createStudentObservation({
       reporterUserId: advisorId,
       studentId: parsed.data.studentId,
       observedAt,
@@ -1554,18 +1555,15 @@ export const createObservationRecord = async (req: Request, res: Response): Prom
       actorUserId: advisorId,
       action: "advisor.observation.create",
       entityType: "BehaviorRecord",
-      entityId: behaviorRecord.id,
+      entityId: saved.behaviorRecord.id,
       description: formatAuditMetadata({ op: "observation_report" }),
       ipAddress: getRequestIpAddress(req),
     });
 
     res.status(201).json({
-      message:
-        notifiedAdvisorCount > 0
-          ? "บันทึกข้อสังเกตแล้ว — ส่งสัญญาณถึงที่ปรึกษาของนิสิตแล้ว"
-          : "บันทึกข้อสังเกตแล้ว แต่ยังไม่พบที่ปรึกษาที่รับผิดชอบนิสิตคนนี้",
-      behaviorRecord,
-      notifiedAdvisorCount,
+      message: observationSavedMessage(saved),
+      behaviorRecord: saved.behaviorRecord,
+      notifiedAdvisorCount: saved.notifiedAdvisorCount,
     });
   } catch (error) {
     if (error instanceof Error && error.message === "OWN_ADVISEE_NOT_ALLOWED") {

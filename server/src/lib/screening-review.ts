@@ -58,6 +58,8 @@ export type ScreeningReviewItem = {
   studentName: string;
   year: string;
   section: string;
+  phone: string | null;
+  guardianPhone: string | null;
   advisorName: string | null;
   riskLevel: "high" | "medium";
   surveyTitle: string;
@@ -255,6 +257,8 @@ export function toScreeningReviewItem(input: {
       studentId: string | null;
       studyYear: number | null;
       section: string | null;
+      phone: string | null;
+      guardianPhone: string | null;
       studentAssignments?: { advisor: { name: string } }[];
     };
   };
@@ -270,6 +274,8 @@ export function toScreeningReviewItem(input: {
     studentName: response.student.name,
     year: inferStudyYear(response.student.studentId, response.student.studyYear),
     section: response.student.section || "-",
+    phone: response.student.phone,
+    guardianPhone: response.student.guardianPhone,
     advisorName: response.student.studentAssignments?.[0]?.advisor.name ?? null,
     riskLevel: normalizeRiskLevel(response.riskLevel) === "high" ? "high" : "medium",
     surveyTitle: response.survey.title,
@@ -361,6 +367,8 @@ export async function listScreeningReviews(input: {
           studentId: true,
           studyYear: true,
           section: true,
+          phone: true,
+          guardianPhone: true,
           studentAssignments: {
             where: { isActive: true },
             take: 1,

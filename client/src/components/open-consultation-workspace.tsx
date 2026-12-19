@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { CalendarDays, ChevronDown, Clock, LogOut, MessageSquare, Send, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CrisisContacts } from "@/components/crisis-contacts";
 import { RoleToast } from "@/components/role-toast";
@@ -69,6 +70,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const [snapshot, setSnapshot] = useState<ConsultationSnapshot | null>(null);
   const [pendingMode, setPendingMode] = useState<ConsultationMode | null>(null);
   const [hospitalRoomId, setHospitalRoomId] = useState<string | null>(null);
+  const [caseRoomId, setCaseRoomId] = useState<string | null>(null);
   const [revealRoomId, setRevealRoomId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [readingEarlier, setReadingEarlier] = useState(false);
@@ -414,7 +416,9 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
           ) : null}
 
           {!student && room.joined && room.mode === "IDENTIFIED" ? (
-            <div className="flex justify-end border-b border-slate-200 px-3 py-2 sm:px-6">
+            <div className="flex flex-wrap justify-end gap-2 border-b border-slate-200 px-3 py-2 sm:px-6">
+              <button type="button" className={UI_BUTTON_SECONDARY} disabled={busy || Boolean(closing)}
+                onClick={() => setCaseRoomId(room.id)}>เปิดเคสติดตามต่อ</button>
               <button type="button" className={UI_BUTTON_SECONDARY} disabled={busy || Boolean(closing)}
                 onClick={() => setHospitalRoomId(room.id)}>ส่งต่อโรงพยาบาลและปิดห้อง</button>
             </div>
@@ -463,6 +467,14 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
           if (!revealRoomId) return;
           void perform({ path: "reveal", roomId: revealRoomId }).then(() => setRevealRoomId(null));
         }} />
+      {caseRoomId && room?.id === caseRoomId ? (
+        <CaseIntakeDialog source={{ kind: "room", roomId: caseRoomId }} studentName={room.peerName ?? undefined}
+          onClose={() => setCaseRoomId(null)}
+          onCreated={() => {
+            setCaseRoomId(null);
+            setNotice("เปิดเคสแล้ว ดูต่อได้ที่เคสที่ดูแล");
+          }} />
+      ) : null}
       <ConfirmDialog open={Boolean(hospitalRoomId && room?.id === hospitalRoomId)} loading={busy} tone="danger"
         title="ส่งต่อโรงพยาบาลและปิดห้อง"
         description="ระบบจะบันทึกผลการส่งต่อ ปิดห้อง และลบข้อความสนทนา"

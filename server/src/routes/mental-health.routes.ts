@@ -13,6 +13,7 @@ import {
   updateReferralStatus,
 } from "../controllers/mental-health.controller";
 import { getMentalHealthAssessmentHistory } from "../controllers/assessment-history.controller";
+import { createSpecialistIntake, searchIntakeStudents } from "../controllers/case-intake.controller";
 import { takeOverCounselingCase } from "../controllers/case-takeover.controller";
 import { recordHospitalOutcome, referCounselingCaseToHospital } from "../controllers/hospital-referral.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
@@ -33,6 +34,8 @@ router.post("/referrals/:referralId/hospital-referral", referCounselingCaseToHos
 router.patch("/referrals/:referralId/hospital-outcome", recordHospitalOutcome);
 router.post("/referrals/:referralId/take-over", takeOverCounselingCase);
 router.patch("/emergency-cases/:caseId/status", updateEmergencyCaseStatus);
+router.get("/intake-students", searchIntakeStudents);
+router.post("/case-intakes", createSpecialistIntake);
 router.post("/care-records", createSpecializedCareRecord);
 router.post("/appointments", consultationRequestRateLimit, createMentalHealthAppointment);
 router.patch("/appointments/:appointmentId/cancel", consultationRequestRateLimit, cancelMentalHealthAppointment);

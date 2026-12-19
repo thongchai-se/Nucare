@@ -49,12 +49,12 @@ const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:o
 export default function StudentDashboardPage() {
   return (
     <StudentPageShell activePage="home" compact>
-      {({ user }) => <StudentHome key={user.id} studentId={user.id} />}
+      {({ user }) => <StudentHome key={user.id} studentId={user.id} needsPhone={!user.phone || !user.guardianPhone} />}
     </StudentPageShell>
   );
 }
 
-function StudentHome({ studentId }: { studentId: string }) {
+function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone: boolean }) {
   const appointmentDay = useAppointmentDay();
   const serviceEvaluationPopup = useServiceEvaluationPopup();
   const { settings: { studentAiChatEnabled } } = useSiteSettings();
@@ -160,6 +160,15 @@ function StudentHome({ studentId }: { studentId: string }) {
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)] lg:gap-6">
         <div className="grid min-w-0 gap-5 lg:gap-6">
           <StudentUpdatesSection className={sectionClass} />
+          {needsPhone ? (
+            <section aria-labelledby="home-contact" className={`${sectionClass} flex flex-wrap items-center justify-between gap-3`}>
+              <div className="min-w-0 flex-[1_1_14rem]">
+                <h2 id="home-contact" className="text-base font-semibold text-slate-950">เพิ่มเบอร์ติดต่อ</h2>
+                <p className="mt-1 text-sm text-slate-700">เพื่อให้คณะติดต่อคุณหรือผู้ปกครองได้เมื่อจำเป็น</p>
+              </div>
+              <Link href="/student/profile" className={UI_BUTTON_SECONDARY}>กรอกเบอร์</Link>
+            </section>
+          ) : null}
           <section id="orientation-survey" aria-labelledby="home-assessments" className={`${sectionClass} scroll-mt-24`}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <h2 id="home-assessments" className="flex min-w-0 items-center gap-2.5 font-display text-lg font-medium text-slate-950">

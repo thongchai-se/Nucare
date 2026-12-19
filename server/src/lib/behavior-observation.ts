@@ -1,10 +1,9 @@
 import {
-  AlertPriority,
-  AlertType,
   BehaviorSeverity,
   Prisma,
   Role,
 } from "@prisma/client";
+import { recordObservation } from "./observation-notify";
 import { prisma } from "./prisma";
 import { visibleWelfareReferralReason } from "./student-development-case-view";
 import { getBehaviorRecordFollowUpStatus } from "./behavior-follow-up";
@@ -170,62 +169,7 @@ export async function createStudentObservation(input: CreateObservationInput) {
     throw new Error("OWN_ADVISEE_NOT_ALLOWED");
   }
 
-  const behaviorRecord = await prisma.behaviorRecord.create({
-    data: {
-      studentId: input.studentId,
-      instructorId: input.reporterUserId,
-      observedAt: input.observedAt,
-      category: input.category,
-      details: input.details,
-      severity: input.severity,
-    },
-  });
-
-  const assignments = await prisma.studentAdvisorAssignment.findMany({
-    where: {
-      studentId: input.studentId,
-      isActive: true,
-      advisor: {
-        isActive: true,
-        OR: [
-          { role: Role.ADVISOR },
-          { additionalRoles: { has: Role.ADVISOR } },
-          { role: Role.INSTRUCTOR },
-          { additionalRoles: { has: Role.INSTRUCTOR } },
-        ],
-      },
-    },
-    select: {
-      advisorId: true,
-      advisor: { select: { name: true } },
-    },
-  });
-
-  // ส่งสัญญาณถึงที่ปรึกษาของนิสิตทุกคน (ผู้แจ้งไม่ใช่ที่ปรึกษาอยู่แล้วตาม assert)
-  const recipientIds = Array.from(new Set(assignments.map((assignment) => assignment.advisorId)));
-
-  if (recipientIds.length > 0) {
-    await prisma.alert.createMany({
-      data: recipientIds.map((advisorId) => ({
-        recipientUserId: advisorId,
-        actorUserId: input.reporterUserId,
-        studentId: input.studentId,
-        type: AlertType.BEHAVIOR_REPORTED,
-        priority:
-          input.severity === BehaviorSeverity.HIGH ? AlertPriority.HIGH : AlertPriority.MEDIUM,
-        // ชื่อนิสิตโชว์แยกใน UI — ไม่ใส่ซ้ำใน title
-        title: "ข้อสังเกตจากอาจารย์",
-        message: `${input.category}: ${input.details}`,
-        sourceType: "BehaviorRecord",
-        sourceId: behaviorRecord.id,
-      })),
-    });
-  }
-
-  return {
-    behaviorRecord,
-    notifiedAdvisorCount: recipientIds.length,
-  };
+  return recordObservation(input);
 }
 
 /** รายการข้อสังเกตที่ผู้ใช้เป็นผู้แจ้ง พร้อมสถานะติดตามจาก Alert */

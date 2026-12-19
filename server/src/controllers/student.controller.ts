@@ -45,6 +45,7 @@ import {
 } from "../lib/mental-health-schedule-offers";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { notifyUser } from "../lib/notify-user";
+import { sendConsultationRequestEmail } from "../lib/consultation-reminder";
 import { prisma } from "../lib/prisma";
 import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -809,6 +810,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         select: {
           id: true,
           name: true,
+          email: true,
           employeeId: true,
           image: true,
           role: true,
@@ -939,6 +941,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
       return;
     }
     const { consultationRequest } = outcome;
+    sendConsultationRequestEmail(teacher);
 
     res.status(201).json({
       message: "ส่งคำขอรับคำปรึกษาสำเร็จ",

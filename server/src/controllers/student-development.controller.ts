@@ -562,7 +562,7 @@ export const updateStudentDevelopmentReferralStatus = async (
           ? "งานพัฒนานิสิตปิด/ปฏิเสธคิวส่งต่อ"
           : "งานพัฒนานิสิตปิดเคสแล้ว";
 
-    if (existingReferral.advisor) await notifyUser({
+    if (existingReferral.advisor && existingReferral.advisor.id !== userId) await notifyUser({
       recipientUserId: existingReferral.advisor.id,
       recipientEmail: existingReferral.advisor.email,
       channels: { inApp: true, email: Boolean(existingReferral.advisor.email) },

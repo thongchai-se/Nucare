@@ -17,6 +17,7 @@ export type MentalHealthReferral = {
   createdAt: string;
   updatedAt: string;
   advisorName: string;
+  openedBySelf?: boolean;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
   careSessionCount: number;
@@ -27,7 +28,7 @@ export type MentalHealthReferral = {
     studentId: string | null;
     name: string;
     year: string;
-    riskLevel: "high" | "medium" | "normal";
+    riskLevel: "high" | "medium" | "normal" | "none";
     latestAssessment: {
       totalScore: number | null;
       instrument: string;
@@ -83,8 +84,9 @@ export type MentalHealthCase = {
   name: string;
   maskedStudentId: string;
   year: string;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   advisorName: string;
+  openedBySelf?: boolean;
   reason: string;
   preferredChannel?: StudentRequestChannel | null;
   openedToTeamAt?: string | null;

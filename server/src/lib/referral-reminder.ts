@@ -1,5 +1,5 @@
 import { AlertPriority, AlertStatus, AlertType, ReferralStatus, ReferralTarget, Role, type Prisma } from "@prisma/client";
-import { escalationHours, HOUR_MS } from "./escalation-config";
+import { escalationHours, HOUR_MS, isReminderDue } from "./escalation-config";
 import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
 import { buildCloseReferralAlertWhere } from "./close-referral-alerts";
 import { logger } from "./logger";
@@ -7,7 +7,6 @@ import { prisma } from "./prisma";
 import { buildUserHasRoleWhere } from "./roles";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 
-export const MAX_REFERRAL_REMINDERS = 3;
 const BATCH = 100;
 const selectRecipient = { id: true, email: true } as const;
 const loginToAccept = "กรุณาเข้าสู่ระบบ NUCare เพื่อตรวจสอบและรับเคส";
@@ -37,9 +36,9 @@ export function isReferralReminderDue(
   last: { escalationCount: number; lastEscalatedAt: Date | null } | null,
   now: Date,
 ): boolean {
-  if ((last?.escalationCount ?? 0) >= MAX_REFERRAL_REMINDERS) return false;
-  const since = last?.lastEscalatedAt ?? referral.createdAt;
-  return since.getTime() + referralReminderInterval(referral.isUrgent) <= now.getTime();
+  return isReminderDue({
+    createdAt: referral.createdAt, escalationCount: last?.escalationCount ?? 0, lastEscalatedAt: last?.lastEscalatedAt ?? null,
+  }, referralReminderInterval(referral.isUrgent), now);
 }
 
 /** แจ้งทีมปลายทางทั้งในระบบและอีเมล อีเมลไม่มีชื่อนิสิตหรือเหตุผลส่งต่อ ความล้มเหลวไม่ย้อนเคสที่บันทึกแล้ว */

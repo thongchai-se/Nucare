@@ -162,6 +162,8 @@ type CasesViewProps = {
   banner?: ReactNode;
   /** เนื้อหาท้ายรายการ ซ่อนบนจอแคบเมื่อเปิดเคสอยู่ */
   footer?: ReactNode;
+  /** ปุ่มหลักของหน้า วางข้างช่องค้นหา */
+  action?: ReactNode;
   updatingAppointment: boolean;
   onAcceptCase: (referralId: string) => void | Promise<void>;
   onCloseCase: (referralId: string) => void | Promise<void>;
@@ -214,6 +216,7 @@ export function CasesView({
   today,
   banner = null,
   footer = null,
+  action = null,
   updatingAppointment,
   onAcceptCase,
   onCloseCase,
@@ -351,7 +354,9 @@ export function CasesView({
           <h2 className="text-2xl font-bold text-slate-900">{copy.title}</h2>
           <p className="mt-1 text-sm text-slate-600">{copy.subtitle}</p>
         </div>
-        <div className="w-full sm:w-80">
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+          {action}
+          <div className="w-full sm:w-80">
           <label className="sr-only" htmlFor={`mh-${mode}-search`}>
             ค้นหารายชื่อ
           </label>
@@ -365,6 +370,7 @@ export function CasesView({
               placeholder="ค้นหาชื่อ รหัส หรือชั้นปี"
               className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-4 text-sm text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500"
             />
+          </div>
           </div>
         </div>
       </div>
@@ -489,7 +495,7 @@ export function CasesView({
                         <span className="whitespace-nowrap">· ชั้นปี {selectedCase.year}</span>
                       </p>
                       <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs leading-relaxed text-slate-600">
-                        <span className="min-w-0 break-words">ส่งต่อโดย {selectedCase.advisorName}</span>
+                        <span className="min-w-0 break-words">{selectedCase.openedBySelf ? "คุณเปิดเคสนี้เอง" : `ส่งต่อโดย ${selectedCase.advisorName}`}</span>
                         {isQueue ? <span>{formatQueueWait(selectedCase.createdAt)}</span> : null}
                       </p>
                     </div>
@@ -563,7 +569,7 @@ export function CasesView({
               ) : null}
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className={fieldLabelClass}>เหตุผลส่งต่อ</p>
+                <p className={fieldLabelClass}>{selectedCase.openedBySelf ? "เรื่องที่ต้องดูแล" : "เหตุผลส่งต่อ"}</p>
                 <p className="mt-1 text-sm text-slate-800">
                   {stripSeedMarkers(selectedCase.reason) || selectedCase.reason}
                 </p>

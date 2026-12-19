@@ -1,6 +1,8 @@
+import { followUpConsultations } from "./consultation-reminder";
 import { escalationHours, HOUR_MS } from "./escalation-config";
 import { claimScreeningReminder, dueScreenings } from "./high-risk-screening-notify";
 import { logger } from "./logger";
+import { remindUnansweredObservations } from "./observation-notify";
 import { prisma } from "./prisma";
 import { remindUnacceptedReferrals } from "./referral-reminder";
 import { openDueSpecialistRequests } from "./specialist-request-escalation";
@@ -34,6 +36,8 @@ export function scheduleEscalations() {
         remindDueScreenings(now).catch(() => logger.error("screening.scan_failed")),
         openDueSpecialistRequests(now).catch(() => logger.error("specialist_request.scan_failed")),
         remindUnacceptedReferrals(now).catch(() => logger.error("referral.scan_failed")),
+        followUpConsultations(now).catch(() => logger.error("consultation.scan_failed")),
+        remindUnansweredObservations(now).catch(() => logger.error("observation.scan_failed")),
       ]);
     } finally {
       running = false;

@@ -353,6 +353,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         const acceptedOwner = acceptedOwnerByReferralId.get(referral.id) ?? null;
         const latestSurvey = latestSurveyByStudentId.get(referral.student.id);
         const latestAssessment = referral.student.studentAssessments[0] ?? null;
+        const latestRisk = latestSurvey?.riskLevel ?? latestAssessment?.riskLevel;
         const scheduleOffers = referral.mentalHealthScheduleOffers.map((offer) =>
           mapMentalHealthScheduleOffer(offer, referral.student.id)
         );
@@ -368,6 +369,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
           advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
+          openedBySelf: referral.advisorId === userId,
           acceptedByUserId: referral.acceptedByUserId ?? null,
           currentOwnerName:
             referral.acceptedBy?.name ?? acceptedOwner?.actorName ?? null,
@@ -386,7 +388,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             studentId: formatStudentIdForResponse(referral.student.studentId),
             name: referral.student.name,
             year: inferStudyYear(referral.student.studentId, referral.student.studyYear),
-            riskLevel: normalizeRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel ?? "NORMAL"),
+            // ยังไม่เคยคัดกรองต้องไม่แสดงเป็นปกติ
+            riskLevel: latestRisk ? normalizeRiskLevel(latestRisk) : "none",
             latestAssessment: latestSurvey
               ? {
                   totalScore: latestSurvey.totalScore,
@@ -933,7 +936,7 @@ async function notifyReferralAdvisor(
   statusLabel: string,
 ): Promise<void> {
   const { advisor, student } = referral;
-  if (!advisor) return;
+  if (!advisor || advisor.id === actorUserId) return;
   const studentLabel = formatStudentIdForResponse(student.studentId) || student.name;
   await notifyUser({
     recipientUserId: advisor.id,

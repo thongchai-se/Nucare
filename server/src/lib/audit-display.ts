@@ -103,6 +103,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "mental-health.schedule-offer.create": "เสนอนัดสุขภาพจิต",
   "mental-health.schedule-offer.accept": "ยืนยันนัดสุขภาพจิต",
   "mental-health.schedule-offer.cancel": "ยกเลิกข้อเสนอนัดสุขภาพจิต",
+  "case-intake.create": "เปิดเคสให้นักศึกษา",
   "alerts.acknowledge": "รับทราบการแจ้งเตือน",
   "screening-review.acknowledge": "รับทราบผลคัดกรอง",
   "screening-review.view-detail": "เปิดดูรายละเอียดผลคัดกรอง",

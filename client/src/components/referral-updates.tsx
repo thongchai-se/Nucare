@@ -2,20 +2,27 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Send } from "lucide-react";
+import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { selectReferralUpdates, type ReferralUpdateAlert } from "@/lib/referral-updates";
-import { UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { isObservation, selectReferralUpdates, type ReferralUpdateAlert } from "@/lib/referral-updates";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
 
 const PREVIEW_COUNT = 5;
 
 const formatWhen = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
-/** ความคืบหน้าของเคสที่ผู้ใช้เป็นคนส่งต่อ ซ่อนทั้งส่วนเมื่อไม่มีรายการใหม่ */
-export function ReferralUpdates({ onOpenReferrals }: { onOpenReferrals?: () => void }) {
+/** เรื่องที่ผู้ใช้ต้องรู้หรือติดตามต่อ ซ่อนทั้งส่วนเมื่อไม่มีรายการใหม่ */
+export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpened }: {
+  viewer?: "advisor" | "staff";
+  onOpenReferrals?: () => void;
+  onCaseOpened?: () => void;
+}) {
+  const heading = viewer === "staff" ? "เรื่องที่ต้องช่วยประสาน" : "ความคืบหน้าเคสส่งต่อ";
+  const [intake, setIntake] = useState<ReferralUpdateAlert | null>(null);
   const [updates, setUpdates] = useState<ReferralUpdateAlert[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -23,11 +30,11 @@ export function ReferralUpdates({ onOpenReferrals }: { onOpenReferrals?: () => v
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const { data } = await api.get<{ alerts: ReferralUpdateAlert[] }>("/api/alerts/me", { signal });
-      if (!signal.aborted) setUpdates(selectReferralUpdates(data.alerts));
+      if (!signal.aborted) setUpdates(selectReferralUpdates(data.alerts, viewer));
     } catch (loadError) {
-      if (!signal.aborted) setError(getApiErrorMessage(loadError, "โหลดความคืบหน้าของเคสส่งต่อไม่สำเร็จ"));
+      if (!signal.aborted) setError(getApiErrorMessage(loadError, "โหลดรายการไม่สำเร็จ"));
     }
-  }, []);
+  }, [viewer]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -53,7 +60,7 @@ export function ReferralUpdates({ onOpenReferrals }: { onOpenReferrals?: () => v
 
   return (
     <DashboardPanel
-      title={updates.length ? `ความคืบหน้าเคสส่งต่อ (${updates.length})` : "ความคืบหน้าเคสส่งต่อ"}
+      title={updates.length ? `${heading} (${updates.length})` : heading}
       icon={Send}
       action={onOpenReferrals ? (
         <button type="button" onClick={onOpenReferrals} className={UI_TEXT_LINK}>ดูเคสส่งต่อ</button>
@@ -68,17 +75,39 @@ export function ReferralUpdates({ onOpenReferrals }: { onOpenReferrals?: () => v
               <p className="mt-1 text-sm text-slate-700 [overflow-wrap:anywhere]">{item.message}</p>
               <p className="mt-1 text-xs text-slate-600">{formatWhen(item.createdAt)}</p>
             </div>
-            <button
-              type="button"
-              disabled={busyId !== null}
-              onClick={() => void acknowledge(item.id)}
-              className={UI_ACTION_SECONDARY_COMPACT}
-            >
-              รับทราบ
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {item.studentId && viewer === "staff" && item.sourceType !== "CaseReferral" ? (
+                <button type="button" disabled={busyId !== null} onClick={() => setIntake(item)} className={UI_ACTION_PRIMARY_COMPACT}>
+                  เปิดเคส
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={busyId !== null}
+                onClick={() => void acknowledge(item.id)}
+                className={UI_ACTION_SECONDARY_COMPACT}
+              >
+                รับทราบ
+              </button>
+            </div>
           </li>
         ))}
       </ul>
+      {intake?.studentId ? (
+        <CaseIntakeDialog
+          source={{ kind: "staff", studentId: intake.studentId }}
+          studentName={intake.title}
+          onClose={() => setIntake(null)}
+          onCreated={() => {
+            const opened = intake;
+            setIntake(null);
+            // ข้อสังเกตถูกปิดพร้อมการเปิดเคสแล้ว เรื่องอื่นต้องรับทราบเอง
+            if (isObservation(opened)) setUpdates((current) => current.filter((item) => !isObservation(item) || item.studentId !== opened.studentId));
+            else void acknowledge(opened.id);
+            onCaseOpened?.();
+          }}
+        />
+      ) : null}
     </DashboardPanel>
   );
 }

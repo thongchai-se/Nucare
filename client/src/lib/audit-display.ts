@@ -96,6 +96,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "instructor.behavior-record.create": "เพิ่มบันทึกพฤติกรรม",
   "consultation.schedule-offer.create": "เสนอเวลานัดหมาย",
   "consultation.schedule-offer.accept": "ยืนยันเวลานัดหมาย",
+  "case-intake.create": "เปิดเคสให้นักศึกษา",
   "alerts.acknowledge": "รับทราบการแจ้งเตือน",
   "screening-review.acknowledge": "รับทราบผลคัดกรอง",
   "screening-review.view-detail": "เปิดดูรายละเอียดผลคัดกรอง",

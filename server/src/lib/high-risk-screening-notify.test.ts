@@ -62,12 +62,12 @@ function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true
 
 describe("escalationHours", () => {
   it("defaults, inclusive limits and invalid startup values", () => {
-    assert.deepEqual(escalationHours({}), { highRisk: 24, specialist: 24, referral: 24, urgentReferral: 4 });
+    assert.deepEqual(escalationHours({}), { highRisk: 24, specialist: 24, consultation: 24, referral: 24, urgentReferral: 4 });
     assert.deepEqual(escalationHours({
       HIGH_RISK_ESCALATION_HOURS: "1", SPECIALIST_REQUEST_ESCALATION_HOURS: "168",
-      REFERRAL_ESCALATION_HOURS: "48", URGENT_REFERRAL_ESCALATION_HOURS: "2",
-    }), { highRisk: 1, specialist: 168, referral: 48, urgentReferral: 2 });
-    for (const key of ["HIGH_RISK", "SPECIALIST_REQUEST", "REFERRAL", "URGENT_REFERRAL"].map(name => `${name}_ESCALATION_HOURS`)) {
+      CONSULTATION_ESCALATION_HOURS: "12", REFERRAL_ESCALATION_HOURS: "48", URGENT_REFERRAL_ESCALATION_HOURS: "2",
+    }), { highRisk: 1, specialist: 168, consultation: 12, referral: 48, urgentReferral: 2 });
+    for (const key of ["HIGH_RISK", "SPECIALIST_REQUEST", "CONSULTATION", "REFERRAL", "URGENT_REFERRAL"].map(name => `${name}_ESCALATION_HOURS`)) {
       for (const raw of ["", "0", "-1", "169", "1.5", "2h", "1e2"]) {
         assert.throws(() => escalationHours({ [key]: raw }), new RegExp(key));
       }

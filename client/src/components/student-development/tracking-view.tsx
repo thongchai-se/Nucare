@@ -28,6 +28,7 @@ type TrackingViewProps = {
   onSearchKeywordChange: (value: string) => void;
   onYearFilterChange: (value: "ALL" | string) => void;
   onOpenReminder: (student: PendingStudent | null) => void;
+  onCaseOpened: () => void;
 };
 
 export function TrackingView({
@@ -38,6 +39,7 @@ export function TrackingView({
   onSearchKeywordChange,
   onYearFilterChange,
   onOpenReminder,
+  onCaseOpened,
 }: TrackingViewProps) {
   const pagination = useListPagination(filteredPendingStudents, `${searchKeyword}:${yearFilter}`);
   const pageItems = pagination.pageItems;
@@ -62,7 +64,7 @@ export function TrackingView({
         </button>
       </div>
 
-      <ReferralUpdates />
+      <ReferralUpdates viewer="staff" onCaseOpened={onCaseOpened} />
 
       <ScreeningReviewQueue
         basePath="/api/student-development/screening-reviews"

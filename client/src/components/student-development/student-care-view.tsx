@@ -4,6 +4,7 @@ import { Send } from "lucide-react";
 import { isAxiosError } from "axios";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -18,7 +19,7 @@ import api from "@/lib/axios";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import {
-  UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
+  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
   UI_STATUS_ACTIVE, UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 
@@ -155,6 +156,20 @@ function CareReminderDialog({
   );
 }
 
+/** เปิดเคสได้ทุกคน แม้ยังไม่มีผลคัดกรองหรืออาจารย์ที่ปรึกษา */
+function OpenCaseButton({ student, onOpen }: { student: CareStudent; onOpen: (student: CareStudent) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`เปิดเคสให้ ${student.name}`}
+      className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full whitespace-nowrap sm:w-auto`}
+      onClick={() => onOpen(student)}
+    >
+      เปิดเคส
+    </button>
+  );
+}
+
 export function StudentCareView() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
@@ -164,6 +179,7 @@ export function StudentCareView() {
   const [pending, setPending] = useState(true);
   const [revision, setRevision] = useState(0);
   const [recipient, setRecipient] = useState<CareRecipient | null>(null);
+  const [intake, setIntake] = useState<CareStudent | null>(null);
   const { pushToast } = useDashboardToast();
 
   useEffect(() => {
@@ -250,7 +266,12 @@ export function StudentCareView() {
                     <RosterTd>
                       <CareStatus status={student.reminder ? reminderStatus[student.reminder.status] : noReminder} date={student.reminder?.createdAt} />
                     </RosterTd>
-                    <RosterTd align="right"><CareReminderButton student={student} onOpen={setRecipient} /></RosterTd>
+                    <RosterTd align="right">
+                      <div className="flex justify-end gap-2">
+                        <OpenCaseButton student={student} onOpen={setIntake} />
+                        <CareReminderButton student={student} onOpen={setRecipient} />
+                      </div>
+                    </RosterTd>
                   </RosterRow>
                 ))}
               </RosterTable>
@@ -267,6 +288,7 @@ export function StudentCareView() {
                       <dd><CareStatus status={student.reminder ? reminderStatus[student.reminder.status] : noReminder} date={student.reminder?.createdAt} /></dd>
                     </dl>
                     <CareReminderButton student={student} onOpen={setRecipient} />
+                    <OpenCaseButton student={student} onOpen={setIntake} />
                   </RosterMobileCard>
                 ))}
               </RosterMobileList>
@@ -285,6 +307,21 @@ export function StudentCareView() {
           ) : null}
         </div>
       </RosterTableCard>
+      {intake ? (
+        <CaseIntakeDialog
+          source={{ kind: "staff", studentId: intake.id }}
+          studentName={intake.name}
+          onClose={() => setIntake(null)}
+          onCreated={({ destination }) => {
+            setIntake(null);
+            headingRef.current?.focus({ preventScroll: true });
+            pushToast({
+              title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่งานประสานการดูแล" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
+              tone: "success",
+            });
+          }}
+        />
+      ) : null}
       {recipient ? (
         <CareReminderDialog
           student={recipient}

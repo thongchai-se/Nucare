@@ -220,6 +220,8 @@ describe("toScreeningReviewItem", () => {
       studentId: "6512345678",
       studyYear: 2,
       section: null,
+      phone: "0800000000",
+      guardianPhone: null,
       studentAssignments: [{ advisor: { name: "อาจารย์ ที่ปรึกษา" } }],
     },
   };
@@ -231,6 +233,8 @@ describe("toScreeningReviewItem", () => {
     assert.equal(item.section, "-");
     assert.equal(item.status, "PENDING");
     assert.equal(item.advisorName, "อาจารย์ ที่ปรึกษา");
+    assert.equal(item.phone, "0800000000");
+    assert.equal(item.guardianPhone, null);
     assert.ok(!("totalScore" in item));
     assert.ok(!("answers" in item));
   });

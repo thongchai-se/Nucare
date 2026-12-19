@@ -2,7 +2,7 @@
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, ClipboardCheck, ClipboardPen, Send, ShieldAlert, X } from "lucide-react";
+import { Check, ClipboardCheck, ClipboardPen, Phone, Send, ShieldAlert, X } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -13,6 +13,7 @@ import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
+import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { followUpLabel } from "@/lib/screening-follow-up";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
@@ -40,6 +41,8 @@ export type ScreeningReviewItem = {
   studentName: string;
   year: string;
   section: string;
+  phone: string | null;
+  guardianPhone: string | null;
   advisorName: string | null;
   riskLevel: "high" | "medium";
   surveyTitle: string;
@@ -93,6 +96,26 @@ const formatThaiDate = (value: string): string => {
   }
   return new Intl.DateTimeFormat("th-TH", { dateStyle: "medium" }).format(date);
 };
+
+/** เบอร์ที่โทรได้ทันที บอกชัดเมื่อยังไม่มีเบอร์ของใครเลย */
+function ContactPhones({ item }: { item: ScreeningReviewItem }) {
+  const phones = [
+    { label: "นักศึกษา", value: item.phone },
+    { label: "ผู้ปกครอง", value: item.guardianPhone },
+  ].filter(({ value }) => phoneTelHref(value));
+  if (!phones.length) return <p className="mt-2 text-xs text-slate-600">ยังไม่มีเบอร์ติดต่อในระบบ</p>;
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      {phones.map(({ label, value }) => (
+        <a key={label} href={phoneTelHref(value) ?? undefined}
+          className="inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-blue-800 hover:underline">
+          <Phone className="size-3.5 shrink-0" aria-hidden />
+          {label} {formatThaiPhoneDisplay(value)}
+        </a>
+      ))}
+    </div>
+  );
+}
 
 /** คิวทบทวนผลคัดกรองระดับปานกลาง/สูง — ผู้ดูแลกดรับทราบหรือสร้างส่งต่อเอง ระบบไม่ส่งต่ออัตโนมัติ */
 export function ScreeningReviewQueue({
@@ -283,6 +306,7 @@ export function ScreeningReviewQueue({
                     {formatThaiDate(item.submittedAt)}
                     {showAdvisorName ? ` • ที่ปรึกษา: ${item.advisorName ?? "ยังไม่มอบหมาย"}` : ""}
                   </p>
+                  <ContactPhones item={item} />
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   {item.status === "PENDING" && item.followUp !== "FOLLOWED_UP" ? (

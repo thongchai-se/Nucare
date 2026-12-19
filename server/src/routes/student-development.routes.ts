@@ -1,5 +1,6 @@
 import { Role } from "@prisma/client";
 import { Router } from "express";
+import { createStaffIntake } from "../controllers/case-intake.controller";
 import { listCareStudents, sendCareAdvisorReminder } from "../controllers/student-care.controller";
 import {
   claimStudentDevelopmentReferral,
@@ -62,6 +63,7 @@ router.get("/dashboard", getStudentDevelopmentDashboard);
 router.get("/care-overview", getStudentDevelopmentCareOverview);
 router.get("/care-students", listCareStudents);
 router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
+router.post("/case-intakes", createStaffIntake);
 router.post("/screening-reminders", createStudentDevelopmentReminder);
 router.get("/service-evaluations", makeListEvaluations(true));
 router.post("/service-evaluations", createEvaluation);
