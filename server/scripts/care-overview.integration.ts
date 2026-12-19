@@ -21,6 +21,13 @@ async function main() {
 
   const [{ default: app }, { prisma }] = await Promise.all([import("../src/index"), import("../src/lib/prisma")]);
   const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
+  const { getOrCreateSiteSettings, SITE_SETTINGS_ID } = await import("../src/lib/site-settings");
+  // เปิดแชททั้งวันระหว่างทดสอบ เพื่อไม่ให้ผลขึ้นกับเวลาที่รัน
+  const { chatEnabled, chatDays, chatStart, chatEnd } = await getOrCreateSiteSettings();
+  await prisma.siteSettings.update({
+    where: { id: SITE_SETTINGS_ID },
+    data: { chatEnabled: true, chatDays: [1, 2, 3, 4, 5, 6, 7], chatStart: "00:00", chatEnd: "23:59" },
+  });
   const server = app.listen(0, "127.0.0.1");
   const listening = once(server, "listening");
   const users: string[] = [];
@@ -150,6 +157,7 @@ async function main() {
     console.log("PASS care overview, instructor consultation, case and identified-room hospital referral");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await prisma.siteSettings.update({ where: { id: SITE_SETTINGS_ID }, data: { chatEnabled, chatDays, chatStart, chatEnd } });
     await prisma.survey.deleteMany({ where: { id: { in: surveys } } });
     await prisma.studentAdvisorAssignment.deleteMany({ where: { advisorId: { in: users } } });
     await prisma.consultationRequest.deleteMany({ where: { teacherId: { in: users } } });

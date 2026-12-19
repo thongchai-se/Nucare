@@ -76,7 +76,7 @@ it("MHD-04 only the selected specialist can open immediately on decline without 
         return where?.requestedSpecialistId === "chosen" ? [{ studentId: "student" }] : [];
       },
     },
-    user: { findMany: async () => [], findFirst: async () => ({ id: "student", email: null }) },
+    user: { findMany: async ({ where }: Prisma.UserFindManyArgs) => { assert.deepEqual(where?.id, { not: "chosen" }); return []; }, findFirst: async () => ({ id: "student", email: null }) },
     alert: { createMany: async () => ({ count: 1 }) },
   } as unknown as Prisma.TransactionClient;
   assert.equal(await openSpecialistRequest(tx, "r", now, "other"), undefined);

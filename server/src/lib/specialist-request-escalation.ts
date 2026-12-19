@@ -50,7 +50,8 @@ export async function openSpecialistRequest(
 
   const select = { id: true, email: true } as const;
   const [team, student] = await Promise.all([
-    tx.user.findMany({ where: specialistRoleWhere, select }),
+    // ผู้ที่เพิ่งปฏิเสธไม่เห็นคิวนี้แล้ว จึงไม่ต้องแจ้งซ้ำ
+    tx.user.findMany({ where: { ...specialistRoleWhere, ...(declinedBy ? { id: { not: declinedBy } } : {}) }, select }),
     tx.user.findFirst({ where: { id: opened.studentId, ...activeRecipientWhere(Role.STUDENT) }, select }),
   ]);
   const source = { sourceType: "CaseReferral", sourceId: id, studentId: opened.studentId };

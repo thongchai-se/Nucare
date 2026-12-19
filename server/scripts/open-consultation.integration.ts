@@ -23,6 +23,13 @@ async function main() {
     import("../src/index"), import("../src/lib/prisma"), import("../src/lib/open-consultation"),
   ]);
   const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
+  const { getOrCreateSiteSettings, SITE_SETTINGS_ID } = await import("../src/lib/site-settings");
+  // เปิดแชททั้งวันระหว่างทดสอบ เพื่อไม่ให้ผลขึ้นกับเวลาที่รัน
+  const { chatEnabled, chatDays, chatStart, chatEnd } = await getOrCreateSiteSettings();
+  await prisma.siteSettings.update({
+    where: { id: SITE_SETTINGS_ID },
+    data: { chatEnabled: true, chatDays: [1, 2, 3, 4, 5, 6, 7], chatStart: "00:00", chatEnd: "23:59" },
+  });
   const http = app.listen(0, "127.0.0.1");
   const users: string[] = [];
   try {
@@ -204,6 +211,7 @@ async function main() {
     console.log("Open consultation integration passed: roles, ownership, anonymity, paging, closing actor/deadline, immediate queue cancellation, expiry and privacy logs");
   } finally {
     try {
+      await prisma.siteSettings.update({ where: { id: SITE_SETTINGS_ID }, data: { chatEnabled, chatDays, chatStart, chatEnd } });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
     } finally {
       await new Promise<void>((resolve, reject) => http.close((error) => error ? reject(error) : resolve()));

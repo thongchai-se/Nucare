@@ -206,7 +206,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
         `/api/student/surveys/${encodeURIComponent(survey.id)}/responses`,
         {
           ...submission.payload,
-          ...(submission.payload.answers.some((answer) => answer.retainAnswer) ? { retainedAnswerAudience: "EXECUTIVE_ADMIN" } : {}),
+          ...(submission.payload.answers.some((answer) => answer.retainAnswer) ? { retainedAnswerAudience: "CARE_TEAM" } : {}),
         },
       );
       showSupportOptions = response.data?.supportRecommended === true;
@@ -342,7 +342,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
               <div id={descriptionId} className="mt-2 space-y-1 text-sm leading-6 text-slate-600">
                 {question.description ? <p className="whitespace-pre-line break-words">{question.description}</p> : null}
                 <p>{question.isRequired ? "ต้องตอบข้อนี้" : "ข้อนี้ข้ามได้"}</p>
-                {question.retainAnswer ? <p>ผู้บริหารและผู้ดูแลระบบจะเห็นคำตอบข้อนี้พร้อมชื่อของคุณและดาวน์โหลดได้</p> : null}
+                {question.retainAnswer ? <p>งานพัฒนานิสิตจะเห็นคำตอบข้อนี้พร้อมชื่อของคุณและดาวน์โหลดได้</p> : null}
               </div>
 
               <fieldset disabled={submitting} className="m-0 mt-4 min-w-0 border-0 p-0 sm:mt-7">
