@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .loading-shape {
+    @apply rounded-lg bg-slate-200;
+  }
+}
+
 @layer base {
   :root {
     --background: 210 40% 98%;
@@ -24,6 +30,7 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 221.2 83.2% 53.3%;
     --radius: 1rem;
+    --ease-ui-out: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   html {
@@ -70,6 +77,90 @@
   }
 }
 
+@layer components {
+  .ui-press {
+    @apply transition-colors;
+    transition-property: color, background-color, border-color, opacity, box-shadow, scale;
+    transition-duration: 120ms;
+    transition-timing-function: var(--ease-ui-out);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-arrow {
+      transition: translate 200ms var(--ease-ui-out);
+    }
+
+    .ui-arrow-back {
+      --arrow-distance: -4px;
+    }
+
+    :where(button, a):active:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], :focus-visible)) > .ui-arrow {
+      translate: var(--arrow-distance, 4px) 0;
+      transition-duration: 0s;
+    }
+
+    .ui-press:active:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], :focus-visible)) {
+      scale: 0.98;
+      transition-duration: 0s;
+    }
+
+    .ui-dialog-enter {
+      animation: dialog-enter 200ms var(--ease-ui-out);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    :where(button, a):hover:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])) > .ui-arrow {
+      translate: var(--arrow-distance, 4px) 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .ui-wave {
+      position: relative;
+      isolation: isolate;
+    }
+
+    .ui-wave-soft {
+      --wave-fill: linear-gradient(110deg, #c8e6ff, #e0f2fe);
+    }
+
+    .ui-wave:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"]))::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      border-radius: inherit;
+      background: var(--wave-fill, linear-gradient(110deg, #0756a3, #08728a));
+      clip-path: ellipse(0% 0% at 0% 100%);
+      transition: clip-path 300ms var(--ease-ui-out);
+    }
+
+    .ui-wave:active:where(:not(:focus-visible))::before {
+      clip-path: ellipse(145% 145% at 0% 100%);
+      transition-duration: 0s;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .ui-wave:hover::before {
+      clip-path: ellipse(145% 145% at 0% 100%);
+    }
+  }
+}
+
+@keyframes dialog-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .loader {
     border-radius: 50%;
     display: inline-block;
@@ -77,11 +168,6 @@
     border-right: 3px solid transparent;
     box-sizing: border-box;
     animation: rotation 1s linear infinite;
-}
-
-/* ขอบขวาแถบเมนู staff — เต็มความสูงจอจากบนสุดถึงล่าง */
-.staff-sidebar-edge {
-  border-right: 1px solid #e2e8f0; /* slate-200 */
 }
 
 @keyframes hero-rise {

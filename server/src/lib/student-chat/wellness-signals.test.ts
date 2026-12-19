@@ -15,8 +15,9 @@ describe("wellness trend signal detection", () => {
   });
 
   it("WT-03 detects crisis signal for self-harm language", () => {
-    const codes = detectWellnessTrendSignals("รู้สึกอยากตายเลย");
-    assert.ok(codes.includes("SELF_HARM_CRISIS"));
+    for (const content of ["รู้สึกอยากตายเลย", "ไม่อยากอยู่ต่อแล้ว", "I wish I were dead"]) {
+      assert.deepEqual(detectWellnessTrendSignals(content), ["SELF_HARM_CRISIS"]);
+    }
   });
 
   it("WT-04 returns empty for neutral chat", () => {

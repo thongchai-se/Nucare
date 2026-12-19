@@ -2,7 +2,9 @@
 
 import { useId } from "react";
 import { AlertTriangle, Archive, CheckCircle2, Download, Loader2, Trash2, X } from "lucide-react";
+import { AnimatedDownloadButton } from "@/components/ui/animated-download-button";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { InlineAlert } from "@/components/ui/inline-alert";
 import {
   UI_DIALOG_CANCEL,
   UI_DIALOG_CLOSE,
@@ -11,6 +13,8 @@ import {
 
 export type DeleteSurveyDialogProps = {
   deleting: boolean;
+  exporting: boolean;
+  exportError: string;
   hasDownloaded: boolean;
   onArchive: () => void;
   onCancel: () => void;
@@ -24,6 +28,8 @@ export type DeleteSurveyDialogProps = {
 /** กล่องยืนยันลบแบบสอบถาม — สำรองข้อมูลก่อนลบเมื่อมีคำตอบ */
 export function DeleteSurveyDialog({
   deleting,
+  exporting,
+  exportError,
   hasDownloaded,
   onArchive,
   onCancel,
@@ -43,6 +49,7 @@ export function DeleteSurveyDialog({
   const hasResponses = responseCount > 0;
   const isBackupRequired = hasResponses && !hasDownloaded;
   const canDelete = !hasResponses || hasDownloaded;
+  const busy = deleting || exporting;
 
   return (
     <AppDialogShell
@@ -50,7 +57,7 @@ export function DeleteSurveyDialog({
       describedBy={descriptionId}
       panelClassName="max-w-md"
       zIndexClassName="z-[10001]"
-      onBackdropClick={deleting ? undefined : onCancel}
+      onEscape={busy ? undefined : onCancel}
     >
       <div
         className={`pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b to-white ${
@@ -61,7 +68,7 @@ export function DeleteSurveyDialog({
       <button
         type="button"
         onClick={onCancel}
-        disabled={deleting}
+        disabled={busy}
         className={UI_DIALOG_CLOSE}
         aria-label="ปิด"
       >
@@ -103,17 +110,14 @@ export function DeleteSurveyDialog({
 
         {isBackupRequired ? (
           <div className="mt-5 space-y-2">
-            <button
-              type="button"
+            <AnimatedDownloadButton
+              className="w-full"
+              label={`ดาวน์โหลด CSV (${responseCount.toLocaleString("th-TH")} รายการ)`}
               onClick={onDownload}
               disabled={deleting}
-              className="flex w-full items-center gap-3 rounded-xl border border-[#0057A8]/20 bg-[#0057A8]/5 px-4 py-3.5 text-sm font-semibold text-[#0057A8] transition-colors hover:bg-[#0057A8]/10 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              <Download className="h-4 w-4 shrink-0" />
-              <span className="flex-1 text-left">
-                ดาวน์โหลด CSV ({responseCount.toLocaleString()} รายการ)
-              </span>
-            </button>
+              busy={exporting}
+            />
+            {exportError ? <InlineAlert>{exportError}</InlineAlert> : null}
             <p className="text-center text-xs font-medium text-amber-700">
               ดาวน์โหลดก่อน จึงจะเปิดปุ่มลบได้
             </p>
@@ -130,7 +134,7 @@ export function DeleteSurveyDialog({
         <button
           type="button"
           onClick={onCancel}
-          disabled={deleting}
+          disabled={busy}
           className={`${UI_DIALOG_CANCEL} sm:min-w-[7rem]`}
         >
           ยกเลิก
@@ -140,7 +144,7 @@ export function DeleteSurveyDialog({
           <button
             type="button"
             onClick={onArchive}
-            disabled={deleting}
+            disabled={busy}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
           >
             {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />}
@@ -151,7 +155,7 @@ export function DeleteSurveyDialog({
         <button
           type="button"
           onClick={onDelete}
-          disabled={!canDelete || deleting}
+          disabled={!canDelete || busy}
           className={
             canDelete
               ? UI_DIALOG_DANGER

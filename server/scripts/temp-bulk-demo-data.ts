@@ -20,7 +20,6 @@ import {
   ConsultationRequestStatus,
   EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
-  PrismaClient,
   ReferralStatus,
   ReferralTarget,
   RiskLevel,
@@ -29,9 +28,16 @@ import {
   WellnessTrendSignalCode,
 } from "@prisma/client";
 
-const prisma = new PrismaClient();
+import { prisma } from "../src/lib/prisma";
 
-const MOCK_PASSWORD = "NucareTest!2026";
+/** รหัสบัญชีจำลองต้องตั้งเองผ่าน DEMO_SEED_PASSWORD ไม่เก็บไว้ใน repository */
+const readDemoPassword = (): string => {
+  const password = process.env.DEMO_SEED_PASSWORD?.trim();
+  if (!password || password.length < 12) {
+    throw new Error("ต้องตั้ง DEMO_SEED_PASSWORD อย่างน้อย 12 อักขระก่อนสร้างข้อมูลจำลอง");
+  }
+  return password;
+};
 const BULK_TAG = "TEMP_BULK_DEMO";
 const STUDENT_COUNT = 48;
 const STUDENT_ID_PREFIX = "6822";
@@ -118,7 +124,13 @@ const requireStaff = async (): Promise<StaffBundle> => {
 async function cleanupTaggedCases() {
   const tag = { contains: BULK_TAG };
 
-  await prisma.alert.deleteMany({ where: { OR: [{ title: tag }, { message: tag }] } });
+  await prisma.alert.deleteMany({
+    where: { OR: [
+      { title: tag },
+      { sourceType: "StudentDevelopmentReminder", sourceId: "showcase-reminder-8" },
+      { sourceType: "StudentDevelopmentReminder", sourceId: { startsWith: "bulk-reminder-" } },
+    ] },
+  });
   await prisma.consultationScheduleOffer.deleteMany({
     where: { OR: [{ note: tag }, { location: tag }] },
   });
@@ -130,10 +142,23 @@ async function cleanupTaggedCases() {
     where: { referral: { reason: tag } },
   });
   await prisma.mentalHealthAppointment.deleteMany({ where: { note: tag } });
-  await prisma.specializedCareRecord.deleteMany({ where: { summary: tag } });
+  // ลบเคสแท็กบนบัญชีตัวอย่างที่เก็บไว้ ส่วนบัญชี bulk ถูกลบพร้อมเคสใน cleanup()
+  const exampleScope = { student: { email: { in: [...EXAMPLE_STUDENT_EMAILS] } } };
+  const [care, emergencies, observations] = await Promise.all([
+    prisma.specializedCareRecord.findMany({ where: exampleScope, select: { id: true, summary: true } }),
+    prisma.emergencyCase.findMany({ where: exampleScope, select: { id: true, summary: true } }),
+    prisma.behaviorRecord.findMany({ where: exampleScope, select: { id: true, details: true } }),
+  ]);
+  await prisma.specializedCareRecord.deleteMany({
+    where: { id: { in: care.filter(({ summary }) => summary.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
+  await prisma.emergencyCase.deleteMany({
+    where: { id: { in: emergencies.filter(({ summary }) => summary.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
+  await prisma.behaviorRecord.deleteMany({
+    where: { id: { in: observations.filter(({ details }) => details.includes(BULK_TAG)).map(({ id }) => id) } },
+  });
   await prisma.caseReferral.deleteMany({ where: { reason: tag } });
-  await prisma.emergencyCase.deleteMany({ where: { summary: tag } });
-  await prisma.behaviorRecord.deleteMany({ where: { details: tag } });
   await prisma.careRecord.deleteMany({ where: { topic: tag } });
   await prisma.studentAssessment.deleteMany({
     where: { student: { email: { startsWith: "bulk.student" } } },
@@ -453,18 +478,17 @@ async function seedShowcase(staff: StaffBundle) {
     summary.care += 1;
   }
 
-  // student3 — CANCEL_REQUESTED + CANCELLED อีกเคส
+  // student3 — AWAITING_OUTCOME + CANCELLED อีกเคส
   {
     const student = s(3);
     await prisma.consultationRequest.create({
       data: {
         studentId: student.id,
         teacherId: advisor1.id,
-        topic: `[${BULK_TAG}] ขอเลื่อน/ยกเลิกนัดปรึกษา`,
+        topic: `[${BULK_TAG}] นัดปรึกษารอบันทึกผล`,
         preferredChannel: ConsultationPreferredChannel.PHONE,
-        status: ConsultationRequestStatus.CANCEL_REQUESTED,
-        advisorNote: "นิสิตขอเลื่อน",
-        scheduledAt: daysFromNow(1),
+        status: ConsultationRequestStatus.AWAITING_OUTCOME,
+        scheduledAt: daysAgo(1),
         scheduleLocation: "ห้องที่ปรึกษา",
         acceptedAt: daysAgo(3),
       },
@@ -907,7 +931,7 @@ async function seedShowcase(staff: StaffBundle) {
 
 async function seedBulk() {
   const staff = await requireStaff();
-  const passwordHash = await bcrypt.hash(MOCK_PASSWORD, 10);
+  const passwordHash = await bcrypt.hash(readDemoPassword(), 10);
 
   console.log(`สร้างนิสิต ${STUDENT_COUNT} คน + เคสทดสอบครบสถานะ...`);
 
@@ -988,7 +1012,7 @@ async function seedBulk() {
     ConsultationRequestStatus.PENDING,
     ConsultationRequestStatus.ACCEPTED,
     ConsultationRequestStatus.SCHEDULED,
-    ConsultationRequestStatus.CANCEL_REQUESTED,
+    ConsultationRequestStatus.AWAITING_OUTCOME,
     ConsultationRequestStatus.CLOSED,
     ConsultationRequestStatus.CANCELLED,
   ];
@@ -1162,16 +1186,15 @@ async function seedBulk() {
           note: "ขอคำแนะนำเพิ่มเติม",
           status,
           advisorNote: status === ConsultationRequestStatus.PENDING ? null : "รับเรื่องแล้ว",
-          scheduledAt:
-            status === ConsultationRequestStatus.SCHEDULED ||
-            status === ConsultationRequestStatus.CLOSED ||
-            status === ConsultationRequestStatus.CANCEL_REQUESTED
+          scheduledAt: status === ConsultationRequestStatus.AWAITING_OUTCOME
+            ? daysAgo(1)
+            : status === ConsultationRequestStatus.SCHEDULED || status === ConsultationRequestStatus.CLOSED
               ? daysFromNow(1 + (index % 6))
               : null,
           scheduleLocation:
             status === ConsultationRequestStatus.SCHEDULED ||
             status === ConsultationRequestStatus.CLOSED ||
-            status === ConsultationRequestStatus.CANCEL_REQUESTED
+            status === ConsultationRequestStatus.AWAITING_OUTCOME
               ? "ห้องที่ปรึกษา"
               : null,
           acceptedAt:
@@ -1348,7 +1371,7 @@ async function seedBulk() {
   console.log(JSON.stringify(showcase));
   console.log(`audits: ${auditCount}`);
   console.log(`surveyResponses: ${surveyCount}`);
-  console.log(`password: ${MOCK_PASSWORD}`);
+  console.log("password: ค่าใน DEMO_SEED_PASSWORD (ไม่แสดงบนหน้าจอ)");
   console.log(`ตัวอย่าง login bulk: ${buildEmail(1)} / ${buildStudentId(1)}`);
   console.log("ดูเคสชัด ๆ: student1–8.example@nucare.local (รหัสเดียวกัน)");
   console.log("ลบทีหลัง: npx tsx scripts/temp-bulk-demo-data.ts --cleanup");

@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { InlineLoader } from "@/components/ui/page-loader";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Ban,
+  ArrowLeft,
+  ArrowRightLeft,
   CalendarDays,
   ClipboardList,
   FileText,
-  MessageCircle,
   Search,
   Users,
-  XCircle,
 } from "lucide-react";
 import { StudentContactPanel } from "@/components/student-contact-panel";
+import { AssessmentTimelineList, type AssessmentTimelineEntry } from "@/components/assessment/assessment-timeline-panel";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { useListPagination } from "@/hooks/use-list-pagination";
@@ -24,9 +25,54 @@ import {
 import { presentClinicalNote } from "@/lib/clinical-note-display";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { getNameInitials } from "@/lib/name-prefix";
+import { resolvePreferredChannelLabel } from "@/lib/student-dashboard";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
-import type { MentalHealthCase, RiskClasses } from "./types";
+import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_PENDING, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
+import { formatAppointmentWhen, getAvailableOutcomes } from "./case-appointments";
+import type { MentalHealthAppointment, MentalHealthAppointmentOutcome, MentalHealthCase, RiskClasses } from "./types";
+
+const outcomeButtons: Record<MentalHealthAppointmentOutcome, { label: string; className: string }> = {
+  COMPLETED: { label: "พบแล้ว", className: UI_ACTION_PRIMARY_COMPACT },
+  NO_SHOW: { label: "ไม่มาตามนัด", className: UI_ACTION_SECONDARY_COMPACT },
+  CANCELLED: { label: "ยกเลิกนัด", className: UI_ACTION_DANGER_COMPACT },
+};
+
+/** แถวนัดหนึ่งรายการพร้อมปุ่มบันทึกผลที่ทำได้ในวันนั้น */
+export function AppointmentRow({ appointment, today, disabled, title, onSelect, onOpen }: {
+  appointment: MentalHealthAppointment;
+  today: string;
+  disabled: boolean;
+  title: string;
+  onSelect: (appointment: MentalHealthAppointment, status: MentalHealthAppointmentOutcome) => void;
+  onOpen?: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 flex-[1_1_14rem]">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpen ? (
+            <button type="button" onClick={onOpen} className="text-left text-sm font-semibold text-slate-900 underline-offset-4 hover:underline">{title}</button>
+          ) : (
+            <p className="text-sm font-semibold text-slate-900">{title}</p>
+          )}
+          {appointment.status === "AWAITING_OUTCOME" ? (
+            <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>รอบันทึกผล</span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">
+          {formatAppointmentWhen(appointment)} · {appointment.location || "ยังไม่ระบุสถานที่"}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={`บันทึกผลนัดของ ${appointment.studentName}`}>
+        {getAvailableOutcomes(appointment, today).map((status) => (
+          <button key={status} type="button" disabled={disabled} onClick={() => onSelect(appointment, status)} className={outcomeButtons[status].className}>
+            {outcomeButtons[status].label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 type HistoryPanel = "care" | "appointments" | "overview";
 
@@ -80,18 +126,7 @@ type StudentHistoryResponse = {
     instrument: string;
     riskLevel: MentalHealthCase["riskLevel"];
   }>;
-  assessmentTimeline: Array<{
-    id: string;
-    waveLabel: string;
-    surveyTitle: string;
-    instrumentCode: "GHQ28" | "CUSTOM";
-    status: "COMPLETED" | "NOT_COMPLETED" | "OVERDUE";
-    totalScore: number | null;
-    maxScore: number | null;
-    riskLevel: "NORMAL" | "MEDIUM" | "HIGH" | null;
-    submittedAt: string | null;
-    scheduledAt: string;
-  }>;
+  assessmentTimeline: AssessmentTimelineEntry[];
   activity: Array<{
     id: string;
     kind: string;
@@ -114,49 +149,45 @@ type CasesViewProps = {
   filteredActiveCases: MentalHealthCase[];
   getRiskClasses: (riskLevel: MentalHealthCase["riskLevel"]) => RiskClasses;
   getCaseStatusLabel: (item: MentalHealthCase) => string;
-  getNextAppointmentLabel: (studentId: string) => string;
   formatThaiDate: (value: string) => string;
   formatThaiDateTime?: (value: string) => string;
   formatQueueWait: (createdAt: string) => string;
   openCareModal: (item: MentalHealthCase) => void;
-  openAppointmentModal: (item?: MentalHealthCase) => void;
-  /** ยกเลิกข้อเสนอนัดที่รอนิสิตตอบ — เปิดทางเสนอใหม่ได้ */
-  onCancelScheduleOffer?: (referralId: string, offerId: string) => void | Promise<void>;
-  /** ยอมรับข้อเสนอเวลานัดจากนิสิต */
-  onAcceptScheduleOffer?: (referralId: string, offerId: string) => void | Promise<void>;
+  openAppointmentModal: (item: MentalHealthCase) => void;
+  onUpdateAppointmentStatus: (appointment: MentalHealthAppointment, status: MentalHealthAppointmentOutcome) => void;
+  scheduledAppointmentsByReferral: ReadonlyMap<string, MentalHealthAppointment>;
+  awaitingAppointmentsByReferral: ReadonlyMap<string, MentalHealthAppointment>;
+  today: string;
+  /** งานที่ต้องเห็นก่อนรายชื่อ — ซ่อนบนจอแคบเมื่อเปิดรายละเอียดเคส */
+  banner?: ReactNode;
+  updatingAppointment: boolean;
   onAcceptCase: (referralId: string) => void | Promise<void>;
   onCloseCase: (referralId: string) => void | Promise<void>;
-  /** เปิดแผงคุยสั้นกับนิสิต */
-  onOpenChat?: (studentId: string) => void;
+  onReferHospital?: (referralId: string) => void;
   busyReferralId?: string | null;
-  busyScheduleOfferId?: string | null;
   initialReferralId?: string | null;
 };
 
-const workspaceCopy: Record<
-  CasesWorkspaceMode,
-  { title: string; subtitle: string; listTitle: string; emptyList: string; emptyDetail: string }
-> = {
+const workspaceCopy: Record<CasesWorkspaceMode, { title: string; subtitle: string; emptyList: string; emptyHint: string }> = {
   queue: {
     title: "คิวรอรับเคส",
-    subtitle: "ดูเหตุผลและประวัติแล้วกดรับ",
-    listTitle: "คิวรอรับเคส",
-    emptyList: "ยังไม่มีคิวรอรับเคสในตอนนี้",
-    emptyDetail: "เลือกคิวทางซ้ายเพื่อดูประวัติและรับเคส",
+    subtitle: "เลือกรายชื่อ อ่านเหตุผล แล้วกดรับเคส",
+    emptyList: "ยังไม่มีคิวรอรับเคส",
+    emptyHint: "เคสที่ส่งต่อเข้ามาใหม่จะแสดงที่นี่",
   },
   cases: {
     title: "เคสที่ดูแล",
-    subtitle: "นัดคุย บันทึกผล หรือปิดเคสเมื่อเสร็จ",
-    listTitle: "เคสที่ดูแล",
+    subtitle: "เลือกรายชื่อเพื่อนัดหมายและบันทึกหลังพบ",
     emptyList: "ยังไม่มีเคสที่ดูแล",
-    emptyDetail: "เมื่อรับเคสจากคิวแล้ว จะแสดงที่นี่",
+    emptyHint: "เคสที่คุณรับจากคิวจะแสดงที่นี่",
   },
 };
 
-const fieldLabelClass = "text-[10px] font-bold tracking-wide text-slate-600";
+const fieldLabelClass = "text-xs font-bold text-slate-700";
 
 const appointmentStatusLabel: Record<string, string> = {
   SCHEDULED: "นัดหมายแล้ว",
+  AWAITING_OUTCOME: "รอบันทึกผล",
   COMPLETED: "พบแล้ว",
   CANCELLED: "ยกเลิก",
   NO_SHOW: "ไม่มาตามนัด",
@@ -170,31 +201,46 @@ export function CasesView({
   filteredActiveCases,
   getRiskClasses,
   getCaseStatusLabel,
-  getNextAppointmentLabel,
   formatThaiDate,
   formatThaiDateTime,
   formatQueueWait,
   openCareModal,
   openAppointmentModal,
-  onCancelScheduleOffer,
-  onAcceptScheduleOffer,
+  onUpdateAppointmentStatus,
+  scheduledAppointmentsByReferral,
+  awaitingAppointmentsByReferral,
+  today,
+  banner = null,
+  updatingAppointment,
   onAcceptCase,
   onCloseCase,
-  onOpenChat,
+  onReferHospital,
   busyReferralId = null,
-  busyScheduleOfferId = null,
   initialReferralId = null,
 }: CasesViewProps) {
   const copy = workspaceCopy[mode];
   const isQueue = mode === "queue";
-  const actionBusy = Boolean(busyReferralId || busyScheduleOfferId);
-  const pagination = useListPagination(filteredActiveCases, searchQuery, {
-    fixedRowsPerPage: 12,
+  const actionBusy = Boolean(busyReferralId) || updatingAppointment;
+  const pagination = useListPagination(filteredActiveCases, searchQuery, isQueue ? { fixedRowsPerPage: 12 } : {
+    reservedHeightDesktop: 304,
+    estimatedRowHeightDesktop: 92,
+    minRowsDesktop: 3,
+    maxRowsDesktop: 8,
+    reservedHeightMobile: 500,
+    estimatedRowHeightMobile: 92,
+    maxRowsMobile: 5,
   });
   const pageItems = pagination.pageItems;
+  const { rowsPerPage, setCurrentPage } = pagination;
+  const linkedReferralIndex = initialReferralId && !searchQuery
+    ? filteredActiveCases.findIndex((item) => item.referralId === initialReferralId)
+    : -1;
 
   const [selectedReferralId, setSelectedReferralId] = useState<string | null>(initialReferralId);
-  const [history, setHistory] = useState<StudentHistoryResponse | null>(null);
+  // จอแคบแสดงทีละส่วน: รายชื่อ หรือรายละเอียดของเคสที่เลือก
+  const [detailOpen, setDetailOpen] = useState(Boolean(initialReferralId));
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [historyResult, setHistoryResult] = useState<{ referralId: string; data: StudentHistoryResponse } | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyReloadKey, setHistoryReloadKey] = useState(0);
@@ -206,34 +252,36 @@ export function CasesView({
   }, [isQueue]);
 
   useEffect(() => {
-    setRevealedConfidentialIds({});
-  }, [selectedReferralId]);
+    setSelectedReferralId(initialReferralId);
+    setDetailOpen(Boolean(initialReferralId));
+  }, [initialReferralId]);
 
   useEffect(() => {
-    if (initialReferralId && filteredActiveCases.some((item) => item.referralId === initialReferralId)) {
-      setSelectedReferralId(initialReferralId);
+    if (linkedReferralIndex >= 0) {
+      setCurrentPage(Math.floor(linkedReferralIndex / rowsPerPage) + 1);
     }
-  }, [filteredActiveCases, initialReferralId]);
+  }, [initialReferralId, linkedReferralIndex, rowsPerPage, setCurrentPage]);
 
   const selectedCase =
     filteredActiveCases.find((item) => item.referralId === selectedReferralId) ??
     filteredActiveCases[0] ??
     null;
+  const historyReferralId = selectedCase?.referralId;
+  const showDetail = detailOpen && Boolean(selectedCase) && selectedCase?.referralId === selectedReferralId;
+  const scheduledAppointment = historyReferralId ? scheduledAppointmentsByReferral.get(historyReferralId) : undefined;
+  const awaitingAppointment = historyReferralId ? awaitingAppointmentsByReferral.get(historyReferralId) : undefined;
+  const scheduledAppointmentId = scheduledAppointment?.id;
+  const awaitingAppointmentId = awaitingAppointment?.id;
+  const history = historyResult && historyResult.referralId === historyReferralId ? historyResult.data : null;
+  const activityPagination = useListPagination(history?.activity ?? [], historyReferralId ?? "", { fixedRowsPerPage: 8 });
 
   useEffect(() => {
-    if (!selectedCase) {
-      setSelectedReferralId(null);
-      setHistory(null);
-      return;
-    }
-    if (!filteredActiveCases.some((item) => item.referralId === selectedReferralId)) {
-      setSelectedReferralId(selectedCase.referralId);
-    }
-  }, [filteredActiveCases, selectedCase, selectedReferralId]);
+    setRevealedConfidentialIds({});
+  }, [historyReferralId]);
 
   useEffect(() => {
-    if (!selectedCase) {
-      setHistory(null);
+    if (!historyReferralId) {
+      setHistoryResult(null);
       return;
     }
 
@@ -243,14 +291,14 @@ export function CasesView({
       setHistoryError(null);
       try {
         const response = await api.get<StudentHistoryResponse>(
-          `/api/mental-health/referrals/${selectedCase.referralId}/history`
+          `/api/mental-health/referrals/${historyReferralId}/history`
         );
         if (!cancelled) {
-          setHistory(response.data);
+          setHistoryResult({ referralId: historyReferralId, data: response.data });
         }
       } catch (error) {
         if (!cancelled) {
-          setHistory(null);
+          setHistoryResult(null);
           setHistoryError(getApiErrorMessage(error, "โหลดประวัติไม่สำเร็จ กรุณาลองใหม่"));
         }
       } finally {
@@ -263,27 +311,39 @@ export function CasesView({
     return () => {
       cancelled = true;
     };
-  }, [historyReloadKey, selectedCase?.referralId, selectedCase?.careSessionCount, selectedCase?.status]);
+  }, [historyReloadKey, historyReferralId, scheduledAppointmentId, awaitingAppointmentId, selectedCase?.careSessionCount, selectedCase?.status]);
 
   const formatWhen = formatThaiDateTime ?? ((value: string) => formatThaiDate(value));
 
+  const careCount = history?.careSessions.length ?? 0;
+  const appointmentCount = history?.appointments.length ?? 0;
+  const careTab = { id: "care" as const, label: careCount ? `บันทึกหลังพบ (${careCount})` : "บันทึกหลังพบ" };
+  const appointmentsTab = { id: "appointments" as const, label: appointmentCount ? `ประวัตินัด (${appointmentCount})` : "ประวัตินัด" };
+  const overviewTab = { id: "overview" as const, label: "ผลประเมินและประวัติ" };
   const panels: Array<{ id: HistoryPanel; label: string }> = isQueue
-    ? [
-        { id: "overview", label: "ภาพรวม" },
-        { id: "care", label: "บันทึกหลังพบ" },
-        { id: "appointments", label: "นัดหมาย" },
-      ]
-    : [
-        { id: "care", label: "บันทึกหลังพบ" },
-        { id: "appointments", label: "นัดหมาย" },
-        { id: "overview", label: "ภาพรวม" },
-      ];
+    ? [overviewTab, careTab, appointmentsTab]
+    : [careTab, appointmentsTab, overviewTab];
 
   const selectedRisk = selectedCase ? getRiskClasses(selectedCase.riskLevel) : null;
 
+  const scrollToWorkspace = () => {
+    window.requestAnimationFrame(() => {
+      if (window.matchMedia("(max-width: 1279px)").matches) workspaceRef.current?.scrollIntoView({ block: "start" });
+    });
+  };
+  const openDetail = (referralId: string) => {
+    setSelectedReferralId(referralId);
+    setDetailOpen(true);
+    scrollToWorkspace();
+  };
+  const closeDetail = () => {
+    setDetailOpen(false);
+    scrollToWorkspace();
+  };
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div ref={workspaceRef} className="scroll-mt-20 space-y-6">
+      <div className={`${showDetail ? "hidden xl:flex" : "flex"} flex-col gap-4 sm:flex-row sm:items-end sm:justify-between`}>
         <div>
           <h2 className="text-2xl font-bold text-slate-900">{copy.title}</h2>
           <p className="mt-1 text-sm text-slate-600">{copy.subtitle}</p>
@@ -299,20 +359,32 @@ export function CasesView({
               type="search"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="ค้นหาชื่อ, รหัส, ปีการศึกษา..."
+              placeholder="ค้นหาชื่อ รหัส หรือชั้นปี"
               className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-4 text-sm text-slate-800 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 px-4 py-3">
-            <p className="text-sm font-bold text-slate-800">{copy.listTitle}</p>
-            <p className="mt-0.5 text-xs text-slate-600">{filteredActiveCases.length.toLocaleString()} รายการ</p>
-          </div>
-          <div className="max-h-[40rem] space-y-1 overflow-y-auto p-2">
+      {banner ? <div className={showDetail ? "hidden xl:block" : ""}>{banner}</div> : null}
+
+      {showDetail ? (
+        <button
+          type="button"
+          onClick={closeDetail}
+          className="inline-flex min-h-10 items-center gap-2 rounded-xl px-1 text-sm font-bold text-slate-600 transition-colors hover:text-[#0057A8] xl:hidden"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          กลับรายชื่อ
+        </button>
+      ) : null}
+
+      <div className={`grid items-start gap-4 ${selectedCase ? "xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]" : ""}`}>
+        <section aria-label={copy.title} className={`${showDetail ? "hidden xl:block" : ""} min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm`}>
+          <p className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-800">
+            {filteredActiveCases.length.toLocaleString()} รายการ
+          </p>
+          <div className={`space-y-1 p-2 ${isQueue ? "max-h-[40rem] overflow-y-auto" : ""}`}>
             {pageItems.map((item) => {
               const risk = getRiskClasses(item.riskLevel);
               const selected = selectedCase?.referralId === item.referralId;
@@ -320,9 +392,10 @@ export function CasesView({
                 <button
                   key={item.referralId}
                   type="button"
-                  onClick={() => setSelectedReferralId(item.referralId)}
+                  aria-current={selected ? "true" : undefined}
+                  onClick={() => openDetail(item.referralId)}
                   className={`flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left transition ${
-                    selected ? "bg-blue-50 ring-1 ring-blue-200" : "hover:bg-slate-50"
+                    selected ? "hover:bg-slate-50 xl:bg-blue-50 xl:ring-1 xl:ring-blue-200" : "hover:bg-slate-50"
                   }`}
                 >
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#0057A8] text-sm font-bold text-white">
@@ -331,7 +404,7 @@ export function CasesView({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      {item.maskedStudentId} · {item.year}
+                      {item.maskedStudentId} · ปี {item.year}
                       {isQueue ? ` · ${formatQueueWait(item.createdAt)}` : null}
                     </p>
                     {isQueue && item.reason ? (
@@ -344,8 +417,12 @@ export function CasesView({
                         {risk.label}
                       </span>
                       <span
-                        className={`text-[10px] font-semibold ${
-                          isQueue ? "text-amber-800" : "text-blue-800"
+                        className={`text-xs font-semibold ${
+                          isQueue || awaitingAppointmentsByReferral.has(item.referralId)
+                            ? "text-amber-800"
+                            : scheduledAppointmentsByReferral.has(item.referralId)
+                              ? "text-blue-800"
+                              : "text-slate-600"
                         }`}
                       >
                         {getCaseStatusLabel(item)}
@@ -356,10 +433,13 @@ export function CasesView({
               );
             })}
             {filteredActiveCases.length === 0 ? (
-              <p className="px-3 py-10 text-center text-sm text-slate-600">{copy.emptyList}</p>
+              <div className="px-3 py-10 text-center text-sm text-slate-600">
+                <p className="font-semibold text-slate-800">{searchQuery.trim() ? "ไม่พบรายชื่อที่ค้นหา" : copy.emptyList}</p>
+                <p className="mt-1">{searchQuery.trim() ? "ลองค้นด้วยชื่อหรือรหัสนักศึกษา" : copy.emptyHint}</p>
+              </div>
             ) : null}
           </div>
-          {pagination.total > 0 ? (
+          {pagination.totalPages > 1 ? (
             <ListPaginationFooter
               total={pagination.total}
               rangeStart={pagination.rangeStart}
@@ -374,41 +454,44 @@ export function CasesView({
           ) : null}
         </section>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-          {!selectedCase ? (
-            <p className="py-20 text-center text-sm text-slate-600">{copy.emptyDetail}</p>
-          ) : (
+        {selectedCase ? (
+          <section
+            aria-label="รายละเอียดเคส"
+            className={`${showDetail ? "" : "hidden xl:block"} min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5`}
+          >
             <div className="space-y-5">
-              <div className="sticky top-0 z-10 -mx-1 space-y-3 bg-white px-1 pb-3">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="flex min-w-0 items-start gap-3">
+              <div className="-mx-1 space-y-3 bg-white px-1 pb-3 xl:sticky xl:top-0 xl:z-10">
+                <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+                  <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0057A8] text-lg font-bold text-white">
                       {getNameInitials(selectedCase.name, "นศ")}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-bold text-slate-900">{selectedCase.name}</h3>
+                        <h3 className="min-w-0 break-words text-lg font-bold text-slate-900">{selectedCase.name}</h3>
                         {selectedRisk ? (
-                          <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${selectedRisk.badge}`}>
+                          <span className={`${STATUS_BADGE_COMPACT} whitespace-nowrap ${selectedRisk.badge}`}>
                             {selectedRisk.label}
                           </span>
+                        ) : null}
+                        {isQueue && selectedCase.openedToTeamAt ? (
+                          <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>เปิดให้ทีมรับแล้ว</span>
                         ) : null}
                         {selectedCase.isUrgent ? (
                           <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                         ) : null}
                       </div>
-                      <p className="mt-1 text-sm text-slate-600">
-                        {selectedCase.maskedStudentId} · ชั้นปี {selectedCase.year}
+                      <p className="mt-1 flex flex-wrap gap-x-1 text-sm text-slate-600">
+                        <span className="whitespace-nowrap">{selectedCase.maskedStudentId}</span>
+                        <span className="whitespace-nowrap">· ชั้นปี {selectedCase.year}</span>
                       </p>
-                      <p className="mt-1 text-xs text-slate-600">
-                        ส่งต่อโดย {selectedCase.advisorName}
-                        {isQueue
-                          ? ` · ${formatQueueWait(selectedCase.createdAt)}`
-                          : ` · นัดถัดไป ${getNextAppointmentLabel(selectedCase.studentId)}`}
+                      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs leading-relaxed text-slate-600">
+                        <span className="min-w-0 break-words">ส่งต่อโดย {selectedCase.advisorName}</span>
+                        {isQueue ? <span>{formatQueueWait(selectedCase.createdAt)}</span> : null}
                       </p>
                     </div>
                   </div>
-                  <div className="flex w-full flex-wrap justify-end gap-2 lg:max-w-[min(100%,28rem)] lg:shrink-0">
+                  <div className="flex max-w-full flex-wrap gap-2">
                     {isQueue ? (
                       <>
                         <button
@@ -418,124 +501,72 @@ export function CasesView({
                           className={`${UI_ACTION_PRIMARY_COMPACT} px-3 py-2`}
                         >
                           <ConfirmSubmitLabel busy={busyReferralId === selectedCase.referralId}>
-                            {busyReferralId === selectedCase.referralId ? "กำลังรับเคส..." : "ยืนยันรับเคส"}
+                            {busyReferralId === selectedCase.referralId ? "กำลังรับเคส..." : "รับเคส"}
                           </ConfirmSubmitLabel>
                         </button>
                         <button
                           type="button"
                           disabled={actionBusy}
                           onClick={() => void onCloseCase(selectedCase.referralId)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                          className={UI_ACTION_SECONDARY_COMPACT}
                         >
-                          ปฏิเสธคิว
+                          ไม่รับเคสนี้
                         </button>
                       </>
                     ) : (
                       <>
-                        {onOpenChat ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenChat(selectedCase.studentId)}
-                            className={`${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                          >
-                            <MessageCircle className="h-4 w-4" />
-                            คุยสั้น
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => openCareModal(selectedCase)}
-                          className={`${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                        >
-                          <FileText className="h-4 w-4" />
-                          บันทึกผล
+                        <button type="button" disabled={actionBusy} onClick={() => openCareModal(selectedCase)} className={UI_ACTION_SECONDARY_COMPACT}>
+                          <FileText className="size-4" aria-hidden="true" /> บันทึกหลังพบ
                         </button>
-                        {(() => {
-                          const pending = selectedCase.latestPendingScheduleOffer ?? null;
-                          const waitingOnStudent = pending?.waitingOn === "STUDENT";
-                          const waitingOnExpert = pending?.waitingOn === "MENTAL_HEALTH";
-
-                          if (waitingOnStudent && pending && onCancelScheduleOffer) {
-                            return (
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={() =>
-                                  void onCancelScheduleOffer(selectedCase.referralId, pending.id)
-                                }
-                                className={`${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                              >
-                                {busyScheduleOfferId === pending.id ? (
-                                  <span className="loader h-4 w-4" aria-hidden />
-                                ) : (
-                                  <Ban className="h-4 w-4" />
-                                )}
-                                {busyScheduleOfferId === pending.id
-                                  ? "กำลังยกเลิก..."
-                                  : "ยกเลิกข้อเสนอ"}
-                              </button>
-                            );
-                          }
-
-                          if (waitingOnExpert && pending && onAcceptScheduleOffer) {
-                            return (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={actionBusy}
-                                  onClick={() =>
-                                    void onAcceptScheduleOffer(selectedCase.referralId, pending.id)
-                                  }
-                                  className={`${UI_ACTION_PRIMARY_COMPACT} px-3 py-2`}
-                                >
-                                  <ConfirmSubmitLabel busy={busyScheduleOfferId === pending.id}>
-                                    ยอมรับข้อเสนอ
-                                  </ConfirmSubmitLabel>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={actionBusy}
-                                  onClick={() => openAppointmentModal(selectedCase)}
-                                  className={`${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                                >
-                                  <CalendarDays className="h-4 w-4" />
-                                  ขอเปลี่ยนวัน/ที่
-                                </button>
-                              </>
-                            );
-                          }
-
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => openAppointmentModal(selectedCase)}
-                              className={`${UI_ACTION_PRIMARY_COMPACT} px-3 py-2`}
-                            >
-                              <CalendarDays className="h-4 w-4" />
-                              นัดหมาย
-                            </button>
-                          );
-                        })()}
                         <button
                           type="button"
                           disabled={actionBusy}
                           onClick={() => void onCloseCase(selectedCase.referralId)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                          className={UI_ACTION_SECONDARY_COMPACT}
                         >
-                          <XCircle className="h-3.5 w-3.5" />
                           ปิดเคส
                         </button>
+                        {onReferHospital ? (
+                          <button type="button" disabled={actionBusy} className={UI_ACTION_SECONDARY_COMPACT}
+                            onClick={() => onReferHospital(selectedCase.referralId)}>
+                            ส่งต่อ รพ. และปิดเคส
+                          </button>
+                        ) : null}
                       </>
                     )}
                   </div>
                 </div>
               </div>
 
+              {!isQueue ? (
+                <section aria-label="นัดหมายของเคสนี้" className="space-y-4 rounded-xl border border-slate-200 p-4">
+                  {awaitingAppointment ? (
+                    <AppointmentRow title="นัดที่ผ่านมา" appointment={awaitingAppointment} today={today} disabled={actionBusy} onSelect={onUpdateAppointmentStatus} />
+                  ) : null}
+                  {scheduledAppointment ? (
+                    <AppointmentRow title="นัดถัดไป" appointment={scheduledAppointment} today={today} disabled={actionBusy} onSelect={onUpdateAppointmentStatus} />
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">นัดถัดไป</p>
+                        <p className="mt-1 text-sm text-slate-600">ยังไม่มีนัดหมาย</p>
+                      </div>
+                      <button type="button" disabled={actionBusy} onClick={() => openAppointmentModal(selectedCase)} className={awaitingAppointment ? UI_ACTION_SECONDARY_COMPACT : UI_ACTION_PRIMARY_COMPACT}>
+                        <CalendarDays className="h-4 w-4" aria-hidden="true" /> นัดหมาย
+                      </button>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <p className={fieldLabelClass}>เหตุผลส่งต่อ</p>
                 <p className="mt-1 text-sm text-slate-800">
                   {stripSeedMarkers(selectedCase.reason) || selectedCase.reason}
                 </p>
+                {selectedCase.preferredChannel ? (
+                  <p className="mt-2 text-sm font-semibold text-slate-800">รูปแบบที่นักศึกษาขอ · {resolvePreferredChannelLabel(selectedCase.preferredChannel)}</p>
+                ) : null}
               </div>
 
               <StudentContactPanel
@@ -545,40 +576,7 @@ export function CasesView({
                 compact
               />
 
-              {!isQueue ? (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <SummaryChip
-                    icon={<ClipboardList size={14} />}
-                    label="คะแนนล่าสุด"
-                    value={
-                      history?.student.latestScore === null || history?.student.latestScore === undefined
-                        ? "—"
-                        : String(history.student.latestScore)
-                    }
-                    hint={history?.student.latestInstrument || "—"}
-                  />
-                  <SummaryChip
-                    icon={<FileText size={14} />}
-                    label="บันทึกผล"
-                    value={String(history?.careSessions.length ?? selectedCase.careSessionCount)}
-                    hint="ครั้ง"
-                  />
-                  <SummaryChip
-                    icon={<CalendarDays size={14} />}
-                    label="นัดหมาย"
-                    value={String(history?.appointments.length ?? 0)}
-                    hint="ทั้งหมด"
-                  />
-                  <SummaryChip
-                    icon={<Users size={14} />}
-                    label="ปรึกษาอาจารย์"
-                    value={String(history?.consultationTotal ?? 0)}
-                    hint="ครั้ง"
-                  />
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap gap-2" role="tablist" aria-label="ชั้นประวัติ">
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="ประวัติของนักศึกษา">
                 {panels.map((item) => {
                   const active = panel === item.id;
                   return (
@@ -601,10 +599,7 @@ export function CasesView({
               </div>
 
               {historyLoading && !history ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-16" role="status" aria-live="polite">
-                  <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-                  <p className="text-sm font-medium text-slate-500">กำลังโหลดประวัติ...</p>
-                </div>
+                <InlineLoader variant="list" label="กำลังโหลดประวัติการดูแล" />
               ) : historyError ? (
                 <div className="space-y-3 py-8 text-center">
                   <p className="text-sm font-medium text-red-700">{historyError}</p>
@@ -624,55 +619,52 @@ export function CasesView({
                     history.careSessions.length === 0 ? (
                       isQueue ? (
                         <EmptyBlock
-                          title="ยังไม่มีบันทึกผลการปรึกษาที่เปิดได้"
-                          description="ดูภาพรวมและไทม์ไลน์คัดกรองได้ตอนนี้ — เนื้อหาบันทึกคลินิกจะเปิดหลังรับเคส"
+                          title="เปิดดูบันทึกได้หลังรับเคส"
+                          description="ตอนนี้ดูผลประเมินและประวัติได้ก่อน"
                         />
                       ) : (
-                      <EmptyBlock
-                        title="ยังไม่มีบันทึกผลการปรึกษา"
-                        description="กด “บันทึกผล” เมื่อพบนิสิตแล้ว"
-                        actionLabel="บันทึกผล"
-                        onAction={() => openCareModal(selectedCase)}
-                      />
+                        <EmptyBlock title="ยังไม่มีบันทึกหลังพบ" />
                       )
                     ) : (
-                      <ul className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
-                        {history.careSessions.map((session) => (
-                          <li key={session.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <p className="text-sm font-bold text-slate-900">{session.providerName}</p>
-                              <p className="text-xs tabular-nums text-slate-600">{formatWhen(session.sessionDate)}</p>
-                            </div>
-                            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">
-                              {presentClinicalNote(session.summary)}
-                            </p>
-                            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
-                              {presentClinicalNote(session.interventionPlan)}
-                            </p>
-                            {session.confidentialNotes ? (
-                              revealedConfidentialIds[session.id] ? (
-                                <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                                  <span className="font-bold">บันทึกลับ: </span>
-                                  {presentClinicalNote(session.confidentialNotes)}
-                                </p>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRevealedConfidentialIds((current) => ({
-                                      ...current,
-                                      [session.id]: true,
-                                    }))
-                                  }
-                                  className="mt-2 text-xs font-semibold text-amber-900 underline-offset-2 hover:underline"
-                                >
-                                  แสดงบันทึกลับ
-                                </button>
-                              )
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
+                      <div>
+                        <ul className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
+                          {history.careSessions.map((session) => (
+                            <li key={session.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-sm font-bold text-slate-900">{session.providerName}</p>
+                                <p className="text-xs tabular-nums text-slate-600">{formatWhen(session.sessionDate)}</p>
+                              </div>
+                              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">
+                                {presentClinicalNote(session.summary)}
+                              </p>
+                              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
+                                {presentClinicalNote(session.interventionPlan)}
+                              </p>
+                              {session.confidentialNotes ? (
+                                revealedConfidentialIds[session.id] ? (
+                                  <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                                    <span className="font-bold">บันทึกลับ: </span>
+                                    {presentClinicalNote(session.confidentialNotes)}
+                                  </p>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedConfidentialIds((current) => ({
+                                        ...current,
+                                        [session.id]: true,
+                                      }))
+                                    }
+                                    className="mt-2 text-xs font-semibold text-amber-900 underline-offset-2 hover:underline"
+                                  >
+                                    แสดงบันทึกลับ
+                                  </button>
+                                )
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )
                   ) : null}
 
@@ -681,93 +673,10 @@ export function CasesView({
                       isQueue ? (
                         <EmptyBlock
                           title="ยังไม่มีนัดหมาย"
-                          description="รับเคสก่อน จึงจะสร้างนัดหมายได้"
+                          description="นัดหมายได้หลังรับเคส"
                         />
-                      ) : selectedCase.latestPendingScheduleOffer?.waitingOn === "STUDENT" ? (
-                        <div className="rounded-xl border border-dashed border-amber-200 bg-amber-50 px-4 py-8 text-center">
-                          <p className="text-sm font-bold text-amber-950">รอนิสิตตอบรับข้อเสนอ</p>
-                          <p className="mt-1 text-xs text-amber-900">
-                            {formatThaiDateTime
-                              ? formatThaiDateTime(selectedCase.latestPendingScheduleOffer.proposedAt)
-                              : formatThaiDate(selectedCase.latestPendingScheduleOffer.proposedAt)}
-                            {" · "}
-                            {selectedCase.latestPendingScheduleOffer.location}
-                          </p>
-                          <p className="mt-2 text-xs text-amber-800">
-                            หากต้องการเปลี่ยนวันเวลา ให้ยกเลิกข้อเสนอเดิมก่อน แล้วเสนอนัดใหม่
-                          </p>
-                          {onCancelScheduleOffer ? (
-                            <button
-                              type="button"
-                              disabled={actionBusy}
-                              onClick={() =>
-                                void onCancelScheduleOffer(
-                                  selectedCase.referralId,
-                                  selectedCase.latestPendingScheduleOffer!.id
-                                )
-                              }
-                              className={`mt-4 ${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                            >
-                              <ConfirmSubmitLabel
-                                busy={
-                                  busyScheduleOfferId === selectedCase.latestPendingScheduleOffer.id
-                                }
-                              >
-                                ยกเลิกข้อเสนอ
-                              </ConfirmSubmitLabel>
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : selectedCase.latestPendingScheduleOffer?.waitingOn === "MENTAL_HEALTH" ? (
-                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">
-                          <p className="text-sm font-bold text-slate-900">มีข้อเสนอจากนิสิตรอคุณ</p>
-                          <p className="mt-1 text-xs text-slate-600">
-                            {formatThaiDateTime
-                              ? formatThaiDateTime(selectedCase.latestPendingScheduleOffer.proposedAt)
-                              : formatThaiDate(selectedCase.latestPendingScheduleOffer.proposedAt)}
-                            {" · "}
-                            {selectedCase.latestPendingScheduleOffer.location}
-                          </p>
-                          <div className="mt-4 flex flex-wrap justify-center gap-2">
-                            {onAcceptScheduleOffer ? (
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={() =>
-                                  void onAcceptScheduleOffer(
-                                    selectedCase.referralId,
-                                    selectedCase.latestPendingScheduleOffer!.id
-                                  )
-                                }
-                                className={`${UI_ACTION_PRIMARY_COMPACT} px-3 py-2`}
-                              >
-                                <ConfirmSubmitLabel
-                                  busy={
-                                    busyScheduleOfferId ===
-                                    selectedCase.latestPendingScheduleOffer.id
-                                  }
-                                >
-                                  ยอมรับข้อเสนอ
-                                </ConfirmSubmitLabel>
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              disabled={actionBusy}
-                              onClick={() => openAppointmentModal(selectedCase)}
-                              className={`${UI_ACTION_SECONDARY_COMPACT} px-3 py-2`}
-                            >
-                              ขอเปลี่ยนวัน/ที่
-                            </button>
-                          </div>
-                        </div>
                       ) : (
-                      <EmptyBlock
-                        title="ยังไม่มีนัดหมาย"
-                        description="สร้างนัดเพื่อคุยกับนิสิต"
-                        actionLabel="นัดหมาย"
-                        onAction={() => openAppointmentModal(selectedCase)}
-                      />
+                        <EmptyBlock title="ยังไม่มีนัดหมาย" />
                       )
                     ) : (
                       <ul className="max-h-[28rem] space-y-3 overflow-y-auto pr-1">
@@ -778,10 +687,10 @@ export function CasesView({
                                 <p className="text-sm font-bold text-slate-900">
                                   {formatThaiDate(item.date)} · {item.time || "—"}
                                 </p>
-                                <p className="mt-1 text-xs text-slate-600">{item.location}</p>
+                                <p className="mt-1 text-xs text-slate-600 [overflow-wrap:anywhere]">{item.location}</p>
                                 <p className="mt-1 text-xs text-slate-600">โดย {item.providerName}</p>
                               </div>
-                              <span className="rounded-full bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-800">
+                              <span className={`${STATUS_BADGE_COMPACT} ${item.status === "AWAITING_OUTCOME" ? UI_STATUS_PENDING : UI_STATUS_NEUTRAL}`}>
                                 {appointmentStatusLabel[item.status] || "ไม่ทราบสถานะ"}
                               </span>
                             </div>
@@ -794,114 +703,45 @@ export function CasesView({
 
                   {panel === "overview" ? (
                     <div className="space-y-4">
-                      {isQueue ? (
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                          <SummaryChip
-                            icon={<ClipboardList size={14} />}
-                            label="คะแนนล่าสุด"
-                            value={
-                              history.student.latestScore === null || history.student.latestScore === undefined
-                                ? "—"
-                                : String(history.student.latestScore)
-                            }
-                            hint={history.student.latestInstrument || "—"}
-                          />
-                          <SummaryChip
-                            icon={<FileText size={14} />}
-                            label="บันทึกผล"
-                            value={String(history.careSessions.length)}
-                            hint="ครั้ง"
-                          />
-                          <SummaryChip
-                            icon={<CalendarDays size={14} />}
-                            label="นัดหมาย"
-                            value={String(history.appointments.length)}
-                            hint="ทั้งหมด"
-                          />
-                          <SummaryChip
-                            icon={<Users size={14} />}
-                            label="ปรึกษาอาจารย์"
-                            value={String(history.consultationTotal)}
-                            hint="ครั้ง"
-                          />
-                        </div>
-                      ) : null}
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                          <p className="text-xs font-semibold text-slate-600">ส่งต่อ</p>
-                          <p className="mt-1 text-sm font-bold text-slate-900">
-                            ทั้งหมด {history.referrals.total} · เปิด {history.referrals.open}
-                          </p>
-                        </div>
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                          <p className="text-xs font-semibold text-slate-600">ปรึกษาอาจารย์</p>
-                          <p className="mt-1 text-sm font-bold text-slate-900">{history.consultationTotal} ครั้ง</p>
-                        </div>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <SummaryChip
+                          icon={<ClipboardList size={14} />}
+                          label="คะแนนล่าสุด"
+                          value={history.student.latestScore === null ? "—" : String(history.student.latestScore)}
+                          hint={history.student.latestInstrument || "ยังไม่มีผลประเมิน"}
+                        />
+                        <SummaryChip
+                          icon={<ArrowRightLeft size={14} />}
+                          label="เคยถูกส่งต่อ"
+                          value={`${history.referrals.total} ครั้ง`}
+                          hint={`ยังไม่ปิด ${history.referrals.open}`}
+                        />
+                        <SummaryChip
+                          icon={<Users size={14} />}
+                          label="เคยปรึกษาอาจารย์"
+                          value={`${history.consultationTotal} ครั้ง`}
+                        />
                       </div>
 
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        <h4 className="mb-1 text-sm font-bold text-slate-900">ไทม์ไลน์แบบประเมิน</h4>
-                        <p className="mb-3 text-xs text-slate-600">ผลคะแนนและรอบที่ยังไม่ตอบ แยกตามกำหนดของแต่ละรอบ</p>
-                        {history.assessmentTimeline.length === 0 ? (
-                          <p className="text-sm text-slate-600">ยังไม่มีรอบประเมิน</p>
-                        ) : (
-                          <ul className="space-y-2">
-                            {[...history.assessmentTimeline].reverse().slice(0, 8).map((row) => (
-                              <li
-                                key={row.id}
-                                className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-slate-900">{row.surveyTitle}</p>
-                                  <p className="text-[11px] text-slate-600">
-                                    {row.waveLabel} · {formatThaiDate(row.submittedAt ?? row.scheduledAt)}
-                                  </p>
-                                </div>
-                                {row.status === "COMPLETED" ? (
-                                  <div className="shrink-0 text-right">
-                                    <p className="text-sm font-bold tabular-nums text-slate-900">
-                                      {row.totalScore === null ? "—" : `${row.totalScore}${row.maxScore ? `/${row.maxScore}` : ""}`}
-                                    </p>
-                                    <p className="text-[11px] font-semibold text-slate-700">
-                                      {row.riskLevel === "HIGH"
-                                        ? "เสี่ยงสูง"
-                                        : row.riskLevel === "MEDIUM"
-                                          ? "เสี่ยงปานกลาง"
-                                          : "ปกติ"}
-                                    </p>
-                                  </div>
-                                ) : (
-                                  <span
-                                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                                      row.status === "OVERDUE"
-                                        ? "bg-rose-100 text-rose-800"
-                                        : "bg-amber-100 text-amber-800"
-                                    }`}
-                                  >
-                                    {row.status === "OVERDUE" ? "หมดเขต" : "ยังไม่ตอบ"}
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
+                      <AssessmentTimelineList
+                        key={historyReferralId}
+                        entries={history.assessmentTimeline}
+                        formatThaiDate={formatThaiDate}
+                        paginate
+                      />
 
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <section aria-label="กิจกรรมล่าสุด" className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
                         <h4 className="mb-2 text-sm font-bold text-slate-900">กิจกรรมล่าสุด</h4>
-                        <p className="mb-3 text-xs text-slate-600">
-                          ประเภท · สถานะ (จบหรือยังเปิด) · ผู้เกี่ยวข้อง
-                        </p>
                         {history.activity.length === 0 ? (
                           <p className="text-sm text-slate-600">ยังไม่มีกิจกรรม</p>
                         ) : (
-                          <ol className="max-h-72 space-y-2 overflow-y-auto">
-                            {history.activity.slice(0, 8).map((item) => {
+                          <ol className="space-y-2" start={activityPagination.rangeStart}>
+                            {activityPagination.pageItems.map((item) => {
                               const status = presentActivityStatus(item.kind, item.status);
                               return (
                                 <li key={item.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2.5">
                                   <div className="flex flex-wrap items-start justify-between gap-2">
-                                    <div className="min-w-0 flex-1">
+                                    <div className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                                       <p className="text-[11px] font-semibold text-slate-600">{item.type}</p>
                                       <p className="mt-0.5 text-sm font-semibold text-slate-900">
                                         {item.topic || "—"}
@@ -934,14 +774,22 @@ export function CasesView({
                             })}
                           </ol>
                         )}
-                      </div>
+                        {activityPagination.totalPages > 1 ? (
+                          <ListPaginationFooter
+                            {...activityPagination}
+                            className="mt-3"
+                            onPrev={() => activityPagination.setCurrentPage((page) => page - 1)}
+                            onNext={() => activityPagination.setCurrentPage((page) => page + 1)}
+                          />
+                        ) : null}
+                      </section>
                     </div>
                   ) : null}
                 </div>
               )}
             </div>
-          )}
-        </section>
+          </section>
+        ) : null}
       </div>
     </div>
   );
@@ -956,7 +804,7 @@ function SummaryChip({
   icon: ReactNode;
   label: string;
   value: string;
-  hint: string;
+  hint?: string;
 }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
@@ -965,7 +813,7 @@ function SummaryChip({
         {label}
       </p>
       <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">{value}</p>
-      <p className="truncate text-[10px] text-slate-600">{hint}</p>
+      {hint ? <p className="truncate text-xs text-slate-600">{hint}</p> : null}
     </div>
   );
 }
@@ -973,27 +821,14 @@ function SummaryChip({
 function EmptyBlock({
   title,
   description,
-  actionLabel,
-  onAction,
 }: {
   title: string;
-  description: string;
-  actionLabel?: string;
-  onAction?: () => void;
+  description?: string;
 }) {
   return (
     <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-10 text-center">
       <p className="text-sm font-bold text-slate-800">{title}</p>
-      <p className="mt-1 text-sm text-slate-600">{description}</p>
-      {actionLabel && onAction ? (
-        <button
-          type="button"
-          onClick={onAction}
-          className="mt-4 inline-flex items-center justify-center rounded-xl bg-[#0057A8] px-4 py-2 text-sm font-bold text-white hover:bg-blue-800"
-        >
-          {actionLabel}
-        </button>
-      ) : null}
+      {description ? <p className="mt-1 text-sm text-slate-600">{description}</p> : null}
     </div>
   );
 }

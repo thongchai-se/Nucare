@@ -6,19 +6,21 @@ import { useEffect, useRef, useState } from "react";
 import { AppBrand } from "@/components/app-brand";
 import { useAuth } from "@/context/auth.context";
 import { PUBLIC_NAV_ITEMS, PUBLIC_NAV_LABELS } from "@/components/public-nav-config";
+import { InlineLoader, SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { getNameInitials } from "@/lib/name-prefix";
 import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
+import navStyles from "./public-nav.module.css";
 
 type LegalPageKey = "terms" | "privacy" | "cookies";
 
 type LegalTopNavProps = {
-  active: LegalPageKey;
+  active: LegalPageKey | "activities" | "videos";
 };
 
 const getUserInitials = (name: string): string => getNameInitials(name, "NU");
 
 export default function LegalTopNav({ active }: LegalTopNavProps) {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, loading } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
@@ -27,7 +29,6 @@ export default function LegalTopNav({ active }: LegalTopNavProps) {
     return role ? getRoleHomePath(role) : getRoleHomePath("STUDENT");
   })();
 
-  void active;
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -76,15 +77,21 @@ export default function LegalTopNav({ active }: LegalTopNavProps) {
           <div className="hidden items-center gap-5 lg:flex xl:gap-8">
             {PUBLIC_NAV_ITEMS.map((item) => (
               <Link
-                key={item.id}
-                href={`/#${item.id}`}
-                className="whitespace-nowrap text-sm font-semibold text-slate-600 transition-colors hover:text-blue-700"
+                key={item.href}
+                href={item.href}
+                aria-current={item.href === `/${active}` ? "page" : undefined}
+                className="whitespace-nowrap text-sm font-semibold text-slate-600 transition-colors hover:text-blue-700 focus-visible:text-blue-700 aria-[current=page]:text-blue-800"
               >
-                {item.label}
+                <span className={navStyles.label}>{item.label}</span>
               </Link>
             ))}
 
-            {!isAuthenticated && (
+            {loading && (
+              <SkeletonRegion label="กำลังตรวจสอบบัญชี">
+                <SkeletonBlock className="h-10 w-28" />
+              </SkeletonRegion>
+            )}
+            {!loading && !isAuthenticated && (
               <div className="flex items-center gap-2.5">
                 <Link
                   href="/?auth=login"
@@ -154,7 +161,9 @@ export default function LegalTopNav({ active }: LegalTopNavProps) {
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className="rounded-lg p-2 text-slate-600 transition-colors hover:bg-slate-50 hover:text-blue-700"
-              aria-label="toggle mobile menu"
+              aria-label={mobileMenuOpen ? "ปิดเมนูหลัก" : "เปิดเมนูหลัก"}
+              aria-controls="public-mobile-menu"
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
             </button>
@@ -162,7 +171,7 @@ export default function LegalTopNav({ active }: LegalTopNavProps) {
         </div>
       </div>
 
-      <div
+      <div id="public-mobile-menu" inert={!mobileMenuOpen}
         className={`overflow-hidden border-t border-slate-100 bg-white transition-all duration-300 lg:hidden ${
           mobileMenuOpen ? "max-h-[420px] pb-4" : "max-h-0"
         }`}
@@ -170,16 +179,18 @@ export default function LegalTopNav({ active }: LegalTopNavProps) {
         <div className="space-y-1 px-4 pt-4">
           {PUBLIC_NAV_ITEMS.map((item) => (
             <Link
-              key={item.id}
-              href={`/#${item.id}`}
-              className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              key={item.href}
+              href={item.href}
+                aria-current={item.href === `/${active}` ? "page" : undefined}
+              className="block rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:text-blue-700 aria-[current=page]:text-blue-800"
               onClick={() => setMobileMenuOpen(false)}
             >
-              {item.label}
+              <span className={navStyles.label}>{item.label}</span>
             </Link>
           ))}
 
-          {!isAuthenticated && (
+          {mobileMenuOpen && loading && <InlineLoader label="กำลังตรวจสอบบัญชี" rows={1} />}
+          {!loading && !isAuthenticated && (
             <div className="flex flex-col gap-3 pt-3">
               <Link
                 href="/?auth=login"

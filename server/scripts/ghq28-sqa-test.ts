@@ -13,6 +13,7 @@ import {
   GHQ28_MAX_SCORE,
   isGhq28SurveyTitle,
 } from "../src/lib/survey-scoring";
+import { ensureVersionForWave } from "../src/lib/survey-versioning";
 
 const prisma = new PrismaClient();
 
@@ -114,6 +115,7 @@ const createGhq28Survey = async (): Promise<{ id: string; title: string; questio
       title: `SQA GHQ-28 ${suffix}`,
       description: "SQA test survey",
       status: SurveyStatus.PUBLISHED,
+      instrumentCode: "GHQ28",
       isActive: true,
       questions: {
         create: Array.from({ length: 28 }, (_, index) => ({
@@ -147,6 +149,7 @@ const createGhq28Survey = async (): Promise<{ id: string; title: string; questio
 };
 
 const submitSurveyResponse = async (
+  scope: { surveyId: string; waveId: string; versionId: string },
   studentId: string,
   surveyTitle: string,
   questions: QuestionRow[],
@@ -157,7 +160,7 @@ const submitSurveyResponse = async (
 
   return prisma.surveyResponse.create({
     data: {
-      surveyId: surveyId!,
+      ...scope,
       studentId,
       totalScore: scores.totalScore,
       maxScore: scores.maxScore,
@@ -211,6 +214,15 @@ const main = async (): Promise<void> => {
 
   const survey = await createGhq28Survey();
   surveyId = survey.id;
+  // ผูกคำตอบสังเคราะห์กับรอบและเวอร์ชันชุดเดียวตาม schema ปัจจุบัน
+  const wave = await prisma.$transaction(async (tx) => {
+    const version = await ensureVersionForWave(survey.id, admin.id, tx);
+    return tx.surveyWave.create({
+      data: { surveyId: survey.id, versionId: version.id, label: "SQA fixture", opensAt: new Date(), status: "OPEN" },
+    });
+  });
+  if (!wave.versionId) throw new Error("SQA survey wave has no published version");
+  const scope = { surveyId: survey.id, waveId: wave.id, versionId: wave.versionId };
   scoredQuestionIds = survey.questions.map((question) => question.id);
 
   const scoredQuestions = survey.questions.filter((question) => question.type === "SINGLE_CHOICE");
@@ -236,6 +248,7 @@ const main = async (): Promise<void> => {
 
   const normalIndexes = Array.from({ length: 28 }, () => 0);
   const normalResponse = await submitSurveyResponse(
+    scope,
     student.id,
     survey.title,
     survey.questions,
@@ -267,6 +280,7 @@ const main = async (): Promise<void> => {
   });
   createdUserIds.push(mildStudent.id);
   const mildResponse = await submitSurveyResponse(
+    scope,
     mildStudent.id,
     survey.title,
     survey.questions,
@@ -305,6 +319,7 @@ const main = async (): Promise<void> => {
   });
   createdUserIds.push(moderateStudent.id);
   const moderateResponse = await submitSurveyResponse(
+    scope,
     moderateStudent.id,
     survey.title,
     survey.questions,
@@ -336,6 +351,7 @@ const main = async (): Promise<void> => {
   });
   createdUserIds.push(severeStudent.id);
   const severeResponse = await submitSurveyResponse(
+    scope,
     severeStudent.id,
     survey.title,
     survey.questions,
@@ -353,7 +369,7 @@ const main = async (): Promise<void> => {
 
   let duplicateErrorCode = "";
   try {
-    await submitSurveyResponse(student.id, survey.title, survey.questions, normalIndexes);
+    await submitSurveyResponse(scope, student.id, survey.title, survey.questions, normalIndexes);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       duplicateErrorCode = error.code;
@@ -372,6 +388,12 @@ const main = async (): Promise<void> => {
     where: { surveyId: survey.id },
     include: { answers: true },
   });
+  const publishedVersion = await prisma.surveyVersion.findUniqueOrThrow({ where: { id: scope.versionId } });
+  const matchesPublishedWave = publishedVersion.instrumentCode === "GHQ28" && storedResponses.length === 4 && storedResponses.every(
+    (response) => response.waveId === wave.id && response.versionId === wave.versionId,
+  );
+  record("INT-13", "Preserve response wave and published version", matchesPublishedWave,
+    "four responses tied to the published version and wave", `responses=${storedResponses.length}, consistent=${matchesPublishedWave}`);
   const listChecks = storedResponses.every((response) => {
     const scores = enrichSurveyResponseScores(survey.title, survey.questions, response.answers);
     return scores.distressLevel !== null && scores.distressLabel !== null;
@@ -521,6 +543,7 @@ main()
       await cleanup();
     } catch (cleanupError) {
       console.error("Cleanup failed:", cleanupError);
+      process.exitCode = 1;
     }
     await prisma.$disconnect();
   });

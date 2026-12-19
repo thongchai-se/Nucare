@@ -1,4 +1,4 @@
-import { PrismaClient, Role } from "@prisma/client";
+import { Prisma, PrismaClient, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { applyFileBackedEnvironmentVariables } from "../lib/env";
 
@@ -65,36 +65,29 @@ export const runAdminSeed = async (): Promise<SeedResult> => {
     });
 
     if (existing) {
-      const data: {
-        name: string;
-        role: Role;
-        employeeId: string;
-        email: string;
-        isActive: boolean;
-        mustChangePassword: boolean;
-        password?: string;
-      } = {
+      const data: Prisma.UserUpdateInput = {
         name: ADMIN_NAME,
         role: Role.ADMIN,
         employeeId: ADMIN_EMPLOYEE_ID,
         email,
         isActive: true,
-        mustChangePassword: false,
       };
 
-      let passwordUpdated = false;
       if (forcePasswordReset) {
         data.password = await bcrypt.hash(readAdminSeedPassword(), 12);
-        passwordUpdated = true;
+        data.mustChangePassword = false;
+        data.credentialVersion = { increment: 1 };
       }
 
-      await prisma.user.update({
-        where: { id: existing.id },
-        data,
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: existing.id }, data });
+        if (forcePasswordReset) {
+          await tx.refreshToken.deleteMany({ where: { userId: existing.id } });
+        }
       });
 
       console.log("[seed] Admin account already exists — profile/role ensured");
-      if (passwordUpdated) {
+      if (forcePasswordReset) {
         console.log("[seed] Admin password was reset because FORCE_ADMIN_SEED_PASSWORD=true");
       } else {
         console.log(
@@ -102,7 +95,7 @@ export const runAdminSeed = async (): Promise<SeedResult> => {
         );
       }
 
-      return { email, created: false, passwordUpdated };
+      return { email, created: false, passwordUpdated: forcePasswordReset };
     }
 
     const passwordHash = await bcrypt.hash(readAdminSeedPassword(), 12);

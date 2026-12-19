@@ -1,10 +1,17 @@
 import { SiteMediaSlot } from "@prisma/client";
-import { createHash, randomBytes } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import path from "node:path";
+import { uploadStamp, uploadSuffix, uploadsRoot, writeUpload } from "./upload-storage";
 
-export const SITE_MEDIA_UPLOAD_DIR = path.join(process.cwd(), "uploads", "site-media");
 export const SITE_MEDIA_PUBLIC_PREFIX = "/api/uploads/site-media";
+const siteMediaCategories = {
+  HOME_HERO: "hero",
+  HOME_GALLERY: "gallery",
+  STUDENT_ACTIVITY: "student-activity",
+  ANNOUNCEMENT: "announcements",
+} as const;
+type SiteMediaCategory = keyof typeof siteMediaCategories;
+const groupedImage = /^(hero|gallery|student-activity|announcements)-(\d{4})(0[1-9]|1[0-2])\d{2}-[a-f0-9]{20}\.(jpg|png|webp)$/;
 
 /** รายการคลิปที่เก็บแค่ลิงก์ ไม่มีไฟล์รูปในดิสก์ */
 export const SITE_MEDIA_LINK_ONLY_PATH = "__link__";
@@ -44,9 +51,13 @@ export function resolveNextSortOrder(maxSortOrder: number | null | undefined): n
 
 /** สร้างคู่ id→sortOrder ตามลำดับที่ลากจัด (เบา ไม่ต้องคำนวณหนัก) */
 export function buildReorderSortAssignments(
-  orderedIds: string[]
+  orderedIds: string[],
+  descending = false,
 ): Array<{ id: string; sortOrder: number }> {
-  return orderedIds.map((id, index) => ({ id, sortOrder: index }));
+  return orderedIds.map((id, index) => ({
+    id,
+    sortOrder: descending ? orderedIds.length - index : index,
+  }));
 }
 
 /** รายการที่ไม่มีไฟล์รูป (คลิปจากลิงก์) */
@@ -199,20 +210,21 @@ export function parseImageDataUrl(dataUrl: string): ParsedDataImage | { error: s
   return { mime, extension, buffer };
 }
 
-/** สร้างชื่อไฟล์สุ่มภายใต้โฟลเดอร์อัปโหลด */
-export function buildSiteMediaFileName(extension: string): string {
-  const stamp = Date.now().toString(36);
-  const rand = randomBytes(8).toString("hex");
-  const hash = createHash("sha256").update(`${stamp}-${rand}`).digest("hex").slice(0, 10);
-  return `${stamp}-${hash}.${extension}`;
+/** แปลงชื่อไฟล์ที่เก็บในฐานเป็นตำแหน่งบนดิสก์ โดยรองรับชื่อเดิมที่อยู่ชั้นบน */
+export function resolveSiteMediaFile(fileName: string): string | null {
+  if (!/^[a-zA-Z0-9._-]+\.(?:jpe?g|png|webp)$/i.test(fileName) || fileName.includes("..")) return null;
+  const root = path.join(uploadsRoot(), "site-media");
+  const group = groupedImage.exec(fileName);
+  return group ? path.join(root, group[1], group[2], group[3], fileName) : path.join(root, fileName);
 }
 
 /** บันทึกรูปลงดิสก์ แล้วคืนชื่อไฟล์ */
-export async function saveSiteMediaImage(buffer: Buffer, extension: string): Promise<string> {
-  await mkdir(SITE_MEDIA_UPLOAD_DIR, { recursive: true });
-  const fileName = buildSiteMediaFileName(extension);
-  const absolute = path.join(SITE_MEDIA_UPLOAD_DIR, fileName);
-  await writeFile(absolute, buffer);
+export async function saveSiteMediaImage(buffer: Buffer, extension: string, category: SiteMediaCategory | typeof SiteMediaSlot.HOME_VIDEO): Promise<string> {
+  if (category === SiteMediaSlot.HOME_VIDEO) throw new Error("Video slots do not store images");
+  const fileName = `${siteMediaCategories[category]}-${uploadStamp()}-${uploadSuffix()}.${extension}`;
+  const file = resolveSiteMediaFile(fileName);
+  if (!file) throw new Error("Invalid site media image");
+  await writeUpload(file, buffer);
   return fileName;
 }
 
@@ -221,11 +233,8 @@ export async function deleteSiteMediaImage(imagePath: string): Promise<void> {
   if (isLinkOnlySiteMediaPath(imagePath)) {
     return;
   }
-  const base = path.basename(imagePath);
-  if (!base || base !== imagePath || base.includes("..")) {
-    return;
-  }
-  const absolute = path.join(SITE_MEDIA_UPLOAD_DIR, base);
+  const absolute = resolveSiteMediaFile(imagePath);
+  if (!absolute) return;
   try {
     await unlink(absolute);
   } catch {
@@ -249,6 +258,7 @@ export function serializeSiteMediaItem(item: {
   ctaLabel: string | null;
   tag: string | null;
   summary: string | null;
+  articleContent?: unknown;
   sortOrder: number;
   isActive: boolean;
   createdAt: Date;
@@ -274,6 +284,7 @@ export function serializeSiteMediaItem(item: {
     ctaLabel: item.ctaLabel,
     tag: item.tag,
     summary: item.summary,
+    articleContent: item.slot === "HOME_GALLERY" ? item.articleContent ?? null : null,
     sortOrder: item.sortOrder,
     isActive: item.isActive,
     createdAt: item.createdAt.toISOString(),

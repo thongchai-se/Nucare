@@ -15,7 +15,8 @@ import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
 import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_SCHEDULED, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { UpcomingCalendarAppointment } from "./upcoming-week-calendar";
 import { UpcomingWeekTimeline } from "./upcoming-week-timeline";
 import type { AdvisorStudent, RiskMeta, StudentRiskLevel } from "./types";
@@ -29,12 +30,11 @@ type DashboardViewProps = {
   highRiskStudents: AdvisorStudent[];
   pendingReferralsCount: number;
   pendingConsultationCount: number;
-  waitingAdvisorOfferCount: number;
-  otherNegotiationCount: number;
+  awaitingAppointmentCount: number;
   upcomingAppointmentCount: number;
   upcomingAppointments: UpcomingAppointmentPreview[];
   scheduledConsultationCount: number;
-  pendingInstructorSignalsCount: number;
+  pendingSignalsCount: number;
   latestUpdatedStudents: AdvisorStudent[];
   riskMeta: Record<StudentRiskLevel, RiskMeta>;
   formatAssessmentSummary: (student: AdvisorStudent) => string;
@@ -53,7 +53,7 @@ type InboxItem = {
   count: number;
   icon: typeof ClipboardList;
   onClick: () => void;
-  urgent?: boolean;
+  needsReply?: boolean;
 };
 
 /** หน้าหลักที่ปรึกษา — โครงเดียวกับแดชบอร์ดผู้เชี่ยวชาญ (MetricCard + DashboardPanel) */
@@ -63,12 +63,11 @@ export function DashboardView(props: DashboardViewProps) {
     highRiskStudents,
     pendingReferralsCount,
     pendingConsultationCount,
-    waitingAdvisorOfferCount,
-    otherNegotiationCount,
+    awaitingAppointmentCount,
     upcomingAppointmentCount,
     upcomingAppointments,
     scheduledConsultationCount,
-    pendingInstructorSignalsCount,
+    pendingSignalsCount,
     latestUpdatedStudents,
     riskMeta,
     formatAssessmentSummary,
@@ -80,15 +79,6 @@ export function DashboardView(props: DashboardViewProps) {
   const priorityStudents = highRiskStudents.length > 0 ? highRiskStudents : latestUpdatedStudents.slice(0, 4);
 
   const inboxItems: InboxItem[] = [
-    {
-      key: "offer-waiting",
-      title: "ข้อเสนอรอคุณตอบ",
-      detail: "นิสิตขอเปลี่ยนวัน/ที่ — ยอมรับหรือเสนอใหม่",
-      count: waitingAdvisorOfferCount,
-      icon: ClipboardList,
-      urgent: true,
-      onClick: () => onNavigate("consultations", { tab: "accepted" }),
-    },
     {
       key: "consult-pending",
       title: "คำขอรอรับ",
@@ -107,17 +97,17 @@ export function DashboardView(props: DashboardViewProps) {
     },
     {
       key: "negotiate-other",
-      title: "รอเจรจานัด",
-      detail: "ยังไม่เสนอนัด หรือรอนิสิตตอบ",
-      count: otherNegotiationCount,
+      title: "รอนัด",
+      detail: "รับคำขอแล้วและยังไม่มีวันนัด",
+      count: awaitingAppointmentCount,
       icon: ClipboardList,
       onClick: () => onNavigate("consultations", { tab: "accepted" }),
     },
     {
       key: "signals",
       title: "สัญญาณเข้า",
-      detail: "อาจารย์ผู้สอนแจ้งมา — รับเรื่องหรือส่งต่อ",
-      count: pendingInstructorSignalsCount,
+      detail: "รับเรื่องจากผู้สอนและงานพัฒนานิสิต",
+      count: pendingSignalsCount,
       icon: Flag,
       onClick: () => onNavigate("academic"),
     },
@@ -162,15 +152,6 @@ export function DashboardView(props: DashboardViewProps) {
           onClick={() => onNavigate("consultations", { tab: "pending" })}
         />
         <MetricCard
-          tone="rose"
-          icon={ClipboardList}
-          subtitle="นิสิตขอเปลี่ยนวัน/ที่"
-          label="ข้อเสนอรอตอบ"
-          value={waitingAdvisorOfferCount}
-          emphasized={waitingAdvisorOfferCount > 0}
-          onClick={() => onNavigate("consultations", { tab: "accepted" })}
-        />
-        <MetricCard
           tone="slate"
           icon={CalendarDays}
           subtitle="ใน 7 วันข้างหน้า"
@@ -181,17 +162,17 @@ export function DashboardView(props: DashboardViewProps) {
         <MetricCard
           tone="amber"
           icon={Flag}
-          subtitle="จากอาจารย์ผู้สอน"
+          subtitle="จากผู้สอนและงานพัฒนานิสิต"
           label="สัญญาณเข้า"
-          value={pendingInstructorSignalsCount}
-          emphasized={pendingInstructorSignalsCount > 0}
+          value={pendingSignalsCount}
+          emphasized={pendingSignalsCount > 0}
           onClick={() => onNavigate("academic")}
         />
       </div>
 
       {inboxItems.length > 0 ? (
         <DashboardPanel title="ต้องทำก่อน" icon={Activity} description="กดรายการเพื่อไปทำต่อ">
-          <div className="space-y-3">
+          <div className="divide-y divide-slate-100">
             {inboxItems.map((item) => {
               const Icon = item.icon;
               return (
@@ -199,15 +180,11 @@ export function DashboardView(props: DashboardViewProps) {
                   key={item.key}
                   type="button"
                   onClick={item.onClick}
-                  className={`flex w-full items-start justify-between gap-3 rounded-xl px-4 py-3.5 text-left transition-colors ${
-                    item.urgent ? "bg-rose-50/70 hover:bg-rose-50" : "bg-slate-50 hover:bg-slate-100"
-                  }`}
+                  className="flex w-full items-start justify-between gap-3 px-2 py-3.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-800 sm:px-3"
                 >
                   <div className="flex min-w-0 items-start gap-3">
                     <span
-                      className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                        item.urgent ? "bg-rose-100 text-rose-700" : "bg-white text-slate-600"
-                      }`}
+                      className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600"
                     >
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
@@ -217,8 +194,8 @@ export function DashboardView(props: DashboardViewProps) {
                     </div>
                   </div>
                   <span
-                    className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-semibold ${
-                      item.urgent ? "bg-rose-100 text-rose-800" : "bg-slate-200 text-slate-800"
+                    className={`tabular-nums ${
+                      item.needsReply ? `${STATUS_BADGE_COMPACT} ${UI_STATUS_SCHEDULED}` : "shrink-0 text-xs font-semibold text-slate-700"
                     }`}
                   >
                     {item.count}
@@ -276,7 +253,7 @@ export function DashboardView(props: DashboardViewProps) {
               onClick={() => onNavigate("advisees")}
             />
           </div>
-          {pendingReferralsCount > 0 || otherNegotiationCount > 0 ? (
+          {pendingReferralsCount > 0 || awaitingAppointmentCount > 0 ? (
             <div className="mt-4 space-y-2">
               {pendingReferralsCount > 0 ? (
                 <button
@@ -290,15 +267,15 @@ export function DashboardView(props: DashboardViewProps) {
                   </span>
                 </button>
               ) : null}
-              {otherNegotiationCount > 0 ? (
+              {awaitingAppointmentCount > 0 ? (
                 <button
                   type="button"
                   onClick={() => onNavigate("consultations", { tab: "accepted" })}
                   className="flex w-full items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-left transition-colors hover:bg-slate-100"
                 >
-                  <span className="text-sm font-semibold text-slate-900">รอเจรจานัด</span>
+                  <span className="text-sm font-semibold text-slate-900">รอนัด</span>
                   <span className="rounded-md bg-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-800">
-                    {otherNegotiationCount}
+                    {awaitingAppointmentCount}
                   </span>
                 </button>
               ) : null}

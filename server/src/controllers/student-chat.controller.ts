@@ -3,13 +3,12 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { prisma } from "../lib/prisma";
-import { hasAssignedRole } from "../lib/roles";
 import {
-  buildContinuityGreeting,
-  formatMemoryForPrompt,
-  loadStudentChatMemory,
-  upsertStudentChatMemory,
-} from "../lib/student-chat/memory";
+  assertActiveHealthDataConsent,
+  requireHealthDataConsentForWrite,
+  sendHealthDataConsentError,
+} from "../lib/health-data-consent";
+import { hasAssignedRole } from "../lib/roles";
 import {
   getStudentChatPersona,
   listStudentChatPersonasPublic,
@@ -17,20 +16,23 @@ import {
 } from "../lib/student-chat/personas";
 import { getStudentChatProvider } from "../lib/student-chat/provider";
 import { recordWellnessTrendsFromChatMessage } from "../lib/student-chat/record-wellness-trends";
+import { ChatProviderUnavailableError, STUDENT_CHAT_INTENTS } from "../lib/student-chat/types";
+import { logger } from "../lib/logger";
 
 const MAX_MESSAGE_LENGTH = 2000;
-/** เก็บ history ในคำขอสั้นลง — อาศัย memory สรุปแทนการส่งยาว */
+/** รองรับคำขอจากหน้าเว็บเวอร์ชันเดิมที่ส่งบริบทมาไม่เกิน 12 ข้อความ */
 const MAX_HISTORY_MESSAGES = 12;
 
-const chatMessageSchema = z.object({
+const chatMessageSchema = z.strictObject({
   role: z.enum(["user", "assistant"]),
   content: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
 });
 
-const chatRequestSchema = z.object({
+const chatRequestSchema = z.strictObject({
   personaId: z.enum(STUDENT_CHAT_PERSONA_IDS),
   content: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
   history: z.array(chatMessageSchema).max(MAX_HISTORY_MESSAGES).default([]),
+  intent: z.enum(STUDENT_CHAT_INTENTS).optional(),
 });
 
 const chatMemoryQuerySchema = z.object({
@@ -49,7 +51,7 @@ export const listStudentChatPersonas = async (req: Request, res: Response): Prom
   });
 };
 
-/** คืนทักทายต่อเนื่องจาก memory สั้น — ไม่ส่งประวัติแชทเต็ม */
+/** คงเส้นทางทักทายของเว็บรุ่นเดิม โดยไม่เปิดเผยหัวข้อจากบทสนทนาก่อนหน้า */
 export const getStudentChatMemoryGreeting = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
@@ -69,18 +71,7 @@ export const getStudentChatMemoryGreeting = async (req: Request, res: Response):
     return;
   }
 
-  try {
-    const memory = await loadStudentChatMemory(prisma, userId, parsed.data.personaId);
-    res.status(200).json({
-      hasMemory: Boolean(memory?.summary?.trim()),
-      greeting: buildContinuityGreeting(persona, memory),
-      lastTopic: memory?.lastTopic ?? null,
-      lastChattedAt: memory?.updatedAt?.toISOString() ?? null,
-    });
-  } catch (error) {
-    console.error("Student chat memory greeting error:", error);
-    res.status(500).json({ message: "Failed to load chat memory" });
-  }
+  res.status(200).json({ hasMemory: false, greeting: persona.greeting, lastTopic: null, lastChattedAt: null });
 };
 
 /** รับข้อความแชทหนึ่งรอบแล้วตอบผ่าน ChatProvider ที่ตั้งไว้ (ค่าเริ่มต้น mock) */
@@ -101,44 +92,27 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
   }
 
   try {
-    const memory = await loadStudentChatMemory(prisma, userId, parsed.data.personaId);
     const provider = getStudentChatProvider();
-    const reply = await provider.reply({
-      personaId: parsed.data.personaId,
-      content: parsed.data.content,
-      history: parsed.data.history,
-      memorySummary: formatMemoryForPrompt(memory),
-    });
+    await assertActiveHealthDataConsent(prisma, userId);
+    const reply = await provider.reply(parsed.data);
 
-    if (!reply.blockedReason) {
-      try {
-        await upsertStudentChatMemory(prisma, {
-          studentId: userId,
-          personaId: parsed.data.personaId,
-          userMessage: parsed.data.content,
-        });
-      } catch (memoryError) {
-        console.error("Student chat memory upsert failed:", memoryError);
+    // ตรวจซ้ำหลังผู้ให้บริการตอบ เพราะนิสิตอาจถอนความยินยอมระหว่างรอ
+    await prisma.$transaction(async (tx) => {
+      await requireHealthDataConsentForWrite(tx, userId);
+      if (!reply.blockedReason) {
+        await recordWellnessTrendsFromChatMessage(tx, userId, parsed.data.content, reply.wellnessSignals);
       }
-    }
-
-    // เก็บเฉพาะรหัสแนวโน้มในประวัตินิสิต — ไม่บันทึกเนื้อหาแชท และไม่สร้างแจ้งเตือนในกล่องกระดิ่ง
-    try {
-      await recordWellnessTrendsFromChatMessage(prisma, userId, parsed.data.content);
-    } catch (signalError) {
-      console.error("Wellness trend recording failed:", signalError);
-    }
-
-    await writeAuditLog({
-      actorUserId: userId,
-      action: reply.blockedReason
-        ? "student.chat.blocked"
-        : "student.chat.message",
-      entityType: "StudentChat",
-      description: reply.blockedReason
-        ? `outcome=blocked reason=${reply.blockedReason} persona=${parsed.data.personaId}`
-        : `outcome=replied persona=${parsed.data.personaId}`,
-      ipAddress: getRequestIpAddress(req),
+      await writeAuditLog({
+        actorUserId: userId,
+        action: reply.blockedReason ? "student.chat.blocked" : "student.chat.message",
+        entityType: "StudentChat",
+        description: reply.crisisSuggested
+          ? "outcome=safety_guidance"
+          : reply.blockedReason
+            ? `outcome=blocked reason=${reply.blockedReason} persona=${parsed.data.personaId}`
+            : `outcome=replied persona=${parsed.data.personaId}`,
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
     });
 
     res.status(200).json({
@@ -147,10 +121,12 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
         content: reply.content,
         blockedReason: reply.blockedReason,
         crisisSuggested: reply.crisisSuggested,
+        professionalSupportSuggested: reply.professionalSupportSuggested ?? false,
       },
     });
   } catch (error) {
-    console.error("Student chat error:", error);
-    res.status(500).json({ message: "Failed to generate chat reply" });
+    if (sendHealthDataConsentError(error, res)) return;
+    if (!(error instanceof ChatProviderUnavailableError)) logger.error("Student chat request failed");
+    res.status(503).json({ code: "CHAT_UNAVAILABLE", message: new ChatProviderUnavailableError().message });
   }
 };

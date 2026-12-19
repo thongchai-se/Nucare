@@ -1,6 +1,7 @@
 import "./env";
 import { PrismaClient } from "@prisma/client";
 import { normalizeDatabaseUrl } from "./database-url";
+import { fieldEncryptionExtension } from "./prisma-field-encryption";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -10,7 +11,7 @@ const globalForPrisma = globalThis as unknown as {
 const rawDatabaseUrl = process.env.DATABASE_URL?.trim();
 const databaseUrl = rawDatabaseUrl ? normalizeDatabaseUrl(rawDatabaseUrl) : undefined;
 
-/** สร้าง Prisma client โดยบังคับ URL ที่ normalize แล้ว (เช่น Neon direct สำหรับ Express) */
+/** ใช้ URL ที่ normalize แล้ว โดย query extension คงรูปแบบ delegate ที่บริการเรียกใช้ */
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
@@ -22,7 +23,7 @@ export const prisma =
           },
         }
       : {}),
-  });
+  }).$extends(fieldEncryptionExtension) as unknown as PrismaClient;
 
 /** ping เป็นระยะเพื่อลด Error Closed จาก Neon ที่ตัด idle TCP */
 function startNeonKeepAlive(client: PrismaClient): void {

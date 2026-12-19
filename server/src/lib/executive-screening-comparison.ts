@@ -554,7 +554,7 @@ export const buildScreeningRoundComparison = async (input?: {
   }
 
   const needsRescoreIds = [...round1Responses, ...round2Responses]
-    .filter((response) => response.totalScore === null || response.maxScore <= 0)
+    .filter((response) => response.totalScore === null)
     .map((response) => response.id);
   const answersByResponseId = new Map<
     string,

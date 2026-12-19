@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FileText, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -47,7 +47,6 @@ type WelfareViewProps = {
   ) => void | Promise<void>;
   /** รับช่วงเคสที่เพื่อนร่วมทีมกำลังประสาน */
   onClaimOwnership?: (referralId: string) => void | Promise<void>;
-  onOpenChat?: (studentUserId: string) => void;
 };
 
 type PendingAction =
@@ -68,13 +67,12 @@ const statusLabel = (status: WelfareReferralStatus): string => {
   return "ปิดเคสแล้ว";
 };
 
-/** เวิร์กสเปซประสานสวัสดิการ — master–detail + ชิปสถานะ ให้ใกล้เคียงคิว MH / ติดตาม Advisor */
+/** แสดงคิวเคสที่ส่งให้งานพัฒนานิสิตรับประสาน */
 export function WelfareView({
   welfareTasks,
   currentUserId,
   onUpdateStatus,
   onClaimOwnership,
-  onOpenChat,
 }: WelfareViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<WelfareFilter>("PENDING");
@@ -188,14 +186,14 @@ export function WelfareView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">ประสานงานสวัสดิการ</h2>
+          <h1 className="text-2xl font-bold text-slate-900">เคสประสานการดูแล</h1>
           <p className="mt-1 text-sm text-slate-600">
-            เลือกเคสทางซ้าย แล้วรับประสานหรือปิดเคสทางขวา — ลำดับ รอประสานงาน → กำลังประสานงาน → ปิดเคสแล้ว
+            รับเคสที่ส่งมาและบันทึกผลการประสานดูแลนิสิต
           </p>
         </div>
         <div className="w-full sm:w-80">
           <label className="sr-only" htmlFor="sd-welfare-search">
-            ค้นหาเคสสวัสดิการ
+            ค้นหาเคสประสานการดูแล
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -333,14 +331,14 @@ export function WelfareView({
             <p className="py-20 text-center text-sm text-slate-600">เลือกเคสทางซ้ายเพื่อดูรายละเอียดและดำเนินการ</p>
           ) : (
             <div className="space-y-5">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
+              <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+                <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0057A8] text-lg font-bold text-white">
                     {getNameInitials(selectedTask.studentName, "นศ")}
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-bold text-slate-900">{selectedTask.studentName}</h3>
+                      <h3 className="min-w-0 break-words text-lg font-bold text-slate-900">{selectedTask.studentName}</h3>
                       {selectedTask.isUrgent ? (
                         <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                       ) : null}
@@ -352,8 +350,9 @@ export function WelfareView({
                         {statusLabel(selectedTask.referralStatus)}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {formatStudentIdDisplay(selectedTask.studentCode)} · ชั้นปี {selectedTask.year}
+                    <p className="mt-1 flex flex-wrap gap-x-1 text-sm text-slate-600">
+                      <span className="whitespace-nowrap">{formatStudentIdDisplay(selectedTask.studentCode)}</span>
+                      <span className="whitespace-nowrap">· ชั้นปี {selectedTask.year}</span>
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       ส่งต่อโดย {selectedTask.owner}
@@ -363,17 +362,7 @@ export function WelfareView({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2 lg:justify-end">
-                  {onOpenChat && selectedTask.studentUserId && selectedTask.referralStatus !== "CLOSED" ? (
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => onOpenChat(selectedTask.studentUserId!)}
-                      className={UI_ACTION_SECONDARY_COMPACT}
-                    >
-                      คุยสั้น
-                    </button>
-                  ) : null}
+                <div className="flex max-w-full flex-wrap gap-2">
                   {onUpdateStatus && selectedTask.referralStatus === "PENDING" ? (
                     <button
                       type="button"
@@ -386,7 +375,7 @@ export function WelfareView({
                   ) : null}
                   {onUpdateStatus && selectedTask.referralStatus !== "CLOSED" ? (
                     ownedByOther ? (
-                      <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                      <div className="flex min-w-0 flex-col items-start gap-2">
                         <p className="text-xs text-slate-500">
                           ผู้ประสานตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
                           ปิดเคสได้เฉพาะผู้รับ
@@ -447,18 +436,6 @@ export function WelfareView({
         </section>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="text-base font-semibold text-slate-900">เอกสารที่ควรเตรียมไว้ล่วงหน้า</h3>
-        <div className="mt-3 grid gap-2 md:grid-cols-2">
-          {["แบบฟอร์มยืนยันการช่วยเหลือเบื้องต้น", "รายการเอกสารประกอบการขอรับทุน"].map((item) => (
-            <div key={item} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 text-sm font-medium text-slate-800">
-              <FileText className="h-4 w-4 shrink-0 text-slate-500" />
-              {item}
-            </div>
-          ))}
-        </div>
-      </section>
-
       <PromptDialog
         open={pendingAction?.mode === "accept"}
         optional
@@ -508,7 +485,7 @@ export function WelfareView({
           panelClassName="max-w-md"
           zIndexClassName="z-[10001]"
           labelledBy="welfare-close-title"
-          onBackdropClick={closePending}
+          onEscape={closePending}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-red-50 to-white" />
           <button type="button" onClick={closePending} className={UI_DIALOG_CLOSE} aria-label="ปิด">

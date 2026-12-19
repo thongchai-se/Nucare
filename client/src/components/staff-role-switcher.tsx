@@ -1,11 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronsUpDown, ShieldCheck } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/auth.context";
 import { getAssignedRoles, getRoleHomePath, roleHomePathMap, roleLabelMap } from "@/lib/roles";
+import {
+  STAFF_SIDEBAR_FOCUS,
+  STAFF_SIDEBAR_NAV_ITEM_BASE,
+  STAFF_SIDEBAR_NAV_ITEM_INACTIVE,
+  STAFF_SIDEBAR_NAV_LABEL,
+} from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 
 const getCurrentViewRole = (pathname: string, fallbackRole: Role): Role => {
@@ -17,14 +23,15 @@ const getCurrentViewRole = (pathname: string, fallbackRole: Role): Role => {
 };
 
 type StaffRoleSwitcherProps = {
-  className?: string;
   onRoleSelect?: () => void;
 };
 
-export function StaffRoleSwitcher({ className = "", onRoleSelect }: StaffRoleSwitcherProps) {
+export function StaffRoleSwitcher({ onRoleSelect }: StaffRoleSwitcherProps) {
   const pathname = usePathname();
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
 
   const availableRoles = useMemo(
     () => getAssignedRoles(user).filter((role) => role !== "STUDENT"),
@@ -48,34 +55,35 @@ export function StaffRoleSwitcher({ className = "", onRoleSelect }: StaffRoleSwi
   }
 
   return (
-    <div className={`space-y-2 ${className}`.trim()}>
+    <div
+      className="relative"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className={`flex min-h-12 w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-colors ${
-          open
-            ? "border-blue-100 bg-blue-50 text-blue-700"
-            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-        }`}
+        aria-label={`สลับบทบาท ปัจจุบัน ${roleLabelMap[currentRole]}`}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        title="สลับบทบาท"
+        className={`${STAFF_SIDEBAR_NAV_ITEM_BASE} ${open ? "bg-slate-100 text-slate-950" : STAFF_SIDEBAR_NAV_ITEM_INACTIVE}`}
       >
-        <span className="flex min-w-0 items-center gap-3">
-          <span className={`flex h-9 w-9 items-center justify-center rounded-full ${open ? "bg-white text-blue-600" : "bg-blue-50 text-blue-600"}`}>
-            <ShieldCheck size={18} />
-          </span>
-          <span className="min-w-0">
-            <span className={`block text-[11px] font-semibold uppercase tracking-[0.18em] ${open ? "text-blue-400" : "text-slate-400"}`}>
-              Role
-            </span>
-            <span className="block truncate font-semibold" title={roleLabelMap[currentRole]}>
-              {roleLabelMap[currentRole]}
-            </span>
-          </span>
-        </span>
-        <ChevronsUpDown size={16} className={`ml-2 shrink-0 ${open ? "text-blue-500" : "text-slate-400"}`} />
+        <ShieldCheck size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+        <span className={STAFF_SIDEBAR_NAV_LABEL}>{roleLabelMap[currentRole]}</span>
+        <ChevronsUpDown size={16} className="shrink-0 text-slate-500 group-data-[collapsed]/sidebar:hidden" aria-hidden="true" />
       </button>
 
       {open && (
-        <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2">
+        <div id={panelId} className="absolute inset-x-0 bottom-full z-40 mb-1 max-h-[50dvh] space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg group-data-[collapsed]/sidebar:inset-x-auto group-data-[collapsed]/sidebar:bottom-0 group-data-[collapsed]/sidebar:left-full group-data-[collapsed]/sidebar:mb-0 group-data-[collapsed]/sidebar:ml-2 group-data-[collapsed]/sidebar:w-56">
           {availableRoles.map((role) => {
             const isCurrent = role === currentRole;
 
@@ -83,20 +91,16 @@ export function StaffRoleSwitcher({ className = "", onRoleSelect }: StaffRoleSwi
               <Link
                 key={role}
                 href={getRoleHomePath(role)}
+                aria-current={isCurrent ? "page" : undefined}
                 onClick={() => {
                   setOpen(false);
                   onRoleSelect?.();
                 }}
-                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
+                className={`flex min-h-11 items-center rounded-lg px-3 py-2 text-sm transition-colors ${STAFF_SIDEBAR_FOCUS} ${
                   isCurrent ? "bg-blue-50 font-semibold text-blue-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                <span className="min-w-0 flex-1 truncate" title={roleLabelMap[role]}>
-                  {roleLabelMap[role]}
-                </span>
-                <span className="shrink-0 whitespace-nowrap text-[11px] uppercase tracking-[0.18em] text-slate-400">
-                  {isCurrent ? "Current" : "Open"}
-                </span>
+                {roleLabelMap[role]}
               </Link>
             );
           })}

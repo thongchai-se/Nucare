@@ -1,4 +1,6 @@
-/** รวมวันที่กับเวลาเป็น Date ตามเวลาเครื่อง หรือ null ถ้าไม่ถูกต้อง */
+const bangkokOffset = 7 * 60 * 60 * 1000;
+
+/** รวมวันที่กับเวลานัดในเขตเวลาไทยและตรวจวันปฏิทิน */
 export const buildScheduledAt = (date: string, time: string): Date | null => {
   const normalizedDate = date.trim();
   const normalizedTime = time.trim();
@@ -9,22 +11,16 @@ export const buildScheduledAt = (date: string, time: string): Date | null => {
     return null;
   }
 
-  const scheduledAt = new Date(`${normalizedDate}T${normalizedTime}:00`);
-  return Number.isNaN(scheduledAt.getTime()) ? null : scheduledAt;
+  const scheduledAt = new Date(`${normalizedDate}T${normalizedTime}:00+07:00`);
+  if (Number.isNaN(scheduledAt.getTime())) return null;
+  const parts = splitScheduledAt(scheduledAt);
+  return parts.date === normalizedDate && parts.time === normalizedTime ? scheduledAt : null;
 };
 
-/** แยก Date เป็นวันที่ YYYY-MM-DD และเวลา HH:mm สำหรับ UI นัดหมาย */
+/** แสดงวันและเวลาของนัดตามเวลาไทยทุกเครื่อง */
 export const splitScheduledAt = (scheduledAt: Date): { date: string; time: string } => {
-  const year = scheduledAt.getFullYear();
-  const month = String(scheduledAt.getMonth() + 1).padStart(2, "0");
-  const day = String(scheduledAt.getDate()).padStart(2, "0");
-  const hours = String(scheduledAt.getHours()).padStart(2, "0");
-  const minutes = String(scheduledAt.getMinutes()).padStart(2, "0");
-
-  return {
-    date: `${year}-${month}-${day}`,
-    time: `${hours}:${minutes}`,
-  };
+  const local = new Date(scheduledAt.getTime() + bangkokOffset).toISOString();
+  return { date: local.slice(0, 10), time: local.slice(11, 16) };
 };
 
 /** แปลงแถวนัดหมายในฐานข้อมูลเป็น DTO สำหรับพอร์ทัลสุขภาพจิต */

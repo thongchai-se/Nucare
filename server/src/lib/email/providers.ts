@@ -1,43 +1,130 @@
+import fs from "node:fs";
 import nodemailer from "nodemailer";
+import { logger } from "../logger";
 import type { EmailMessage, EmailProvider, EmailSendResult } from "./types";
 
-const readEnv = (key: string): string | undefined => {
-  const value = process.env[key];
+const readEnvFrom = (env: NodeJS.ProcessEnv, key: string): string | undefined => {
+  const value = env[key];
   return value && value.trim() ? value.trim() : undefined;
 };
 
-/** โหมดพัฒนา — เขียนลง log แทนส่งจริง */
-export class ConsoleEmailProvider implements EmailProvider {
-  readonly name = "console";
+const readSecretFile = (filePath: string | undefined): string | undefined => {
+  if (!filePath) {
+    return undefined;
+  }
+  try {
+    const content = fs.readFileSync(filePath, "utf8").trim();
+    return content || undefined;
+  } catch {
+    return undefined;
+  }
+};
 
-  async send(message: EmailMessage): Promise<EmailSendResult> {
-    console.info("[email:console]", {
-      to: message.to,
-      subject: message.subject,
-      text: message.text.slice(0, 280),
-    });
-    return { ok: true, provider: this.name };
+/**
+ * อ่านรหัสผ่าน SMTP รองรับ SMTP_PASSWORD / SMTP_PASSWORD_FILE
+ * และคงความเข้ากันได้กับชื่อเดิม SMTP_PASS / SMTP_PASS_FILE
+ */
+export function readSmtpPassword(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return (
+    readEnvFrom(env, "SMTP_PASSWORD") ??
+    readEnvFrom(env, "SMTP_PASS") ??
+    readSecretFile(readEnvFrom(env, "SMTP_PASSWORD_FILE")) ??
+    readSecretFile(readEnvFrom(env, "SMTP_PASS_FILE"))
+  );
+}
+
+/** แปลง SMTP_PORT อย่างเข้มงวด (ค่าเริ่มต้น 587) */
+export function parseSmtpPort(raw: string | undefined): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return 587;
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error("Invalid SMTP_PORT: expected an integer between 1 and 65535");
+  }
+  const port = Number.parseInt(trimmed, 10);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("Invalid SMTP_PORT: expected an integer between 1 and 65535");
+  }
+  return port;
+}
+
+/**
+ * แปลง SMTP_SECURE อย่างเข้มงวด: รับเฉพาะ true/false/1/0/yes/no
+ * ถ้าไม่ตั้งค่า: พอร์ต 465 เป็น true และพอร์ต 587 (หรืออื่น ๆ) เป็น false
+ */
+export function parseSmtpSecure(raw: string | undefined, port: number): boolean {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return port === 465;
+  }
+  const normalized = trimmed.toLowerCase();
+  if (normalized === "true" || normalized === "1" || normalized === "yes") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0" || normalized === "no") {
+    return false;
+  }
+  throw new Error("Invalid SMTP_SECURE: expected true, false, 1, 0, yes, or no");
+}
+
+/** ตรวจว่ามีการตั้งค่า SMTP ครบ (SMTP_HOST + SMTP_USER + รหัสผ่าน) หรือไม่ */
+export function isSmtpConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(
+    readEnvFrom(env, "SMTP_HOST") &&
+      readEnvFrom(env, "SMTP_USER") &&
+      readSmtpPassword(env)
+  );
+}
+
+/** โหมดปิดการส่งอีเมล — ข้ามการส่ง บันทึก log ระดับ info โดยไม่รั่วผู้รับ/เนื้อหา และไม่รายงานว่าส่งสำเร็จ */
+export class DisabledEmailProvider implements EmailProvider {
+  readonly name = "disabled";
+
+  async send(): Promise<EmailSendResult> {
+    logger.info("email.skipped", { provider: this.name, reason: "email_disabled" });
+    return { ok: false, provider: this.name, skipped: true };
   }
 }
 
-/** ส่งผ่าน SMTP มาตรฐาน (Gmail / Office365 / เมลคณะ) */
+/** โหมดจำลองสำหรับสภาพแวดล้อมพัฒนาเท่านั้น — ไม่ส่งอีเมลและไม่บันทึกข้อมูลผู้รับหรือเนื้อหา */
+export class ConsoleEmailProvider implements EmailProvider {
+  readonly name = "console";
+
+  async send(): Promise<EmailSendResult> {
+    return { ok: false, provider: this.name, skipped: true };
+  }
+}
+
+/** ส่งผ่าน SMTP มาตรฐาน (ต้องระบุ SMTP_HOST ชัดเจน ไม่ fallback ไป smtp.gmail.com) */
 export class SmtpEmailProvider implements EmailProvider {
   readonly name = "smtp";
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    const host = readEnv("SMTP_HOST") || "smtp.gmail.com";
-    const port = Number(readEnv("SMTP_PORT") || "587");
-    const secure = `${readEnv("SMTP_SECURE") || "false"}`.toLowerCase() !== "false";
-    const user = readEnv("SMTP_USER");
-    const pass = readEnv("SMTP_PASS");
-    const from = readEnv("SMTP_FROM") || user;
+    const host = readEnvFrom(process.env, "SMTP_HOST");
+    const user = readEnvFrom(process.env, "SMTP_USER");
+    const pass = readSmtpPassword(process.env);
+    const from = readEnvFrom(process.env, "SMTP_FROM") || user;
 
-    if (!user || !pass || !from) {
+    if (!host || !user || !pass || !from) {
       return {
         ok: false,
         provider: this.name,
         skipped: true,
-        error: "SMTP_USER / SMTP_PASS / SMTP_FROM is not configured",
+        error: "SMTP_HOST / SMTP_USER / SMTP_PASSWORD / SMTP_FROM is not configured",
+      };
+    }
+
+    let port: number;
+    let secure: boolean;
+    try {
+      port = parseSmtpPort(readEnvFrom(process.env, "SMTP_PORT"));
+      secure = parseSmtpSecure(readEnvFrom(process.env, "SMTP_SECURE"), port);
+    } catch (error) {
+      return {
+        ok: false,
+        provider: this.name,
+        error: error instanceof Error ? error.message : "Invalid SMTP configuration",
       };
     }
 
@@ -46,21 +133,24 @@ export class SmtpEmailProvider implements EmailProvider {
         host,
         port,
         secure,
+        requireTLS: process.env.NODE_ENV === "production" && !secure,
         auth: { user, pass },
       });
-      await transporter.sendMail({
+      const delivery = await transporter.sendMail({
         from,
         to: message.to,
         subject: message.subject,
         text: message.text,
         html: message.html,
       });
-      return { ok: true, provider: this.name };
-    } catch (error) {
+      return delivery.accepted.length > 0
+        ? { ok: true, provider: this.name }
+        : { ok: false, provider: this.name, error: "SMTP did not accept the recipient" };
+    } catch {
       return {
         ok: false,
         provider: this.name,
-        error: error instanceof Error ? error.message : "SMTP send failed",
+        error: "SMTP send failed",
       };
     }
   }
@@ -75,7 +165,7 @@ export class HttpApiEmailProvider implements EmailProvider {
   readonly name = "http";
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    const url = readEnv("EMAIL_HTTP_URL");
+    const url = readEnvFrom(process.env, "EMAIL_HTTP_URL");
     if (!url) {
       return {
         ok: false,
@@ -89,18 +179,18 @@ export class HttpApiEmailProvider implements EmailProvider {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
-    const token = readEnv("EMAIL_HTTP_TOKEN");
-    const authHeader = readEnv("EMAIL_HTTP_AUTH_HEADER") || "Authorization";
+    const token = readEnvFrom(process.env, "EMAIL_HTTP_TOKEN");
+    const authHeader = readEnvFrom(process.env, "EMAIL_HTTP_AUTH_HEADER") || "Authorization";
     if (token) {
       headers[authHeader] = token.startsWith("Bearer ") ? token : `Bearer ${token}`;
     }
 
-    const toKey = readEnv("EMAIL_HTTP_FIELD_TO") || "to";
-    const subjectKey = readEnv("EMAIL_HTTP_FIELD_SUBJECT") || "subject";
-    const textKey = readEnv("EMAIL_HTTP_FIELD_TEXT") || "text";
-    const htmlKey = readEnv("EMAIL_HTTP_FIELD_HTML") || "html";
-    const fromKey = readEnv("EMAIL_HTTP_FIELD_FROM") || "from";
-    const fromValue = readEnv("EMAIL_HTTP_FROM") || readEnv("SMTP_FROM");
+    const toKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_TO") || "to";
+    const subjectKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_SUBJECT") || "subject";
+    const textKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_TEXT") || "text";
+    const htmlKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_HTML") || "html";
+    const fromKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_FROM") || "from";
+    const fromValue = readEnvFrom(process.env, "EMAIL_HTTP_FROM") || readEnvFrom(process.env, "SMTP_FROM");
 
     const payload: Record<string, string | null> = {
       [toKey]: message.to,
@@ -117,23 +207,23 @@ export class HttpApiEmailProvider implements EmailProvider {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!response.ok) {
-        const bodyText = await response.text().catch(() => "");
         return {
           ok: false,
           provider: this.name,
-          error: `HTTP ${response.status}${bodyText ? `: ${bodyText.slice(0, 200)}` : ""}`,
+          error: `Email gateway returned HTTP ${response.status}`,
         };
       }
 
       return { ok: true, provider: this.name };
-    } catch (error) {
+    } catch {
       return {
         ok: false,
         provider: this.name,
-        error: error instanceof Error ? error.message : "HTTP email send failed",
+        error: "HTTP email send failed",
       };
     }
   }

@@ -1,3 +1,4 @@
+import { UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { getNameInitials } from "@/lib/name-prefix";
 import type { ActiveStudentSurveyResult, StudentFacingSurvey, Survey } from "@/types/survey";
 
@@ -14,12 +15,31 @@ export type StudentCareTeamMember = {
   name: string;
   employeeId: string | null;
   image: string | null;
+  phone?: string | null;
   initials: string;
   roleLabels: string[];
   isAssignedAdvisor: boolean;
 };
 
+export type StudentSpecialist = Pick<StudentCareTeamMember, "id" | "name"> & {
+  image?: string | null;
+  phone?: string | null;
+};
+
+export type StudentRequestChannel = "ONLINE" | "IN_PERSON";
+
+export type StudentCounselingRequest = {
+  id: string;
+  status: "PENDING" | "ACCEPTED";
+  provider: StudentSpecialist | null;
+  openedToTeamAt?: string | null;
+  preferredChannel?: StudentRequestChannel | null;
+  canCancel: boolean;
+};
+
 export type ConsultationTeachersResponse = {
+  specialists: StudentSpecialist[];
+  specialistRequestEscalationHours: number;
   teachers: StudentCareTeamMember[];
   topics: string[];
   preferredChannels: Record<string, string>;
@@ -29,6 +49,7 @@ export type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -103,7 +124,7 @@ export function resolvePreferredChannelLabel(channel: string, label?: string | n
   }
   if (channel === "MESSAGE") {
     // ค่าเก่าในประวัติคำขอ — ไม่เปิดเลือกใหม่
-    return "ข้อความในระบบ";
+    return "ข้อความในระบบ (เดิม)";
   }
   if (channel === "IN_PERSON" || (label && LEGACY_IN_PERSON_LABELS.has(label))) {
     return defaultPreferredChannels.IN_PERSON;
@@ -127,10 +148,10 @@ export function normalizePreferredChannelOptions(
 /** คำใบ้ช่องกรอกสถานที่ตอนเสนอนัด (ฝั่งอาจารย์) */
 export function scheduleLocationPlaceholder(channel: string): string {
   if (channel === "ONLINE") {
-    return "เช่น Microsoft Teams / Zoom พร้อมลิงก์";
+    return "วางลิงก์ประชุม HTTPS จาก Teams หรือ Zoom";
   }
   if (channel === "MESSAGE") {
-    return "แชทในระบบ NUCare (ไม่ต้องกรอกลิงก์)";
+    return "เช่น ห้องที่ปรึกษาหรือลิงก์ประชุมออนไลน์";
   }
   return "เช่น ห้องที่ปรึกษาชั้น 2";
 }
@@ -159,6 +180,7 @@ export const consultationStatusMeta: Record<
     label: "นัดหมายแล้ว",
     className: "border-cyan-200 bg-cyan-50 text-cyan-700",
   },
+  AWAITING_OUTCOME: { label: "รอบันทึกผล", className: UI_STATUS_PENDING },
   CANCEL_REQUESTED: {
     label: "นศขอยกเลิก",
     className: "border-amber-200 bg-amber-50 text-amber-800",
@@ -228,7 +250,7 @@ export const getAssessmentRiskMeta = (assessment: StudentAssessmentSummary | nul
 
 export { getApiErrorMessage } from "@/lib/api-error";
 
-export const formatThaiDateTime = (value: string | null): string => {
+export const formatThaiDateTime = (value: string | null, timeZone?: string): string => {
   if (!value) {
     return "-";
   }
@@ -241,6 +263,7 @@ export const formatThaiDateTime = (value: string | null): string => {
   return new Intl.DateTimeFormat("th-TH", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone,
   }).format(date);
 };
 

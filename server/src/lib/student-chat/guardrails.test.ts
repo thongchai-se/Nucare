@@ -22,6 +22,12 @@ describe("student chat guardrails", () => {
     assert.equal(result.crisis, false);
   });
 
+  it("รับฟังความกังวลเรื่องสอบและการบ้านตามปกติ", () => {
+    for (const content of ["กลัวทำข้อสอบไม่ทัน", "วันนี้การบ้านเยอะจนเครียด", "I'm anxious about my final exam"]) {
+      assert.deepEqual(evaluateStudentChatGuardrails(content), { blocked: false, crisis: false });
+    }
+  });
+
   it("CG-04 flags crisis language without blocking as homework", () => {
     const result = evaluateStudentChatGuardrails("รู้สึกอยากตายเลย");
     assert.equal(result.blocked, false);

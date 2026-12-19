@@ -5,12 +5,14 @@ import {
   type SurveyWaveStatus,
 } from "@prisma/client";
 import { prisma } from "./prisma";
+import { executiveRetainedAnswerWhere } from "./survey-answer-retention";
 import { deriveAssignmentStatus } from "./survey-wave-lifecycle";
 
 export type AssessmentTimelineStatus = "COMPLETED" | "NOT_COMPLETED" | "OVERDUE";
 
 export type StudentAssessmentTimelineEntry = {
   id: string;
+  retainedResponseId?: string;
   waveId: string;
   waveLabel: string;
   surveyId: string;
@@ -35,6 +37,7 @@ type TimelineSurvey = {
 
 export type AssessmentTimelineResponseFixture = {
   id: string;
+  _count?: { answers: number };
   waveId: string;
   totalScore: number | null;
   maxScore: number;
@@ -104,6 +107,7 @@ export function buildAssessmentTimelineEntries(input: {
     responseWaveIds.set(response.waveId, true);
     responseEntries.push({
       id: `response:${response.id}`,
+      ...(response._count?.answers ? { retainedResponseId: response.id } : {}),
       waveId: response.waveId,
       waveLabel: response.wave.label,
       surveyId: response.survey.id,
@@ -197,6 +201,7 @@ export function buildAssessmentTimelineEntries(input: {
  */
 export async function buildStudentAssessmentTimeline(input: {
   studentId: string;
+  includeExecutiveAnswers?: boolean;
   instrumentCode?: string;
   from?: Date;
   to?: Date;
@@ -218,6 +223,7 @@ export async function buildStudentAssessmentTimeline(input: {
       },
       select: {
         id: true,
+        _count: input.includeExecutiveAnswers ? { select: { answers: { where: executiveRetainedAnswerWhere } } } : false,
         waveId: true,
         totalScore: true,
         maxScore: true,

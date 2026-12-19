@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isUnsafeMethodOriginAllowed } from "./request-origin";
+import {
+  getPrimaryClientOrigin,
+  isUnsafeMethodOriginAllowed,
+  parseAllowedClientOrigins,
+} from "./request-origin";
 
 const allowed = new Set(["https://nucare.example"]);
 
@@ -68,5 +72,17 @@ describe("isUnsafeMethodOriginAllowed", () => {
       }),
       true
     );
+  });
+
+  it("RO-06 แยก comma-separated CLIENT_ORIGIN และคืน origin แรกสำหรับลิงก์อีเมล", () => {
+    assert.deepEqual(
+      parseAllowedClientOrigins(" https://app.kku.ac.th/ , https://admin.kku.ac.th "),
+      ["https://app.kku.ac.th", "https://admin.kku.ac.th"]
+    );
+    assert.equal(
+      getPrimaryClientOrigin("https://app.kku.ac.th,https://staging.kku.ac.th"),
+      "https://app.kku.ac.th"
+    );
+    assert.equal(getPrimaryClientOrigin(undefined), "http://localhost:3000");
   });
 });

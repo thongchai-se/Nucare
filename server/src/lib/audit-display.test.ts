@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   formatAuditIpAddress,
   formatAuditLogRef,
+  formatAuditTargetDisplay,
   formatAuditTargetRef,
   humanizeAuditMetadata,
   resolveAuditActionDetail,
@@ -49,6 +50,17 @@ describe("audit-display", () => {
       "สร้างรายการใหม่ (รหัสนักศึกษา 663380696-6)"
     );
     assert.equal(humanizeAuditMetadata("ok"), null);
+  });
+
+  it("ใช้เลขอ้างอิงเดิมของแบบสอบถามแม้เหตุการณ์เกิดคนละวัน", () => {
+    const entityId = "cmx7gotcg002sayn4lsez3akg";
+    const input = { action: "admin.survey.update", entityType: "Survey", entityId };
+    const first = formatAuditTargetDisplay({ ...input, createdAt: "2026-12-03T07:00:00Z" }).reference;
+    const second = formatAuditTargetDisplay({ ...input, createdAt: "2026-12-04T07:00:00Z" }).reference;
+    assert.match(first, /^SUR-[2-9A-Z]{6}$/);
+    assert.equal(first, second);
+    assert.ok(humanizeAuditMetadata(`op=create surveyId=${entityId}`)?.includes(first));
+    assert.ok(!humanizeAuditMetadata(`op=create surveyId=${entityId}`)?.includes(entityId));
   });
 
   it("AD-05 กิจกรรม login/logout ยังเป็นทางการเหมือนเดิม", () => {

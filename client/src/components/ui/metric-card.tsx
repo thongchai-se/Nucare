@@ -11,6 +11,7 @@ type MetricCardProps = {
   label: string;
   value: ReactNode;
   subtitle?: string;
+  details?: ReactNode;
   onClick?: () => void;
   tone?: MetricCardTone;
   emphasized?: boolean;
@@ -29,6 +30,7 @@ export function MetricCard({
   label,
   value,
   subtitle,
+  details,
   onClick,
   tone = "blue",
   emphasized = false,
@@ -41,6 +43,7 @@ export function MetricCard({
       <p className="text-xs font-medium text-slate-500">{label}</p>
       <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-slate-950">{value}</p>
       {subtitle ? <p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p> : null}
+      {details ? <div className="mt-3">{details}</div> : null}
     </>
   );
 

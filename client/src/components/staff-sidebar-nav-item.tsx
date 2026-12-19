@@ -6,24 +6,24 @@ import {
   STAFF_SIDEBAR_NAV_ITEM_ACTIVE,
   STAFF_SIDEBAR_NAV_ITEM_BASE,
   STAFF_SIDEBAR_NAV_ITEM_INACTIVE,
+  STAFF_SIDEBAR_NAV_LABEL,
 } from "@/lib/ui-classes";
 
 type StaffSidebarNavItemContentProps = {
   badge?: number;
   icon: ReactNode;
-  isActive: boolean;
   label: string;
 };
 
-function StaffSidebarNavItemContent({ badge, icon, isActive, label }: StaffSidebarNavItemContentProps) {
+function StaffSidebarNavItemContent({ badge, icon, label }: StaffSidebarNavItemContentProps) {
   return (
     <>
-      <span className="flex min-w-0 flex-1 items-center gap-3">
-        <span className={isActive ? "text-blue-600" : "text-slate-400"}>{icon}</span>
-        <span className="truncate text-sm">{label}</span>
-      </span>
+      <span aria-hidden="true" className="shrink-0 [&>svg]:size-[18px] [&>svg]:stroke-[1.75]">{icon}</span>
+      <span className={STAFF_SIDEBAR_NAV_LABEL}>{label}</span>
       {badge ? (
-        <span className="shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">{badge}</span>
+        <span className="inline-grid aspect-square min-w-5 shrink-0 place-items-center rounded-full bg-red-700 p-1 text-xs font-bold leading-none text-white tabular-nums group-data-[collapsed]/sidebar:absolute group-data-[collapsed]/sidebar:right-0 group-data-[collapsed]/sidebar:top-0 group-data-[collapsed]/sidebar:text-[10px]">
+          {badge}
+        </span>
       ) : null}
     </>
   );
@@ -45,8 +45,8 @@ type StaffSidebarNavButtonProps = {
 
 export function StaffSidebarNavButton({ active, badge, icon, label, onClick }: StaffSidebarNavButtonProps) {
   return (
-    <button type="button" onClick={onClick} className={`${getNavItemClassName(active)} text-left`}>
-      <StaffSidebarNavItemContent badge={badge} icon={icon} isActive={active} label={label} />
+    <button type="button" onClick={onClick} className={getNavItemClassName(active)} aria-current={active ? "page" : undefined} title={label}>
+      <StaffSidebarNavItemContent badge={badge} icon={icon} label={label} />
     </button>
   );
 }
@@ -67,8 +67,9 @@ export function StaffSidebarNavLink({ badge, href, icon, isActive, label, onClic
       onClick={onClick}
       className={getNavItemClassName(isActive)}
       aria-current={isActive ? "page" : undefined}
+      title={label}
     >
-      <StaffSidebarNavItemContent badge={badge} icon={icon} isActive={isActive} label={label} />
+      <StaffSidebarNavItemContent badge={badge} icon={icon} label={label} />
     </Link>
   );
 }

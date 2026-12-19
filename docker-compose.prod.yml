@@ -1,3 +1,20 @@
+# สร้าง JWT access และ refresh แยกกันด้วย openssl rand -base64 48
+# สร้างกุญแจข้อความสุขภาพ: node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))"
+# ส่ง path ต้นทางให้ API ตรวจได้แม้ไฟล์จะถูก mount เป็น /run/secrets/*
+x-secret-file-sources: &secret_file_sources
+  NUCARE_POSTGRES_PASSWORD_SECRET_FILE_SOURCE: &postgres_password_source ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:-./secrets/postgres_password.txt}
+  NUCARE_DATABASE_URL_SECRET_FILE_SOURCE: &database_url_source ${NUCARE_DATABASE_URL_SECRET_FILE:-./secrets/database_url.txt}
+  NUCARE_JWT_ACCESS_SECRET_FILE_SOURCE: &jwt_access_secret_source ${NUCARE_JWT_ACCESS_SECRET_FILE:-./secrets/jwt_access_secret.txt}
+  NUCARE_JWT_REFRESH_SECRET_FILE_SOURCE: &jwt_refresh_secret_source ${NUCARE_JWT_REFRESH_SECRET_FILE:-./secrets/jwt_refresh_secret.txt}
+  NUCARE_SMTP_PASSWORD_SECRET_FILE_SOURCE: &smtp_password_source ${NUCARE_SMTP_PASSWORD_SECRET_FILE:-./secrets/smtp_password.txt}
+  NUCARE_AI_API_KEY_SECRET_FILE_SOURCE: &ai_api_key_source ${NUCARE_AI_API_KEY_SECRET_FILE:-./secrets/ai_api_key.txt}
+
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:15-alpine
@@ -13,6 +30,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *default_logging
     networks:
       - backend
     restart: unless-stopped
@@ -30,16 +48,26 @@ services:
       db:
         condition: service_healthy
     environment:
+      <<: *secret_file_sources
       NODE_ENV: production
       PORT: 5000
       DATABASE_URL_FILE: /run/secrets/database_url
+      DB_KEEPALIVE_INTERVAL_MS: ${NUCARE_DB_KEEPALIVE_INTERVAL_MS:-120000}
       JWT_ACCESS_SECRET_FILE: /run/secrets/jwt_access_secret
       JWT_REFRESH_SECRET_FILE: /run/secrets/jwt_refresh_secret
+      # กุญแจเข้ารหัสข้อความสุขภาพ อ่านจากไฟล์ secret
+      FIELD_ENCRYPTION_KEYS_FILE: /run/secrets/field_encryption_keys
       CLIENT_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
       TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-1}
+      LOG_LEVEL: ${NUCARE_LOG_LEVEL:-info}
+      SENTRY_DSN: ${NUCARE_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${NUCARE_SENTRY_ENVIRONMENT:-production}
+      SENTRY_TRACES_SAMPLE_RATE: ${NUCARE_SENTRY_TRACES_SAMPLE_RATE:-0}
+      ALERT_WEBHOOK_URL: ${NUCARE_ALERT_WEBHOOK_URL:-}
       TRAFFIC_LOG_RETENTION_DAYS: ${NUCARE_TRAFFIC_LOG_RETENTION_DAYS:-90}
       AUDIT_LOG_RETENTION_DAYS: ${NUCARE_AUDIT_LOG_RETENTION_DAYS:-90}
-      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-1mb}
+      HEALTH_DATA_RETENTION_DAYS: ${HEALTH_DATA_RETENTION_DAYS:-}
+      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-4mb}
       API_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_RATE_LIMIT_WINDOW_MS:-60000}
       API_RATE_LIMIT_MAX: ${NUCARE_API_RATE_LIMIT_MAX:-5000}
       API_WRITE_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_WRITE_RATE_LIMIT_WINDOW_MS:-60000}
@@ -47,51 +75,132 @@ services:
       PASSWORD_RESET_TOKEN_EXPIRES_MINUTES: ${NUCARE_PASSWORD_RESET_TOKEN_EXPIRES_MINUTES:-5}
       AUTH_RATE_LIMIT_WINDOW_MS: ${NUCARE_AUTH_RATE_LIMIT_WINDOW_MS:-900000}
       AUTH_RATE_LIMIT_MAX: ${NUCARE_AUTH_RATE_LIMIT_MAX:-10}
+      AUTH_RATE_LIMIT_IP_MAX: ${NUCARE_AUTH_RATE_LIMIT_IP_MAX:-200}
       ASSESSMENT_RATE_LIMIT_WINDOW_MS: ${NUCARE_ASSESSMENT_RATE_LIMIT_WINDOW_MS:-3600000}
       ASSESSMENT_RATE_LIMIT_MAX: ${NUCARE_ASSESSMENT_RATE_LIMIT_MAX:-30}
       SURVEY_RATE_LIMIT_WINDOW_MS: ${NUCARE_SURVEY_RATE_LIMIT_WINDOW_MS:-3600000}
       SURVEY_RATE_LIMIT_MAX: ${NUCARE_SURVEY_RATE_LIMIT_MAX:-60}
+      SURVEY_SCHEDULE_INTERVAL_MS: ${NUCARE_SURVEY_SCHEDULE_INTERVAL_MS:-600000}
+      CONSENT_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSENT_RATE_LIMIT_WINDOW_MS:-3600000}
+      CONSENT_RATE_LIMIT_MAX: ${NUCARE_CONSENT_RATE_LIMIT_MAX:-20}
+      STUDENT_CHAT_RATE_LIMIT_WINDOW_MS: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_WINDOW_MS:-600000}
+      STUDENT_CHAT_RATE_LIMIT_MAX: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_MAX:-40}
       SOS_RATE_LIMIT_WINDOW_MS: ${NUCARE_SOS_RATE_LIMIT_WINDOW_MS:-600000}
       SOS_RATE_LIMIT_MAX: ${NUCARE_SOS_RATE_LIMIT_MAX:-3}
       CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS:-3600000}
       CONSULTATION_REQUEST_RATE_LIMIT_MAX: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_MAX:-10}
       STUDENT_IMPORT_BCRYPT_ROUNDS: ${NUCARE_STUDENT_IMPORT_BCRYPT_ROUNDS:-12}
       STUDENT_IMPORT_CONCURRENCY: ${NUCARE_STUDENT_IMPORT_CONCURRENCY:-4}
-      SMTP_HOST: ${NUCARE_SMTP_HOST:?NUCARE_SMTP_HOST is required}
+      EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-}
+      EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-false}
+      EMAIL_HTTP_URL: ${NUCARE_EMAIL_HTTP_URL:-}
+      EMAIL_HTTP_TOKEN: ${NUCARE_EMAIL_HTTP_TOKEN:-}
+      EMAIL_HTTP_AUTH_HEADER: ${NUCARE_EMAIL_HTTP_AUTH_HEADER:-Authorization}
+      EMAIL_HTTP_FROM: ${NUCARE_EMAIL_HTTP_FROM:-}
+      EMAIL_HTTP_FIELD_TO: ${NUCARE_EMAIL_HTTP_FIELD_TO:-to}
+      EMAIL_HTTP_FIELD_SUBJECT: ${NUCARE_EMAIL_HTTP_FIELD_SUBJECT:-subject}
+      EMAIL_HTTP_FIELD_TEXT: ${NUCARE_EMAIL_HTTP_FIELD_TEXT:-text}
+      EMAIL_HTTP_FIELD_HTML: ${NUCARE_EMAIL_HTTP_FIELD_HTML:-html}
+      EMAIL_HTTP_FIELD_FROM: ${NUCARE_EMAIL_HTTP_FIELD_FROM:-from}
+      SMTP_HOST: ${NUCARE_SMTP_HOST:-}
       SMTP_PORT: ${NUCARE_SMTP_PORT:-587}
-      SMTP_SECURE: ${NUCARE_SMTP_SECURE:-true}
-      SMTP_USER: ${NUCARE_SMTP_USER:?NUCARE_SMTP_USER is required}
-      SMTP_PASS_FILE: /run/secrets/smtp_password
+      SMTP_SECURE: ${NUCARE_SMTP_SECURE:-}
+      SMTP_USER: ${NUCARE_SMTP_USER:-}
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       SMTP_FROM: ${NUCARE_SMTP_FROM:-}
+      CHAT_PROVIDER: kku
+      EXECUTIVE_DETAILS_ENABLED: ${EXECUTIVE_DETAILS_ENABLED:-false}
+      STUDENT_AI_CHAT_ENABLED: ${STUDENT_AI_CHAT_ENABLED:-false}
+      AI_API_KEY_FILE: /run/secrets/ai_api_key
+      KKU_GEN_BASE_URL: ${NUCARE_KKU_GEN_BASE_URL:-https://gen.ai.kku.ac.th/api/v1}
+      KKU_GEN_CHAT_MODEL: ${NUCARE_KKU_GEN_CHAT_MODEL:-gemini-3.8-flash}
       ENABLE_DEFAULT_USER_SEED: ${NUCARE_ENABLE_DEFAULT_USER_SEED:-false}
       ALLOW_DEFAULT_USER_SEED_IN_PRODUCTION: ${NUCARE_ALLOW_DEFAULT_USER_SEED_IN_PRODUCTION:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    logging: *default_logging
     networks:
       - edge
       - backend
-    ports:
-      - "${NUCARE_SERVER_PORT:-5000}:5000"
+    expose:
+      - "5000"
     restart: unless-stopped
+    volumes:
+      - uploads:/app/uploads
     secrets:
       - database_url
       - jwt_access_secret
       - jwt_refresh_secret
+      - field_encryption_keys
       - smtp_password
+      - ai_api_key
 
   client:
     build:
       context: ./client
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NUCARE_PUBLIC_API_ORIGIN:?NUCARE_PUBLIC_API_ORIGIN is required}
+        NEXT_PUBLIC_API_URL: ""
         NEXT_PUBLIC_SITE_URL: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
+        NUCARE_API_PROXY_URL: http://server:5000
     container_name: nucare-client-prod
     depends_on:
-      - server
+      server:
+        condition: service_healthy
+    environment:
+      NUCARE_API_PROXY_URL: http://server:5000
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    logging: *default_logging
     networks:
       - edge
     ports:
-      - "${NUCARE_CLIENT_PORT:-3000}:3000"
+      - "${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}:${NUCARE_CLIENT_PORT:-3000}:3000"
     restart: unless-stopped
+
+  backup:
+    image: postgres:15-alpine
+    container_name: nucare-backup-prod
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${NUCARE_POSTGRES_DB:?NUCARE_POSTGRES_DB is required}
+      PGUSER: ${NUCARE_POSTGRES_USER:?NUCARE_POSTGRES_USER is required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      NUCARE_BACKUP_DIR: /backups
+      NUCARE_BACKUP_UPLOADS_DIR: /uploads
+      NUCARE_BACKUP_RETENTION_DAYS: ${NUCARE_BACKUP_RETENTION_DAYS:-14}
+      NUCARE_BACKUP_HOUR: ${NUCARE_BACKUP_HOUR:-2}
+      NUCARE_BACKUP_PASSPHRASE_FILE: ${NUCARE_BACKUP_PASSPHRASE_FILE:-}
+      TZ: ${TZ:-Asia/Bangkok}
+    healthcheck:
+      test: ["CMD-SHELL", "test -d /backups && test -w /backups"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: *default_logging
+    networks:
+      - backend
+    restart: unless-stopped
+    secrets:
+      - postgres_password
+    volumes:
+      - ./scripts/backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
+      - backups:/backups
+      - uploads:/uploads:ro
 
 networks:
   edge:
@@ -102,15 +211,21 @@ networks:
 
 secrets:
   postgres_password:
-    file: ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:?NUCARE_POSTGRES_PASSWORD_SECRET_FILE is required}
+    file: *postgres_password_source
   database_url:
-    file: ${NUCARE_DATABASE_URL_SECRET_FILE:?NUCARE_DATABASE_URL_SECRET_FILE is required}
+    file: *database_url_source
   jwt_access_secret:
-    file: ${NUCARE_JWT_ACCESS_SECRET_FILE:?NUCARE_JWT_ACCESS_SECRET_FILE is required}
+    file: *jwt_access_secret_source
   jwt_refresh_secret:
-    file: ${NUCARE_JWT_REFRESH_SECRET_FILE:?NUCARE_JWT_REFRESH_SECRET_FILE is required}
+    file: *jwt_refresh_secret_source
+  field_encryption_keys:
+    file: ${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}
   smtp_password:
-    file: ${NUCARE_SMTP_PASSWORD_SECRET_FILE:?NUCARE_SMTP_PASSWORD_SECRET_FILE is required}
+    file: *smtp_password_source
+  ai_api_key:
+    file: *ai_api_key_source
 
 volumes:
   postgres_data:
+  uploads:
+  backups:

@@ -1,15 +1,17 @@
 "use client";
 
+import { InlineLoader } from "@/components/ui/page-loader";
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowLeftRight, Phone, PhoneCall } from "lucide-react";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ArrowLeft, MessageCircle } from "lucide-react";
 import { ChatComposer } from "@/components/student-chat/chat-composer";
 import { ChatThread } from "@/components/student-chat/chat-thread";
-import { getNextPersona } from "@/components/student-chat/persona-switch";
 import {
   STUDENT_CHAT_PERSONA_STORAGE_KEY,
+  STUDENT_CHAT_PORTRAITS,
   type StudentChatMessage,
   type StudentChatPersona,
   type StudentChatPersonaId,
@@ -17,30 +19,30 @@ import {
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import api from "@/lib/axios";
+import { promptForHealthConsent } from "@/lib/student-privacy";
+import { HealthConsentBoundary } from "@/components/student/health-consent";
+import { studentConsultationPath } from "@/lib/open-consultation";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
-import { runStudentSosRequest } from "@/lib/student-sos";
+import { useSiteSettings } from "@/context/site-settings.context";
 
 const FALLBACK_PERSONAS: StudentChatPersona[] = [
   {
     id: "peer-male",
     gender: "male",
     displayName: "พี่ต้น",
-    shortBio: "",
-    greeting: "หวัดดีครับ วันนี้เป็นไงบ้าง",
+    shortBio: "ใจเย็น คุยตรง และค่อย ๆ ช่วยจับประเด็น",
+    greeting: "หวัดดี พี่ต้นนะ วันนี้เป็นไงบ้าง",
   },
   {
     id: "peer-female",
     gender: "female",
     displayName: "พี่เมย์",
-    shortBio: "",
-    greeting: "หวัดดีค่ะ พร้อมฟังอยู่นะ",
+    shortBio: "รับฟังอย่างอ่อนโยน และค่อย ๆ ชวนสำรวจความรู้สึก",
+    greeting: "หวัดดี พี่เมย์นะ วันนี้มีอะไรอยากเล่าให้ฟังไหม",
   },
 ];
 
-const PERSONA_AVATAR_SRC: Record<StudentChatPersonaId, string> = {
-  "peer-male": "/student-chat/persona-peer-male.png",
-  "peer-female": "/student-chat/persona-peer-female.png",
-};
+const roomLinkClass = "inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-200/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-800 motion-reduce:transition-none";
 
 function isPersonaId(value: string | null | undefined): value is StudentChatPersonaId {
   return value === "peer-male" || value === "peer-female";
@@ -64,6 +66,7 @@ function StudentChatContent() {
   const searchParams = useSearchParams();
   const personaQueryRef = useRef<string | null>(null);
   const bootstrappedRef = useRef(false);
+  const activeRequest = useRef<AbortController | null>(null);
   const [personas, setPersonas] = useState<StudentChatPersona[]>(FALLBACK_PERSONAS);
   const [selectedPersonaId, setSelectedPersonaId] = useState<StudentChatPersonaId | null>(null);
   const [started, setStarted] = useState(false);
@@ -71,11 +74,8 @@ function StudentChatContent() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [confirmChangePeer, setConfirmChangePeer] = useState(false);
-  const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
-  const [sosSubmitting, setSosSubmitting] = useState(false);
-  const [sosError, setSosError] = useState("");
-  const [sosSent, setSosSent] = useState(false);
+
+  useEffect(() => () => activeRequest.current?.abort(), []);
 
   useEffect(() => {
     const loadPersonas = async () => {
@@ -97,11 +97,6 @@ function StudentChatContent() {
     [personas, selectedPersonaId]
   );
 
-  const nextPersona = useMemo(
-    () => getNextPersona(personas, selectedPersonaId),
-    [personas, selectedPersonaId]
-  );
-
   const beginChat = useCallback(
     (personaId: StudentChatPersonaId) => {
       const persona = personas.find((item) => item.id === personaId) ?? null;
@@ -109,8 +104,10 @@ function StudentChatContent() {
         return;
       }
 
+      activeRequest.current?.abort();
+      activeRequest.current = null;
+      setSending(false);
       setSelectedPersonaId(personaId);
-      setConfirmChangePeer(false);
       bootstrappedRef.current = true;
 
       try {
@@ -181,23 +178,8 @@ function StudentChatContent() {
     beginChat(requested);
   }, [beginChat, personas, searchParams, selectedPersonaId, started]);
 
-  const requestChangePeer = () => {
-    if (!nextPersona) {
-      return;
-    }
-    setConfirmChangePeer(true);
-  };
-
-  const confirmSwitchPeer = () => {
-    if (!nextPersona) {
-      setConfirmChangePeer(false);
-      return;
-    }
-    beginChat(nextPersona.id);
-  };
-
   const sendMessage = async () => {
-    if (!activePersona || sending) {
+    if (!activePersona || activeRequest.current) {
       return;
     }
 
@@ -212,8 +194,9 @@ function StudentChatContent() {
       content,
     };
 
-    const nextHistory = [...messages, userMessage];
-    setMessages(nextHistory);
+    const request = new AbortController();
+    activeRequest.current = request;
+    setMessages((current) => [...current, userMessage]);
     setDraft("");
     setSending(true);
     setError("");
@@ -229,11 +212,13 @@ function StudentChatContent() {
       }>("/api/student/chat", {
         personaId: activePersona.id,
         content,
-        history: nextHistory.slice(-12).map((item) => ({
+        history: messages.slice(-8).map((item) => ({
           role: item.role,
           content: item.content,
         })),
-      });
+      }, { signal: request.signal, timeout: 30_000 });
+
+      if (request.signal.aborted) return;
 
       setMessages((current) => [
         ...current,
@@ -246,214 +231,74 @@ function StudentChatContent() {
         },
       ]);
     } catch (sendError) {
+      if (request.signal.aborted) return;
+      promptForHealthConsent(sendError);
       setError(getApiErrorMessage(sendError, "ส่งข้อความไม่สำเร็จ กรุณาลองใหม่"));
       setMessages((current) => current.filter((item) => item.id !== userMessage.id));
       setDraft(content);
     } finally {
-      setSending(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        if (!request.signal.aborted) setSending(false);
+      }
     }
-  };
-
-  const showCrisisHint = messages.some((message) => message.crisisSuggested);
-  const isMale = activePersona?.gender === "male";
-
-  /** แจ้ง SOS จากห้องแชท — คง dialog ไว้ถ้าส่งไม่สำเร็จ */
-  const handleChatSosConfirm = async () => {
-    if (sosSubmitting) {
-      return;
-    }
-    setSosSubmitting(true);
-    setSosError("");
-    const result = await runStudentSosRequest(async () => {
-      await api.post("/api/student/sos", {
-        summary: "นักศึกษาร้องขอความช่วยเหลือด่วนจากห้องแชทเพื่อน AI",
-      });
-    });
-    setSosSubmitting(false);
-    if (result.ok) {
-      setSosConfirmOpen(false);
-      setSosSent(true);
-      return;
-    }
-    setSosError(result.message);
   };
 
   if (!started || !activePersona) {
     return (
-      <div className="flex min-h-[16rem] flex-col items-center justify-center gap-3 rounded-[1.75rem] border border-slate-200 bg-white text-sm text-slate-500">
-        <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-        กำลังเปิดห้องแชท...
-      </div>
+      <InlineLoader variant="chat" label="กำลังเปิดห้องแชท" className="mx-auto max-w-4xl" />
     );
   }
 
   return (
-    <div className="space-y-4">
-      {error ? <InlineAlert>{error}</InlineAlert> : null}
+    <div className="mx-auto max-w-4xl space-y-2">
+      <nav aria-label="ทางลัดห้องแชท" className="flex flex-wrap items-center justify-between gap-x-2">
+        <Link href="/student/advisor?choose=ai" className={roomLinkClass}>
+          <ArrowLeft className="size-4 shrink-0" aria-hidden="true" /> เลือกเพื่อน AI
+        </Link>
+        <Link href={studentConsultationPath} className={roomLinkClass}>
+          <MessageCircle className="size-4 shrink-0" aria-hidden="true" /> แชทกับผู้เชี่ยวชาญ
+        </Link>
+      </nav>
 
-      <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-        คุยกับ {activePersona.displayName} เพื่อระบายได้ทันที ไม่ทดแทนการปรึกษาคนจริง
-      </p>
-
-      <section
-        className={`flex min-h-[min(70dvh,40rem)] flex-col overflow-hidden rounded-[1.75rem] border shadow-sm ${
-          isMale ? "border-sky-100 bg-white" : "border-rose-100 bg-white"
-        }`}
-      >
-        <header
-          className={`flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5 ${
-            isMale
-              ? "border-sky-100 bg-[linear-gradient(90deg,#e0f2fe_0%,#ffffff_70%)]"
-              : "border-rose-100 bg-[linear-gradient(90deg,#ffe4e6_0%,#ffffff_70%)]"
-          }`}
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-white shadow-sm sm:h-16 sm:w-16">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={PERSONA_AVATAR_SRC[activePersona.id]}
-                alt=""
-                className="h-full w-full object-cover object-[center_18%]"
-              />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-lg font-bold text-slate-900 sm:text-xl">{activePersona.displayName}</p>
-              <p className="text-xs font-medium text-slate-500">เพื่อน AI ในระบบ</p>
-            </div>
+      <section aria-labelledby="chat-room-heading" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <header className="flex min-w-0 items-center gap-3 border-b border-slate-200 px-3 py-3 sm:px-6 sm:py-4">
+          <div className="size-11 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:size-14">
+            <Image src={STUDENT_CHAT_PORTRAITS[activePersona.id]} alt="" width={84} height={56} className="size-full object-cover" />
           </div>
-
-          {nextPersona ? (
-            <button
-              type="button"
-              onClick={requestChangePeer}
-              aria-label={`เปลี่ยนเป็น${nextPersona.displayName}`}
-              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-900"
-            >
-              <ArrowLeftRight className="h-4 w-4" />
-              <span>เปลี่ยนเพื่อน</span>
-            </button>
-          ) : null}
+          <div className="min-w-0">
+            <h1 id="chat-room-heading" className="break-words text-lg font-semibold leading-6 text-slate-950 sm:text-xl">{activePersona.displayName}</h1>
+            <p className="text-sm leading-5 text-slate-600">เพื่อน AI สำหรับรับฟัง</p>
+          </div>
         </header>
-
-        {confirmChangePeer && nextPersona ? (
-          <div
-            className="mx-3 mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 sm:mx-4"
-            role="alertdialog"
-            aria-labelledby="change-peer-title"
-            aria-describedby="change-peer-desc"
-          >
-            <p id="change-peer-title" className="text-sm font-bold text-amber-950">
-              สลับไปคุยกับ {nextPersona.displayName}?
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={confirmSwitchPeer}
-                className="rounded-xl bg-[#0057A8] px-3 py-2 text-xs font-bold text-white hover:bg-[#00468a]"
-              >
-                ยืนยันสลับเป็น {nextPersona.displayName}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmChangePeer(false)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                ยกเลิก
-              </button>
-            </div>
-          </div>
-        ) : null}
 
         <ChatThread persona={activePersona} messages={messages} sending={sending} />
 
-        {showCrisisHint ? (
-          <div className="mx-3 mb-2 space-y-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:mx-4">
-            <div className="flex gap-3">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <p className="font-medium">
-                {sosSent
-                  ? "ส่งคำขอช่วยเหลือแล้ว — ถ้าฉุกเฉินโทร 1323 ได้ทันที"
-                  : "ถ้าหนักมาก แจ้งทีมดูแลหรือโทรสายด่วนได้จากห้องนี้เลย ไม่ต้องออกไปหน้าอื่น"}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 pl-7">
-              {!sosSent ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSosError("");
-                    setSosConfirmOpen(true);
-                  }}
-                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-red-700 px-3 py-2 text-xs font-bold text-white hover:bg-red-800"
-                >
-                  <PhoneCall className="h-3.5 w-3.5" />
-                  แจ้งทีมดูแลพิเศษ
-                </button>
-              ) : null}
-              <a
-                href="tel:1323"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-red-300 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
-              >
-                <Phone className="h-3.5 w-3.5" />
-                โทร 1323
-              </a>
-              <Link
-                href="/student/advisor"
-                className="inline-flex min-h-9 items-center rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-950 hover:bg-amber-100"
-              >
-                นัดที่ปรึกษาจริง
-              </Link>
-            </div>
-          </div>
-        ) : null}
+        <footer className="space-y-2 border-t border-slate-200 px-3 py-3 sm:px-6 sm:py-4">
+          {error ? <InlineAlert>{error} {draft.trim() ? (
+            <button type="button" className="ml-2 min-h-11 rounded-sm font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => void sendMessage()}>ส่งอีกครั้ง</button>
+          ) : null}</InlineAlert> : null}
 
-        <ChatComposer
-          value={draft}
-          disabled={sending}
-          accent={activePersona.gender}
-          onChange={setDraft}
-          onSubmit={() => void sendMessage()}
-        />
+          <ChatComposer value={draft} sending={sending} onChange={setDraft} onSubmit={() => void sendMessage()} />
+        </footer>
       </section>
-
-      <ConfirmDialog
-        cancelLabel="ยังไม่แจ้ง"
-        confirmLabel="ยืนยันแจ้งเหตุ"
-        description={
-          sosError
-            ? `${sosError} — หากฉุกเฉินโทร 1323 ได้ทันที`
-            : "ระบบจะบันทึกคำขอช่วยเหลือไว้ กดยืนยันเฉพาะเมื่อต้องการแจ้งเหตุจริง — หากฉุกเฉินโทร 1323 ได้ทันที"
-        }
-        loading={sosSubmitting}
-        onCancel={() => {
-          if (!sosSubmitting) {
-            setSosConfirmOpen(false);
-            setSosError("");
-          }
-        }}
-        onConfirm={() => {
-          void handleChatSosConfirm();
-        }}
-        open={sosConfirmOpen}
-        title={sosError ? "ส่งไม่สำเร็จ — ลองใหม่หรือโทร 1323" : "ยืนยันการแจ้งเหตุทีมดูแลพิเศษ"}
-      />
     </div>
   );
 }
 
 export default function StudentChatPage() {
+  const { settings } = useSiteSettings();
   return (
-    <StudentPageShell activePage="chat">
-      {() => (
+    <StudentPageShell activePage="chat" compact>
+      {({ user }) => (
         <Suspense
-          fallback={
-            <div className="flex min-h-[16rem] flex-col items-center justify-center gap-3 rounded-[1.75rem] border border-slate-200 bg-white text-sm text-slate-500">
-              <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-              กำลังเปิดห้องแชท...
-            </div>
-          }
+          fallback={<InlineLoader variant="chat" label="กำลังโหลดห้องแชท" className="mx-auto max-w-4xl" />}
         >
-          <StudentChatContent />
+          {settings.studentAiChatEnabled ? (
+            <HealthConsentBoundary key={user.id} backHref="/student/advisor?choose=ai"><StudentChatContent /></HealthConsentBoundary>
+          ) : (
+            <InlineAlert tone="info">แชทเพื่อน AI ยังไม่เปิดใช้งาน ใช้หน้าที่ปรึกษาเพื่อขอความช่วยเหลือได้</InlineAlert>
+          )}
         </Suspense>
       )}
     </StudentPageShell>

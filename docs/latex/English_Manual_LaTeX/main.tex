@@ -1,0 +1,95 @@
+% =====================================================================
+%  เล่มคู่มือการใช้งาน (User Manual) — ระบบ NUCare
+%  Compile: XeLaTeX  (Overleaf: Menu > Settings > Compiler > XeLaTeX)
+%
+% =====================================================================
+\documentclass[nobiblatex]{cskkumanual}
+
+% ---------------------------------------------------------------------
+% 1) ข้อมูลเล่ม
+% ---------------------------------------------------------------------
+\projectCode{NUCare / คู่มือผู้ใช้}
+\titleTH{ระบบดูแลและติดตามสุขภาวะนักศึกษา NUCare}
+\titleEN{NUCare Student Well-being System}
+
+\firstStudentID{}
+\firstStudentPrefixTH{}
+\firstStudentNameTH{}
+\firstStudentPrefixEN{}
+\firstStudentNameEN{}
+
+\secondStudentID{}
+\secondStudentPrefixTH{}
+\secondStudentNameTH{}
+\secondStudentPrefixEN{}
+\secondStudentNameEN{}
+
+\advisorTH{}
+\advisorEN{}
+
+\courseCode{}
+\courseName{}
+\semester{}
+\academicYearTH{2569}
+\submitMonthTH{ธันวาคม}
+\submitYearTH{2569}
+
+\systemVersion{1.0}
+
+\begin{document}
+
+% ---------------------------------------------------------------------
+% 2) ปกและส่วนต้น
+% ---------------------------------------------------------------------
+\makecover
+\frontmatter
+
+\begin{preface}
+\input{chapters/preface}
+\end{preface}
+
+\input{chapters/revision-history}
+
+\makecontents
+
+
+% ---------------------------------------------------------------------
+% 3) เนื้อหา
+% ---------------------------------------------------------------------
+\mainmatter
+
+\chapter{ภาพรวมและการเลือกบทบาท}
+\input{chapters/ch1-overview}
+
+\chapter{การเริ่มต้นใช้งาน}
+\input{chapters/ch3-getting-started}
+
+\chapter{คู่มือสำหรับนิสิต}
+\input{chapters/role-student}
+
+\chapter{คู่มือสำหรับอาจารย์ที่ปรึกษา}
+\input{chapters/role-advisor}
+
+\chapter{คู่มือสำหรับทีมสุขภาพจิต}
+\input{chapters/role-mental-health}
+
+\chapter{คู่มือสำหรับทีมพัฒนานิสิต}
+\input{chapters/role-development}
+
+\chapter{คู่มือสำหรับผู้บริหาร}
+\input{chapters/role-executive}
+
+\chapter{คู่มือสำหรับผู้ดูแลระบบ}
+\input{chapters/role-admin}
+
+\chapter{การแก้ไขปัญหาเบื้องต้น}
+\input{chapters/ch8-troubleshooting}
+
+% ---------------------------------------------------------------------
+% 4) ส่วนท้าย
+% ---------------------------------------------------------------------
+\appendix
+\chapter{อภิธานศัพท์}
+\input{chapters/appendix-a-glossary}
+
+\end{document}

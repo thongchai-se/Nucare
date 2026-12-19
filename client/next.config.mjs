@@ -1,4 +1,6 @@
-const apiProxyTarget = process.env.NUCARE_API_PROXY_URL?.trim().replace(/\/+$/, "");
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
+
+const readApiProxyTarget = () => process.env.NUCARE_API_PROXY_URL?.trim().replace(/\/+$/, "");
 
 const securityHeaders = [
   {
@@ -40,6 +42,7 @@ if (process.env.NODE_ENV === "production") {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: ".next",
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
@@ -87,6 +90,7 @@ const nextConfig = {
     ];
   },
   async rewrites() {
+    const apiProxyTarget = readApiProxyTarget();
     if (!apiProxyTarget) {
       return [];
     }
@@ -100,4 +104,16 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+export default (phase) => {
+  if (phase !== PHASE_DEVELOPMENT_SERVER) return nextConfig;
+
+  // Next กำหนด PORT หลังเปิดพอร์ตจริง แยกไดเรกทอรีเพื่อไม่ให้ dev server ใช้ไฟล์คนละชุดทับกัน
+  const port = process.env.PORT;
+  const distDir = port && /^\d{1,5}$/.test(port) ? `.next-dev-${port}` : ".next-dev-3000";
+  return {
+    ...nextConfig,
+    distDir,
+    // ให้เบราว์เซอร์ใช้ proxy ของ dev server แม้ shell ยังมีค่า API จากงานทดสอบเก่า
+    ...(readApiProxyTarget() && { env: { NEXT_PUBLIC_API_URL: "" } }),
+  };
+};

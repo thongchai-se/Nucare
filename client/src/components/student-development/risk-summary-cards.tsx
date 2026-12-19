@@ -2,25 +2,10 @@
 
 import type { RiskInsightCard } from "./types";
 
-const toneMeta: Record<
-  RiskInsightCard["status"],
-  { shell: string; label: string; number: string }
-> = {
-  กลุ่มปกติ: {
-    shell: "border-emerald-200/80 bg-emerald-50/50",
-    label: "text-emerald-800",
-    number: "text-emerald-900",
-  },
-  กลุ่มเสี่ยงปานกลาง: {
-    shell: "border-amber-200/80 bg-amber-50/50",
-    label: "text-amber-800",
-    number: "text-amber-950",
-  },
-  กลุ่มเสี่ยงสูง: {
-    shell: "border-red-200/80 bg-red-50/50",
-    label: "text-red-800",
-    number: "text-red-950",
-  },
+const riskLabelClass: Record<RiskInsightCard["status"], string> = {
+  กลุ่มปกติ: "text-emerald-800",
+  กลุ่มเสี่ยงปานกลาง: "text-amber-800",
+  กลุ่มเสี่ยงสูง: "text-red-800",
 };
 
 type RiskSummaryCardsProps = {
@@ -35,20 +20,17 @@ export function RiskSummaryCards({ items }: RiskSummaryCardsProps) {
 
   return (
     <ul className="grid gap-3 sm:grid-cols-3">
-      {items.map((item) => {
-        const meta = toneMeta[item.status];
-        return (
-          <li key={item.id} className={`rounded-xl border px-4 py-4 ${meta.shell}`}>
-            <p className={`text-xs font-semibold ${meta.label}`}>
-              {item.status.replace(/^กลุ่ม/, "")}
-            </p>
-            <p className={`mt-2 text-3xl font-bold tabular-nums tracking-tight ${meta.number}`}>
-              {item.registered}
-              <span className="ml-1 text-sm font-semibold opacity-70">คน</span>
-            </p>
-          </li>
-        );
-      })}
+      {items.map((item) => (
+        <li key={item.id} className="rounded-xl border border-slate-200 bg-white p-4">
+          <p className={`text-xs font-semibold ${riskLabelClass[item.status]}`}>
+            {item.status.replace(/^กลุ่ม/, "")}
+          </p>
+          <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-slate-950">
+            {item.registered}
+            <span className="ml-1 text-sm font-medium text-slate-600">คน</span>
+          </p>
+        </li>
+      ))}
     </ul>
   );
 }

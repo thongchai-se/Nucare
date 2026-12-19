@@ -9,12 +9,12 @@ type SiteMediaCacheEnvelope = {
   items: SiteMediaItemDto[];
 };
 
-function cacheKey(slot: SiteMediaSlot): string {
-  return `${CACHE_PREFIX}${slot}`;
+function cacheKey(slot: SiteMediaSlot, homePreview = false): string {
+  return `${CACHE_PREFIX}${slot}${homePreview ? ":home" : ""}`;
 }
 
 function canUseStorage(): boolean {
-  return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
+  return typeof window !== "undefined";
 }
 
 /** ตรวจว่าซองแคชยังใช้ได้และมีรายการเป็นอาร์เรย์ */
@@ -46,19 +46,19 @@ export function parseSiteMediaCacheEnvelope(
 }
 
 /** อ่านแคชสื่อสาธารณะตามช่อง — หมดอายุหรือพังแล้วคืน null */
-export function readSiteMediaCache(slot: SiteMediaSlot): SiteMediaItemDto[] | null {
+export function readSiteMediaCache(slot: SiteMediaSlot, homePreview = false): SiteMediaItemDto[] | null {
   if (!canUseStorage()) {
     return null;
   }
   try {
-    return parseSiteMediaCacheEnvelope(window.localStorage.getItem(cacheKey(slot)));
+    return parseSiteMediaCacheEnvelope(window.localStorage.getItem(cacheKey(slot, homePreview)));
   } catch {
     return null;
   }
 }
 
 /** เขียนแคชสื่อสาธารณะหลังดึงสำเร็จ (รวมอาร์เรย์ว่าง) */
-export function writeSiteMediaCache(slot: SiteMediaSlot, items: SiteMediaItemDto[]): void {
+export function writeSiteMediaCache(slot: SiteMediaSlot, items: SiteMediaItemDto[], homePreview = false): void {
   if (!canUseStorage()) {
     return;
   }
@@ -67,13 +67,13 @@ export function writeSiteMediaCache(slot: SiteMediaSlot, items: SiteMediaItemDto
     items,
   };
   try {
-    window.localStorage.setItem(cacheKey(slot), JSON.stringify(envelope));
+    window.localStorage.setItem(cacheKey(slot, homePreview), JSON.stringify(envelope));
   } catch {
     // quota / private mode — ข้ามได้ ไม่กระทบการแสดงผล
   }
 }
 
-/** ล้างแคชช่องเดียวหรือทุกช่องหลังแอดมินแก้สื่อ */
+/** ล้างแคชช่องเดียวหรือทุกช่องหลังแก้สื่อ */
 export function clearSiteMediaCache(slot?: SiteMediaSlot): void {
   if (!canUseStorage()) {
     return;
@@ -81,6 +81,7 @@ export function clearSiteMediaCache(slot?: SiteMediaSlot): void {
   try {
     if (slot) {
       window.localStorage.removeItem(cacheKey(slot));
+      window.localStorage.removeItem(cacheKey(slot, true));
       return;
     }
     const keysToRemove: string[] = [];

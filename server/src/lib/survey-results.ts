@@ -1,4 +1,4 @@
-import { RiskLevel, SurveyStatus, SurveyWaveStatus } from "@prisma/client";
+import { RiskLevel, SurveyStatus, SurveyWaveStatus, type Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   calculateSurveyMaxScore,
@@ -9,6 +9,8 @@ import {
   getSurveyRiskLevel,
   Ghq28DistressLevel,
   isGhq28SurveyTitle,
+  needsLegacySurveyScore,
+  readSurveyResultLabel,
   type SurveyQuestionForScore,
 } from "./survey-scoring";
 
@@ -29,15 +31,16 @@ export type LatestActiveSurveyResult = {
  * ใช้คะแนนใน response เป็นหลัก — โหลด answers เฉพาะแถวที่ยังไม่มีคะแนน
  */
 export const getLatestActiveSurveyResultsForStudents = async (
-  studentIds: string[]
+  studentIds: string[],
+  db: Prisma.TransactionClient = prisma,
+  now = new Date(),
 ): Promise<Map<string, LatestActiveSurveyResult>> => {
   const uniqueStudentIds = [...new Set(studentIds.filter(Boolean))];
   if (uniqueStudentIds.length === 0) {
     return new Map();
   }
 
-  const now = new Date();
-  const openWave = await prisma.surveyWave.findFirst({
+  const openWave = await db.surveyWave.findFirst({
     where: {
       status: SurveyWaveStatus.OPEN,
       opensAt: { lte: now },
@@ -54,7 +57,7 @@ export const getLatestActiveSurveyResultsForStudents = async (
     },
   });
 
-  const responses = await prisma.surveyResponse.findMany({
+  const responses = await db.surveyResponse.findMany({
     where: {
       studentId: { in: uniqueStudentIds },
       ...(openWave ? { waveId: openWave.id } : {}),
@@ -67,8 +70,10 @@ export const getLatestActiveSurveyResultsForStudents = async (
       submittedAt: true,
       totalScore: true,
       maxScore: true,
+      scoredAt: true,
       riskLevel: true,
       instrument: true,
+      scoringSnapshot: true,
       waveId: true,
       surveyId: true,
       wave: { select: { id: true, label: true } },
@@ -81,7 +86,7 @@ export const getLatestActiveSurveyResultsForStudents = async (
   });
 
   const needsRescoreIds = responses
-    .filter((response) => response.totalScore === null || response.maxScore <= 0)
+    .filter(needsLegacySurveyScore)
     .map((response) => response.id);
 
   const answersByResponseId = new Map<
@@ -95,7 +100,7 @@ export const getLatestActiveSurveyResultsForStudents = async (
   }
 
   if (needsRescoreIds.length > 0) {
-    const answerRows = await prisma.surveyAnswer.findMany({
+    const answerRows = await db.surveyAnswer.findMany({
       where: { responseId: { in: needsRescoreIds } },
       select: { responseId: true, questionId: true, value: true },
     });
@@ -108,14 +113,14 @@ export const getLatestActiveSurveyResultsForStudents = async (
     const surveyIdsNeedingQuestions = [
       ...new Set(
         responses
-          .filter((response) => needsRescoreIds.includes(response.id))
+          .filter(needsLegacySurveyScore)
           .map((response) => response.surveyId)
           .filter((surveyId) => !questionsBySurveyId.has(surveyId))
       ),
     ];
 
     if (surveyIdsNeedingQuestions.length > 0) {
-      const surveys = await prisma.survey.findMany({
+      const surveys = await db.survey.findMany({
         where: { id: { in: surveyIdsNeedingQuestions } },
         select: {
           id: true,
@@ -139,16 +144,19 @@ export const getLatestActiveSurveyResultsForStudents = async (
     const maxScoreFromQuestions =
       questions.length > 0 ? calculateSurveyMaxScore(questions, surveyTitle) : 0;
     const instrument = getSurveyInstrumentLabel(surveyTitle);
-    const responseMaxScore =
-      response.maxScore > 0 ? response.maxScore : maxScoreFromQuestions;
+    const needsRescore = needsLegacySurveyScore(response);
+    const responseMaxScore = needsRescore && response.maxScore <= 0 ? maxScoreFromQuestions : response.maxScore;
 
     let totalScore = response.totalScore;
-    if (totalScore === null || response.maxScore <= 0) {
+    if (needsRescore) {
       const answers = answersByResponseId.get(response.id) ?? [];
       totalScore = calculateSurveyResponseScore(questions, answers, surveyTitle);
     }
 
-    const distress = isGhq28SurveyTitle(surveyTitle) ? getGhq28DistressLevel(totalScore) : null;
+    const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
+    const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle))
+      ? getGhq28DistressLevel(totalScore)
+      : null;
     const computedRiskLevel = isGhq28SurveyTitle(surveyTitle)
       ? getGhq28RiskLevel(totalScore)
       : getSurveyRiskLevel(surveyTitle, totalScore, responseMaxScore);
@@ -158,12 +166,12 @@ export const getLatestActiveSurveyResultsForStudents = async (
       instrument: response.instrument ?? instrument,
       maxScore: responseMaxScore,
       riskLevel:
-        response.totalScore === null || response.maxScore <= 0
+        needsRescore
           ? computedRiskLevel
           : response.riskLevel,
       totalScore,
       distressLevel: distress?.level ?? null,
-      distressLabel: distress?.labelTh ?? null,
+      distressLabel: resultLabel ?? distress?.labelTh ?? null,
       waveId: response.waveId,
       waveLabel: response.wave?.label ?? openWave?.label,
     });

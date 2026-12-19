@@ -1,14 +1,8 @@
-export type PublicNavItem = {
-  id: "media" | "support" | "pathways" | "emergency";
-  label: string;
-};
-
-export const PUBLIC_NAV_ITEMS: PublicNavItem[] = [
-  { id: "media", label: "กิจกรรม" },
-  { id: "support", label: "การดูแล" },
-  { id: "pathways", label: "เส้นทางดูแล" },
-  { id: "emergency", label: "เหตุฉุกเฉิน" },
-];
+export const PUBLIC_NAV_ITEMS = [
+  { href: "/", label: "หน้าแรก" },
+  { href: "/activities", label: "พื้นที่กิจกรรม" },
+  { href: "/videos", label: "คลังวิดีโอ" },
+] as const;
 
 export const PUBLIC_NAV_LABELS = {
   login: "เข้าสู่ระบบ",

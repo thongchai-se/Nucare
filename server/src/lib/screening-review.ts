@@ -16,7 +16,9 @@ import {
 } from "./active-referral";
 import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
+import { resolveReferralSenderKind } from "./care-teacher";
 import { prisma } from "./prisma";
+import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import { buildUserHasRoleWhere, hasAssignedRole } from "./roles";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
 
@@ -549,11 +551,10 @@ export type ScreeningReviewDetail = {
   maxScore: number;
   scorePercent: number | null;
   submittedAt: Date;
-  answers: { questionId: string; prompt: string; order: number; value: unknown }[];
 };
 
 /**
- * รายละเอียดผลคัดกรองรวมคำตอบ — เฉพาะผู้ตรวจที่มีสิทธิ์ต่อนิสิตคนนั้น
+ * รายละเอียดคะแนนและผลคัดกรองสำหรับผู้ตรวจที่มีสิทธิ์ต่อนิสิตคนนั้น
  * เขียน audit การเปิดดูข้อมูลละเอียดอ่อน ไม่ส่ง scoringSnapshot ออก
  */
 export async function getScreeningReviewDetail(input: {
@@ -582,9 +583,6 @@ export async function getScreeningReviewDetail(input: {
       wave: { select: { label: true } },
       student: {
         select: { id: true, name: true, studentId: true, studyYear: true, section: true },
-      },
-      answers: {
-        select: { questionId: true, value: true, question: { select: { prompt: true, order: true } } },
       },
     },
   });
@@ -620,14 +618,6 @@ export async function getScreeningReviewDetail(input: {
       maxScore: response.maxScore,
       scorePercent: response.scorePercent,
       submittedAt: response.submittedAt,
-      answers: response.answers
-        .map((answer) => ({
-          questionId: answer.questionId,
-          prompt: answer.question.prompt,
-          order: answer.question.order,
-          value: answer.value,
-        }))
-        .sort((left, right) => left.order - right.order),
     },
   };
 }
@@ -696,6 +686,7 @@ export async function createReferralFromScreening(input: {
           data: {
             studentId,
             advisorId: input.actorUserId,
+            senderTeacherKind: await resolveReferralSenderKind(tx, input.actorUserId),
             target: input.target,
             reason,
             isUrgent,
@@ -737,9 +728,9 @@ export async function createReferralFromScreening(input: {
         priority: isUrgent ? AlertPriority.HIGH : AlertPriority.MEDIUM,
         title:
           input.target === ReferralTarget.STUDENT_DEVELOPMENT
-            ? "เคสสวัสดิการใหม่"
+            ? "เคสประสานการดูแลใหม่"
             : "มีเคสส่งต่อใหม่",
-        message: reason,
+        message: input.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : reason,
         sourceType: "CaseReferral",
         sourceId: referral.id,
       })),
@@ -761,5 +752,11 @@ export async function createReferralFromScreening(input: {
     ipAddress: input.ipAddress,
   });
 
-  return { ok: true, referral };
+  return {
+    ok: true,
+    referral: {
+      ...referral,
+      reason: input.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : referral.reason,
+    },
+  };
 }

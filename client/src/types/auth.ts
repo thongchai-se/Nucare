@@ -17,6 +17,7 @@ export interface User {
   section: string | null;
   phone: string | null;
   guardianPhone: string | null;
+  mustChangePassword?: boolean;
   role: Role;
   roles: Role[];
   image: string | null;

@@ -1,55 +1,219 @@
-type PageLoaderProps = {
-  /** ข้อความเสริมใต้สปินเนอร์ — ว่างได้ */
+/* @jsxRuntime automatic */
+import type { ReactNode } from "react";
+
+const panelClassName = "min-w-0 rounded-2xl border border-slate-200 bg-white";
+
+type PlaceholderVariant = "dashboard" | "dashboard-chart" | "dashboard-panels" | "list" | "table" | "cards" | "media" | "form" | "chart" | "chat" | "text";
+
+export function SkeletonBlock({ className }: { className: string }) {
+  return <div aria-hidden="true" className={`loading-shape ${className}`} />;
+}
+
+/** ให้โปรแกรมอ่านหน้าจอรับสถานะหนึ่งครั้งต่อพื้นที่ โดยข้ามรูปทรงตัวอย่าง */
+export function SkeletonRegion({ children, label = "กำลังโหลดข้อมูล", className = "", fullPage = false }: {
+  children: ReactNode;
   label?: string;
-  /** เต็มหน้าจอ (auth / รอ role) */
-  fullScreen?: boolean;
   className?: string;
-};
-
-/**
- * โหลดเดอร์มาตรฐานของระบบ — ใช้สปินเนอร์ `.loader` ที่ตั้งไว้ใน globals.css
- * ห้ามแทนด้วยข้อความล้วน ๆ
- */
-export function PageLoader({
-  label,
-  fullScreen = true,
-  className = "",
-}: PageLoaderProps) {
-  const body = (
-    <div className={`flex flex-col items-center justify-center gap-3 ${className}`.trim()}>
-      <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-      {label ? <p className="text-sm font-medium text-slate-500">{label}</p> : null}
-      <span className="sr-only">{label || "กำลังโหลด"}</span>
-    </div>
-  );
-
-  if (!fullScreen) {
-    return body;
-  }
-
+  fullPage?: boolean;
+}) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100">{body}</main>
+    <div data-loading-preview="" data-page-loading={fullPage ? "" : undefined} className={className}>
+      <span role="status" className="sr-only">{label}</span>
+      <div aria-hidden="true">{children}</div>
+    </div>
   );
 }
 
-type InlineLoaderProps = {
-  label?: string;
-  size?: "sm" | "md";
-  className?: string;
-};
+/** บอกสถานะการรีเฟรชขณะยังแสดงข้อมูลชุดเดิมได้ */
+export function LoadingStatus({ label = "กำลังอัปเดตข้อมูล" }: { label?: string }) {
+  return <span role="status" className="sr-only">{label}</span>;
+}
 
-/** โหลดในแผง/รายการ — สปินเนอร์เดียวกัน ขนาดเล็กลง */
-export function InlineLoader({ label, size = "md", className = "" }: InlineLoaderProps) {
-  const spinnerClass = size === "sm" ? "loader h-4 w-4 text-blue-600" : "loader h-6 w-6 text-blue-600";
+function SkeletonLines({ className = "" }: { className?: string }) {
   return (
-    <div
-      className={`flex flex-col items-center justify-center gap-2 py-6 ${className}`.trim()}
-      role="status"
-      aria-live="polite"
-    >
-      <span className={spinnerClass} aria-hidden="true" />
-      {label ? <p className="text-sm font-medium text-slate-500">{label}</p> : null}
-      <span className="sr-only">{label || "กำลังโหลด"}</span>
+    <div className={`min-w-0 space-y-2 ${className}`}>
+      <SkeletonBlock className="h-3 w-3/4 max-w-56" />
+      <SkeletonBlock className="h-2.5 w-1/2 max-w-36" />
     </div>
+  );
+}
+
+function CardPreviews({ media, rows, grid = "sm:grid-cols-2 lg:grid-cols-3" }: { media?: boolean; rows: number; grid?: string }) {
+  return (
+    <div className={`grid gap-4 ${grid}`}>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className={`${panelClassName} overflow-hidden`}>
+          {media && <SkeletonBlock className="aspect-video rounded-none" />}
+          <div className="space-y-3 p-4">
+            {media ? <SkeletonLines /> : (
+              <>
+                <SkeletonBlock className="h-3 w-28 max-w-full" />
+                <SkeletonBlock className="h-7 w-16" />
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RowPreviews({ table, rows }: { table?: boolean; rows: number }) {
+  const rowClassName = table
+    ? "grid min-h-16 grid-cols-[minmax(0,1fr)_4rem] items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5rem]"
+    : "flex min-h-16 items-center gap-3 px-4 py-3";
+
+  return (
+    <div className={`${panelClassName} divide-y divide-slate-100 overflow-hidden`}>
+      {table && (
+        <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5rem] gap-3 bg-slate-50 px-4 py-3 md:grid">
+          {[0, 1, 2, 3].map((index) => <SkeletonBlock key={index} className="h-2.5 w-3/4 max-w-24" />)}
+        </div>
+      )}
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className={rowClassName}>
+          {table ? (
+            <>
+              <SkeletonLines />
+              <SkeletonBlock className="hidden h-3 w-3/4 max-w-24 md:block" />
+              <SkeletonBlock className="hidden h-3 w-3/4 max-w-24 md:block" />
+              <SkeletonBlock className="h-7 w-full" />
+            </>
+          ) : (
+            <>
+              <SkeletonBlock className="size-9 shrink-0 rounded-full" />
+              <SkeletonLines className="flex-1" />
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FormPreview({ rows }: { rows: number }) {
+  return (
+    <div className={`${panelClassName} space-y-5 p-4 sm:p-6`}>
+      <SkeletonBlock className="h-5 w-40 max-w-full" />
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="space-y-2">
+          <SkeletonBlock className="h-3 w-24 max-w-full" />
+          <SkeletonBlock className={`w-full ${index === rows - 1 ? "h-20" : "h-11"}`} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChartPreview() {
+  return (
+    <div className={`${panelClassName} space-y-4 p-4 sm:p-6`}>
+      <SkeletonLines />
+      <div className="flex h-44 items-end gap-2 border-b border-slate-200 px-2 sm:h-56 sm:gap-4">
+        {["h-1/3", "h-2/3", "h-1/2", "h-5/6", "h-3/5", "h-2/3"].map((height, index) => (
+          <SkeletonBlock key={index} className={`flex-1 rounded-b-none ${height}`} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ChatPreview({ rows }: { rows: number }) {
+  return (
+    <div className={`${panelClassName} flex min-h-64 flex-col gap-4 p-4 sm:p-6`}>
+      {Array.from({ length: rows }, (_, index) => (
+        <SkeletonBlock key={index} className={`h-9 max-w-64 rounded-xl ${index % 2 ? "ml-auto w-2/5" : "w-3/5"}`} />
+      ))}
+      <SkeletonBlock className="mt-auto h-11 w-full" />
+    </div>
+  );
+}
+
+function Preview({ variant, rows }: { variant: PlaceholderVariant; rows?: number }) {
+  switch (variant) {
+    case "dashboard":
+    case "dashboard-chart":
+    case "dashboard-panels": return (
+      <div className="space-y-5">
+        <SkeletonBlock className="h-6 w-52 max-w-full" />
+        {variant !== "dashboard-panels" && (
+          <CardPreviews rows={4} grid={variant === "dashboard-chart" ? "sm:grid-cols-2 xl:grid-cols-4" : "grid-cols-2 md:grid-cols-4"} />
+        )}
+        {variant === "dashboard-chart" ? <ChartPreview /> : (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            {variant === "dashboard-panels" ? (
+              <div className={`${panelClassName} space-y-4 p-5`}>
+                <SkeletonLines />
+                <SkeletonBlock className="h-8 w-24" />
+                <SkeletonBlock className="h-3 w-full" />
+                <SkeletonBlock className="h-12 w-full" />
+              </div>
+            ) : <RowPreviews table rows={4} />}
+            <RowPreviews rows={3} />
+          </div>
+        )}
+      </div>
+    );
+    case "table": return <RowPreviews table rows={rows ?? 4} />;
+    case "list": return <RowPreviews rows={rows ?? 3} />;
+    case "cards": return <CardPreviews rows={rows ?? 3} />;
+    case "media": return <CardPreviews media rows={rows ?? 3} />;
+    case "form": return <FormPreview rows={rows ?? 3} />;
+    case "chart": return <ChartPreview />;
+    case "chat": return <ChatPreview rows={rows ?? 3} />;
+    case "text": return <SkeletonBlock className="h-3 w-3/4 max-w-40" />;
+  }
+}
+
+/** โครงกลางระหว่างเปลี่ยนเส้นทางหรือตรวจสิทธิ์ก่อนแสดงพื้นที่จริง */
+export function PageLoader({ label = "กำลังโหลดหน้า", className = "" }: {
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <SkeletonRegion fullPage label={label} className={`min-h-screen bg-slate-50 ${className}`}>
+      <div className="flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 lg:px-8">
+        <SkeletonBlock className="size-9 shrink-0 rounded-full" />
+        <SkeletonBlock className="h-4 w-32" />
+      </div>
+      <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+        <div className="grid items-start gap-5 lg:grid-cols-2 lg:gap-8">
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 gap-3">
+              <SkeletonBlock className="h-20 sm:h-24" />
+              <SkeletonBlock className="h-20 sm:h-24" />
+            </div>
+            <div className="space-y-3">
+              <SkeletonBlock className="h-4 w-40" />
+              <SkeletonBlock className="h-40 sm:h-56" />
+            </div>
+            <div className="space-y-3">
+              <SkeletonBlock className="h-4 w-32" />
+              <SkeletonBlock className="h-28 sm:h-40" />
+            </div>
+          </div>
+          <div className={`${panelClassName} flex min-h-64 flex-col gap-4 p-5 sm:p-6 lg:min-h-[27rem]`}>
+            <SkeletonBlock className="h-7 w-28" />
+            <SkeletonLines />
+            <SkeletonBlock className="h-3 w-2/3" />
+            <SkeletonBlock className="mt-auto h-10 w-full" />
+          </div>
+        </div>
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+/** โครงรอข้อมูลเฉพาะพื้นที่ ปรับตามรูปแบบเนื้อหาที่จะปรากฏ */
+export function InlineLoader({ label, variant = "list", rows, className }: {
+  label?: string;
+  variant?: PlaceholderVariant;
+  rows?: number;
+  className?: string;
+}) {
+  return (
+    <SkeletonRegion label={label} className={className}>
+      <Preview variant={variant} rows={rows} />
+    </SkeletonRegion>
   );
 }

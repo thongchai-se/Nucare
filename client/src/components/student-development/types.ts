@@ -1,10 +1,14 @@
 export type ActiveView =
   | "dashboard"
   | "tracking"
+  | "care"
   | "wellness"
   | "welfare"
   | "publicity"
-  | "messages";
+  | "announcements"
+  | "surveys"
+  | "evaluations"
+  | "profile";
 
 export type PendingStudent = {
   id: string;
@@ -47,8 +51,6 @@ export type WelfareTask = {
   updatedAt: string;
   updatedAtRaw?: string;
   note: string;
-  /** รหัสผู้ใช้นิสิต — ใช้เปิดคุยสั้น */
-  studentUserId?: string | null;
   isUrgent?: boolean;
   acceptedByUserId?: string | null;
   acceptedByName?: string | null;

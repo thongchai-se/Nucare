@@ -15,6 +15,7 @@ import {
   getSurveyRiskLevel,
   Ghq28DistressLevel,
   isGhq28SurveyTitle,
+  needsLegacySurveyScore,
 } from "./survey-scoring";
 import { clampStudyYear } from "./study-year";
 
@@ -125,7 +126,6 @@ type ScreeningEvent = {
   riskLevel: RiskLevel;
 };
 
-const EXECUTIVE_STUDENT_MAX_RESULTS = 5000;
 const TREND_MONTH_COUNT = 6;
 
 const COMMON_ISSUE_LABELS = [
@@ -553,8 +553,6 @@ export const buildOperationsStats = (input: {
 
 /** ขอบเขตย้อนหลังสำหรับเคส/นัดบนแดชบอร์ดผู้บริหาร — ลด payload บนเซิร์ฟเวอร์จำกัด */
 const EXECUTIVE_CASE_LOOKBACK_MS = 730 * 24 * 60 * 60 * 1000;
-const EXECUTIVE_CASE_MAX_RESULTS = 5000;
-const EXECUTIVE_ASSESSMENT_MAX_RESULTS = 8000;
 
 export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboardPayload> => {
   const now = new Date();
@@ -573,7 +571,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           section: true,
         },
         orderBy: [{ studyYear: "asc" }, { createdAt: "asc" }],
-        take: EXECUTIVE_STUDENT_MAX_RESULTS,
       }),
       prisma.survey.findFirst({
         where: {
@@ -603,7 +600,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { createdAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
       prisma.caseReferral.findMany({
         where: { createdAt: { gte: caseSince } },
@@ -617,7 +613,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { createdAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
       prisma.emergencyCase.findMany({
         where: { openedAt: { gte: caseSince } },
@@ -631,17 +626,15 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { openedAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
       prisma.studentAssessment.findMany({
         where: { assessedAt: { gte: caseSince } },
-        orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         select: {
           studentId: true,
           riskLevel: true,
           assessedAt: true,
         },
-        take: EXECUTIVE_ASSESSMENT_MAX_RESULTS,
       }),
     ]);
 
@@ -680,14 +673,13 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
         studentId: true,
         totalScore: true,
         maxScore: true,
+        scoredAt: true,
         riskLevel: true,
         submittedAt: true,
       },
     });
 
-    const needsRescore = surveyResponses.filter(
-      (response) => response.totalScore === null || response.maxScore <= 0
-    );
+    const needsRescore = surveyResponses.filter(needsLegacySurveyScore);
     const answersByResponseId = new Map<string, Array<{ questionId: string; value: unknown }>>();
     if (needsRescore.length > 0) {
       const answerRows = await prisma.surveyAnswer.findMany({
@@ -702,9 +694,10 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
     }
 
     for (const response of surveyResponses) {
-      const responseMaxScore = response.maxScore > 0 ? response.maxScore : maxScore;
+      const useLegacyScore = needsLegacySurveyScore(response);
+      const responseMaxScore = useLegacyScore && response.maxScore <= 0 ? maxScore : response.maxScore;
       const totalScore =
-        response.totalScore === null || response.maxScore <= 0
+        useLegacyScore
           ? calculateSurveyResponseScore(
               activeSurvey.questions,
               answersByResponseId.get(response.id) ?? [],
@@ -718,7 +711,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
       surveyResponseByStudentId.set(response.studentId, {
         totalScore,
         riskLevel:
-          response.totalScore === null || response.maxScore <= 0
+          useLegacyScore
             ? computedRiskLevel
             : response.riskLevel,
         submittedAt: response.submittedAt,

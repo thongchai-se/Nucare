@@ -2,10 +2,8 @@
  * เทสไหลงานคำขอปรึกษา + นัดหมาย (ที่ปรึกษา) และนัดสุขภาพจิต กับ API จริง
  * รัน: npx tsx scripts/test-consultation-flow.ts
  */
-import "dotenv/config";
-import { ConsultationRequestStatus, PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { ConsultationRequestStatus } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
 const API = process.env.NUCARE_API_BASE_URL?.trim() || "http://localhost:5000";
 const PASSWORD = "NucareTest!2026";
 
@@ -237,63 +235,14 @@ async function main() {
   });
   assert(acceptB.status === 200, "advisor accept request B before offer", `status=${acceptB.status}`);
 
-  const directSchedule = await api(
-    advisor.jar,
-    "PATCH",
-    `/api/advisor/consultation-requests/${createdIds["B-schedule"]}`,
-    {
-      status: "SCHEDULED",
-      scheduledAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
-      advisorNote: "พยายามตั้งนัดตรง",
-    }
-  );
-  assert(directSchedule.status === 400, "direct PATCH SCHEDULED rejected", `status=${directSchedule.status}`);
-  assert(
-    directSchedule.json?.code === "USE_SCHEDULE_OFFER",
-    "direct schedule returns USE_SCHEDULE_OFFER",
-    `code=${directSchedule.json?.code || ""}`
-  );
-
-  const proposedAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
-  const propose = await api(
-    advisor.jar,
-    "POST",
-    `/api/advisor/consultation-requests/${createdIds["B-schedule"]}/schedule-offers`,
-    {
-      proposedAt,
-      location: "Microsoft Teams — https://teams.example/meet/demo",
-      note: "ลิงก์จากอาจารย์",
-    }
-  );
-  assert(
-    propose.status === 201 || propose.status === 200,
-    "advisor propose schedule offer B",
-    `status=${propose.status}`
-  );
-  const offerId = propose.json?.offer?.id as string | undefined;
-  assert(Boolean(offerId), "B offer id returned");
-  assert(
-    propose.json?.offer?.waitingOn === "STUDENT",
-    "B offer waitingOn STUDENT",
-    `got=${propose.json?.offer?.waitingOn}`
-  );
-
-  const studentAcceptOffer = await api(
-    student2.jar,
-    "POST",
-    `/api/student/consultation-requests/${createdIds["B-schedule"]}/schedule-offers/${offerId}/accept`
-  );
-  assert(studentAcceptOffer.status === 200, "student accept schedule offer B", `status=${studentAcceptOffer.status}`);
-  assert(
-    studentAcceptOffer.json?.request?.status === "SCHEDULED",
-    "B status SCHEDULED after accept",
-    `got=${studentAcceptOffer.json?.request?.status}`
-  );
-  assert(Boolean(studentAcceptOffer.json?.request?.scheduledAt), "B has scheduledAt");
-  assert(
-    Boolean(studentAcceptOffer.json?.request?.scheduleLocation),
-    "B has scheduleLocation from advisor"
-  );
+  const directSchedule = await api(advisor.jar, "PATCH", `/api/advisor/consultation-requests/${createdIds["B-schedule"]}`, {
+    status: "SCHEDULED",
+    scheduledAt: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString(),
+    scheduleLocation: "Microsoft Teams — https://teams.example/meet/demo",
+  });
+  assert(directSchedule.status === 200, "advisor books directly", `status=${directSchedule.status}`);
+  assert(directSchedule.json?.request?.status === "SCHEDULED", "B status SCHEDULED");
+  assert(Boolean(directSchedule.json?.request?.scheduleLocation), "B has scheduleLocation");
 
   const close = await api(advisor.jar, "PATCH", `/api/advisor/consultation-requests/${createdIds["C-close"]}`, {
     status: "CLOSED",
@@ -309,15 +258,15 @@ async function main() {
     { reason: "ตารางเวลาไม่สะดวกในช่วงนี้" }
   );
   assert(cancelA.status === 200, "student cancel accepted request A", `status=${cancelA.status}`);
-  assert(cancelA.json?.request?.status === "CLOSED", "A closed after cancel", `got=${cancelA.json?.request?.status}`);
+  assert(cancelA.json?.request?.status === "CANCELLED", "A is cancelled immediately", `got=${cancelA.json?.request?.status}`);
   assert(
-    String(cancelA.json?.request?.advisorNote || "").includes("ปิดคิวกลางทาง"),
+    String(cancelA.json?.request?.advisorNote || "").includes("ขอยกเลิก"),
     "A mid-queue close note stored",
     `got=${cancelA.json?.request?.advisorNote}`
   );
 
   for (const [label, expected] of [
-    ["A-accept", "CLOSED"],
+    ["A-accept", "CANCELLED"],
     ["B-schedule", "SCHEDULED"],
     ["C-close", "CLOSED"],
   ] as const) {

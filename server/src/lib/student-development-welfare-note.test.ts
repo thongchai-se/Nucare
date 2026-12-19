@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ReferralStatus } from "@prisma/client";
-import { shouldRequireClosedReason } from "./student-development-welfare-note";
+import { shouldRequireClosedReason, welfareStatusUpdateWhere } from "./student-development-welfare-note";
 
 describe("SD welfare note rules", () => {
   it("SDN-01 ปิดเคสโดยไม่มีเหตุผลควรถามเพิ่ม", () => {
@@ -16,4 +16,11 @@ describe("SD welfare note rules", () => {
   it("SDN-03 มีเหตุผลปิดแล้วไม่บังคับซ้ำ", () => {
     assert.equal(shouldRequireClosedReason(ReferralStatus.CLOSED, "ช่วยเหลือครบแล้ว"), false);
   });
+});
+
+it("ปิดเคสด้วยผู้รับปัจจุบันในเงื่อนไขเดียวกับการอัปเดต", () => {
+  const current = { id: "case", target: "STUDENT_DEVELOPMENT", status: "ACCEPTED", acceptedByUserId: "new" };
+  assert.notDeepEqual(welfareStatusUpdateWhere(current.id, ReferralStatus.ACCEPTED, "previous"), current);
+  assert.deepEqual(welfareStatusUpdateWhere(current.id, ReferralStatus.ACCEPTED, "new"), current);
+  assert.equal(welfareStatusUpdateWhere(current.id, ReferralStatus.PENDING, "new").acceptedByUserId, null);
 });

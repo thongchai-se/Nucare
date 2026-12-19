@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   AlertTriangle,
-  Building2,
   CheckCircle2,
   Database,
   HardDrive,
@@ -17,9 +16,8 @@ import type { LucideIcon } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
-import { PageHeader } from "@/components/ui/page-header";
 import { useSiteSettings } from "@/context/site-settings.context";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog, AdminStaffPreview } from "./types";
 
@@ -27,8 +25,6 @@ export type AdminSystemHealthSnapshot = {
   apiOk: boolean;
   databaseOk: boolean;
   databaseLatencyMs: number | null;
-  directoryConfigured: boolean;
-  directoryHost: string | null;
 };
 
 type DashboardViewProps = {
@@ -103,12 +99,8 @@ export function DashboardView(props: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="แดชบอร์ดผู้ดูแลระบบ"
-        description="ภาพรวมการทำงานของระบบจัดการ Nucare และเครื่องมือดูแลข้อมูลหลัก"
-      />
-
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
+        <h1 className="sr-only">แดชบอร์ดผู้ดูแลระบบ</h1>
         {quickStats.map((stat) => (
           <MetricCard key={stat.title} icon={stat.icon} label={stat.title} value={stat.value} tone={stat.tone} />
         ))}
@@ -182,14 +174,11 @@ export function DashboardView(props: DashboardViewProps) {
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardPanel title="อัปเดตฐานข้อมูลแบบกลุ่ม" icon={UploadCloud}>
           <p className="max-w-md text-sm leading-6 text-slate-500">
-            นำเข้าข้อมูลนักศึกษาหรือบุคลากรแบบกลุ่มผ่านไฟล์ CSV พร้อมตรวจสอบก่อนบันทึกเข้าสู่ระบบ
+            นำเข้านักศึกษา บุคลากร หรืออาจารย์ที่ปรึกษาพร้อมนักศึกษาในความดูแลจากไฟล์ Excel หรือ CSV ระบบตรวจชนิดไฟล์และตรวจข้อมูลก่อนบันทึก
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:max-w-sm">
-            <Link href="/admin/import-students" className={`${UI_BUTTON_PRIMARY} text-center`}>
-              นำเข้านักศึกษา
-            </Link>
-            <Link href="/admin/import-staff" className={`${UI_BUTTON_SECONDARY} text-center`}>
-              นำเข้าบุคลากร
+            <Link href="/admin/import" className={`${UI_BUTTON_PRIMARY} text-center`}>
+              นำเข้าข้อมูล
             </Link>
           </div>
         </DashboardPanel>
@@ -221,17 +210,6 @@ export function DashboardView(props: DashboardViewProps) {
                   : "เชื่อมต่อไม่ได้"
               }
               ok={systemHealth.databaseOk}
-            />
-            <StatusRow
-              icon={Building2}
-              label="ไดเรกทอรี"
-              value={
-                systemHealth.directoryConfigured
-                  ? systemHealth.directoryHost || "ตั้งค่าแล้ว"
-                  : "ยังไม่ตั้งค่า"
-              }
-              ok={systemHealth.directoryConfigured}
-              warn={!systemHealth.directoryConfigured}
             />
             <StatusRow
               icon={ShieldAlert}

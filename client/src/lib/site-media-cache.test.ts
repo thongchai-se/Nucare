@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   parseSiteMediaCacheEnvelope,
+  clearSiteMediaCache,
+  readSiteMediaCache,
+  writeSiteMediaCache,
   SITE_MEDIA_CACHE_MAX_AGE_MS,
 } from "./site-media-cache";
 import type { SiteMediaItemDto } from "./site-media-api";
@@ -23,6 +26,19 @@ const sampleItem: SiteMediaItemDto = {
 };
 
 describe("parseSiteMediaCacheEnvelope", () => {
+  it("ยังบันทึกสำเร็จเมื่อเบราว์เซอร์ปฏิเสธการเข้าถึง localStorage", (t) => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: {
+      get localStorage(): Storage { throw new DOMException("Storage blocked", "SecurityError"); },
+    } });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, "window", previous);
+      else Reflect.deleteProperty(globalThis, "window");
+    });
+    assert.doesNotThrow(() => clearSiteMediaCache("HOME_GALLERY"));
+    assert.equal(readSiteMediaCache("HOME_GALLERY"), null);
+    assert.doesNotThrow(() => writeSiteMediaCache("HOME_GALLERY", []));
+  });
   it("SMC-01 อ่านซองแคชที่ยังไม่หมดอายุ", () => {
     const now = 1_700_000_000_000;
     const raw = JSON.stringify({ savedAt: now - 1_000, items: [sampleItem] });

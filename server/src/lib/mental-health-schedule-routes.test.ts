@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import mentalHealthRoutes from "../routes/mental-health.routes";
 import studentRoutes from "../routes/student.routes";
+import advisorRoutes from "../routes/advisor.routes";
 
 type Layer = {
   route?: {
@@ -27,26 +28,14 @@ function collectRoutes(router: { stack?: Layer[] }): Array<{ method: string; pat
   return out;
 }
 
-describe("mental-health schedule offer routes", () => {
-  it("MHSR-01 staff router exposes create/accept/cancel schedule-offer endpoints", () => {
-    const routes = collectRoutes(mentalHealthRoutes as { stack?: Layer[] });
-    const paths = new Set(routes.map((item) => `${item.method} ${item.path}`));
-
-    assert.ok(paths.has("POST /referrals/:referralId/schedule-offers"));
-    assert.ok(paths.has("POST /referrals/:referralId/schedule-offers/:offerId/accept"));
-    assert.ok(paths.has("POST /referrals/:referralId/schedule-offers/:offerId/cancel"));
-  });
-
-  it("MHSR-02 student router exposes create/accept/cancel schedule-offer endpoints", () => {
-    const routes = collectRoutes(studentRoutes as { stack?: Layer[] });
-    const paths = new Set(routes.map((item) => `${item.method} ${item.path}`));
-
-    assert.ok(paths.has("POST /mental-health-referrals/:referralId/schedule-offers"));
-    assert.ok(
-      paths.has("POST /mental-health-referrals/:referralId/schedule-offers/:offerId/accept")
-    );
-    assert.ok(
-      paths.has("POST /mental-health-referrals/:referralId/schedule-offers/:offerId/cancel")
-    );
+describe("direct appointment routes", () => {
+  it("staff creates appointments and students may cancel their own", () => {
+    const staff = collectRoutes(mentalHealthRoutes as { stack?: Layer[] });
+    const student = collectRoutes(studentRoutes as { stack?: Layer[] });
+    assert.ok(staff.some(({ method, path }) => method === "POST" && path === "/appointments"));
+    assert.ok(student.some(({ method, path }) => method === "POST" && path === "/mental-health-appointments/:appointmentId/cancel"));
+    const advisor = collectRoutes(advisorRoutes as { stack?: Layer[] });
+    assert.ok(advisor.some(({ method, path }) => method === "PATCH" && path === "/consultation-requests/:requestId"));
+    assert.equal([...staff, ...student, ...advisor].some(({ path }) => path.includes("/schedule-offers")), false);
   });
 });

@@ -23,14 +23,14 @@ describe("getApiErrorMessage", () => {
     };
     assert.equal(
       getApiErrorMessage(error, "บันทึกไม่สำเร็จ"),
-      "ระบบมีปัญหาชั่วคราว กรุณาลองใหม่อีกครั้ง"
+      "ระบบขัดข้อง ลองใหม่อีกครั้ง"
     );
   });
 
   it("API-04 ไม่โชว์ข้อความอังกฤษเทคนิคจาก Error", () => {
     assert.equal(
       getApiErrorMessage(new Error("ECONNREFUSED 127.0.0.1"), "ลองใหม่"),
-      "ระบบมีปัญหาชั่วคราว กรุณาลองใหม่อีกครั้ง"
+      "ระบบขัดข้อง ลองใหม่อีกครั้ง"
     );
   });
 
@@ -40,11 +40,20 @@ describe("getApiErrorMessage", () => {
         { response: { status: 413, data: { message: "request entity too large" } } },
         "บันทึกไม่สำเร็จ"
       ),
-      "ไฟล์หรือข้อมูลที่ส่งมีขนาดใหญ่เกินไป กรุณาเลือกรูปไม่เกิน 2 MB แล้วลองใหม่"
+      "ข้อมูลมีขนาดใหญ่เกินไป ลองลดขนาดแล้วส่งใหม่"
     );
     assert.equal(
       getApiErrorMessage({ response: { status: 413, data: {} } }, "บันทึกไม่สำเร็จ"),
-      "ไฟล์หรือข้อมูลที่ส่งมีขนาดใหญ่เกินไป กรุณาเลือกรูปไม่เกิน 2 MB แล้วลองใหม่"
+      "ข้อมูลมีขนาดใหญ่เกินไป ลองลดขนาดแล้วส่งใหม่"
     );
+  });
+
+  it("บอกปัญหาของบัญชีเป็นภาษาไทย และใช้ข้อความเฉพาะงานเมื่อไม่รู้จักข้อความจาก API", () => {
+    const fallback = "บันทึกข้อมูลบุคลากรไม่สำเร็จ ลองใหม่อีกครั้ง";
+    const result = (message: string) => getApiErrorMessage({ response: { data: { message } } }, fallback);
+    assert.equal(result("Student ID, employee ID or email already exists"), "รหัสหรืออีเมลนี้ถูกใช้แล้ว");
+    assert.equal(result("User not found."), "ไม่พบบัญชีนี้");
+    assert.equal(result("Failed to update user"), fallback);
+    assert.equal(result("constructor"), fallback);
   });
 });

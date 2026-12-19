@@ -4,6 +4,7 @@ import {
   AlertType,
   EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
+  Prisma,
   ReferralStatus,
   ReferralTarget,
   Role,
@@ -12,8 +13,8 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import {
-  canTransitionEmergencyCaseStatus,
   emergencyCaseStatusLabel,
   emergencyCaseTransitionError,
 } from "../lib/emergency-case-status";
@@ -35,7 +36,13 @@ import {
   canTransitionMentalHealthReferralStatus,
   mentalHealthReferralTransitionError,
 } from "../lib/mental-health-referral-status";
-import { scopeMentalHealthDashboardCareSessions } from "../lib/mental-health-access";
+import { mentalHealthReferralQueueScope, scopeMentalHealthDashboardCareSessions } from "../lib/mental-health-access";
+import {
+  canUpdateEmergencyCase,
+  decideEmergencyCaseAccess,
+  serializeEmergencyCaseForStaff,
+  updateOwnedEmergencyCase,
+} from "../lib/mental-health-emergency-ownership";
 import {
   canMutateAcceptedReferral,
   mentalHealthOwnershipDeniedMessage,
@@ -44,15 +51,17 @@ import {
   getMentalHealthStudentHistory,
   getMentalHealthStudentHistoryByReferral,
 } from "../lib/mental-health-student-history";
+import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
-import { closeSosAlertsForCase } from "../lib/notify-sos-recipients";
 import { notifyUser } from "../lib/notify-user";
+import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import { hasAssignedRole } from "../lib/roles";
 import { getLatestActiveSurveyResultsForStudents } from "../lib/survey-results";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const referralParamSchema = z.object({
   referralId: z.string().trim().min(1),
@@ -85,7 +94,7 @@ const createAppointmentSchema = z
     referralId: z.string().trim().min(1),
     date: z.string().trim().min(1),
     time: z.string().trim().min(1),
-    location: z.string().trim().min(1).max(200),
+    location: z.string().trim().min(1).max(2048),
     note: z.string().trim().max(1200).optional(),
   })
   .strict();
@@ -127,6 +136,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
   }
 
   try {
+    await ensureAppointmentDayCurrent();
     const referralInclude = {
       student: {
         select: {
@@ -217,6 +227,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             },
             {
               status: ReferralStatus.PENDING,
+              ...mentalHealthReferralQueueScope(userId),
               declines: { none: { userId } },
             },
           ],
@@ -229,6 +240,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           target: ReferralTarget.COUNSELING_CENTER,
           status: ReferralStatus.CLOSED,
+          ...mentalHealthReferralQueueScope(userId),
         },
         orderBy: { updatedAt: "desc" },
         take: MENTAL_HEALTH_DASHBOARD_FEED_MAX_RESULTS,
@@ -238,9 +250,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           // เฉพาะ SOS ที่นิสิตกดเอง — เคส auto จากคัดกรองไม่โผล่ในคิวช่วยเหลือด่วน
           reportedByUserId: { not: null },
-          status: {
-            in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS],
-          },
+          status: { in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS] },
+          OR: [{ ownerUserId: null }, { ownerUserId: userId }],
         },
         orderBy: { openedAt: "desc" },
         take: MENTAL_HEALTH_DASHBOARD_FEED_MAX_RESULTS,
@@ -251,6 +262,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
               name: true,
               studentId: true,
               studyYear: true,
+              phone: true,
+              guardianPhone: true,
             },
           },
         },
@@ -272,7 +285,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           mentalHealthUserId: userId,
           OR: [
-            { status: MentalHealthAppointmentStatus.SCHEDULED },
+            { status: { in: [MentalHealthAppointmentStatus.SCHEDULED, MentalHealthAppointmentStatus.AWAITING_OUTCOME] } },
             {
               status: {
                 in: [
@@ -287,7 +300,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             },
           ],
         },
-        orderBy: { scheduledAt: "desc" },
+        orderBy: [{ status: "asc" }, { scheduledAt: "desc" }],
         take: MENTAL_HEALTH_APPOINTMENT_FEED_MAX_RESULTS,
         include: {
           student: {
@@ -343,11 +356,13 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         return {
           id: referral.id,
           status: referral.status,
-          reason: referral.reason,
+          reason: referral.studentRequestNote ?? referral.reason,
+          preferredChannel: referral.studentRequestChannel,
+          openedToTeamAt: referral.openedToTeamAt,
           isUrgent: referral.isUrgent,
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
-          advisorName: referral.advisor.name,
+          advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           acceptedByUserId: referral.acceptedByUserId ?? null,
           currentOwnerName:
             referral.acceptedBy?.name ?? acceptedOwner?.actorName ?? null,
@@ -377,23 +392,22 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           },
         };
       }),
-      emergencyCases: emergencyCases.map((item) => ({
-        id: item.id,
-        summary: item.summary,
-        status: item.status,
-        openedAt: item.openedAt,
-        student: {
-          id: item.student.id,
-          name: item.student.name,
-          studentId: formatStudentIdForResponse(item.student.studentId),
-          year: inferStudyYear(item.student.studentId, item.student.studyYear),
-        },
-      })),
+      emergencyCases: emergencyCases.flatMap((item) => {
+        // คิวที่ยังไม่มีผู้รับ = ข้อมูลขั้นต่ำ, เคสที่รับแล้วเห็นเฉพาะเจ้าของ
+        const access = decideEmergencyCaseAccess(item.status, item.ownerUserId, userId);
+        const view = serializeEmergencyCaseForStaff(item, access, (student) => ({
+          id: student.id,
+          name: student.name,
+          studentId: formatStudentIdForResponse(student.studentId),
+          year: inferStudyYear(student.studentId, student.studyYear),
+        }));
+        return view ? [view] : [];
+      }),
       alerts,
       appointments: appointments.map(serializeMentalHealthAppointment),
     });
   } catch (error) {
-    console.error("Get mental health dashboard error:", error);
+    logger.error("Get mental health dashboard error:", error);
     res.status(500).json({ message: "Failed to fetch mental health dashboard" });
   }
 };
@@ -419,7 +433,7 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       select: {
         id: true,
         status: true,
-        summary: true,
+        ownerUserId: true,
         student: {
           select: {
             id: true,
@@ -437,33 +451,45 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
     }
 
     const nextStatus = parsedBody.data.status;
-    if (!canTransitionEmergencyCaseStatus(existing.status, nextStatus)) {
+
+    // ตรวจความเป็นเจ้าของเคสก่อนทุกอย่าง (deny by default) — ไม่เปิดเผยสถานะ/รายละเอียดให้คนอื่น
+    const access = decideEmergencyCaseAccess(existing.status, existing.ownerUserId, userId);
+    if (access === "denied") {
+      res.status(403).json({ message: mentalHealthOwnershipDeniedMessage() });
+      return;
+    }
+
+    if (!canUpdateEmergencyCase(existing.status, nextStatus, access)) {
       res.status(400).json({
-        message: emergencyCaseTransitionError(existing.status, nextStatus),
+        message: access === "claimable" && existing.status === EmergencyCaseStatus.IN_PROGRESS
+          ? "กรุณารับดำเนินการเคสก่อนปิด"
+          : emergencyCaseTransitionError(existing.status, nextStatus),
       });
       return;
     }
 
-    const claimed = await prisma.emergencyCase.updateMany({
-      where: {
-        id: existing.id,
-        status: existing.status,
-      },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === EmergencyCaseStatus.RESOLVED
-          ? { resolvedAt: new Date() }
-          : {}),
-      },
-    });
+    const emergencyCase = await prisma.$transaction((tx) => updateOwnedEmergencyCase(tx, {
+      id: existing.id,
+      status: existing.status,
+      nextStatus,
+      actorUserId: userId,
+      ipAddress: getRequestIpAddress(req),
+    }));
 
-    if (claimed.count === 0) {
-      res.status(409).json({ message: "สถานะเคสเปลี่ยนไปแล้ว กรุณารีเฟรชแล้วลองใหม่" });
+    if (!emergencyCase) {
+      res.status(409).json({ message: "สถานะหรือผู้รับเคสเปลี่ยนไปแล้ว กรุณารีเฟรชแล้วลองใหม่" });
       return;
     }
 
     if (nextStatus === EmergencyCaseStatus.RESOLVED) {
-      await closeSosAlertsForCase(existing.id);
+      await prisma.alert.updateMany({
+        where: {
+          sourceType: "EmergencyCase",
+          sourceId: existing.id,
+          status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
+        },
+        data: { status: AlertStatus.CLOSED, closedAt: new Date() },
+      });
     } else if (nextStatus === EmergencyCaseStatus.IN_PROGRESS) {
       await prisma.alert.updateMany({
         where: {
@@ -479,51 +505,15 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       });
     }
 
-    const emergencyCase = await prisma.emergencyCase.findUniqueOrThrow({
-      where: { id: existing.id },
-      select: {
-        id: true,
-        status: true,
-        summary: true,
-        openedAt: true,
-        resolvedAt: true,
-      },
-    });
-
-    const studentLabel =
-      formatStudentIdForResponse(existing.student.studentId) || existing.student.name;
     const statusLabel = emergencyCaseStatusLabel(nextStatus);
 
-    await notifyUser({
-      recipientUserId: existing.student.id,
-      recipientEmail: existing.student.email,
-      channels: { inApp: true, email: Boolean(existing.student.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: existing.student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.HIGH,
-        title: `ทีมดูแลอัปเดตคำขอช่วยเหลือด่วน: ${statusLabel}`,
-        message: `สถานะคำขอของคุณเป็น「${statusLabel}」 หากฉุกเฉินให้โทร 1323 ได้ทันที`,
-        sourceType: "EmergencyCase",
-        sourceId: emergencyCase.id,
-      },
-      email: {
-        subject: `NuCare: คำขอช่วยเหลือด่วน — ${statusLabel}`,
-        text: `เรียน ${existing.student.name}\n\nทีมดูแลอัปเดตคำขอช่วยเหลือด่วนของคุณเป็น「${statusLabel}」\nรหัส: ${studentLabel}\n\nหากฉุกเฉินให้โทร 1323 ได้ทันที`,
-      },
-    });
-
-    await writeAuditLog({
+    await notifyStudent(existing.student, {
       actorUserId: userId,
-      action:
-        nextStatus === EmergencyCaseStatus.RESOLVED
-          ? "mental-health.emergency.resolve"
-          : "mental-health.emergency.update-status",
-      entityType: "EmergencyCase",
-      entityId: emergencyCase.id,
-      description: formatAuditMetadata({ status: nextStatus }),
-      ipAddress: getRequestIpAddress(req),
+      priority: AlertPriority.HIGH,
+      title: `ทีมดูแลอัปเดตคำขอช่วยเหลือด่วน: ${statusLabel}`,
+      message: `สถานะคำขอของคุณเป็น「${statusLabel}」 หากฉุกเฉินให้โทร 1323 ได้ทันที`,
+      sourceType: "EmergencyCase",
+      sourceId: emergencyCase.id,
     });
 
     res.status(200).json({
@@ -536,7 +526,7 @@ export const updateEmergencyCaseStatus = async (req: Request, res: Response): Pr
       emergencyCase,
     });
   } catch (error) {
-    console.error("Update emergency case status error:", error);
+    logger.error("Update emergency case status error:", error);
     res.status(500).json({ message: "อัปเดตสถานะเคสฉุกเฉินไม่สำเร็จ" });
   }
 };
@@ -581,7 +571,7 @@ export const getMentalHealthStudentHistoryDetail = async (req: Request, res: Res
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get mental health student history error:", error);
+    logger.error("Get mental health student history error:", error);
     res.status(500).json({ message: "โหลดประวัติไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -626,7 +616,7 @@ export const getMentalHealthReferralHistoryDetail = async (req: Request, res: Re
 
     res.status(200).json(result);
   } catch (error) {
-    console.error("Get mental health referral history error:", error);
+    logger.error("Get mental health referral history error:", error);
     res.status(500).json({ message: "โหลดประวัติไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -656,6 +646,7 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
   }
 
   try {
+    await ensureAppointmentDayCurrent();
     const student = await prisma.user.findFirst({
       where: {
         id: parsed.data.studentId,
@@ -698,6 +689,20 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
     }
 
     const appointment = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1314210627, hashtext(${userId}))`;
+      const claim = await tx.caseReferral.updateMany({
+        where: { id: activeReferral.id, studentId: student.id, acceptedByUserId: userId,
+          target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.ACCEPTED },
+        data: { updatedAt: new Date() },
+      });
+      if (!claim.count || scheduledAt <= new Date()) return null;
+      const existing = await tx.mentalHealthAppointment.findFirst({
+        where: { status: MentalHealthAppointmentStatus.SCHEDULED, OR: [
+          { referralId: activeReferral.id }, { mentalHealthUserId: userId, scheduledAt },
+        ] },
+        select: { id: true },
+      });
+      if (existing) return null;
       await tx.mentalHealthScheduleOffer.updateMany({
         where: {
           referralId: activeReferral.id,
@@ -708,7 +713,7 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
         },
       });
 
-      return tx.mentalHealthAppointment.create({
+      const created = await tx.mentalHealthAppointment.create({
         data: {
           studentId: student.id,
           mentalHealthUserId: userId,
@@ -731,54 +736,56 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
           },
         },
       });
-    });
+      await writeAuditLog({
+        actorUserId: userId,
+        action: "mental-health.appointment.create",
+        entityType: "MentalHealthAppointment",
+        entityId: created.id,
+        description: formatAuditMetadata({ op: "create_appointment", studentId: student.id }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return created;
+    }, { timeout: 15000 });
+
+    if (!appointment) {
+      res.status(409).json({ message: "ไม่สามารถนัดได้ในเวลานี้ หากมีนัดอยู่แล้วให้ยกเลิกนัดเดิมก่อน" });
+      return;
+    }
 
     const whenLabel = appointment.scheduledAt.toLocaleString("th-TH", {
       dateStyle: "medium",
       timeStyle: "short",
+      timeZone: "Asia/Bangkok",
     });
     const locationLabel = appointment.location?.trim() || "ตามที่นัดหมาย";
-    await notifyUser({
-      recipientUserId: student.id,
-      recipientEmail: student.email,
-      channels: { inApp: true, email: Boolean(student.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.MEDIUM,
-        title: "มีการนัดหมายกับทีมสุขภาพจิต",
-        message: `วันเวลา ${whenLabel} · สถานที่ ${locationLabel}`,
-        sourceType: "MentalHealthAppointment",
-        sourceId: appointment.id,
-      },
-      email: {
-        subject: "NuCare: มีการนัดหมายกับทีมสุขภาพจิต",
-        text: `เรียน ${student.name}\n\nมีการนัดหมายกับทีมสุขภาพจิต\nวันเวลา: ${whenLabel}\nสถานที่: ${locationLabel}\n\nเข้าสู่ระบบเพื่อดูรายละเอียด`,
-      },
-    });
-
-    await writeAuditLog({
+    await notifyStudent(student, {
       actorUserId: userId,
-      action: "mental-health.appointment.create",
-      entityType: "MentalHealthAppointment",
-      entityId: appointment.id,
-      description: formatAuditMetadata({ op: "create_appointment", studentId: student.id }),
-      ipAddress: getRequestIpAddress(req),
+      title: "มีการนัดหมายกับทีมสุขภาพจิต",
+      message: `วันเวลา ${whenLabel} · สถานที่ ${locationLabel}`,
+      sourceType: "MentalHealthAppointment",
+      sourceId: appointment.id,
     });
 
-    res.setHeader("Deprecation", "true");
     res.status(201).json({
       message: "สร้างนัดหมายสำเร็จ",
       appointment: serializeMentalHealthAppointment(appointment),
     });
   } catch (error) {
-    console.error("Create mental health appointment error:", error);
+    logger.error("Create mental health appointment error:", error);
     res.status(500).json({ message: "Failed to create appointment" });
   }
 };
 
-/** ยกเลิกนัดหมายสุขภาพจิตที่ยังอยู่ในสถานะ SCHEDULED */
+/** ข้อความถึงนิสิตเมื่อนัดถูกยกเลิกหรือบันทึกว่าไม่มาตามนัด */
+const appointmentEndedUpdate = (actorUserId: string, sourceId: string, noShow = false) => ({
+  actorUserId,
+  sourceType: "MentalHealthAppointment" as const,
+  sourceId,
+  title: noShow ? "บันทึกว่าไม่ได้มาตามนัดผู้เชี่ยวชาญ" : "นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
+  message: "หากต้องการนัดใหม่ ส่งคำขอได้ในหน้าขอคำปรึกษา",
+});
+
+/** ยกเลิกนัดของผู้เชี่ยวชาญที่ยังไม่ได้บันทึกผล */
 export const cancelMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.MENTAL_HEALTH)) {
@@ -793,12 +800,14 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
   }
 
   try {
+    await ensureAppointmentDayCurrent();
     const existing = await prisma.mentalHealthAppointment.findUnique({
       where: { id: parsedParams.data.appointmentId },
       select: {
         id: true,
         status: true,
         mentalHealthUserId: true,
+        student: { select: { id: true, email: true } },
       },
     });
 
@@ -812,13 +821,13 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       return;
     }
 
-    if (existing.status !== MentalHealthAppointmentStatus.SCHEDULED) {
-      res.status(400).json({ message: "Only scheduled appointments can be cancelled" });
+    if (!canUpdateMentalHealthAppointmentStatus(existing.status, MentalHealthAppointmentStatus.CANCELLED)) {
+      res.status(400).json({ message: "นัดนี้บันทึกผลแล้ว" });
       return;
     }
 
     const appointment = await prisma.mentalHealthAppointment.update({
-      where: { id: existing.id },
+      where: { id: existing.id, mentalHealthUserId: userId, status: existing.status },
       data: {
         status: MentalHealthAppointmentStatus.CANCELLED,
         cancelledAt: new Date(),
@@ -837,6 +846,8 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       },
     });
 
+    await notifyStudent(existing.student, appointmentEndedUpdate(userId, appointment.id));
+
     await writeAuditLog({
       actorUserId: userId,
       action: "mental-health.appointment.cancel",
@@ -851,7 +862,11 @@ export const cancelMentalHealthAppointment = async (req: Request, res: Response)
       appointment: serializeMentalHealthAppointment(appointment),
     });
   } catch (error) {
-    console.error("Cancel mental health appointment error:", error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
+      return;
+    }
+    logger.error("Cancel mental health appointment error:", error);
     res.status(500).json({ message: "Failed to cancel appointment" });
   }
 };
@@ -865,34 +880,74 @@ export const clearScheduledMentalHealthAppointments = async (req: Request, res: 
   }
 
   try {
-    const result = await prisma.mentalHealthAppointment.updateMany({
+    const cancelled = await prisma.mentalHealthAppointment.updateManyAndReturn({
       where: {
         mentalHealthUserId: userId,
         status: MentalHealthAppointmentStatus.SCHEDULED,
+        scheduledAt: { gt: new Date() },
       },
       data: {
         status: MentalHealthAppointmentStatus.CANCELLED,
         cancelledAt: new Date(),
       },
+      select: { id: true, student: { select: { id: true, email: true } } },
     });
+    for (const { id, student } of cancelled) {
+      await notifyStudent(student, appointmentEndedUpdate(userId, id));
+    }
 
     await writeAuditLog({
       actorUserId: userId,
       action: "mental-health.appointment.clear-scheduled",
       entityType: "MentalHealthAppointment",
-      description: formatAuditMetadata({ op: "cancel_upcoming", count: result.count }),
+      description: formatAuditMetadata({ op: "cancel_upcoming", count: cancelled.length }),
       ipAddress: getRequestIpAddress(req),
     });
 
     res.status(200).json({
       message: "ยกเลิกนัดหมายที่ยังไม่ถึงแล้ว",
-      cancelledCount: result.count,
+      cancelledCount: cancelled.length,
     });
   } catch (error) {
-    console.error("Clear mental health appointments error:", error);
+    logger.error("Clear mental health appointments error:", error);
     res.status(500).json({ message: "Failed to clear appointments" });
   }
 };
+
+/** แจ้งอาจารย์ผู้ส่งต่อ คำขอที่นิสิตส่งเองไม่มีผู้รับส่วนนี้ */
+async function notifyReferralAdvisor(
+  referral: {
+    id: string;
+    reason: string;
+    student: { id: string; name: string; studentId: string | null };
+    advisor: { id: string; name: string; email: string | null } | null;
+  },
+  actorUserId: string,
+  statusLabel: string,
+): Promise<void> {
+  const { advisor, student } = referral;
+  if (!advisor) return;
+  const studentLabel = formatStudentIdForResponse(student.studentId) || student.name;
+  await notifyUser({
+    recipientUserId: advisor.id,
+    recipientEmail: advisor.email,
+    channels: { inApp: true, email: Boolean(advisor.email) },
+    alert: {
+      actorUserId,
+      studentId: student.id,
+      type: AlertType.ADVISOR_FOLLOW_UP,
+      priority: AlertPriority.MEDIUM,
+      title: statusLabel,
+      message: `${student.name} (${studentLabel}) · ${referral.reason.slice(0, 180)}`,
+      sourceType: "CaseReferral",
+      sourceId: referral.id,
+    },
+    email: {
+      subject: `NuCare: ${statusLabel}`,
+      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${referral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+    },
+  });
+}
 
 /** อัปเดตสถานะคิวส่งต่อตามลำดับ PENDING→ACCEPTED→CLOSED และแจ้งที่ปรึกษา */
 export const updateReferralStatus = async (req: Request, res: Response): Promise<void> => {
@@ -914,18 +969,19 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       where: {
         id: parsedParams.data.referralId,
         target: ReferralTarget.COUNSELING_CENTER,
+        ...mentalHealthReferralQueueScope(userId),
       },
       select: {
         id: true,
         status: true,
         reason: true,
-        advisorId: true,
         acceptedByUserId: true,
         student: {
           select: {
             id: true,
             name: true,
             studentId: true,
+            email: true,
           },
         },
         advisor: {
@@ -984,13 +1040,16 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       nextStatus === ReferralStatus.CLOSED
     ) {
       const outcome = await prisma.$transaction(async (tx) => {
+        // ล็อกก่อนอ่านการปฏิเสธ เพื่อไม่ให้รับเคสจากข้อมูลก่อนธุรกรรมอื่น commit
+        await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${existingReferral.id} FOR UPDATE`;
         const stillPending = await tx.caseReferral.findFirst({
           where: {
             id: existingReferral.id,
             target: ReferralTarget.COUNSELING_CENTER,
             status: ReferralStatus.PENDING,
+            ...mentalHealthReferralQueueScope(userId),
           },
-          select: { id: true },
+          select: { id: true, requestedSpecialistId: true, openedToTeamAt: true },
         });
         if (!stillPending) {
           return { kind: "conflict" as const };
@@ -1010,19 +1069,19 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           update: {},
         });
 
+        if (stillPending.requestedSpecialistId === userId && !stillPending.openedToTeamAt) {
+          const sendEmail = await openSpecialistRequest(tx, existingReferral.id, new Date(), userId);
+          if (!sendEmail) throw new Error("SPECIALIST_REQUEST_CHANGED");
+          return { kind: "hidden" as const, declinedUserIds: [userId], sendEmail };
+        }
+
         const [declines, activeExperts] = await Promise.all([
           tx.caseReferralDecline.findMany({
             where: { referralId: existingReferral.id },
             select: { userId: true },
           }),
           tx.user.findMany({
-            where: {
-              isActive: true,
-              OR: [
-                { role: Role.MENTAL_HEALTH },
-                { additionalRoles: { has: Role.MENTAL_HEALTH } },
-              ],
-            },
+            where: specialistRoleWhere,
             select: { id: true },
           }),
         ]);
@@ -1040,6 +1099,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           const closed = await tx.caseReferral.updateMany({
             where: {
               id: existingReferral.id,
+              target: ReferralTarget.COUNSELING_CENTER,
               status: ReferralStatus.PENDING,
             },
             data: { status: ReferralStatus.CLOSED },
@@ -1070,6 +1130,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         return;
       }
 
+      if ("sendEmail" in outcome) await outcome.sendEmail?.();
       const referral = await prisma.caseReferral.findUniqueOrThrow({
         where: { id: existingReferral.id },
         select: {
@@ -1081,29 +1142,13 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       });
 
       if (outcome.kind === "closed") {
-        const studentLabel =
-          formatStudentIdForResponse(existingReferral.student.studentId) ||
-          existingReferral.student.name;
-        const statusLabel = "ผู้เชี่ยวชาญปฏิเสธคิวส่งต่อครบแล้ว";
-
-        await notifyUser({
-          recipientUserId: existingReferral.advisor.id,
-          recipientEmail: existingReferral.advisor.email,
-          channels: { inApp: true, email: Boolean(existingReferral.advisor.email) },
-          alert: {
-            actorUserId: userId,
-            studentId: existingReferral.student.id,
-            type: AlertType.ADVISOR_FOLLOW_UP,
-            priority: AlertPriority.MEDIUM,
-            title: statusLabel,
-            message: `${existingReferral.student.name} (${studentLabel}) · ${existingReferral.reason.slice(0, 180)}`,
-            sourceType: "CaseReferral",
-            sourceId: referral.id,
-          },
-          email: {
-            subject: `NuCare: ${statusLabel}`,
-            text: `เรียน ${existingReferral.advisor.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${existingReferral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
-          },
+        await notifyReferralAdvisor(existingReferral, userId, "ผู้เชี่ยวชาญปฏิเสธคิวส่งต่อครบแล้ว");
+        await notifyStudent(existingReferral.student, {
+          actorUserId: userId,
+          title: "ผู้เชี่ยวชาญยังไม่สามารถรับคำขอได้",
+          message: "คุณเลือกผู้เชี่ยวชาญคนอื่นได้ในหน้าขอคำปรึกษา",
+          sourceType: "CaseReferral",
+          sourceId: referral.id,
         });
 
         await closeReferralReceivedAlerts(referral.id);
@@ -1125,7 +1170,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       res.status(200).json({
         message:
           outcome.kind === "closed"
-            ? "ปฏิเสธคิวสำเร็จ — ที่ปรึกษาได้รับการแจ้งแล้ว"
+            ? "ปฏิเสธคำขอแล้ว"
             : "ซ่อนคิวสำหรับคุณแล้ว รอผู้เชี่ยวชาญท่านอื่น",
         referral,
         declineOnly: outcome.kind === "hidden",
@@ -1134,16 +1179,21 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
     }
 
     // กันแข่งกดรับ/ปิดพร้อมกัน: อัปเดตเฉพาะเมื่อสถานะปัจจุบันยังตรงเงื่อนไข
-    const claimed = await prisma.caseReferral.updateMany({
-      where: {
-        id: existingReferral.id,
-        target: ReferralTarget.COUNSELING_CENTER,
-        status: existingReferral.status,
-      },
-      data: {
-        status: nextStatus,
-        ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
-      },
+    const claimed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${existingReferral.id} FOR UPDATE`;
+      return tx.caseReferral.updateMany({
+        where: {
+          id: existingReferral.id,
+          target: ReferralTarget.COUNSELING_CENTER,
+          status: existingReferral.status,
+          ...mentalHealthReferralQueueScope(userId),
+          ...(nextStatus === ReferralStatus.ACCEPTED ? { declines: { none: { userId } } } : { acceptedByUserId: userId }),
+        },
+        data: {
+          status: nextStatus,
+          ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
+        },
+      });
     });
 
     if (claimed.count === 0) {
@@ -1173,31 +1223,20 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       },
     });
 
-    const studentLabel =
-      formatStudentIdForResponse(existingReferral.student.studentId) || existingReferral.student.name;
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
-        ? "ผู้เชี่ยวชาญรับเคสแล้ว"
+        ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"
         : "ผู้เชี่ยวชาญปิดเคสแล้ว";
 
-    await notifyUser({
-      recipientUserId: existingReferral.advisor.id,
-      recipientEmail: existingReferral.advisor.email,
-      channels: { inApp: true, email: Boolean(existingReferral.advisor.email) },
-      alert: {
-        actorUserId: userId,
-        studentId: existingReferral.student.id,
-        type: AlertType.ADVISOR_FOLLOW_UP,
-        priority: AlertPriority.MEDIUM,
-        title: statusLabel,
-        message: `${existingReferral.student.name} (${studentLabel}) · ${existingReferral.reason.slice(0, 180)}`,
-        sourceType: "CaseReferral",
-        sourceId: referral.id,
-      },
-      email: {
-        subject: `NuCare: ${statusLabel}`,
-        text: `เรียน ${existingReferral.advisor.name}\n\n${statusLabel}\nนักศึกษา: ${existingReferral.student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${existingReferral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
-      },
+    await notifyReferralAdvisor(existingReferral, userId, statusLabel);
+    await notifyStudent(existingReferral.student, {
+      actorUserId: userId,
+      title: statusLabel,
+      message: nextStatus === ReferralStatus.ACCEPTED
+        ? "ดูสถานะและนัดหมายได้ในหน้าขอคำปรึกษา"
+        : "หากต้องการความช่วยเหลือเพิ่ม ส่งคำขอใหม่ได้ในหน้าขอคำปรึกษา",
+      sourceType: "CaseReferral",
+      sourceId: referral.id,
     });
 
     await closeReferralReceivedAlerts(referral.id);
@@ -1221,7 +1260,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       referral,
     });
   } catch (error) {
-    console.error("Update referral status error:", error);
+    logger.error("mental_health.referral_update_failed");
     res.status(500).json({ message: "อัปเดตสถานะไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
@@ -1330,7 +1369,7 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
       record,
     });
   } catch (error) {
-    console.error("Create specialized care record error:", error);
+    logger.error("Create specialized care record error:", error);
     res.status(500).json({ message: "Failed to create specialized care record" });
   }
 };
@@ -1351,11 +1390,13 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
   }
 
   try {
+    await ensureAppointmentDayCurrent();
     const existing = await prisma.mentalHealthAppointment.findUnique({
       where: { id: parsedParams.data.appointmentId },
       select: {
         id: true,
         status: true,
+        scheduledAt: true,
         studentId: true,
         mentalHealthUserId: true,
         student: {
@@ -1378,13 +1419,17 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
     }
 
     const nextStatus = parsedBody.data.status;
+    if (nextStatus === MentalHealthAppointmentStatus.NO_SHOW && existing.scheduledAt > new Date()) {
+      res.status(409).json({ message: "บันทึกว่าไม่มาตามนัดได้เมื่อถึงเวลานัดแล้ว" });
+      return;
+    }
     if (!canUpdateMentalHealthAppointmentStatus(existing.status, nextStatus)) {
-      res.status(400).json({ message: "อัปเดตได้เฉพาะนัดที่ยังอยู่ในสถานะนัดหมาย" });
+      res.status(400).json({ message: "นัดนี้บันทึกผลแล้ว" });
       return;
     }
 
     const appointment = await prisma.mentalHealthAppointment.update({
-      where: { id: existing.id },
+      where: { id: existing.id, mentalHealthUserId: userId, status: existing.status },
       data: {
         status: nextStatus,
         cancelledAt: nextStatus === MentalHealthAppointmentStatus.CANCELLED ? new Date() : undefined,
@@ -1403,26 +1448,9 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
       },
     });
 
-    if (nextStatus === MentalHealthAppointmentStatus.CANCELLED) {
-      await notifyUser({
-        recipientUserId: existing.studentId,
-        recipientEmail: existing.student.email,
-        channels: { inApp: true, email: Boolean(existing.student.email) },
-        alert: {
-          actorUserId: userId,
-          studentId: existing.studentId,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: "นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
-          message: "กรุณาติดต่อทีมผู้เชี่ยวชาญหากต้องการนัดใหม่",
-          sourceType: "MentalHealthAppointment",
-          sourceId: appointment.id,
-        },
-        email: {
-          subject: "NuCare: นัดหมายกับทีมสุขภาพจิตถูกยกเลิก",
-          text: `เรียน ${existing.student.name}\n\nนัดหมายกับทีมสุขภาพจิตถูกยกเลิกแล้ว\nหากต้องการนัดใหม่ กรุณาติดต่อผ่านระบบหรือตามช่องทางที่คณะกำหนด`,
-        },
-      });
+    if (nextStatus !== MentalHealthAppointmentStatus.COMPLETED) {
+      await notifyStudent({ id: existing.studentId, email: existing.student.email },
+        appointmentEndedUpdate(userId, appointment.id, nextStatus === MentalHealthAppointmentStatus.NO_SHOW));
     }
 
     await writeAuditLog({
@@ -1439,7 +1467,11 @@ export const updateMentalHealthAppointmentStatus = async (req: Request, res: Res
       appointment: serializeMentalHealthAppointment(appointment),
     });
   } catch (error) {
-    console.error("Update mental health appointment status error:", error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
+      return;
+    }
+    logger.error("Update mental health appointment status error:", error);
     res.status(500).json({ message: "Failed to update appointment status" });
   }
 };

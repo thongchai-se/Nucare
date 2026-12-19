@@ -1,3 +1,5 @@
+import type { SiteMediaArticle } from "./site-media-article";
+
 export type SiteMediaSlot = "HOME_HERO" | "HOME_GALLERY" | "HOME_VIDEO" | "STUDENT_ACTIVITY";
 
 export type SiteMediaItemDto = {
@@ -10,26 +12,28 @@ export type SiteMediaItemDto = {
   ctaLabel: string | null;
   tag: string | null;
   summary: string | null;
+  articleContent?: SiteMediaArticle | null;
   sortOrder: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
-/** ดึงรายการสื่อสาธารณะตามช่อง — ล้มเหลวแล้วคืนอาร์เรย์ว่าง */
-export async function fetchPublicSiteMedia(slot: SiteMediaSlot): Promise<SiteMediaItemDto[]> {
+/** ดึงรายการสื่อสาธารณะ คืน null เมื่อโหลดไม่สำเร็จเพื่อให้หน้าใช้แคชได้ */
+export async function fetchPublicSiteMedia(slot: SiteMediaSlot, homePreview = false): Promise<SiteMediaItemDto[] | null> {
   try {
-    const response = await fetch(`/api/site-media?slot=${encodeURIComponent(slot)}`, {
+    const response = await fetch(`/api/site-media?slot=${encodeURIComponent(slot)}${homePreview ? "&view=home" : ""}`, {
       cache: "no-store",
       credentials: "same-origin",
+      signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
-      return [];
+      return null;
     }
     const data = (await response.json()) as { items?: SiteMediaItemDto[] };
-    return Array.isArray(data.items) ? data.items : [];
+    return Array.isArray(data.items) ? data.items : null;
   } catch {
-    return [];
+    return null;
   }
 }
 

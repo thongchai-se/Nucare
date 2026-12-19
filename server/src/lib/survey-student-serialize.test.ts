@@ -37,6 +37,7 @@ describe("serializeStudentFacingSurvey", () => {
           prompt: "คำถาม",
           description: null,
           isRequired: true,
+          retainAnswer: true,
           order: 1,
           options: [{ label: "A", value: "a", score: 2 }],
           minValue: null,
@@ -57,6 +58,7 @@ describe("serializeStudentFacingSurvey", () => {
       "waveLabel",
     ]);
     assert.deepEqual(payload.questions[0].options, [{ label: "A", value: "a" }]);
+    assert.equal(payload.questions[0].retainAnswer, true);
   });
 });
 
@@ -77,6 +79,7 @@ describe("serializeStudentSurveyQuestions", () => {
     ]);
     assert.equal(questions[0].minValue, 0);
     assert.equal(questions[0].maxValue, 10);
+    assert.equal(questions[0].retainAnswer, false);
     assert.deepEqual(questions[0].options, []);
   });
 });

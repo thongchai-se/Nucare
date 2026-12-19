@@ -43,6 +43,8 @@ export type SurveyQuestion = {
   prompt: string;
   description: string | null;
   isRequired: boolean;
+  retainAnswer?: boolean;
+  pointsWhenAnswered?: number | null;
   order: number;
   options: SurveyQuestionOption[];
   minValue: number | null;
@@ -97,6 +99,8 @@ export type SurveyAssignmentRosterSummary = {
 export type SurveyAssignmentRosterResponse = {
   assignments: SurveyAssignmentRosterRow[];
   summary: SurveyAssignmentRosterSummary;
+  page: number;
+  pageSize: number;
 };
 
 /** ผลโหลดรายชื่อมอบหมายล่าสุดของหนึ่งรอบ ผูกกับ waveId + ตัวกรองเพื่อกันแสดงข้อมูลเก่าข้ามรอบ */
@@ -105,6 +109,8 @@ export type SurveyAssignmentRosterState = {
   status: SurveyAssignmentStatusFilter;
   summary: SurveyAssignmentRosterSummary;
   waveId: string;
+  page: number;
+  pageSize: number;
 };
 
 export type Survey = {
@@ -135,11 +141,14 @@ export type Survey = {
 
 export type SurveyVersionStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
 
-/** กฎคะแนนที่แอดมินกำหนดต่อเวอร์ชัน — riskCutoffs เป็นสัดส่วน 0–1 ของคะแนนเต็ม (ใช้กับ CUSTOM เท่านั้น) */
+export type SurveyScoreBand = { min: number; max: number; label: string; riskLevel: SurveyRiskLevel };
+
+/** เกณฑ์แปลผลตามเวอร์ชันของแบบสอบถาม */
 export type SurveyScoringRules = {
   maxScore?: number;
   riskCutoffs?: { medium: number; high: number };
   note?: string;
+  scoreBands?: SurveyScoreBand[];
 };
 
 /** สรุปเวอร์ชันแบบประเมินจาก GET /versions และ POST /publish-version (ไม่รวมตัวคำถาม) */
@@ -177,6 +186,13 @@ export type StudentFacingSurvey = {
 };
 
 export type SurveyAnswerValue = string | number | string[];
+export type SurveyRetainedAnswer = {
+  questionId: string;
+  order: number;
+  prompt: string;
+  value: SurveyAnswerValue;
+};
+export type SurveyRetainedAnswerExportRow = SurveyRetainedAnswer & { responseId: string };
 export type Ghq28DistressLevel = "NORMAL" | "MILD" | "MODERATE" | "SEVERE";
 
 export type ActiveStudentSurveyResult = {
@@ -190,6 +206,7 @@ export type ActiveStudentSurveyResult = {
 
 export type SurveyResponseRow = {
   id: string;
+  waveLabel?: string;
   submittedAt: string;
   totalScore: number | null;
   maxScore: number;
@@ -197,6 +214,8 @@ export type SurveyResponseRow = {
   riskLevel: SurveyRiskLevel;
   instrument: string | null;
   scoredAt: string | null;
+  hasRetainedAnswers?: boolean;
+  resultLabel?: string | null;
   distressLevel?: Ghq28DistressLevel | null;
   distressLabel?: string | null;
   student: {

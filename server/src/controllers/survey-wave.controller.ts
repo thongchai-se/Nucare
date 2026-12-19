@@ -14,9 +14,12 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { resolveFormValidationMessage } from "../lib/http-error-message";
 import { sendAppEmail } from "../lib/email";
+import { logger } from "../lib/logger";
 import { chunkList } from "../lib/notify-batch";
 import { prisma } from "../lib/prisma";
+import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
 import {
   previewEligibilityCount,
@@ -29,6 +32,8 @@ import {
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   isGhq28SurveyTitle,
+  needsLegacySurveyScore,
+  readSurveyResultLabel,
 } from "../lib/survey-scoring";
 import { ensureVersionForWave } from "../lib/survey-versioning";
 import { formatStudentIdForResponse } from "../lib/user-format";
@@ -71,19 +76,13 @@ const createWaveSchema = z
     closesAt: nullableDateSchema.optional().default(null),
     openNow: z.boolean().optional().default(false),
   })
+  .strict()
   .superRefine((wave, context) => {
     if (!wave.opensAt && !wave.openNow) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["opensAt"],
-        message: "opensAt is required unless openNow is true",
-      });
-    }
-    if (wave.opensAt && wave.closesAt && wave.opensAt >= wave.closesAt) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["closesAt"],
-        message: "closesAt must be after opensAt",
+        message: "ระบุวันและเวลาเปิดรับคำตอบ หรือเลือกเปิดทันที",
       });
     }
   });
@@ -127,12 +126,15 @@ export { syncSurveyActiveFromWaves };
 const assignmentStatusQuerySchema = z
   .object({
     status: z.enum(["all", "completed", "pending", "overdue"]).default("all"),
+    page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100_000)).optional(),
   })
   .strict();
 
+const ASSIGNMENT_ROSTER_PAGE_SIZE = 10;
+
 /** รายการคลื่นของแบบประเมิน */
 export const listAdminSurveyWaves = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -145,7 +147,7 @@ export const listAdminSurveyWaves = async (req: Request, res: Response): Promise
       select: { id: true },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -164,22 +166,31 @@ export const listAdminSurveyWaves = async (req: Request, res: Response): Promise
 
     res.status(200).json({ waves: waves.map(serializeWave) });
   } catch (error) {
-    console.error("List survey waves error:", error);
-    res.status(500).json({ message: "Failed to list survey waves" });
+    logger.error("List survey waves error:", error);
+    res.status(500).json({ message: "โหลดรายการรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
-/** สร้างคลื่นใหม่ และเปิดทันทีถ้า openNow */
+/** สร้างรอบพร้อมบันทึกกิจกรรม และเปิดรับคำตอบเมื่อเลือกเปิดทันที */
 export const createAdminSurveyWave = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
 
   const parsed = createWaveSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: "Invalid payload", errors: parsed.error.flatten() });
+    res.status(400).json({
+      message: resolveFormValidationMessage(parsed.error.issues, "กรุณาตรวจชื่อรอบและวันเวลาเปิดรับคำตอบ"),
+      errors: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  const opensAt = parsed.data.openNow ? new Date() : (parsed.data.opensAt as Date);
+  if (parsed.data.closesAt && parsed.data.closesAt <= opensAt) {
+    res.status(400).json({ message: "วันและเวลาปิดรับคำตอบต้องอยู่หลังเวลาเปิด" });
     return;
   }
 
@@ -189,11 +200,10 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
       include: { eligibilityRule: true },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
-    const opensAt = parsed.data.openNow ? new Date() : (parsed.data.opensAt as Date);
     const status = parsed.data.openNow ? SurveyWaveStatus.OPEN : SurveyWaveStatus.SCHEDULED;
 
     const wave = await prisma.$transaction(async (tx) => {
@@ -230,39 +240,35 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
         await syncSurveyActiveFromWaves(tx, survey.id);
       }
 
-      return created;
-    });
-
-    await writeAuditLog({
-      actorUserId,
-      action: "admin.survey.wave.create",
-      entityType: "SurveyWave",
-      entityId: wave.id,
-      description: formatAuditMetadata({ op: "create", surveyId: survey.id }),
-      ipAddress: getRequestIpAddress(req),
-    });
-
-    const withCount = await prisma.surveyWave.findUnique({
-      where: { id: wave.id },
-      include: {
-        _count: { select: { assignments: true, responses: true } },
-      },
+      await writeAuditLog({
+        actorUserId,
+        action: "admin.survey.wave.create",
+        entityType: "SurveyWave",
+        entityId: created.id,
+        description: formatAuditMetadata({ op: "create", surveyId: survey.id }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return tx.surveyWave.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { _count: { select: { assignments: true, responses: true } } },
+      });
     });
 
     res.status(201).json({
-      message: "Wave created successfully",
-      wave: withCount ? serializeWave(withCount) : serializeWave({ ...wave, _count: {} }),
+      message: "สร้างรอบแบบสอบถามแล้ว",
+      wave: serializeWave(wave),
     });
   } catch (error) {
-    console.error("Create survey wave error:", error);
-    res.status(500).json({ message: "Failed to create survey wave" });
+    const code = error instanceof Error && "code" in error ? error.code : "unknown_error";
+    logger.error("[survey] Failed to create survey wave", { code });
+    res.status(500).json({ message: "สร้างรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** เปิดคลื่น — สร้าง assignment ตามกฎ และปิดคลื่นอื่นของแบบเดียวกัน */
 export const openAdminSurveyWave = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -273,7 +279,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       include: { eligibilityRule: true },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -281,12 +287,12 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       where: { id: req.params.waveId, surveyId: survey.id },
     });
     if (!wave) {
-      res.status(404).json({ message: "Wave not found" });
+      res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
       return;
     }
 
     if (wave.status === SurveyWaveStatus.CANCELLED) {
-      res.status(400).json({ message: "Cancelled wave cannot be opened" });
+      res.status(400).json({ message: "เปิดรอบนี้ไม่ได้ เพราะยกเลิกไปแล้ว หากต้องการรับคำตอบ ให้สร้างรอบใหม่" });
       return;
     }
 
@@ -364,7 +370,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
 
     const notifyEmailOnOpen = `${process.env.EMAIL_NOTIFY_ON_WAVE_OPEN || "false"}`.toLowerCase() === "true";
     if (notifyEmailOnOpen) {
-      const clientOrigin = process.env.CLIENT_ORIGIN || "http://localhost:3000";
+      const clientOrigin = getPrimaryClientOrigin();
       const withEmail = students.filter(
         (student): student is { id: string; email: string; name: string } => Boolean(student.email)
       );
@@ -397,15 +403,15 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       notifiedCount,
     });
   } catch (error) {
-    console.error("Open survey wave error:", error);
-    res.status(500).json({ message: "Failed to open survey wave" });
+    logger.error("Open survey wave error:", error);
+    res.status(500).json({ message: "เปิดรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** ปิดคลื่นที่เปิดอยู่ */
 export const closeAdminSurveyWave = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -415,7 +421,7 @@ export const closeAdminSurveyWave = async (req: Request, res: Response): Promise
       where: { id: req.params.waveId, surveyId: req.params.id },
     });
     if (!wave) {
-      res.status(404).json({ message: "Wave not found" });
+      res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
       return;
     }
 
@@ -448,15 +454,15 @@ export const closeAdminSurveyWave = async (req: Request, res: Response): Promise
       wave: serializeWave(updated),
     });
   } catch (error) {
-    console.error("Close survey wave error:", error);
-    res.status(500).json({ message: "Failed to close survey wave" });
+    logger.error("Close survey wave error:", error);
+    res.status(500).json({ message: "ปิดรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** ยกเลิกคลื่นที่ SCHEDULED/OPEN เป็น CANCELLED และซิงก์สถานะแบบประเมินถ้าคลื่นเคย OPEN */
 export const cancelAdminSurveyWave = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -466,12 +472,12 @@ export const cancelAdminSurveyWave = async (req: Request, res: Response): Promis
       where: { id: req.params.waveId, surveyId: req.params.id },
     });
     if (!wave) {
-      res.status(404).json({ message: "Wave not found" });
+      res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
       return;
     }
 
     if (wave.status !== SurveyWaveStatus.SCHEDULED && wave.status !== SurveyWaveStatus.OPEN) {
-      res.status(400).json({ message: "Only scheduled or open waves can be cancelled" });
+      res.status(400).json({ message: "ยกเลิกได้เฉพาะรอบที่รอเปิดหรือกำลังเปิดรับคำตอบ" });
       return;
     }
 
@@ -504,8 +510,8 @@ export const cancelAdminSurveyWave = async (req: Request, res: Response): Promis
       wave: serializeWave(updated),
     });
   } catch (error) {
-    console.error("Cancel survey wave error:", error);
-    res.status(500).json({ message: "Failed to cancel survey wave" });
+    logger.error("Cancel survey wave error:", error);
+    res.status(500).json({ message: "ยกเลิกรอบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -514,14 +520,14 @@ export const listAdminSurveyWaveAssignments = async (
   req: Request,
   res: Response
 ): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
 
   const parsedQuery = assignmentStatusQuerySchema.safeParse(req.query);
   if (!parsedQuery.success) {
-    res.status(400).json({ message: "Invalid query", errors: parsedQuery.error.flatten() });
+    res.status(400).json({ message: "กรุณาตรวจตัวกรองรายชื่อนิสิต", errors: parsedQuery.error.flatten() });
     return;
   }
   const statusFilter = parsedQuery.data.status;
@@ -529,111 +535,118 @@ export const listAdminSurveyWaveAssignments = async (
   try {
     await closeExpiredOpenWaves();
 
-    const wave = await prisma.surveyWave.findFirst({
-      where: { id: req.params.waveId, surveyId: req.params.id },
-      select: { id: true, surveyId: true, status: true, closesAt: true },
-    });
-    if (!wave) {
-      res.status(404).json({ message: "Wave not found" });
-      return;
-    }
+    const payload = await prisma.$transaction(async (db) => {
+      const wave = await db.surveyWave.findFirst({
+        where: { id: req.params.waveId, surveyId: req.params.id },
+        select: { id: true, surveyId: true, status: true, closesAt: true },
+      });
+      if (!wave) return null;
 
-    const now = new Date();
-    // สถานะ overdue ของคนที่ยังไม่ทำ ขึ้นกับคลื่นเท่านั้น จึงคำนวณครั้งเดียวต่อคลื่น
-    const incompleteIsOverdue =
-      deriveAssignmentStatus({
-        completedAt: null,
-        closesAt: wave.closesAt,
-        waveStatus: wave.status,
-        now,
-      }) === "overdue";
-
-    const [total, completed] = await Promise.all([
-      prisma.surveyAssignment.count({ where: { waveId: wave.id } }),
-      prisma.surveyAssignment.count({ where: { waveId: wave.id, completedAt: { not: null } } }),
-    ]);
-    const incomplete = total - completed;
-    const summary = {
-      total,
-      completed,
-      pending: incompleteIsOverdue ? 0 : incomplete,
-      overdue: incompleteIsOverdue ? incomplete : 0,
-    };
-
-    let completedAtFilter: Prisma.SurveyAssignmentWhereInput["completedAt"] | undefined;
-    if (statusFilter === "completed") {
-      completedAtFilter = { not: null };
-    } else if (statusFilter === "pending" || statusFilter === "overdue") {
-      completedAtFilter = null;
-    }
-    const skipRows =
-      (statusFilter === "pending" && incompleteIsOverdue) ||
-      (statusFilter === "overdue" && !incompleteIsOverdue);
-
-    const assignments = skipRows
-      ? []
-      : await prisma.surveyAssignment.findMany({
-          where: {
-            waveId: wave.id,
-            ...(completedAtFilter !== undefined ? { completedAt: completedAtFilter } : {}),
-          },
-          orderBy: [{ eligibleAt: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            studentId: true,
-            eligibleAt: true,
-            completedAt: true,
-            student: {
-              select: { name: true, studentId: true, studyYear: true, section: true },
-            },
-          },
-        });
-
-    // m = จำนวน response ของคลื่น — ดึงครั้งเดียวแล้วใช้ Map ค้นหา O(1) ต่อแถว
-    const responses = assignments.length
-      ? await prisma.surveyResponse.findMany({
-          where: { waveId: wave.id },
-          select: { id: true, studentId: true },
-        })
-      : [];
-    const responseIdByStudent = new Map(responses.map((row) => [row.studentId, row.id]));
-
-    res.status(200).json({
-      assignments: assignments.map((row) => ({
-        id: row.id,
-        studentId: row.studentId,
-        studentName: row.student.name,
-        studentCode: formatStudentIdForResponse(row.student.studentId),
-        studyYear: row.student.studyYear,
-        section: row.student.section,
-        eligibleAt: row.eligibleAt,
-        completedAt: row.completedAt,
-        status: deriveAssignmentStatus({
-          completedAt: row.completedAt,
+      const now = new Date();
+      // สถานะ overdue ของคนที่ยังไม่ทำ ขึ้นกับคลื่นเท่านั้น จึงคำนวณครั้งเดียวต่อคลื่น
+      const incompleteIsOverdue =
+        deriveAssignmentStatus({
+          completedAt: null,
           closesAt: wave.closesAt,
           waveStatus: wave.status,
           now,
-        }),
-        responseId: responseIdByStudent.get(row.studentId) ?? null,
-      })),
-      summary,
-    });
-  } catch (error) {
-    console.error("List wave assignments error:", error);
-    res.status(500).json({ message: "Failed to list wave assignments" });
+        }) === "overdue";
+
+      const [total, completed] = await Promise.all([
+        db.surveyAssignment.count({ where: { waveId: wave.id } }),
+        db.surveyAssignment.count({ where: { waveId: wave.id, completedAt: { not: null } } }),
+      ]);
+      const incomplete = total - completed;
+      const summary = {
+        total,
+        completed,
+        pending: incompleteIsOverdue ? 0 : incomplete,
+        overdue: incompleteIsOverdue ? incomplete : 0,
+      };
+
+      let completedAtFilter: Prisma.SurveyAssignmentWhereInput["completedAt"] | undefined;
+      if (statusFilter === "completed") {
+        completedAtFilter = { not: null };
+      } else if (statusFilter === "pending" || statusFilter === "overdue") {
+        completedAtFilter = null;
+      }
+      const filteredTotal = statusFilter === "all" ? summary.total : summary[statusFilter];
+      const page = Math.min(parsedQuery.data.page ?? 1, Math.max(1, Math.ceil(filteredTotal / ASSIGNMENT_ROSTER_PAGE_SIZE)));
+
+      const assignments = filteredTotal === 0
+        ? []
+        : await db.surveyAssignment.findMany({
+            where: {
+              waveId: wave.id,
+              ...(completedAtFilter !== undefined ? { completedAt: completedAtFilter } : {}),
+            },
+            orderBy: [{ eligibleAt: "asc" }, { id: "asc" }],
+            ...(parsedQuery.data.page === undefined ? {} : {
+              skip: (page - 1) * ASSIGNMENT_ROSTER_PAGE_SIZE,
+              take: ASSIGNMENT_ROSTER_PAGE_SIZE,
+            }),
+            select: {
+              id: true,
+              studentId: true,
+              eligibleAt: true,
+              completedAt: true,
+              student: {
+                select: { name: true, studentId: true, studyYear: true, section: true },
+              },
+            },
+          });
+
+      // ดึงรหัสคำตอบเฉพาะนิสิตในรายการหน้านี้แล้วจับคู่ด้วย Map
+      const responses = assignments.length
+        ? await db.surveyResponse.findMany({
+            where: { waveId: wave.id, ...(parsedQuery.data.page === undefined ? {} : { studentId: { in: assignments.map((row) => row.studentId) } }) },
+            select: { id: true, studentId: true },
+          })
+        : [];
+      const responseIdByStudent = new Map(responses.map((row) => [row.studentId, row.id]));
+
+      return {
+        assignments: assignments.map((row) => ({
+          id: row.id,
+          studentId: row.studentId,
+          studentName: row.student.name,
+          studentCode: formatStudentIdForResponse(row.student.studentId),
+          studyYear: row.student.studyYear,
+          section: row.student.section,
+          eligibleAt: row.eligibleAt,
+          completedAt: row.completedAt,
+          status: deriveAssignmentStatus({
+            completedAt: row.completedAt,
+            closesAt: wave.closesAt,
+            waveStatus: wave.status,
+            now,
+          }),
+          responseId: responseIdByStudent.get(row.studentId) ?? null,
+        })),
+        summary,
+        ...(parsedQuery.data.page === undefined ? {} : { page, pageSize: ASSIGNMENT_ROSTER_PAGE_SIZE }),
+      };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    if (!payload) {
+      res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
+      return;
+    }
+    res.status(200).json(payload);
+  } catch {
+    res.status(500).json({ message: "โหลดรายชื่อนิสิตที่ได้รับแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** ดูจำนวนนักศึกษาที่เข้าเกณฑ์ (ไม่คืนรายชื่อ) */
 export const previewAdminSurveyEligibility = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
 
   const parsed = eligibilityPreviewSchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    res.status(400).json({ message: "Invalid payload", errors: parsed.error.flatten() });
+    res.status(400).json({ message: "กรุณาตรวจเงื่อนไขกลุ่มเป้าหมาย", errors: parsed.error.flatten() });
     return;
   }
 
@@ -643,7 +656,7 @@ export const previewAdminSurveyEligibility = async (req: Request, res: Response)
       include: { eligibilityRule: true },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -659,14 +672,14 @@ export const previewAdminSurveyEligibility = async (req: Request, res: Response)
 
     res.status(200).json({ matchedCount });
   } catch (error) {
-    console.error("Preview survey eligibility error:", error);
-    res.status(500).json({ message: "Failed to preview eligibility" });
+    logger.error("Preview survey eligibility error:", error);
+    res.status(500).json({ message: "ดูจำนวนกลุ่มเป้าหมายไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** รายการคำตอบต่อคลื่น (มีคะแนน/เสี่ยง — ทีมเท่านั้น) */
 export const listAdminSurveyWaveResponses = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -681,7 +694,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
       },
     });
     if (!wave) {
-      res.status(404).json({ message: "Wave not found" });
+      res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
       return;
     }
 
@@ -697,6 +710,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
         riskLevel: true,
         instrument: true,
         scoredAt: true,
+        scoringSnapshot: true,
         student: {
           select: {
             id: true,
@@ -710,7 +724,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
     });
 
     const needsRescoreIds = responses
-      .filter((response) => response.totalScore === null || response.maxScore <= 0)
+      .filter(needsLegacySurveyScore)
       .map((response) => response.id);
 
     const surveyQuestions =
@@ -741,7 +755,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
       wave: serializeWave({ ...wave, _count: { responses: responses.length } }),
       responses: responses.map((response) => {
         const scored =
-          response.totalScore === null || response.maxScore <= 0
+          needsLegacySurveyScore(response)
             ? enrichSurveyResponseScores(
                 wave.survey.title,
                 surveyQuestions,
@@ -755,10 +769,11 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
           scored?.scorePercent ??
           (maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : null);
         const riskLevel =
-          response.totalScore === null || response.maxScore <= 0
+          scored !== null
             ? getSurveyRiskLevel(wave.survey.title, totalScore, maxScore)
             : response.riskLevel;
-        const distress = isGhq28SurveyTitle(wave.survey.title)
+        const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
+        const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(wave.survey.title))
           ? getGhq28DistressLevel(totalScore)
           : null;
 
@@ -772,6 +787,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
           instrument: response.instrument ?? getSurveyInstrumentLabel(wave.survey.title),
           distressLevel: distress?.level ?? null,
           distressLabel: distress?.labelTh ?? null,
+          resultLabel,
           scoredAt: response.scoredAt ?? response.submittedAt,
           student: {
             ...response.student,
@@ -781,8 +797,8 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
       }),
     });
   } catch (error) {
-    console.error("List wave responses error:", error);
-    res.status(500).json({ message: "Failed to list wave responses" });
+    logger.error("List wave responses error:", error);
+    res.status(500).json({ message: "โหลดผลแบบสอบถามของรอบนี้ไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 

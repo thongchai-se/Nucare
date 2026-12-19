@@ -48,5 +48,7 @@ describe("official-ref", () => {
     assert.match(code, /^USR-\d{8}-[2-9A-HJ-NP-Z]{6}$/);
     assert.equal(isInternalOpaqueId("cmwbq4edj0002ayv4lt7czghc"), true);
     assert.equal(isInternalOpaqueId("663380696-6"), false);
+    assert.equal(isInternalOpaqueId("123e4567-e89b-12d3-a456-426614174000"), true);
+    assert.equal(isInternalOpaqueId("01ARZ3NDEKTSV4RRFFQ69G5FAV"), true);
   });
 });

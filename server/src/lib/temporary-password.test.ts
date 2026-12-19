@@ -6,8 +6,7 @@ describe("createTemporaryPassword", () => {
   it("TP-01 ได้สตริงยาวพอและไม่ซ้ำในชุดตัวอย่าง", () => {
     const samples = Array.from({ length: 20 }, () => createTemporaryPassword());
     for (const sample of samples) {
-      assert.ok(sample.length >= 16);
-      assert.doesNotMatch(sample, /^Nu/i);
+      assert.match(sample, /^[A-Za-z0-9_][A-Za-z0-9_-]{23}$/);
     }
     assert.equal(new Set(samples).size, samples.length);
   });

@@ -4,16 +4,29 @@ import {
   buildUpcomingAppointmentPreview,
   countStudentActionQueue,
   countStudentDashboardActions,
+  getAppointmentMeetingUrl,
   hasOpenStudentConsultation,
   isAwaitingStudentResponse,
+  isConsultationRescheduling,
   isUpcomingStudentConsultation,
   listAwaitingStudentResponses,
   listUpcomingConsultations,
   resolveAppointmentLocation,
   sanitizeStudentFacingNote,
-  splitChatPeersByCareTeam,
 } from "./student-consultation-inbox";
 import type { StudentConsultationRequest } from "./student-dashboard";
+
+describe("getAppointmentMeetingUrl", () => {
+  it("ใช้ลิงก์ HTTPS ที่บันทึกในนัดหมาย", () => {
+    assert.equal(getAppointmentMeetingUrl(" https://meet.example.test/room?key=abc "), "https://meet.example.test/room?key=abc");
+  });
+
+  it("แสดงสถานที่ ข้อความ และ URL ที่ไม่ปลอดภัยเป็นข้อความตามเดิม", () => {
+    for (const value of [undefined, "ห้อง 101", "พบกันที่ https://example.test/room", "javascript:void(0)", "http://example.test", "https://", "https://example.test@other.test/room"]) {
+      assert.equal(getAppointmentMeetingUrl(value), null);
+    }
+  });
+});
 
 function baseRequest(
   overrides: Partial<StudentConsultationRequest> & Pick<StudentConsultationRequest, "id" | "status">
@@ -89,6 +102,23 @@ describe("student-consultation-inbox", () => {
       ),
       false
     );
+  });
+
+  it("แสดงคำเตือนนัดเดิมเฉพาะเมื่อมีข้อเสนอใหม่และเคยยืนยันนัดแล้ว", () => {
+    const pending = {
+      id: "new", proposedAt: "2026-11-05T10:00:00.000Z", location: "ห้อง A", note: null,
+      status: "PENDING", createdAt: "2026-11-02T00:00:00.000Z",
+      proposedById: "ad", proposedByName: "อาจารย์", proposedByRole: "ADVISOR", waitingOn: "STUDENT",
+    } as const;
+    const initial = baseRequest({ id: "a", status: "ACCEPTED", latestPendingOffer: pending });
+    const previous = { ...pending, id: "old", status: "ACCEPTED" as const, waitingOn: null };
+    const rescheduling = { ...initial, scheduleOffers: [pending, previous] };
+
+    assert.equal(isConsultationRescheduling(initial), false);
+    assert.equal(isConsultationRescheduling({ ...initial, scheduleOffers: [pending, { ...previous, status: "SUPERSEDED" }] }), false);
+    assert.equal(isConsultationRescheduling(rescheduling), true);
+    assert.equal(isConsultationRescheduling({ ...rescheduling, latestPendingOffer: null }), false);
+    assert.equal(isConsultationRescheduling({ ...rescheduling, status: "SCHEDULED", scheduledAt: pending.proposedAt }), false);
   });
 
   it("เรียงรายการต้องตอบใหม่อยู่ก่อน", () => {
@@ -301,26 +331,15 @@ describe("student-consultation-inbox", () => {
       false
     );
     assert.equal(
-      hasOpenStudentConsultation([baseRequest({ id: "cancelling", status: "CANCEL_REQUESTED" })]),
-      true
+      hasOpenStudentConsultation([
+        baseRequest({ id: "legacy", status: "CANCEL_REQUESTED" }),
+        baseRequest({ id: "past", status: "AWAITING_OUTCOME" }),
+      ]),
+      false
     );
     assert.equal(
       hasOpenStudentConsultation([baseRequest({ id: "cancelled", status: "CANCELLED" })]),
       false
     );
-  });
-
-  it("แยก peer ในทีมดูแลออกจากรายชื่อทักหาอื่น", () => {
-    const split = splitChatPeersByCareTeam(
-      ["adv-1", "adv-2"],
-      [{ id: "adv-1" }, { id: "mh-9" }, { id: "adv-2" }, { id: "sd-3" }]
-    );
-    assert.deepEqual([...split.chatableCareTeamIds].sort(), ["adv-1", "adv-2"]);
-    assert.deepEqual(
-      split.otherPeers.map((peer) => peer.id),
-      ["mh-9", "sd-3"]
-    );
-    assert.deepEqual(splitChatPeersByCareTeam([], [{ id: "x" }]).otherPeers.map((p) => p.id), ["x"]);
-    assert.equal(splitChatPeersByCareTeam(["a"], []).otherPeers.length, 0);
   });
 });

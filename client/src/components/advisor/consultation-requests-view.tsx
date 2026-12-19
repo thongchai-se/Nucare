@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { ConsultationReferralAction } from "./consultation-referral-action";
+
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
+import { useMemo } from "react";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
@@ -20,9 +23,6 @@ import {
   UI_ACTION_PRIMARY_COMPACT,
   UI_ACTION_SCHEDULE_COMPACT,
   UI_ACTION_SECONDARY_COMPACT,
-  UI_STATUS_DANGER,
-  UI_STATUS_NEUTRAL,
-  UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 import {
   CANCELLED_CASE_LABEL,
@@ -32,12 +32,7 @@ import {
   consultationClosedStatusLabel,
 } from "@/lib/consultation-close";
 import { stripSeedMarkers } from "@/lib/history-display";
-import {
-  getNegotiateLane,
-  sortAcceptedNegotiations,
-  sortScheduledByAppointment,
-  type NegotiateLane,
-} from "./consultation-negotiate";
+import { sortScheduledByAppointment } from "./consultation-negotiate";
 import type {
   AdvisorConsultationRequestItem,
   ConsultationRequestStatus,
@@ -52,82 +47,31 @@ type ConsultationRequestsViewProps = {
   onTabChange: (tab: ConsultationTab) => void;
   formatThaiDateTime: (value: string | null) => string;
   onAcceptRequest: (requestId: string) => void;
-  onProposeSchedule: (requestId: string) => void;
-  onAcceptOffer: (requestId: string, offerId: string) => void;
+  onScheduleAppointment: (requestId: string) => void;
   onCloseRequest: (requestId: string) => void;
-  onConfirmCancel: (requestId: string) => void;
-  onDirectCancel: (requestId: string) => void;
-  /** เปิดแผงคุยสั้นกับนิสิต (ฟีเจอร์เสริม ไม่ใช่เมนู) */
-  onOpenChat?: (studentId: string) => void;
+  onDirectCancel: (requestId: string, noShow?: boolean) => void;
+  onReferralCreated: () => void;
 };
 
-type AcceptedFilter = "all" | NegotiateLane;
 
 const TAB_META: Array<{ id: ConsultationTab; label: string; empty: string }> = [
+  { id: "awaiting", label: "รอบันทึกผล", empty: "ไม่มีนัดที่รอบันทึกผล" },
   { id: "pending", label: "รอรับคำขอ", empty: "ไม่มีคำขอที่รอรับ" },
-  { id: "accepted", label: "รอเจรจานัด", empty: "ไม่มีคำขอที่รอเจรจานัด" },
+  { id: "accepted", label: "รอนัด", empty: "ไม่มีคำขอที่รอนัด" },
   { id: "scheduled", label: "นัดหมายแล้ว", empty: "ยังไม่มีนัดที่ยืนยันแล้ว" },
   { id: "closed", label: "ปิด/ยกเลิก", empty: "ยังไม่มีคำขอที่ปิดหรือยกเลิก" },
 ];
 
-const ACCEPTED_FILTERS: Array<{ id: AcceptedFilter; label: string }> = [
-  { id: "all", label: "ทั้งหมด" },
-  { id: "waiting_advisor", label: "รอฉันตอบ" },
-  { id: "no_offer", label: "ยังไม่เสนอ" },
-  { id: "waiting_student", label: "รอนิสิต" },
-];
-
-/** คำขอยกเลิกของนิสิตอยู่คิวเดิม — รับแล้วไปแท็บรอเจรจา ไม่เช่นนั้นอยู่รอรับ */
-function isCancelRequestedInTab(
-  request: AdvisorConsultationRequestItem,
-  tab: ConsultationTab
-): boolean {
-  if (request.status !== "CANCEL_REQUESTED") {
-    return false;
-  }
-  if (tab === "accepted") {
-    return Boolean(request.acceptedAt);
-  }
-  if (tab === "pending") {
-    return !request.acceptedAt;
-  }
-  return false;
-}
-
-function matchesConsultationTab(
-  request: AdvisorConsultationRequestItem,
-  tab: ConsultationTab
-): boolean {
-  if (tab === "closed") {
-    return request.status === "CLOSED" || request.status === "CANCELLED";
-  }
-  if (isCancelRequestedInTab(request, tab)) {
-    return true;
-  }
-  if (tab === "pending") return request.status === "PENDING";
-  if (tab === "accepted") return request.status === "ACCEPTED";
-  return request.status === "SCHEDULED";
-}
-
-/** ดันรายการที่นิสิตขอยกเลิกขึ้นก่อนในคิว */
-function sortCancelRequestedFirst(
-  rows: AdvisorConsultationRequestItem[]
-): AdvisorConsultationRequestItem[] {
-  return [...rows].sort((left, right) => {
-    const leftCancel = left.status === "CANCEL_REQUESTED" ? 0 : 1;
-    const rightCancel = right.status === "CANCEL_REQUESTED" ? 0 : 1;
-    if (leftCancel !== rightCancel) return leftCancel - rightCancel;
-    return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
-  });
-}
-
-const LANE_BADGE: Record<NegotiateLane, { label: string; className: string }> = {
-  waiting_advisor: { label: "รอฉันตอบ", className: UI_STATUS_DANGER },
-  waiting_student: { label: "รอนิสิต", className: UI_STATUS_PENDING },
-  no_offer: { label: "ยังไม่เสนอ", className: UI_STATUS_NEUTRAL },
+const tabByStatus: Record<ConsultationRequestStatus, ConsultationTab> = {
+  AWAITING_OUTCOME: "awaiting",
+  PENDING: "pending",
+  ACCEPTED: "accepted",
+  SCHEDULED: "scheduled",
+  CANCEL_REQUESTED: "closed",
+  CLOSED: "closed",
+  CANCELLED: "closed",
 };
 
-/** หน้าคำขอปรึกษา — แยกคิวนัดและเรียงนัดที่ยืนยันตามวันเวลา */
 export function ConsultationRequestsView({
   consultationRequests,
   loadingConsultationRequests,
@@ -136,96 +80,32 @@ export function ConsultationRequestsView({
   onTabChange,
   formatThaiDateTime,
   onAcceptRequest,
-  onProposeSchedule,
-  onAcceptOffer,
+  onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
-  onOpenChat,
+  onReferralCreated,
 }: ConsultationRequestsViewProps) {
-  const [acceptedFilter, setAcceptedFilter] = useState<AcceptedFilter>("all");
 
-  const counts = useMemo(() => {
-    let pending = 0;
-    let accepted = 0;
-    let scheduled = 0;
-    let closed = 0;
-    let waitingAdvisor = 0;
-    let waitingStudent = 0;
-    let noOffer = 0;
-    for (const item of consultationRequests) {
-      if (item.status === "PENDING" || isCancelRequestedInTab(item, "pending")) pending += 1;
-      else if (item.status === "ACCEPTED" || isCancelRequestedInTab(item, "accepted")) {
-        accepted += 1;
-        if (item.status === "ACCEPTED") {
-          const lane = getNegotiateLane(item);
-          if (lane === "waiting_advisor") waitingAdvisor += 1;
-          else if (lane === "waiting_student") waitingStudent += 1;
-          else noOffer += 1;
-        }
-      } else if (item.status === "SCHEDULED") scheduled += 1;
-      else if (item.status === "CLOSED" || item.status === "CANCELLED") closed += 1;
-    }
-    return {
-      pending,
-      accepted,
-      scheduled,
-      closed,
-      waitingAdvisor,
-      waitingStudent,
-      noOffer,
-    };
+  const countByTab = useMemo(() => {
+    const counts: Record<ConsultationTab, number> = { awaiting: 0, pending: 0, accepted: 0, scheduled: 0, closed: 0 };
+    for (const { status } of consultationRequests) counts[tabByStatus[status]]++;
+    return counts;
   }, [consultationRequests]);
 
-  const countByTab: Record<ConsultationTab, number> = {
-    pending: counts.pending,
-    accepted: counts.accepted,
-    scheduled: counts.scheduled,
-    closed: counts.closed,
-  };
-
-  const acceptedFilterCount: Record<AcceptedFilter, number> = {
-    all: counts.accepted,
-    waiting_advisor: counts.waitingAdvisor,
-    waiting_student: counts.waitingStudent,
-    no_offer: counts.noOffer,
-  };
-
   const filtered = useMemo(() => {
-    const rows = consultationRequests.filter((item) => matchesConsultationTab(item, activeTab));
-    if (activeTab === "accepted") {
-      const cancelRows = rows.filter((item) => item.status === "CANCEL_REQUESTED");
-      const activeRows = rows.filter((item) => item.status !== "CANCEL_REQUESTED");
-      const sortedActive = sortAcceptedNegotiations(activeRows);
-      const filteredActive =
-        acceptedFilter === "all"
-          ? sortedActive
-          : sortedActive.filter((item) => getNegotiateLane(item) === acceptedFilter);
-      // รายการนศขอยกเลิกโชว์ในแท็บทั้งหมด และอยู่บนสุด
-      return acceptedFilter === "all"
-        ? [...sortCancelRequestedFirst(cancelRows), ...filteredActive]
-        : filteredActive;
-    }
-    if (activeTab === "scheduled") {
-      return sortScheduledByAppointment(rows);
-    }
-    if (activeTab === "pending") {
-      return sortCancelRequestedFirst(rows);
-    }
+    const rows = consultationRequests.filter((item) => tabByStatus[item.status] === activeTab);
+    if (activeTab === "scheduled" || activeTab === "awaiting") return sortScheduledByAppointment(rows);
+    if (activeTab === "pending") return rows.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
     return rows;
-  }, [acceptedFilter, activeTab, consultationRequests]);
+  }, [activeTab, consultationRequests]);
 
-  const pagination = useListPagination(filtered, `${activeTab}:${acceptedFilter}`);
+  const pagination = useListPagination(filtered, activeTab);
   const pageItems = pagination.pageItems;
 
-  const acceptedFilterLabel = ACCEPTED_FILTERS.find((item) => item.id === acceptedFilter)?.label;
-  const emptyLabel =
-    activeTab === "accepted" && acceptedFilter !== "all"
-      ? `ไม่มีรายการในกลุ่ม${acceptedFilterLabel ? ` ${acceptedFilterLabel}` : ""}`
-      : (TAB_META.find((tab) => tab.id === activeTab)?.empty ?? "ไม่มีรายการ");
+  const emptyLabel = TAB_META.find((tab) => tab.id === activeTab)?.empty ?? "ไม่มีรายการ";
 
   const showActionsColumn = activeTab !== "closed";
-  const tabGridClass = "grid grid-cols-2 gap-3 sm:grid-cols-4";
+  const tabGridClass = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5";
 
   const scheduledColumns = showActionsColumn
     ? [
@@ -262,9 +142,7 @@ export function ConsultationRequestsView({
             นิสิตขอคุยกับคุณโดยตรง
           </p>
         </div>
-        {loadingConsultationRequests ? (
-          <span className="loader h-3.5 w-3.5 text-blue-600" aria-label="กำลังโหลด" />
-        ) : null}
+        {loadingConsultationRequests && consultationRequests.length > 0 && <LoadingStatus />}
       </div>
 
       <div className={tabGridClass} role="tablist" aria-label="สถานะคำขอปรึกษา">
@@ -275,105 +153,85 @@ export function ConsultationRequestsView({
             value={countByTab[tab.id]}
             selected={activeTab === tab.id}
             onClick={() => {
-              setAcceptedFilter("all");
               onTabChange(tab.id);
             }}
           />
         ))}
       </div>
 
-      {activeTab === "accepted" ? (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="แยกคิวเจรจานัด">
-          {ACCEPTED_FILTERS.map((filter) => {
-            const selected = acceptedFilter === filter.id;
-            return (
-              <FilterSummaryChip
-                key={filter.id}
-                density="compact"
-                label={filter.label}
-                value={acceptedFilterCount[filter.id]}
-                selected={selected}
-                onClick={() => setAcceptedFilter(filter.id)}
-              />
-            );
-          })}
-        </div>
-      ) : null}
 
       <RosterTableCard>
-        <RosterTable
-          columns={activeTab === "scheduled" ? scheduledColumns : defaultColumns}
-          emptyMessage={emptyLabel}
-          minWidthClass={activeTab === "scheduled" ? "min-w-[980px]" : "min-w-[920px]"}
-        >
-          {pageItems.map((request) =>
-            activeTab === "scheduled" ? (
-              <ScheduledTableRow
-                key={request.id}
-                request={request}
-                formatThaiDateTime={formatThaiDateTime}
-                onProposeSchedule={onProposeSchedule}
-                onAcceptOffer={onAcceptOffer}
-                onCloseRequest={onCloseRequest}
-                onConfirmCancel={onConfirmCancel}
-                onDirectCancel={onDirectCancel}
-                onAcceptRequest={onAcceptRequest}
-                onOpenChat={onOpenChat}
-                showActions={showActionsColumn}
-              />
-            ) : (
-              <ConsultationTableRow
-                key={request.id}
-                request={request}
-                consultationStatusMap={consultationStatusMap}
-                formatThaiDateTime={formatThaiDateTime}
-                onAcceptRequest={onAcceptRequest}
-                onProposeSchedule={onProposeSchedule}
-                onAcceptOffer={onAcceptOffer}
-                onCloseRequest={onCloseRequest}
-                onConfirmCancel={onConfirmCancel}
-                onDirectCancel={onDirectCancel}
-                onOpenChat={onOpenChat}
-                showNegotiateLane={activeTab === "accepted"}
-                showActions={showActionsColumn}
-              />
-            )
-          )}
-        </RosterTable>
+        {loadingConsultationRequests && consultationRequests.length === 0 ? (
+          <InlineLoader variant="table" label="กำลังโหลดคำขอปรึกษา" />
+        ) : (
+          <>
+            <RosterTable
+              columns={activeTab === "scheduled" ? scheduledColumns : defaultColumns}
+              emptyMessage={emptyLabel}
+              minWidthClass={activeTab === "scheduled" ? "min-w-[980px]" : "min-w-[920px]"}
+            >
+              {pageItems.map((request) =>
+                activeTab === "scheduled" ? (
+                  <ScheduledTableRow
+                    key={request.id}
+                    request={request}
+                    formatThaiDateTime={formatThaiDateTime}
+                    onScheduleAppointment={onScheduleAppointment}
+                    onCloseRequest={onCloseRequest}
+                    onDirectCancel={onDirectCancel}
+                    onReferralCreated={onReferralCreated}
+                    onAcceptRequest={onAcceptRequest}
+                    showActions={showActionsColumn}
+                  />
+                ) : (
+                  <ConsultationTableRow
+                    key={request.id}
+                    request={request}
+                    consultationStatusMap={consultationStatusMap}
+                    formatThaiDateTime={formatThaiDateTime}
+                    onAcceptRequest={onAcceptRequest}
+                    onScheduleAppointment={onScheduleAppointment}
+                    onCloseRequest={onCloseRequest}
+                    onDirectCancel={onDirectCancel}
+                    onReferralCreated={onReferralCreated}
+                    showActions={showActionsColumn}
+                  />
+                )
+              )}
+            </RosterTable>
 
-        <RosterMobileList emptyMessage={emptyLabel}>
-          {pageItems.map((request) => (
-            <ConsultationMobileCard
-              key={request.id}
-              request={request}
-              consultationStatusMap={consultationStatusMap}
-              formatThaiDateTime={formatThaiDateTime}
-              onAcceptRequest={onAcceptRequest}
-              onProposeSchedule={onProposeSchedule}
-              onAcceptOffer={onAcceptOffer}
-              onCloseRequest={onCloseRequest}
-              onConfirmCancel={onConfirmCancel}
-              onDirectCancel={onDirectCancel}
-              onOpenChat={onOpenChat}
-              showNegotiateLane={activeTab === "accepted"}
-              emphasizeSchedule={activeTab === "scheduled"}
-              showActions={showActionsColumn}
-            />
-          ))}
-        </RosterMobileList>
+            <RosterMobileList emptyMessage={emptyLabel}>
+              {pageItems.map((request) => (
+                <ConsultationMobileCard
+                  key={request.id}
+                  request={request}
+                  consultationStatusMap={consultationStatusMap}
+                  formatThaiDateTime={formatThaiDateTime}
+                  onAcceptRequest={onAcceptRequest}
+                  onScheduleAppointment={onScheduleAppointment}
+                  onCloseRequest={onCloseRequest}
+                  onDirectCancel={onDirectCancel}
+                  onReferralCreated={onReferralCreated}
+                  emphasizeSchedule={activeTab === "scheduled"}
+                  showActions={showActionsColumn}
+                />
+              ))}
+            </RosterMobileList>
 
-        {pagination.total > 0 ? (
-          <ListPaginationFooter
-            total={pagination.total}
-            rangeStart={pagination.rangeStart}
-            rangeEnd={pagination.rangeEnd}
-            currentPage={pagination.currentPage}
-            canGoPrev={pagination.canGoPrev}
-            canGoNext={pagination.canGoNext}
-            onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
-          />
-        ) : null}
+            {pagination.total > 0 ? (
+              <ListPaginationFooter
+                total={pagination.total}
+                rangeStart={pagination.rangeStart}
+                rangeEnd={pagination.rangeEnd}
+                currentPage={pagination.currentPage}
+                canGoPrev={pagination.canGoPrev}
+                canGoNext={pagination.canGoNext}
+                onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
+                onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
+              />
+            ) : null}
+          </>
+        )}
       </RosterTableCard>
     </div>
   );
@@ -384,13 +242,10 @@ type RowActionsProps = {
   consultationStatusMap: Record<ConsultationRequestStatus, { label: string; className: string }>;
   formatThaiDateTime: (value: string | null) => string;
   onAcceptRequest: (requestId: string) => void;
-  onProposeSchedule: (requestId: string) => void;
-  onAcceptOffer: (requestId: string, offerId: string) => void;
+  onScheduleAppointment: (requestId: string) => void;
   onCloseRequest: (requestId: string) => void;
-  onConfirmCancel: (requestId: string) => void;
-  onDirectCancel: (requestId: string) => void;
-  onOpenChat?: (studentId: string) => void;
-  showNegotiateLane?: boolean;
+  onDirectCancel: (requestId: string, noShow?: boolean) => void;
+  onReferralCreated: () => void;
   emphasizeSchedule?: boolean;
   showActions?: boolean;
 };
@@ -401,7 +256,7 @@ function closedStatusMeta(
 ) {
   if (request.status === "CANCELLED") {
     return {
-      label: CANCELLED_CASE_LABEL,
+      label: consultationClosedStatusLabel("CANCELLED", request.advisorNote) || CANCELLED_CASE_LABEL,
       className: consultationClosedBadgeClassName("CANCELLED"),
     };
   }
@@ -423,34 +278,20 @@ function closedStatusMeta(
 function ConsultationActions({
   request,
   onAcceptRequest,
-  onProposeSchedule,
-  onAcceptOffer,
+  onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
-  onOpenChat,
-}: Omit<RowActionsProps, "consultationStatusMap" | "formatThaiDateTime" | "showNegotiateLane" | "emphasizeSchedule">) {
-  const pendingOffer = request.latestPendingOffer ?? null;
-  const waitingOnAdvisor = pendingOffer?.waitingOn === "ADVISOR";
-  const canChat =
-    Boolean(onOpenChat) &&
-    request.status !== "CLOSED" &&
-    request.status !== "CANCELLED";
-
+  onReferralCreated,
+}: Omit<RowActionsProps, "consultationStatusMap" | "formatThaiDateTime" | "emphasizeSchedule">) {
+  const hasAppointment = request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME";
   const compactAction = "whitespace-nowrap px-2.5 py-1.5";
 
   return (
-    <div className="inline-flex max-w-full flex-nowrap items-center justify-end gap-1.5">
-      {canChat ? (
-        <button
-          type="button"
-          onClick={() => onOpenChat?.(request.studentId)}
-          className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}
-        >
-          คุยสั้น
-        </button>
+    <div className="inline-flex max-w-full flex-wrap sm:flex-nowrap items-center justify-end gap-1.5">
+      {request.teacherKind === "INSTRUCTOR" && (request.status === "ACCEPTED" || request.status === "SCHEDULED") ? (
+        <ConsultationReferralAction requestId={request.id} studentName={request.studentName} onSent={onReferralCreated} />
       ) : null}
-      {request.status === "PENDING" ? (
+      {request.status === "PENDING" && request.preferredChannel === "MESSAGE" ? (
         <button
           type="button"
           onClick={() => onAcceptRequest(request.id)}
@@ -460,32 +301,18 @@ function ConsultationActions({
         </button>
       ) : null}
 
-      {request.status === "ACCEPTED" || request.status === "SCHEDULED" ? (
-        <>
-          {waitingOnAdvisor && pendingOffer ? (
-            <button
-              type="button"
-              onClick={() => onAcceptOffer(request.id, pendingOffer.id)}
-              className={`${UI_ACTION_PRIMARY_COMPACT} ${compactAction}`}
-            >
-              <ConfirmSubmitLabel>ยอมรับข้อเสนอ</ConfirmSubmitLabel>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => onProposeSchedule(request.id)}
-            className={`${UI_ACTION_SCHEDULE_COMPACT} ${compactAction}`}
-          >
-            {request.status === "SCHEDULED"
-              ? "เลื่อนนัด"
-              : pendingOffer
-                ? "ขอเปลี่ยนวัน/ที่"
-                : "เสนอนัด"}
-          </button>
-        </>
+      {request.status === "PENDING" || request.status === "ACCEPTED" ? (
+        <button type="button" onClick={() => onScheduleAppointment(request.id)} className={`${UI_ACTION_SCHEDULE_COMPACT} ${compactAction}`}>
+          นัดหมาย
+        </button>
+      ) : null}
+      {hasAppointment && request.scheduledAt && Date.parse(request.scheduledAt) <= Date.now() ? (
+        <button type="button" onClick={() => onDirectCancel(request.id, true)} className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}>
+          ไม่มาตามนัด
+        </button>
       ) : null}
 
-      {request.status === "SCHEDULED" ||
+      {hasAppointment ||
       (request.status === "ACCEPTED" && request.preferredChannel === "MESSAGE") ? (
         <button
           type="button"
@@ -496,70 +323,17 @@ function ConsultationActions({
         </button>
       ) : null}
 
-      {request.status === "PENDING" || request.status === "ACCEPTED" ? (
+      {request.status === "PENDING" || request.status === "ACCEPTED" || hasAppointment ? (
         <button
           type="button"
           onClick={() => onDirectCancel(request.id)}
           className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}
         >
-          ยกเลิก
+          {hasAppointment ? "ยกเลิกนัด" : "ยกเลิกคำขอ"}
         </button>
       ) : null}
 
-      {request.status === "CANCEL_REQUESTED" ? (
-        <button
-          type="button"
-          onClick={() => onConfirmCancel(request.id)}
-          className={`${UI_ACTION_PRIMARY_COMPACT} ${compactAction}`}
-        >
-          <ConfirmSubmitLabel>ยกเลิก</ConfirmSubmitLabel>
-        </button>
-      ) : null}
     </div>
-  );
-}
-
-function OfferHint({
-  request,
-  formatThaiDateTime,
-}: {
-  request: AdvisorConsultationRequestItem;
-  formatThaiDateTime: (value: string | null) => string;
-}) {
-  const pendingOffer = request.latestPendingOffer ?? null;
-  if (!pendingOffer) {
-    return null;
-  }
-
-  const waitingOnStudent = pendingOffer.waitingOn === "STUDENT";
-  const waitingOnAdvisor = pendingOffer.waitingOn === "ADVISOR";
-
-  return (
-    <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-      <p className="font-semibold text-slate-800">
-        ข้อเสนอจาก {pendingOffer.proposedByRole === "ADVISOR" ? "คุณ" : "นิสิต"}
-      </p>
-      <p className="mt-1">
-        {formatThaiDateTime(pendingOffer.proposedAt)} · {pendingOffer.location}
-      </p>
-      {pendingOffer.note ? <p className="mt-1 text-slate-500">{pendingOffer.note}</p> : null}
-      <p className="mt-1 font-medium text-[#C24712]">
-        {waitingOnStudent
-          ? "รอนิสิตตอบรับหรือขอเปลี่ยน"
-          : waitingOnAdvisor
-            ? "รอคุณตอบรับหรือขอเปลี่ยน"
-            : "รออีกฝ่ายตอบกลับ"}
-      </p>
-    </div>
-  );
-}
-
-function NegotiateLaneBadge({ request }: { request: AdvisorConsultationRequestItem }) {
-  if (request.status !== "ACCEPTED") return null;
-  const lane = getNegotiateLane(request);
-  const meta = LANE_BADGE[lane];
-  return (
-    <span className={`${STATUS_BADGE_COMPACT} ${meta.className}`}>{meta.label}</span>
   );
 }
 
@@ -567,14 +341,12 @@ function ScheduledTableRow({
   request,
   formatThaiDateTime,
   onAcceptRequest,
-  onProposeSchedule,
-  onAcceptOffer,
+  onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
-  onOpenChat,
+  onReferralCreated,
   showActions = true,
-}: Omit<RowActionsProps, "consultationStatusMap" | "showNegotiateLane" | "emphasizeSchedule">) {
+}: Omit<RowActionsProps, "consultationStatusMap" | "emphasizeSchedule">) {
   const code = formatStudentIdDisplay(request.studentCode);
   const isSoon =
     request.scheduledAt &&
@@ -605,7 +377,7 @@ function ScheduledTableRow({
               : request.preferredChannel === "ONLINE"
                 ? "ออนไลน์"
                 : request.preferredChannel === "MESSAGE"
-                  ? "ข้อความในระบบ"
+                  ? "ข้อความในระบบ (เดิม)"
                   : request.preferredChannelLabel)}
         </p>
       </RosterTd>
@@ -614,12 +386,10 @@ function ScheduledTableRow({
           <ConsultationActions
             request={request}
             onAcceptRequest={onAcceptRequest}
-            onProposeSchedule={onProposeSchedule}
-            onAcceptOffer={onAcceptOffer}
+            onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
-            onOpenChat={onOpenChat}
+            onReferralCreated={onReferralCreated}
           />
         </RosterTd>
       ) : null}
@@ -632,13 +402,10 @@ function ConsultationTableRow({
   consultationStatusMap,
   formatThaiDateTime,
   onAcceptRequest,
-  onProposeSchedule,
-  onAcceptOffer,
+  onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
-  onOpenChat,
-  showNegotiateLane = false,
+  onReferralCreated,
   showActions = true,
 }: RowActionsProps) {
   const statusMeta = closedStatusMeta(request, consultationStatusMap);
@@ -661,7 +428,7 @@ function ConsultationTableRow({
             : request.preferredChannel === "ONLINE"
               ? "ออนไลน์"
               : request.preferredChannel === "MESSAGE"
-                ? "ข้อความในระบบ"
+                ? "ข้อความในระบบ (เดิม)"
                 : request.preferredChannelLabel}
         </p>
         {request.note ? (
@@ -673,9 +440,6 @@ function ConsultationTableRow({
       <RosterTd>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`${STATUS_BADGE_COMPACT} ${statusMeta.className}`}>{statusMeta.label}</span>
-          {showNegotiateLane && request.status !== "CANCEL_REQUESTED" ? (
-            <NegotiateLaneBadge request={request} />
-          ) : null}
         </div>
         {request.scheduledAt ? (
           <p className="mt-2 text-xs font-semibold text-slate-700">
@@ -689,21 +453,16 @@ function ConsultationTableRow({
         request.advisorNote ? (
           <p className="mt-2 line-clamp-2 text-xs text-slate-500">{request.advisorNote}</p>
         ) : null}
-        {request.status !== "CANCEL_REQUESTED" ? (
-          <OfferHint request={request} formatThaiDateTime={formatThaiDateTime} />
-        ) : null}
       </RosterTd>
       {showActions ? (
         <RosterTd align="center">
           <ConsultationActions
             request={request}
             onAcceptRequest={onAcceptRequest}
-            onProposeSchedule={onProposeSchedule}
-            onAcceptOffer={onAcceptOffer}
+            onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
-            onOpenChat={onOpenChat}
+            onReferralCreated={onReferralCreated}
           />
         </RosterTd>
       ) : null}
@@ -716,13 +475,10 @@ function ConsultationMobileCard({
   consultationStatusMap,
   formatThaiDateTime,
   onAcceptRequest,
-  onProposeSchedule,
-  onAcceptOffer,
+  onScheduleAppointment,
   onCloseRequest,
-  onConfirmCancel,
   onDirectCancel,
-  onOpenChat,
-  showNegotiateLane = false,
+  onReferralCreated,
   emphasizeSchedule = false,
   showActions = true,
 }: RowActionsProps) {
@@ -739,9 +495,6 @@ function ConsultationMobileCard({
         />
         <div className="flex shrink-0 flex-col items-end gap-1">
           <span className={`${STATUS_BADGE_COMPACT} ${statusMeta.className}`}>{statusMeta.label}</span>
-          {showNegotiateLane && request.status !== "CANCEL_REQUESTED" ? (
-            <NegotiateLaneBadge request={request} />
-          ) : null}
         </div>
       </div>
       {emphasizeSchedule && request.scheduledAt ? (
@@ -754,7 +507,7 @@ function ConsultationMobileCard({
             : request.preferredChannel === "ONLINE"
               ? "ออนไลน์"
               : request.preferredChannel === "MESSAGE"
-                ? "ข้อความในระบบ"
+                ? "ข้อความในระบบ (เดิม)"
                 : request.preferredChannelLabel}
         </p>
       )}
@@ -765,9 +518,6 @@ function ConsultationMobileCard({
         <p className="mt-1 text-sm font-semibold text-slate-700">
           นัด: {formatThaiDateTime(request.scheduledAt)}
         </p>
-      ) : null}
-      {request.status !== "CANCEL_REQUESTED" ? (
-        <OfferHint request={request} formatThaiDateTime={formatThaiDateTime} />
       ) : null}
       {request.note ? (
         <p className="mt-2 line-clamp-2 text-sm text-slate-600">
@@ -785,12 +535,10 @@ function ConsultationMobileCard({
           <ConsultationActions
             request={request}
             onAcceptRequest={onAcceptRequest}
-            onProposeSchedule={onProposeSchedule}
-            onAcceptOffer={onAcceptOffer}
+            onScheduleAppointment={onScheduleAppointment}
             onCloseRequest={onCloseRequest}
-            onConfirmCancel={onConfirmCancel}
             onDirectCancel={onDirectCancel}
-            onOpenChat={onOpenChat}
+            onReferralCreated={onReferralCreated}
           />
         </div>
       ) : null}

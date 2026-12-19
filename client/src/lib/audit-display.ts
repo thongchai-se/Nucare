@@ -6,6 +6,7 @@
 import {
   formatOfficialRecordCode,
   formatOfficialTargetCode,
+  isInternalOpaqueId,
 } from "./official-ref";
 
 type AuditDisplayInput = {
@@ -62,6 +63,12 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "admin.survey.delete": "ลบแบบประเมิน",
   "admin.survey.version.publish": "เผยแพร่เวอร์ชันแบบประเมิน",
   "admin.survey.duplicate": "ทำสำเนาแบบประเมิน",
+  "admin.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "admin.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถาม",
+  "executive.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "executive.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถาม",
+  "advisor.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "mental_health.survey.answers.read": "ดูคำตอบแบบสอบถาม",
   "admin.survey.wave.create": "สร้างรอบเปิดแบบประเมิน",
   "admin.survey.wave.open": "เปิดรอบแบบประเมิน",
   "admin.survey.wave.close": "ปิดรอบแบบประเมิน",
@@ -130,6 +137,12 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "admin.survey.delete": "ลบแบบประเมินออกจากระบบ",
   "admin.survey.version.publish": "เผยแพร่เวอร์ชันแบบประเมินให้ใช้งาน",
   "admin.survey.duplicate": "สร้างสำเนาแบบประเมินจากต้นฉบับ",
+  "admin.survey.answers.read": "เปิดดูคำตอบรายข้อที่บันทึกไว้",
+  "admin.survey.answers.export": "ดาวน์โหลดผลและคำตอบที่บันทึกไว้ของแบบสอบถาม",
+  "executive.survey.answers.read": "เปิดดูคำตอบที่ได้รับแจ้งสิทธิ์ของผู้บริหาร",
+  "executive.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถามของนักศึกษารายคน",
+  "advisor.survey.answers.read": "เปิดดูคำตอบของนักศึกษาในความดูแล",
+  "mental_health.survey.answers.read": "เปิดดูคำตอบของนักศึกษาในเคสที่รับดูแล",
   "admin.survey.wave.create": "กำหนดรอบเปิดให้แบบประเมิน",
   "admin.survey.wave.open": "เปิดรับการตอบแบบประเมินตามรอบที่กำหนด",
   "admin.survey.wave.close": "ปิดรับการตอบแบบประเมินของรอบนี้",
@@ -224,6 +237,16 @@ const META_KEY_LABEL_MAP: Record<string, string> = {
   studentId: "รหัสนักศึกษา",
   surveyId: "แบบประเมิน",
   sourceSurveyId: "แบบประเมินต้นทาง",
+  waveId: "รอบแบบประเมิน",
+  responseId: "ผลตอบแบบประเมิน",
+  questionId: "คำถาม",
+  versionId: "เวอร์ชันแบบประเมิน",
+  referralId: "รายการส่งต่อ",
+  caseId: "เคสฉุกเฉิน",
+  requestId: "คำขอปรึกษา",
+  studentUserId: "บัญชีนักศึกษา",
+  userId: "บัญชีผู้ใช้งาน",
+  alertId: "การแจ้งเตือน",
   notifiedCount: "จำนวนที่แจ้งเตือน",
   count: "จำนวน",
   reason: "เหตุผล",
@@ -337,6 +360,27 @@ export function resolveAuditActionLabel(action: string, description?: string | n
   return "กิจกรรมในระบบ";
 }
 
+const METADATA_REFERENCE_TYPES: Record<string, string> = {
+  surveyId: "Survey",
+  sourceSurveyId: "Survey",
+  waveId: "SurveyWave",
+  responseId: "SurveyResponse",
+  questionId: "SurveyQuestion",
+  versionId: "SurveyVersion",
+  referralId: "CaseReferral",
+  caseId: "EmergencyCase",
+  requestId: "ConsultationRequest",
+  studentId: "StudentAccount",
+  studentUserId: "StudentAccount",
+  userId: "User",
+  alertId: "Alert",
+};
+
+const formatMetadataValue = (key: string, value: string): string =>
+  isInternalOpaqueId(value)
+    ? formatOfficialRecordCode({ id: value, entityType: METADATA_REFERENCE_TYPES[key] })
+    : value;
+
 const parseMetadataPairs = (description: string): Array<{ key: string; value: string }> => {
   const pairs: Array<{ key: string; value: string }> = [];
   for (const part of description.split(/\s+/)) {
@@ -380,7 +424,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
       .filter((pair) => pair.key !== "op")
       .map((pair) => {
         const keyLabel = META_KEY_LABEL_MAP[pair.key] ?? pair.key;
-        return `${keyLabel} ${pair.value}`;
+        return `${keyLabel} ${formatMetadataValue(pair.key, pair.value)}`;
       });
 
     if (extras.length === 0) {
@@ -393,7 +437,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
   return pairs
     .map((pair) => {
       const keyLabel = META_KEY_LABEL_MAP[pair.key] ?? pair.key;
-      const valueLabel = OP_LABEL_MAP[pair.value] ?? pair.value;
+      const valueLabel = OP_LABEL_MAP[pair.value] ?? formatMetadataValue(pair.key, pair.value);
       return `${keyLabel}: ${valueLabel}`;
     })
     .join(" · ");
@@ -479,7 +523,6 @@ export function formatAuditTargetDisplay(input: AuditDisplayInput): {
     reference: formatAuditTargetRef({
       entityId: input.entityId,
       entityType: input.entityType,
-      createdAt: input.createdAt,
       studentId: input.studentId,
       employeeId: input.employeeId,
     }),

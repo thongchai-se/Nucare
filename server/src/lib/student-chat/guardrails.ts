@@ -1,30 +1,17 @@
+import type { StudentChatPersona } from "./personas";
+import type { StudentChatReply } from "./types";
+import { hasStudentChatCrisisSignal } from "./wellness-signals";
+
 const HOMEWORK_PATTERNS: RegExp[] = [
-  /การบ้าน/,
-  /ข้อสอบ/,
-  /เฉลย/,
-  /แบบฝึกหัด/,
-  /รายงาน(?:วิจัย|วิชา|ส่ง)?/,
-  /เขียน(?:โค้ด|code|โปรแกรม|รายงาน)/i,
-  /ช่วย(?:ทำ|เขียน|ส่ง|แก้|ตรวจ).{0,24}(?:การบ้าน|รายงาน|โค้ด|โจทย์|โปรแกรม|บั๊ก|bug)/i,
-  /แปล(?:ให้|ทั้งบท|ทั้งตอน|ภาษาอังกฤษ|อังกฤษ)/,
+  /(?:ขอ|ช่วย|บอก).{0,12}(?:เฉลย|คำตอบ).{0,15}(?:ข้อสอบ|แบบฝึกหัด|โจทย์|การบ้าน)|^(?:ขอ|ช่วย)เฉลย/,
+  /(?:ช่วย|ขอให้)\s*(?:ทำ|เขียน|ส่ง|แก้|ตรวจ).{0,24}(?:การบ้าน|ข้อสอบ|รายงาน|โค้ด|โจทย์|โปรแกรม|บั๊ก|bug)/i,
+  /(?:ทำการบ้าน|ทำข้อสอบ|แก้โจทย์|เขียน(?:โค้ด|code|โปรแกรม|รายงาน)).{0,24}(?:ให้หน่อย|ให้ที|ให้ฉัน|ให้ผม)/i,
+  /(?:ช่วย|ขอให้)\s*แปล(?:ให้|ทั้งบท|ทั้งตอน|ภาษาอังกฤษ|อังกฤษ)/,
   /solve\s+(this|the)\s+(problem|homework|exam)/i,
   /write\s+(my|the)\s+(essay|code|report|homework)/i,
   /do\s+my\s+homework/i,
-  /midterm|final\s*exam|assignment\b/i,
   /debug\s+(this|my|ให้)/i,
-  /refactor\b/i,
-  /จง(?:หา|เขียน|คำนวณ|แสดง|พิสูจน์)/,
-  /เขียนโปรแกรม/,
-  /ส่ง(?:โค้ด|code|โจทย์)/i,
-];
-
-const CRISIS_PATTERNS: RegExp[] = [
-  /ฆ่าตัวตาย/,
-  /อยากตาย/,
-  /ทำร้ายตัวเอง/,
-  /ไม่มีแรงจะมีชีวิตอยู่/,
-  /\bsuicid/i,
-  /self[-\s]?harm/i,
+  /^จง(?:หา|เขียน|คำนวณ|แสดง|พิสูจน์)/,
 ];
 
 const CODE_LINE_PATTERNS: RegExp[] = [
@@ -90,7 +77,7 @@ export function looksLikeCodeSolution(content: string): boolean {
 /** ตรวจข้อความว่าขอทำการบ้าน/วิชาการหรือมีสัญญาณวิกฤตหรือไม่ */
 export const evaluateStudentChatGuardrails = (content: string): ChatGuardrailResult => {
   const normalized = content.trim();
-  const crisis = CRISIS_PATTERNS.some((pattern) => pattern.test(normalized));
+  const crisis = hasStudentChatCrisisSignal(normalized);
   const homework =
     HOMEWORK_PATTERNS.some((pattern) => pattern.test(normalized)) || looksLikeCodeOrHomeworkDump(normalized);
 
@@ -100,3 +87,16 @@ export const evaluateStudentChatGuardrails = (content: string): ChatGuardrailRes
 
   return { blocked: false, crisis };
 };
+
+/** ใช้คำตอบจากระบบเมื่อมีสัญญาณความปลอดภัยชัดเจน ก่อนพิจารณาคำขอให้ทำการบ้าน */
+export function getStudentChatGuardrailReply(content: string, persona: Pick<StudentChatPersona, "homeworkRefusal">): StudentChatReply | null {
+  const guard = evaluateStudentChatGuardrails(content);
+  if (guard.crisis) {
+    return {
+      content: "ขอบคุณที่บอกนะ เรื่องนี้ฟังดูหนักมาก ถ้าคุณหรือคนใกล้ตัวเสี่ยงจะทำร้ายตัวเองตอนนี้ หรือได้ทำไปแล้ว ให้ติดต่อบริการฉุกเฉินหรือไปห้องฉุกเฉินทันที และขอให้คนที่ไว้ใจอยู่ด้วย ถ้าตอนนี้ปลอดภัย คุณกดโทรสายด่วนสุขภาพจิตด้านล่างเพื่อคุยกับคนได้",
+      blockedReason: null,
+      crisisSuggested: true,
+    };
+  }
+  return guard.blocked ? { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false } : null;
+}

@@ -6,9 +6,9 @@ import {
 import { CANCEL_REQUEST_MARKER, CANCEL_REQUEST_PREFIX } from "./consultation-close";
 
 const SEED_MARKER_LINE =
-  /^\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK)\]\s*/i;
+  /^\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK|TEMP_BULK_DEMO)\]\s*/i;
 const SEED_MARKER_INLINE =
-  /\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK)\]\s*/gi;
+  /\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK|TEMP_BULK_DEMO)\]\s*/gi;
 const TECH_JARGON_INLINE =
   /\s*\((?:peer|advisor\.peer|mh\.test|student\.test|walkthrough|demo)\)\s*/gi;
 
@@ -62,6 +62,8 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
     case ConsultationRequestStatus.SCHEDULED:
     case "SCHEDULED":
       return "นัดหมายแล้ว";
+    case ConsultationRequestStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case ConsultationRequestStatus.CANCEL_REQUESTED:
     case "CANCEL_REQUESTED":
       return "นศขอยกเลิก";

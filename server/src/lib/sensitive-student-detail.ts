@@ -1,4 +1,5 @@
-import { RiskLevel, Role, type PrismaClient } from "@prisma/client";
+import { Prisma, RiskLevel, Role, type PrismaClient } from "@prisma/client";
+import { z } from "zod";
 import { canAccessStudent, getStudentScopeWhere } from "./access-control";
 import {
   hasCrisisWellnessSignal,
@@ -6,6 +7,7 @@ import {
   type StudentWellnessSignalDto,
 } from "./student-wellness-summary";
 import { getLatestActiveSurveyResultsForStudents } from "./survey-results";
+import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 import {
   formatStudentIdForResponse,
   getUserInitials,
@@ -43,7 +45,7 @@ const studentCardSelect = {
   guardianPhone: true,
   name: true,
   studentAssessments: {
-    orderBy: { assessedAt: "desc" as const },
+    orderBy: [{ assessedAt: "desc" }, { id: "desc" }],
     take: 1,
     select: {
       riskLevel: true,
@@ -58,66 +60,101 @@ const studentCardSelect = {
       studentBehaviorRecords: true,
     },
   },
-} as const;
+} satisfies Prisma.UserSelect;
 
-const LIST_MAX = 1000;
+const PAGE_SIZE = 10;
+const BATCH_SIZE = 250;
+const rosterSelect = {
+  id: true,
+  studentId: true,
+  name: true,
+  studyYear: true,
+  studentAssessments: studentCardSelect.studentAssessments,
+  wellnessTrendSummaries: {
+    where: { signalCode: "SELF_HARM_CRISIS" },
+    take: 1,
+    select: { id: true },
+  },
+} satisfies Prisma.UserSelect;
+type RosterRow = Prisma.UserGetPayload<{ select: typeof rosterSelect }>;
+type RosterStudent = Pick<SensitiveStudentCard,
+  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "hasCrisisWellnessSignal"
+>;
 
-/** รายการนิสิตพร้อมผลละเอียดอ่อน — ใช้กับที่ปรึกษา (scope) / ผู้บริหาร (ทั้งคณะ) */
-export const listSensitiveStudentCards = async (
+export const executiveStudentRosterQuery = z.object({
+  search: z.string().trim().min(2).max(120).optional(),
+  page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100_000)).default(1),
+  year: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)).optional(),
+  risk: z.enum(["all", "high", "medium", "normal", "crisis"]).default("all"),
+}).strict();
+
+/** แบ่งหน้ารายชื่อนิสิตสำหรับผู้บริหาร และนับทุกระดับความเสี่ยงจากข้อมูลชุดเดียวกัน */
+export async function listExecutiveStudentRoster(
   db: PrismaClient,
-  role: Role | Role[],
   userId: string,
-  search?: string
-): Promise<SensitiveStudentCard[]> => {
-  const where = await getStudentScopeWhere(role, userId);
-  const students = await db.user.findMany({
-    where: {
-      ...where,
-      ...(search
-        ? {
-            OR: [
-              { studentId: { contains: search, mode: "insensitive" as const } },
-              { name: { contains: search, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
-    },
-    select: studentCardSelect,
-    orderBy: [{ studentId: "asc" }, { createdAt: "desc" }],
-    take: LIST_MAX,
-  });
+  query: z.infer<typeof executiveStudentRosterQuery>,
+) {
+  const scope = await getStudentScopeWhere(Role.EXECUTIVE, userId);
+  const term = query.search?.replace(/[\\%_]/g, "\\$&");
+  const text = { contains: term, mode: "insensitive" as const };
+  const where: Prisma.UserWhereInput = {
+    ...scope,
+    studyYear: query.year === MAX_STUDY_YEAR ? { gte: MAX_STUDY_YEAR } : query.year,
+    OR: term ? [{ studentId: text }, { name: text }] : undefined,
+  };
+  const now = new Date();
 
-  const ids = students.map((student) => student.id);
-  const [latestSurveyByStudentId, wellnessByStudentId] = await Promise.all([
-    getLatestActiveSurveyResultsForStudents(ids),
-    loadWellnessSignalsByStudentId(db, ids),
-  ]);
+  return db.$transaction(async (tx) => {
+    const counts = { all: 0, high: 0, medium: 0, normal: 0, crisis: 0 };
+    const students: RosterStudent[] = [];
+    let lastPage: RosterStudent[] = [];
+    let total = 0;
+    let cursor: string | undefined;
+    for (;;) {
+      const rows: RosterRow[] = await tx.user.findMany({
+        where,
+        select: rosterSelect,
+        orderBy: [{ studentId: "asc" }, { createdAt: "desc" }, { id: "asc" }],
+        take: BATCH_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      const surveyResults = await getLatestActiveSurveyResultsForStudents(rows.map(({ id }) => id), tx, now);
+      for (const row of rows) {
+        const survey = surveyResults.get(row.id);
+        const assessment = row.studentAssessments[0];
+        const riskLevel = normalizeRiskLevel(survey?.riskLevel ?? assessment?.riskLevel ?? RiskLevel.NORMAL);
+        const hasCrisis = row.wellnessTrendSummaries.length > 0;
+        counts.all += 1;
+        counts[riskLevel] += 1;
+        if (hasCrisis) counts.crisis += 1;
+        const matches = query.risk === "all" || (query.risk === "crisis" ? hasCrisis : riskLevel === query.risk);
+        if (!matches) continue;
 
-  return students.map((student) => {
-    const latestSurvey = latestSurveyByStudentId.get(student.id);
-    const latestAssessment = student.studentAssessments[0] ?? null;
-    const wellnessSignals = wellnessByStudentId.get(student.id) ?? [];
-    return {
-      id: student.id,
-      studentId: formatStudentIdForResponse(student.studentId),
-      name: student.name,
-      image: getUserInitials(student.name, "นศ"),
-      year: inferStudyYear(student.studentId, student.studyYear),
-      section: student.section?.trim() || null,
-      email: student.email,
-      phone: student.phone,
-      guardianPhone: student.guardianPhone,
-      riskLevel: normalizeRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel ?? RiskLevel.NORMAL),
-      lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
-      careRecordCount: student._count.studentCareRecords,
-      behaviorRecordCount: student._count.studentBehaviorRecords,
-      latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
-      latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
-      wellnessSignals,
-      hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
-    };
-  });
-};
+        const page = Math.floor(total / PAGE_SIZE) + 1;
+        if (total % PAGE_SIZE === 0) lastPage = [];
+        total += 1;
+        const student = {
+          id: row.id,
+          studentId: formatStudentIdForResponse(row.studentId),
+          name: row.name,
+          year: inferStudyYear(row.studentId, row.studyYear),
+          riskLevel,
+          lastAssessment: survey?.assessedAt ?? assessment?.assessedAt ?? null,
+          latestScore: survey?.totalScore ?? assessment?.totalScore ?? null,
+          latestInstrument: survey?.instrument ?? assessment?.instrument ?? null,
+          hasCrisisWellnessSignal: hasCrisis,
+        };
+        lastPage.push(student);
+        if (page === query.page) students.push(student);
+      }
+      if (rows.length < BATCH_SIZE) break;
+      cursor = rows[rows.length - 1].id;
+    }
+
+    const page = Math.min(query.page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
+    return { students: page === query.page ? students : lastPage, total, page, pageSize: PAGE_SIZE, counts };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+}
 
 /** โหลดการ์ดนิสิตจาก DB โดยไม่ตรวจสิทธิ์ — เรียกเฉพาะหลัง authorize แล้ว */
 export const loadSensitiveStudentCardById = async (

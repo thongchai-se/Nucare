@@ -1,5 +1,7 @@
 import rateLimit from "express-rate-limit";
 import { Request, Response } from "express";
+import { loginAttemptKey } from "../lib/login-attempt-key";
+import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { writeRateLimitSecurityAudit } from "../lib/security-audit-write";
 
 const parsePositiveInt = (value: string | undefined, fallback: number): number => {
@@ -56,7 +58,16 @@ const createAuthLimiter = (
 
 const authenticatedUserKey = (req: Request): string => req.user?.userId || "authenticated-user";
 
-const isHealthCheckRequest = (req: Request): boolean => req.path === "/health" || req.path === "/api/health";
+export const openConsultationWriteRateLimit = createLimiter(
+  60_000, 36, "ส่งคำขอเข้าห้องสนทนาบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
+  { keyGenerator: authenticatedUserKey },
+);
+
+const isHealthCheckRequest = (req: Request): boolean =>
+  req.path === "/health" ||
+  req.path === "/health/ready" ||
+  req.path === "/api/health" ||
+  req.path === "/api/health/ready";
 
 const isSafeReadRequest = (req: Request): boolean =>
   req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS";
@@ -78,10 +89,46 @@ export const apiWriteRateLimit = createLimiter(
   }
 );
 
+const LOGIN_LIMIT_MESSAGE = "ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่อีกครั้งภายหลัง";
+
+/** จำกัดการใส่รหัสผิดรวมต่อ IP — เพดานสูงเพราะเครือข่ายมหาวิทยาลัยใช้ IP ขาออกร่วมกัน */
+export const loginIpRateLimit = createAuthLimiter(
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_IP_MAX, 200),
+  LOGIN_LIMIT_MESSAGE,
+  { skipSuccessfulRequests: true, securityScope: "login-ip" }
+);
+
+/** จำกัด SSO ที่ล้มเหลวต่อ IP การเข้าสู่ระบบสำเร็จไม่ถูกนับ */
+export const ssoRateLimit = rateLimit({
+  windowMs: AUTH_WINDOW_MS,
+  max: parsePositiveInt(process.env.AUTH_RATE_LIMIT_IP_MAX, 200),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400 && !res.locals.ssoFailed,
+  handler: (req: Request, res: Response) => {
+    void writeRateLimitSecurityAudit({ req, scope: "login-ip" });
+    res.redirect(302, `${getPrimaryClientOrigin()}/?auth=login&sso=limited`);
+  },
+});
+
+/** จำกัดการใส่รหัสผิดต่อบัญชีจาก IP เดียวกัน — คนหนึ่งพิมพ์ผิดไม่กระทบคนอื่นในเครือข่าย */
 export const loginRateLimit = createAuthLimiter(
-  10,
-  "ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่อีกครั้งภายหลัง",
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
+  LOGIN_LIMIT_MESSAGE,
   {
+    keyGenerator: (req) => loginAttemptKey(req.ip, req.body),
+    skipSuccessfulRequests: true,
+    securityScope: "login",
+  }
+);
+
+/** จำกัดการเดารหัสเดิมตอนเปลี่ยนรหัสผ่าน นับตามบัญชีที่ล็อกอินอยู่ */
+export const changePasswordRateLimit = createAuthLimiter(
+  parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
+  LOGIN_LIMIT_MESSAGE,
+  {
+    keyGenerator: authenticatedUserKey,
     skipSuccessfulRequests: true,
     securityScope: "login",
   }
@@ -107,13 +154,6 @@ export const surveySubmitRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey }
 );
 
-export const sosRateLimit = createLimiter(
-  parsePositiveInt(process.env.SOS_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
-  parsePositiveInt(process.env.SOS_RATE_LIMIT_MAX, 3),
-  "คุณส่งสัญญาณฉุกเฉินบ่อยเกินไป กรุณาติดต่อเจ้าหน้าที่โดยตรงหากเป็นเหตุเร่งด่วน",
-  { keyGenerator: authenticatedUserKey }
-);
-
 export const consentRateLimit = createLimiter(
   parsePositiveInt(process.env.CONSENT_RATE_LIMIT_WINDOW_MS, 60 * 60 * 1000),
   parsePositiveInt(process.env.CONSENT_RATE_LIMIT_MAX, 20),
@@ -134,9 +174,7 @@ export const studentChatRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey }
 );
 
-export const ephemeralChatRateLimit = createLimiter(
-  parsePositiveInt(process.env.EPHEMERAL_CHAT_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
-  parsePositiveInt(process.env.EPHEMERAL_CHAT_RATE_LIMIT_MAX, 120),
-  "คุณส่งข้อความบ่อยเกินไป กรุณาพักสักครู่แล้วลองใหม่",
-  { keyGenerator: authenticatedUserKey }
+export const studentDataExportRateLimit = createLimiter(
+  60 * 60 * 1000, 3, "ดาวน์โหลดข้อมูลบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
+  { keyGenerator: authenticatedUserKey, securityScope: "student-data-export" },
 );

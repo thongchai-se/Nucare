@@ -1,0 +1,233 @@
+import type { Prisma, User } from "@prisma/client";
+import { custom, errors, generators, Issuer, type Client } from "openid-client";
+import { readEnv, requireEnv } from "./env";
+import { getPrimaryClientOrigin } from "./request-origin";
+
+export const SSO_CALLBACK_PATH = "/api/auth/sso/callback";
+const PROVIDER_TIMEOUT_MS = 10_000;
+const REQUIRED_SETTINGS = ["OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"] as const;
+const LOGIN_MODES = ["password", "both", "sso"] as const;
+
+export type LoginMode = (typeof LOGIN_MODES)[number];
+export type SsoTransaction = { state: string; nonce: string; codeVerifier: string };
+export type SsoIdentity = {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  studentId: string | null;
+  employeeId: string | null;
+};
+export type SsoFailureReason =
+  | "state_invalid" | "cancelled" | "provider_unavailable" | "token_invalid" | "domain_not_allowed"
+  | "not_found" | "ambiguous" | "inactive" | "subject_conflict";
+
+/** เหตุผลเป็นรหัสคงที่ เพื่อให้ audit ไม่มี token หรือข้อมูลจากผู้ให้บริการ */
+export class SsoError extends Error {
+  constructor(readonly reason: SsoFailureReason) {
+    super(reason);
+  }
+}
+
+/** โหมดเข้าสู่ระบบ ค่าเริ่มต้นใช้รหัสผ่าน ค่าที่ไม่รู้จักถือเป็นการตั้งค่าผิด */
+export function getLoginMode(): LoginMode {
+  const value = (readEnv("AUTH_LOGIN_MODE") ?? "password").toLowerCase();
+  const mode = LOGIN_MODES.find((candidate) => candidate === value);
+  if (!mode) throw new Error("AUTH_LOGIN_MODE must be password, both or sso");
+  return mode;
+}
+
+export function getLoginOptions() {
+  const mode = getLoginMode();
+  return { password: mode !== "sso", sso: mode !== "password" };
+}
+
+/** ในโหมด sso เซสชันที่เริ่มด้วยรหัสผ่านใช้ต่อไม่ได้ */
+export function isSessionMethodAllowed(session: { sso?: boolean }): boolean {
+  return session.sso === true || getLoginMode() !== "sso";
+}
+
+const isHttps = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+/** ตรวจค่าที่จำเป็นตอนเริ่มระบบ แจ้งเฉพาะชื่อตัวแปร */
+export function assertSsoReadyForEnvironment(): void {
+  if (getLoginMode() === "password") return;
+  const missing = REQUIRED_SETTINGS.filter((name) => !readEnv(name));
+  if (missing.length > 0) throw new Error(`SSO requires: ${missing.join(", ")}`);
+  if (process.env.NODE_ENV !== "production") return;
+  if (!isHttps(requireEnv("OIDC_ISSUER_URL"))) throw new Error("OIDC_ISSUER_URL must use HTTPS");
+  if (!isHttps(getPrimaryClientOrigin())) throw new Error("CLIENT_ORIGIN must use HTTPS for SSO");
+}
+
+const redirectUri = (): string => `${getPrimaryClientOrigin()}${SSO_CALLBACK_PATH}`;
+
+let cachedClient: Promise<Client> | null = null;
+
+async function discoverClient(): Promise<Client> {
+  custom.setHttpOptionsDefaults({ timeout: PROVIDER_TIMEOUT_MS });
+  const issuer = await Issuer.discover(requireEnv("OIDC_ISSUER_URL"));
+  const methods = issuer.metadata.token_endpoint_auth_methods_supported as string[] | undefined;
+  const client = new issuer.Client({
+    client_id: requireEnv("OIDC_CLIENT_ID"),
+    client_secret: requireEnv("OIDC_CLIENT_SECRET"),
+    redirect_uris: [redirectUri()],
+    response_types: ["code"],
+    token_endpoint_auth_method: methods?.includes("client_secret_post") && !methods.includes("client_secret_basic")
+      ? "client_secret_post"
+      : "client_secret_basic",
+  });
+  client[custom.clock_tolerance] = 30;
+  return client;
+}
+
+/** ติดต่อผู้ให้บริการเมื่อใช้งานครั้งแรก หากล้มเหลวให้ลองใหม่ในคำขอถัดไป */
+async function getClient(): Promise<Client> {
+  cachedClient ??= discoverClient();
+  try {
+    return await cachedClient;
+  } catch {
+    cachedClient = null;
+    throw new SsoError("provider_unavailable");
+  }
+}
+
+export const resetSsoClientCache = (): void => { cachedClient = null; };
+
+/** เริ่ม authorization code flow พร้อม PKCE, state และ nonce */
+export async function beginSso(): Promise<{ url: string; transaction: SsoTransaction }> {
+  const client = await getClient();
+  const transaction = {
+    state: generators.state(),
+    nonce: generators.nonce(),
+    codeVerifier: generators.codeVerifier(),
+  };
+  const url = client.authorizationUrl({
+    scope: readEnv("OIDC_SCOPES") ?? "openid email profile",
+    state: transaction.state,
+    nonce: transaction.nonce,
+    code_challenge: generators.codeChallenge(transaction.codeVerifier),
+    code_challenge_method: "S256",
+  });
+  return { url, transaction };
+}
+
+type Claims = Record<string, unknown>;
+
+const readClaim = (claims: Claims, name: string | undefined): string | null => {
+  const value = name ? claims[name] : undefined;
+  if (typeof value === "number") return String(value);
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+};
+
+const claimNames = () => ({
+  email: readEnv("OIDC_EMAIL_CLAIM") ?? "email",
+  studentId: readEnv("OIDC_STUDENT_ID_CLAIM"),
+  employeeId: readEnv("OIDC_EMPLOYEE_ID_CLAIM"),
+});
+
+/** แปลง claim ที่ตรวจลายเซ็นแล้วเป็นตัวตนที่ใช้จับคู่บัญชี */
+export function readSsoIdentity(issuer: string, claims: Claims & { sub: string }): SsoIdentity {
+  const names = claimNames();
+  const verified = claims.email_verified === true || claims.email_verified === "true" ||
+    readEnv("OIDC_TRUST_EMAIL")?.toLowerCase() === "true";
+  const email = verified ? readClaim(claims, names.email)?.toLowerCase() ?? null : null;
+  const allowedDomains = (readEnv("OIDC_ALLOWED_EMAIL_DOMAINS") ?? "")
+    .split(",").map((domain) => domain.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
+  if (allowedDomains.length > 0 && !allowedDomains.includes(email?.split("@").at(-1) ?? "")) {
+    throw new SsoError("domain_not_allowed");
+  }
+  return {
+    issuer,
+    subject: claims.sub,
+    email,
+    studentId: readClaim(claims, names.studentId),
+    employeeId: readClaim(claims, names.employeeId),
+  };
+}
+
+/** แลก code และให้ไลบรารีตรวจ state, nonce, issuer, audience, อายุ และลายเซ็น */
+export async function completeSso(
+  query: Record<string, unknown>,
+  transaction: SsoTransaction,
+): Promise<SsoIdentity> {
+  const text = (name: string) => typeof query[name] === "string" ? query[name] as string : undefined;
+  if (!text("state") || text("state") !== transaction.state) throw new SsoError("state_invalid");
+  if (text("error")) throw new SsoError(text("error") === "access_denied" ? "cancelled" : "token_invalid");
+
+  const client = await getClient();
+  try {
+    const tokens = await client.callback(
+      redirectUri(),
+      { code: text("code"), state: text("state"), iss: text("iss") },
+      {
+        state: transaction.state, nonce: transaction.nonce,
+        code_verifier: transaction.codeVerifier, response_type: "code",
+      },
+    );
+    const idClaims = tokens.claims();
+    const names = claimNames();
+    const needed = [names.email, names.email === "email" ? "email_verified" : undefined, names.studentId, names.employeeId]
+      .filter((name): name is string => Boolean(name));
+    // ผู้ให้บริการบางรายส่งข้อมูลเฉพาะทาง userinfo ไลบรารีตรวจว่า sub ตรงกับ ID token
+    const extra = needed.some((name) => idClaims[name] === undefined) &&
+      client.issuer.metadata.userinfo_endpoint && tokens.access_token
+      ? await client.userinfo(tokens)
+      : {};
+    return readSsoIdentity(client.issuer.metadata.issuer, { ...extra, ...idClaims });
+  } catch (error) {
+    if (error instanceof SsoError) throw error;
+    // ข้อผิดพลาดของไลบรารีอาจมี token จึงเก็บไว้เพียงรหัสเหตุผล
+    throw new SsoError(error instanceof errors.RPError || error instanceof errors.OPError
+      ? "token_invalid" : "provider_unavailable");
+  }
+}
+
+const studentIdForms = (value: string): string[] => {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 10 ? [digits, `${digits.slice(0, 9)}-${digits.slice(9)}`] : [value];
+};
+
+type UserStore = {
+  user: Pick<Prisma.TransactionClient["user"], "findUnique" | "findMany" | "updateMany">;
+};
+
+/** หาบัญชีเดิมที่ตรงเพียงบัญชีเดียวแล้วผูก ไม่สร้างบัญชีและไม่เปลี่ยนบทบาท */
+export async function resolveSsoUser(identity: SsoIdentity, db: UserStore): Promise<User> {
+  const { issuer, subject, email, studentId, employeeId } = identity;
+  const linked = await db.user.findUnique({
+    where: { ssoIssuer_ssoSubject: { ssoIssuer: issuer, ssoSubject: subject } },
+  });
+  if (linked) {
+    if (!linked.isActive) throw new SsoError("inactive");
+    return linked;
+  }
+
+  const matchers: Prisma.UserWhereInput[] = [
+    ...(email ? [{ email: { equals: email, mode: "insensitive" as const } }] : []),
+    ...(studentId ? [{ studentId: { in: studentIdForms(studentId) } }] : []),
+    ...(employeeId ? [{ employeeId }] : []),
+  ];
+  if (matchers.length === 0) throw new SsoError("not_found");
+  const matches = await db.user.findMany({ where: { OR: matchers }, take: 2 });
+  if (matches.length === 0) throw new SsoError("not_found");
+  if (matches.length > 1) throw new SsoError("ambiguous");
+  const [user] = matches;
+  if (!user.isActive) throw new SsoError("inactive");
+  if (user.ssoSubject) throw new SsoError("subject_conflict");
+
+  // เงื่อนไขและ unique index กันการผูกซ้อนเมื่อมีสองคำขอพร้อมกัน
+  const claimed = await db.user.updateMany({
+    where: { id: user.id, isActive: true, ssoSubject: null },
+    data: { ssoIssuer: issuer, ssoSubject: subject },
+  }).catch((error: { code?: string }) => {
+    if (error.code === "P2002") return { count: 0 };
+    throw error;
+  });
+  if (claimed.count !== 1) throw new SsoError("subject_conflict");
+  return user;
+}

@@ -2,10 +2,25 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ReferralStatus } from "@prisma/client";
 import {
+  mentalHealthReferralQueueScope,
   redactClinicalCareSessionFields,
   resolveMentalHealthAccessFromReferrals,
   scopeMentalHealthDashboardCareSessions,
 } from "./mental-health-access";
+
+describe("mentalHealthReferralQueueScope", () => {
+  it("MHA-11 แยกคำขอตรงก่อนเปิดทีมและจำกัดเคสที่รับแล้วเฉพาะเจ้าของ", () => {
+    const owner = "mh-selected";
+    assert.deepEqual(mentalHealthReferralQueueScope(owner), {
+      OR: [
+        { requestedSpecialistId: owner, openedToTeamAt: null },
+        { openedToTeamAt: { not: null }, status: "PENDING", declines: { none: { userId: owner } } },
+        { openedToTeamAt: { not: null }, acceptedByUserId: owner },
+        { requestedSpecialistId: null, advisorId: { not: null } },
+      ],
+    });
+  });
+});
 
 describe("resolveMentalHealthAccessFromReferrals", () => {
   it("MHA-01 เจ้าของเคส ACCEPTED ได้ clinical", () => {

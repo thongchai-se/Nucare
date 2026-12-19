@@ -4,12 +4,15 @@ import { createHash, randomBytes } from "crypto";
 import { CookieOptions, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import { displayAccountImage } from "../lib/account-profile-storage";
+import { isCurrentCredentialVersion, replaceAccountCredential } from "../lib/account-credential";
 import { resolveAuthCookieSecure } from "../lib/auth-cookie";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { requireEnv } from "../lib/env";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
+import { getLoginOptions, isSessionMethodAllowed } from "../lib/sso";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import { AuthTokenPayload } from "../middleware/auth.middleware";
 
@@ -17,6 +20,14 @@ const ACCESS_TOKEN_COOKIE = "accessToken";
 const REFRESH_TOKEN_COOKIE = "refreshToken";
 const ACCESS_TOKEN_MAX_AGE_MS = 15 * 60 * 1000;
 const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const REFRESH_CONCURRENCY_WINDOW_MS = 5_000;
+
+const isConcurrentRefresh = (rotatedAt: Date, now = Date.now()): boolean =>
+  now - rotatedAt.getTime() <= REFRESH_CONCURRENCY_WINDOW_MS;
+
+const sendRefreshConflict = (res: Response): void => {
+  res.status(409).json({ code: "REFRESH_IN_PROGRESS", message: "Session refresh in progress" });
+};
 const LOGIN_FAILED_MESSAGE = "Invalid credentials";
 const STUDENT_ID_PATTERN = /^\d{9}-\d$/;
 
@@ -64,11 +75,18 @@ const clearCookieOptions: CookieOptions = {
 
 const hashToken = (token: string): string => createHash("sha256").update(token).digest("hex");
 
-const createAccessToken = (user: { id: string; role: Role; additionalRoles?: Role[] | null }): string =>
-  jwt.sign({ userId: user.id, role: user.role, roles: getAssignedRoles(user) }, getAccessSecret(), { expiresIn: "15m" });
+type CredentialUser = { id: string; role: Role; additionalRoles?: Role[] | null; credentialVersion: number };
 
-const createRefreshToken = (user: { id: string; role: Role; additionalRoles?: Role[] | null }): string =>
-  jwt.sign({ userId: user.id, role: user.role, roles: getAssignedRoles(user) }, getRefreshSecret(), {
+const sessionClaims = (user: CredentialUser, sso: boolean) => ({
+  userId: user.id, role: user.role, roles: getAssignedRoles(user), credentialVersion: user.credentialVersion,
+  ...(sso ? { sso } : {}),
+});
+
+const createAccessToken = (user: CredentialUser, sso: boolean): string =>
+  jwt.sign(sessionClaims(user, sso), getAccessSecret(), { expiresIn: "15m" });
+
+const createRefreshToken = (user: CredentialUser, sso: boolean): string =>
+  jwt.sign(sessionClaims(user, sso), getRefreshSecret(), {
     expiresIn: "7d",
     jwtid: randomBytes(16).toString("hex"),
   });
@@ -83,7 +101,24 @@ const clearAuthCookies = (res: Response): void => {
   res.clearCookie(REFRESH_TOKEN_COOKIE, clearCookieOptions);
 };
 
-const writeAuthAuditLog = async (input: {
+/** ออกเซสชันแบบเดียวกันทั้งรหัสผ่านและ SSO */
+export const startAuthSession = async (res: Response, user: CredentialUser, sso: boolean): Promise<void> => {
+  const accessToken = createAccessToken(user, sso);
+  const refreshToken = createRefreshToken(user, sso);
+  await prisma.refreshToken.deleteMany({
+    where: { userId: user.id, expiresAt: { lt: new Date() } },
+  });
+  await prisma.refreshToken.create({
+    data: {
+      token: hashToken(refreshToken),
+      userId: user.id,
+      expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
+    },
+  });
+  setAuthCookies(res, accessToken, refreshToken);
+};
+
+export const writeAuthAuditLog = async (input: {
   action: string;
   actorUserId?: string | null;
   description: string;
@@ -94,7 +129,7 @@ const writeAuthAuditLog = async (input: {
   try {
     await writeAuditLog(input);
   } catch (error) {
-    console.error("Auth audit log error:", error);
+    logger.error("Auth audit log error:", error);
   }
 };
 
@@ -108,12 +143,13 @@ const sanitizeUser = (user: {
   section: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
+  mustChangePassword: boolean;
   role: Role;
   additionalRoles?: Role[] | null;
   image: string | null;
   createdAt: Date;
   updatedAt: Date;
-}) => ({
+}, sso = false) => ({
   id: user.id,
   name: user.name,
   studentId: formatStudentIdForResponse(user.studentId),
@@ -123,18 +159,19 @@ const sanitizeUser = (user: {
   section: user.section ?? null,
   phone: user.phone ?? null,
   guardianPhone: user.guardianPhone ?? null,
+  mustChangePassword: user.mustChangePassword && !sso,
   role: user.role,
   roles: getAssignedRoles({
     role: user.role,
     additionalRoles: user.additionalRoles || [],
   }),
-  image: user.image,
+  image: displayAccountImage(user.id, user.image),
   createdAt: user.createdAt,
   updatedAt: user.updatedAt,
 });
 
-const findActiveUserForSession = async (userId: string) =>
-  prisma.user.findUnique({
+const findActiveUserForSession = async (userId: string, db: Pick<Prisma.TransactionClient, "user"> = prisma) =>
+  db.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
@@ -150,6 +187,8 @@ const findActiveUserForSession = async (userId: string) =>
       additionalRoles: true,
       image: true,
       isActive: true,
+      credentialVersion: true,
+      mustChangePassword: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -187,7 +226,15 @@ const resolveLoginIdentifierKind = (identifier: string): "email" | "studentId" |
   return "employeeId";
 };
 
+/** ปฏิเสธการใช้รหัสผ่านเมื่อเปิดใช้เฉพาะ SSO */
+const rejectPasswordLogin = (res: Response): boolean => {
+  if (getLoginOptions().password) return false;
+  res.status(403).json({ code: "SSO_REQUIRED", message: "กรุณาเข้าสู่ระบบด้วย KKU SSO" });
+  return true;
+};
+
 export const login = async (req: Request, res: Response): Promise<void> => {
+  if (rejectPasswordLogin(res)) return;
   const parsed = loginSchema.safeParse(req.body);
   const ipAddress = getRequestIpAddress(req);
 
@@ -234,25 +281,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const accessToken = createAccessToken(user);
-    const refreshToken = createRefreshToken(user);
-
-    await prisma.refreshToken.deleteMany({
-      where: {
-        userId: user.id,
-        expiresAt: { lt: new Date() },
-      },
-    });
-
-    await prisma.refreshToken.create({
-      data: {
-        token: hashToken(refreshToken),
-        userId: user.id,
-        expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
-      },
-    });
-
-    setAuthCookies(res, accessToken, refreshToken);
+    await startAuthSession(res, user, false);
 
     await writeAuthAuditLog({
       action: "auth.login.success",
@@ -272,7 +301,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       user: sanitizeUser(user),
     });
   } catch (error) {
-    console.error("Login error:", error);
+    logger.error("Login error:", error);
     res.status(500).json({ message: "Failed to login" });
   }
 };
@@ -306,7 +335,7 @@ export const logout = async (req: Request, res: Response): Promise<void> => {
     });
     res.status(200).json({ message: "Logout successful" });
   } catch (error) {
-    console.error("Logout error:", error);
+    logger.error("Logout error:", error);
     res.status(500).json({ message: "Failed to logout" });
   }
 };
@@ -325,9 +354,9 @@ export const me = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.status(200).json({ user: sanitizeUser(user) });
+    res.status(200).json({ user: sanitizeUser(user, req.user.sso) });
   } catch (error) {
-    console.error("Me error:", error);
+    logger.error("Me error:", error);
     res.status(500).json({ message: "Failed to fetch current user" });
   }
 };
@@ -340,10 +369,10 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     if (accessToken) {
       try {
         const decoded = jwt.verify(accessToken, getAccessSecret()) as AuthTokenPayload;
-        if (decoded.userId) {
+        if (decoded.userId && isSessionMethodAllowed(decoded)) {
           const user = await findActiveUserForSession(decoded.userId);
-          if (user?.isActive) {
-            res.status(200).json({ user: sanitizeUser(user) });
+          if (user?.isActive && isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
+            res.status(200).json({ user: sanitizeUser(user, decoded.sso) });
             return;
           }
         }
@@ -372,6 +401,17 @@ export const session = async (req: Request, res: Response): Promise<void> => {
       where: { token: hashedRefreshToken },
     });
 
+    if (storedToken?.userId === decodedRefreshToken.userId && storedToken.rotatedAt &&
+        isConcurrentRefresh(storedToken.rotatedAt)) {
+      sendRefreshConflict(res);
+      return;
+    }
+
+    if (storedToken?.rotatedAt) {
+      res.status(200).json({ user: null });
+      return;
+    }
+
     if (
       !storedToken ||
       storedToken.expiresAt.getTime() < Date.now() ||
@@ -386,7 +426,8 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     }
 
     const user = await findActiveUserForSession(decodedRefreshToken.userId);
-    if (!user?.isActive) {
+    if (!user?.isActive || !isSessionMethodAllowed(decodedRefreshToken) ||
+        !isCurrentCredentialVersion(decodedRefreshToken.credentialVersion, user.credentialVersion)) {
       await prisma.refreshToken.deleteMany({ where: { token: hashedRefreshToken } });
       clearAuthCookies(res);
       res.status(200).json({ user: null });
@@ -395,11 +436,11 @@ export const session = async (req: Request, res: Response): Promise<void> => {
 
     // Renew access only. Do not rotate refresh here — concurrent dashboard API
     // calls may also hit /api/auth/refresh and racing token rotation logs users out.
-    const newAccessToken = createAccessToken(user);
+    const newAccessToken = createAccessToken(user, decodedRefreshToken.sso === true);
     res.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, buildCookieOptions(ACCESS_TOKEN_MAX_AGE_MS));
-    res.status(200).json({ user: sanitizeUser(user) });
+    res.status(200).json({ user: sanitizeUser(user, decodedRefreshToken.sso) });
   } catch (error) {
-    console.error("Session error:", error);
+    logger.error("Session error:", error);
     res.status(500).json({ message: "Failed to check session" });
   }
 };
@@ -412,17 +453,60 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
+  let decoded: AuthTokenPayload;
   try {
-    const decoded = jwt.verify(refreshToken, getRefreshSecret()) as AuthTokenPayload;
-    const hashedRefreshToken = hashToken(refreshToken);
+    decoded = jwt.verify(refreshToken, getRefreshSecret()) as AuthTokenPayload;
+  } catch {
+    clearAuthCookies(res);
+    res.status(401).json({ message: "Invalid or expired refresh token" });
+    return;
+  }
 
-    const storedToken = await prisma.refreshToken.findUnique({
-      where: { token: hashedRefreshToken },
+  try {
+    const hashedRefreshToken = hashToken(refreshToken);
+    const outcome = await prisma.$transaction(async (tx) => {
+      // Serialize refresh and reuse checks for the same account.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${decoded.userId} FOR UPDATE`;
+      const user = await findActiveUserForSession(decoded.userId, tx);
+      if (!user?.isActive || !isSessionMethodAllowed(decoded) ||
+          !isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
+        return { kind: "invalid" } as const;
+      }
+
+      const storedToken = await tx.refreshToken.findUnique({ where: { token: hashedRefreshToken } });
+      const now = new Date();
+      if (!storedToken || storedToken.userId !== user.id || storedToken.expiresAt <= now) {
+        return { kind: "invalid" } as const;
+      }
+
+      if (storedToken.rotatedAt) {
+        if (isConcurrentRefresh(storedToken.rotatedAt, now.getTime())) return { kind: "busy" } as const;
+        await tx.refreshToken.deleteMany({ where: { userId: user.id } });
+        return { kind: "reuse" } as const;
+      }
+
+      const nextRefreshToken = createRefreshToken(user, decoded.sso === true);
+      const claimed = await tx.refreshToken.updateMany({
+        where: { token: hashedRefreshToken, rotatedAt: null },
+        data: { rotatedAt: now },
+      });
+      if (claimed.count === 0) return { kind: "invalid" } as const;
+      await tx.refreshToken.create({
+        data: {
+          token: hashToken(nextRefreshToken),
+          userId: user.id,
+          expiresAt: new Date(now.getTime() + REFRESH_TOKEN_MAX_AGE_MS),
+        },
+      });
+
+      return { kind: "rotated", user, nextRefreshToken } as const;
     });
 
-    if (!storedToken) {
-      // JWT ยังใช้ได้แต่ hash หาย = น่าจะถูกหมุนไปแล้ว (reuse) — เพิกถอนทุก refresh ของผู้ใช้
-      await prisma.refreshToken.deleteMany({ where: { userId: decoded.userId } });
+    if (outcome.kind === "busy") {
+      sendRefreshConflict(res);
+      return;
+    }
+    if (outcome.kind === "reuse") {
       await writeAuthAuditLog({
         action: "auth.refresh.reuse-detected",
         actorUserId: decoded.userId,
@@ -431,61 +515,72 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
         entityId: decoded.userId,
         ipAddress: getRequestIpAddress(req),
       });
+    }
+    if (outcome.kind !== "rotated") {
       clearAuthCookies(res);
       res.status(401).json({ message: "Invalid refresh token" });
       return;
     }
 
-    if (storedToken.expiresAt.getTime() < Date.now()) {
-      await prisma.refreshToken.delete({ where: { token: hashedRefreshToken } });
-      clearAuthCookies(res);
-      res.status(401).json({ message: "Refresh token expired" });
+    setAuthCookies(res, createAccessToken(outcome.user, decoded.sso === true), outcome.nextRefreshToken);
+    res.status(200).json({ message: "Token refreshed", user: sanitizeUser(outcome.user, decoded.sso) });
+  } catch {
+    res.status(500).json({ message: "Failed to refresh session" });
+  }
+};
+
+import { logger } from "../lib/logger";
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(8).max(128),
+  newPassword: z.string().min(12).max(72).refine(
+    (value) => value === value.trim() && Buffer.byteLength(value, "utf8") <= 72
+  ),
+}).strict();
+
+/** เปลี่ยนรหัสของบัญชีตนเองโดยยืนยันรหัสเดิมและยกเลิก session ทุกเครื่อง */
+export const changePassword = async (req: Request, res: Response): Promise<void> => {
+  if (rejectPasswordLogin(res)) return;
+  const userId = req.user?.userId;
+  if (!userId) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "รหัสใหม่ต้องมีอย่างน้อย 12 ตัวอักษรและไม่เกิน 72 ไบต์ โดยไม่มีช่องว่างที่ต้นหรือท้าย" });
+    return;
+  }
+  const { currentPassword, newPassword } = parsed.data;
+
+  try {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user?.isActive || !isCurrentCredentialVersion(req.user?.credentialVersion, user.credentialVersion)) {
+      res.status(401).json({ message: "กรุณาเข้าสู่ระบบอีกครั้ง" });
+      return;
+    }
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
+      res.status(400).json({ message: "รหัสผ่านปัจจุบันไม่ถูกต้อง" });
+      return;
+    }
+    if (await bcrypt.compare(newPassword, user.password)) {
+      res.status(400).json({ message: "กรุณาเลือกรหัสผ่านใหม่ที่ต่างจากเดิม" });
       return;
     }
 
-    if (storedToken.userId !== decoded.userId) {
-      await prisma.refreshToken.deleteMany({ where: { userId: decoded.userId } });
-      clearAuthCookies(res);
-      res.status(401).json({ message: "Invalid refresh token" });
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const changed = await prisma.$transaction((tx) => replaceAccountCredential(tx, {
+      userId,
+      expectedVersion: user.credentialVersion,
+      passwordHash,
+      ipAddress: getRequestIpAddress(req),
+    }));
+    if (!changed) {
+      res.status(409).json({ message: "สถานะบัญชีเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่" });
       return;
     }
-
-    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
-    if (!user) {
-      await prisma.refreshToken.delete({ where: { token: hashedRefreshToken } });
-      clearAuthCookies(res);
-      res.status(404).json({ message: "User not found" });
-      return;
-    }
-
-    if (!user.isActive) {
-      await prisma.refreshToken.delete({ where: { token: hashedRefreshToken } });
-      clearAuthCookies(res);
-      res.status(401).json({ message: "Invalid refresh token" });
-      return;
-    }
-
-    await prisma.refreshToken.delete({ where: { token: hashedRefreshToken } });
-
-    const newAccessToken = createAccessToken(user);
-    const newRefreshToken = createRefreshToken(user);
-
-    await prisma.refreshToken.create({
-      data: {
-        token: hashToken(newRefreshToken),
-        userId: user.id,
-        expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
-      },
-    });
-
-    setAuthCookies(res, newAccessToken, newRefreshToken);
-
-    res.status(200).json({
-      message: "Token refreshed",
-      user: sanitizeUser(user),
-    });
-  } catch (_error) {
     clearAuthCookies(res);
-    res.status(401).json({ message: "Invalid or expired refresh token" });
+    res.status(200).json({ message: "ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบอีกครั้ง" });
+  } catch {
+    res.status(500).json({ message: "ไม่สามารถเปลี่ยนรหัสผ่านได้" });
   }
 };

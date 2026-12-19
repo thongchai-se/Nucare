@@ -1,5 +1,10 @@
 export type StudentChatPersonaId = "peer-male" | "peer-female";
 
+export const STUDENT_CHAT_PORTRAITS: Record<StudentChatPersonaId, string> = {
+  "peer-male": "/student-chat/persona-peer-male-editorial.webp",
+  "peer-female": "/student-chat/persona-peer-female-editorial.webp",
+};
+
 export type StudentChatPersona = {
   id: StudentChatPersonaId;
   gender: "male" | "female";

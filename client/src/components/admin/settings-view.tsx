@@ -4,22 +4,31 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Building2,
+  Clock,
   HardDrive,
   RefreshCw,
   Server,
   ShieldAlert,
 } from "lucide-react";
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
-import { PageLoader } from "@/components/ui/page-loader";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
+import {
+  CHAT_DAY_OPTIONS,
+  chatHoursSettingsSchema,
+  type ChatHoursSettings,
+} from "@/lib/open-consultation";
 import {
   UI_BUTTON_PRIMARY,
   UI_BUTTON_SECONDARY,
   UI_DIALOG_CANCEL,
   UI_DIALOG_DANGER,
+  UI_FILTER_CHIP,
 } from "@/lib/ui-classes";
 import api from "@/lib/axios";
 
@@ -29,7 +38,6 @@ type SystemHealth = {
   ok: boolean;
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
-  directory: { configured: boolean; host: string | null };
   timestamp: string;
 };
 
@@ -45,14 +53,11 @@ type SiteSettingsAdmin = {
   contactFaxDisplay: string;
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
   updatedAt: string;
-};
-
-type DirectoryStatus = {
-  configured: boolean;
-  host: string | null;
-  faculty: string;
-  programs: string[];
 };
 
 type BrandFormState = {
@@ -72,7 +77,7 @@ const inputClassName =
 
 const labelClassName = "block text-xs font-semibold text-slate-600";
 
-/** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง directory และข้อมูลคณะ */
+/** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง และข้อมูลคณะ */
 export function SettingsView() {
   const { pushToast } = useDashboardToast();
   const [loading, setLoading] = useState(true);
@@ -81,16 +86,16 @@ export function SettingsView() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [settings, setSettings] = useState<SiteSettingsAdmin | null>(null);
-  const [directory, setDirectory] = useState<DirectoryStatus | null>(null);
-  const [catalogTesting, setCatalogTesting] = useState(false);
-  const [catalogResult, setCatalogResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState("");
   const [maintenanceError, setMaintenanceError] = useState<string | null>(null);
   const [brandForm, setBrandForm] = useState<BrandFormState | null>(null);
   const [brandError, setBrandError] = useState<string | null>(null);
+  const [chatForm, setChatForm] = useState<ChatHoursSettings | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [savingMaintenance, setSavingMaintenance] = useState(false);
   const [savingBrand, setSavingBrand] = useState(false);
+  const [savingChat, setSavingChat] = useState(false);
   const [confirmCloseMaintenance, setConfirmCloseMaintenance] = useState(false);
   const [confirmOpenSystem, setConfirmOpenSystem] = useState(false);
   const [maintenanceConfirmText, setMaintenanceConfirmText] = useState("");
@@ -112,9 +117,8 @@ export function SettingsView() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [settingsRes, directoryRes, healthRes] = await Promise.all([
+      const [settingsRes, healthRes] = await Promise.all([
         api.get<SiteSettingsAdmin>("/api/admin/system/settings"),
-        api.get<DirectoryStatus>("/api/admin/external-directory/status"),
         api.get<SystemHealth>("/api/admin/system/health"),
       ]);
 
@@ -133,7 +137,12 @@ export function SettingsView() {
         contactOfficeHoursLabel: nextSettings.contactOfficeHoursLabel,
         contactOfficeHours: nextSettings.contactOfficeHours,
       });
-      setDirectory(directoryRes.data);
+      setChatForm({
+        chatEnabled: nextSettings.chatEnabled ?? true,
+        chatDays: Array.isArray(nextSettings.chatDays) ? [...nextSettings.chatDays].sort((a, b) => a - b) : [1, 2, 3, 4, 5],
+        chatStart: nextSettings.chatStart ?? "08:30",
+        chatEnd: nextSettings.chatEnd ?? "16:30",
+      });
       setHealth(healthRes.data);
     } catch (err) {
       setLoadError(getApiErrorMessage(err, "โหลดการตั้งค่าระบบไม่สำเร็จ"));
@@ -205,6 +214,43 @@ export function SettingsView() {
     }
   };
 
+  const toggleChatDay = (day: number) => {
+    if (!chatForm) return;
+    setChatError(null);
+    const hasDay = chatForm.chatDays.includes(day);
+    const nextDays = hasDay
+      ? chatForm.chatDays.filter((item) => item !== day)
+      : [...chatForm.chatDays, day].sort((left, right) => left - right);
+    setChatForm({ ...chatForm, chatDays: nextDays });
+  };
+
+  /** ตรวจด้วย Zod ก่อนบันทึกเวลาทำการแชทผู้เชี่ยวชาญ */
+  const saveChatHours = async () => {
+    if (!chatForm) return;
+    const parsed = chatHoursSettingsSchema.safeParse(chatForm);
+    if (!parsed.success) {
+      setChatError(parsed.error.issues[0]?.message ?? "กรุณาตรวจสอบเวลาทำการแชท");
+      return;
+    }
+    setSavingChat(true);
+    setChatError(null);
+    try {
+      const response = await api.patch<SiteSettingsAdmin>("/api/admin/system/settings", parsed.data);
+      setSettings(response.data);
+      setChatForm({
+        chatEnabled: response.data.chatEnabled,
+        chatDays: [...response.data.chatDays].sort((left, right) => left - right),
+        chatStart: response.data.chatStart,
+        chatEnd: response.data.chatEnd,
+      });
+      pushToast({ title: "บันทึกเวลาทำการแชทแล้ว", tone: "success" });
+    } catch (err) {
+      setChatError(getApiErrorMessage(err, "บันทึกเวลาทำการแชทไม่สำเร็จ"));
+    } finally {
+      setSavingChat(false);
+    }
+  };
+
   const saveBrand = async () => {
     if (!brandForm) return;
     setSavingBrand(true);
@@ -231,25 +277,8 @@ export function SettingsView() {
     }
   };
 
-  const testCatalog = async () => {
-    setCatalogTesting(true);
-    setCatalogResult(null);
-    try {
-      const response = await api.get<{ faculties: unknown[] }>("/api/admin/external-directory/catalog");
-      const count = Array.isArray(response.data.faculties) ? response.data.faculties.length : 0;
-      setCatalogResult({ ok: true, text: `เชื่อมต่อสำเร็จ · พบคณะ ${count} รายการ` });
-    } catch (err) {
-      setCatalogResult({
-        ok: false,
-        text: getApiErrorMessage(err, "ทดสอบ catalog ไม่สำเร็จ"),
-      });
-    } finally {
-      setCatalogTesting(false);
-    }
-  };
-
   if (loading) {
-    return <PageLoader label="กำลังโหลดการตั้งค่าระบบ" fullScreen={false} className="py-16" />;
+    return <InlineLoader label="กำลังโหลดการตั้งค่าระบบ" variant="form" className="py-16" />;
   }
 
   return (
@@ -278,7 +307,7 @@ export function SettingsView() {
           describedBy="maintenance-confirm-description"
           panelClassName="max-w-md"
           zIndexClassName="z-[10001]"
-          onBackdropClick={
+          onEscape={
             savingMaintenance
               ? undefined
               : () => {
@@ -337,12 +366,12 @@ export function SettingsView() {
       <div>
         <h2 className="text-2xl font-bold text-slate-800">ตั้งค่าระบบ</h2>
         <p className="mt-1 text-sm text-slate-500">
-          สถานะระบบ โหมดปิดปรับปรุง การเชื่อมต่อคลังรายชื่อ และข้อมูลติดต่อคณะ
+          สถานะระบบ โหมดปิดปรับปรุง และข้อมูลติดต่อคณะ
         </p>
       </div>
 
       {loadError ? (
-        <p className="text-sm font-medium text-red-600">{loadError}</p>
+        <InlineAlert tone="error">{loadError}</InlineAlert>
       ) : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -357,15 +386,13 @@ export function SettingsView() {
             onClick={() => void loadHealth()}
             disabled={healthLoading}
           >
-            {healthLoading ? (
-              <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
+            <RefreshCw className="h-4 w-4" aria-hidden />
             รีเฟรช
           </button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
+        {healthLoading && health && <LoadingStatus label="กำลังอัปเดตสถานะระบบ" />}
+        {healthLoading && !health ? <InlineLoader variant="cards" rows={2} label="กำลังโหลดสถานะระบบ" /> : (
+        <div className="grid gap-3 sm:grid-cols-2">
           <StatusCard
             icon={<Server className="h-4 w-4" />}
             label="API"
@@ -384,23 +411,16 @@ export function SettingsView() {
             }
             ok={Boolean(health?.database.ok)}
           />
-          <StatusCard
-            icon={<Building2 className="h-4 w-4" />}
-            label="Directory"
-            value={
-              health?.directory.configured
-                ? health.directory.host || "ตั้งค่าแล้ว"
-                : "ยังไม่ตั้งค่า"
-            }
-            ok={Boolean(health?.directory.configured)}
-          />
         </div>
+        )}
         {health?.timestamp ? (
           <p className="mt-3 text-xs text-slate-500">
             ตรวจล่าสุด {new Date(health.timestamp).toLocaleString("th-TH")}
           </p>
         ) : null}
-        {healthError ? <p className="mt-2 text-sm font-medium text-red-600">{healthError}</p> : null}
+        {healthError ? (
+          <InlineAlert tone="error" className="mt-3">{healthError}</InlineAlert>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -448,41 +468,106 @@ export function SettingsView() {
           </button>
         </div>
         {maintenanceError ? (
-          <p className="mt-2 text-sm font-medium text-red-600">{maintenanceError}</p>
+          <InlineAlert tone="error" className="mt-3">{maintenanceError}</InlineAlert>
         ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-sky-600" />
-            <h3 className="font-bold text-slate-800">คลังรายชื่อภายนอก (Directory)</h3>
+        <div className="mb-4 flex items-center gap-2">
+          <Clock className="h-5 w-5 text-[#0057A8]" />
+          <h3 className="font-bold text-slate-800">เวลาทำการแชทผู้เชี่ยวชาญ</h3>
+        </div>
+        {chatForm ? (
+          <div className="space-y-4">
+            <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
+              <AnimatedCheckbox
+                checked={chatForm.chatEnabled}
+                onChange={() => {
+                  setChatError(null);
+                  setChatForm({ ...chatForm, chatEnabled: !chatForm.chatEnabled });
+                }}
+              />
+              <span>เปิดรับการเปิดห้องแชทใหม่กับผู้เชี่ยวชาญ</span>
+            </label>
+
+            <div>
+              <p className={labelClassName}>วันเปิดทำการ</p>
+              <div role="group" aria-label="วันเปิดทำการแชท" className="mt-1.5 flex flex-wrap gap-2">
+                {CHAT_DAY_OPTIONS.map((option) => {
+                  const active = chatForm.chatDays.includes(option.value);
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={savingChat}
+                      onClick={() => toggleChatDay(option.value)}
+                      className={`${UI_FILTER_CHIP.base} min-h-10 ${
+                        active ? UI_FILTER_CHIP.active : UI_FILTER_CHIP.inactive
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelClassName} htmlFor="chat-start-time">
+                  เวลาเริ่มเปิดรับแชท (Asia/Bangkok)
+                </label>
+                <input
+                  id="chat-start-time"
+                  type="time"
+                  step={60}
+                  value={chatForm.chatStart}
+                  onChange={(event) => {
+                    setChatError(null);
+                    setChatForm({ ...chatForm, chatStart: event.target.value });
+                  }}
+                  className={`${inputClassName} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className={labelClassName} htmlFor="chat-end-time">
+                  เวลาปิดรับแชท (Asia/Bangkok)
+                </label>
+                <input
+                  id="chat-end-time"
+                  type="time"
+                  step={60}
+                  value={chatForm.chatEnd}
+                  onChange={(event) => {
+                    setChatError(null);
+                    setChatForm({ ...chatForm, chatEnd: event.target.value });
+                  }}
+                  className={`${inputClassName} tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              ห้องสนทนาที่เปิดอยู่แล้วจะคุยต่อได้จนจบแม้เลยเวลาปิดทำการ
+            </p>
           </div>
+        ) : null}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            className={UI_BUTTON_SECONDARY}
-            onClick={() => void testCatalog()}
-            disabled={catalogTesting || !directory?.configured}
+            className={UI_BUTTON_PRIMARY}
+            onClick={() => void saveChatHours()}
+            disabled={savingChat || !chatForm}
           >
-            {catalogTesting ? (
-              <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
+            {savingChat ? (
+              <span className="loader h-4 w-4 text-white" aria-hidden="true" />
             ) : null}
-            ทดสอบ catalog
+            บันทึกเวลาทำการแชท
           </button>
         </div>
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <InfoRow label="สถานะการตั้งค่า" value={directory?.configured ? "ตั้งค่าแล้ว" : "ยังไม่ได้ตั้ง DIRECTORY_*"} />
-          <InfoRow label="โฮสต์" value={directory?.host || "—"} />
-          <InfoRow label="คณะ (env)" value={directory?.faculty || "—"} />
-          <InfoRow label="สาขา (env)" value={directory?.programs?.join(", ") || "—"} />
-        </dl>
-        <p className="mt-3 text-xs text-slate-500">
-          API key เก็บใน env เท่านั้น ไม่แก้ผ่านหน้านี้
-        </p>
-        {catalogResult ? (
-          <p className={`mt-2 text-sm font-medium ${catalogResult.ok ? "text-emerald-700" : "text-red-600"}`}>
-            {catalogResult.text}
-          </p>
+        {chatError ? (
+          <InlineAlert tone="error" className="mt-3">{chatError}</InlineAlert>
         ) : null}
       </section>
 
@@ -562,7 +647,9 @@ export function SettingsView() {
             </p>
           ) : null}
         </div>
-        {brandError ? <p className="mt-2 text-sm font-medium text-red-600">{brandError}</p> : null}
+        {brandError ? (
+          <InlineAlert tone="error" className="mt-3">{brandError}</InlineAlert>
+        ) : null}
       </section>
     </div>
   );
@@ -586,15 +673,6 @@ function StatusCard({
         {label}
       </div>
       <p className={`mt-1 text-sm font-bold ${ok ? "text-emerald-700" : "text-amber-700"}`}>{value}</p>
-    </div>
-  );
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs font-semibold text-slate-500">{label}</dt>
-      <dd className="mt-0.5 font-medium text-slate-800">{value}</dd>
     </div>
   );
 }

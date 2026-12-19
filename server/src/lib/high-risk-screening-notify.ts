@@ -1,141 +1,143 @@
-import { AlertPriority, AlertType, Role } from "@prisma/client";
-import {
-  buildHighRiskAdvisorEmail,
-  buildHighRiskUnassignedEmail,
-} from "./email/messages";
-import { notifyManyUsers } from "./notify-batch";
+import { AlertPriority, AlertType, Prisma, Role } from "@prisma/client";
+import { screeningFollowUp } from "./email/messages";
+import { escalationHours, HOUR_MS } from "./escalation-config";
+import { activeRecipientWhere, recordFollowUp, type Recipient } from "./follow-up-notification";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
-import { buildUserHasRoleWhere } from "./roles";
-import { formatStudentIdForResponse } from "./user-format";
 
-export type HighRiskNotifyPlan =
-  | {
-      action: "notify_advisors";
-      advisorIds: string[];
-      title: string;
-      message: string;
-    }
-  | {
-      action: "notify_staff_unassigned";
-      title: string;
-      message: string;
-    };
+const MAX_ESCALATIONS = 3;
+const selectRecipient = { id: true, email: true } as const;
+const screeningAlert = {
+  type: AlertType.HIGH_RISK_SCREENING,
+  priority: AlertPriority.CRITICAL,
+  ...screeningFollowUp,
+};
 
-/** วางแผนแจ้งที่ปรึกษาเมื่อผลคัดกรอง HIGH — ไม่สร้างคิว MH อัตโนมัติ */
-export function planHighRiskScreeningNotify(input: {
-  assignedAdvisorIds: string[];
-  sourceLabel: string;
-}): HighRiskNotifyPlan {
-  const source = input.sourceLabel.trim() || "แบบประเมิน";
-  if (input.assignedAdvisorIds.length > 0) {
-    return {
-      action: "notify_advisors",
-      advisorIds: Array.from(new Set(input.assignedAdvisorIds)),
-      title: "ผลคัดกรองความเสี่ยงสูง — โปรดติดตาม",
-      message: `พบผลคัดกรองความเสี่ยงสูง (${source}) กรุณาติดตามนิสิต และส่งต่อไปศูนย์ให้คำปรึกษาเมื่อเห็นสมควร`,
-    };
-  }
+type ScreeningSource = {
+  studentId: string;
+  sourceType: "SurveyResponse" | "StudentAssessment";
+  sourceId: string;
+};
+
+/** ใช้ผู้ดูแลระบบเฉพาะเมื่อไม่มีเจ้าหน้าที่พัฒนานิสิตที่รับแจ้งได้ */
+async function followUpStaff(db: Prisma.TransactionClient) {
+  const staff = await db.user.findMany({
+    where: activeRecipientWhere(Role.STUDENT_DEVELOPMENT), select: selectRecipient,
+  });
+  if (staff.length) return staff;
+  return db.user.findMany({ where: activeRecipientWhere(Role.ADMIN), select: selectRecipient });
+}
+
+/** บันทึกผลที่ต้องติดตามให้ที่ปรึกษาก่อน ถ้าไม่มีจึงส่งให้เจ้าหน้าที่ */
+export async function recordHighRiskScreening(
+  source: ScreeningSource,
+  db: Prisma.TransactionClient,
+  now = new Date(),
+) {
+  const assignments = await db.studentAdvisorAssignment.findMany({
+    where: { studentId: source.studentId, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
+    select: { advisor: { select: selectRecipient } },
+  });
+  const advisors = new Map(assignments.map(({ advisor }) => [advisor.id, advisor]));
+  const users = advisors.size ? [...advisors.values()] : await followUpStaff(db);
+  if (!users.length) logger.error("screening.no_eligible_recipient");
+  const sendEmail = await recordFollowUp(db, users, {
+    ...screeningAlert,
+    ...source,
+    dueAt: new Date(now.getTime() + escalationHours().highRisk * HOUR_MS),
+  });
   return {
-    action: "notify_staff_unassigned",
-    title: "นิสิตความเสี่ยงสูงยังไม่มีที่ปรึกษา",
-    message: `พบผลคัดกรองความเสี่ยงสูง (${source}) แต่ยังไม่มีที่ปรึกษาประจำ กรุณามอบหมายที่ปรึกษาและติดตามต่อ`,
+    notified: users.length,
+    mode: advisors.size ? "notify_advisors" : "notify_staff_unassigned",
+    sendEmail,
   };
 }
 
-/**
- * แจ้งที่ปรึกษา (หรือ SD/ADMIN ถ้ายังไม่มอบหมาย) เมื่อผลคัดกรอง HIGH
- * — ไม่สร้าง CaseReferral / ไม่แจ้งทีม MH โดยตรง
- */
-export async function notifyHighRiskScreening(input: {
-  studentId: string;
-  sourceLabel: string;
-  sourceType: "SurveyResponse" | "StudentAssessment";
-  sourceId?: string | null;
-}): Promise<{ notified: number; mode: HighRiskNotifyPlan["action"] }> {
-  const [student, assignments] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: input.studentId },
-      select: { id: true, name: true, studentId: true },
-    }),
-    prisma.studentAdvisorAssignment.findMany({
-      where: { studentId: input.studentId, isActive: true },
-      orderBy: { createdAt: "asc" },
-      select: { advisorId: true },
-    }),
-  ]);
+type GroupRow = {
+  recipientUserId: string;
+  status: string;
+  acknowledgedAt: Date | null;
+  closedAt: Date | null;
+  dueAt: Date | null;
+  escalationCount: number;
+  lastEscalatedAt: Date | null;
+  isEscalation: boolean;
+};
 
-  if (!student) {
-    return { notified: 0, mode: "notify_staff_unassigned" };
-  }
+/** ล็อกทุกสำเนาตามลำดับเดียวกัน เพื่อให้การรับเรื่องและการเตือนทำทีละงานต่อผล */
+export async function claimScreeningReminder(
+  tx: Prisma.TransactionClient,
+  source: ScreeningSource,
+  now: Date,
+  intervalMs: number,
+) {
+  const rows = await tx.$queryRaw<GroupRow[]>`
+    SELECT "recipientUserId", status, "acknowledgedAt", "closedAt", "dueAt",
+           "escalationCount", "lastEscalatedAt", "isEscalation"
+    FROM "Alert" WHERE type = 'HIGH_RISK_SCREENING'
+      AND "sourceType" = ${source.sourceType} AND "sourceId" = ${source.sourceId}
+      AND "studentId" = ${source.studentId}
+    ORDER BY id FOR UPDATE`;
+  const cutoff = new Date(now.getTime() - intervalMs);
+  if (!rows.length || rows.some(row =>
+    row.status !== "OPEN" || row.acknowledgedAt || row.closedAt ||
+    !row.dueAt || row.dueAt > now || row.escalationCount >= MAX_ESCALATIONS ||
+    (row.lastEscalatedAt && row.lastEscalatedAt > cutoff)
+  )) return;
 
-  const plan = planHighRiskScreeningNotify({
-    assignedAdvisorIds: assignments.map((row) => row.advisorId),
-    sourceLabel: input.sourceLabel,
+  const originalIds = rows.filter(row => !row.isEscalation).map(row => row.recipientUserId);
+  const staff = await followUpStaff(tx);
+  const users = new Map<string, Recipient>(staff.map(user => [user.id, user]));
+  const advisors = await tx.user.findMany({
+    where: { id: { in: originalIds }, ...activeRecipientWhere(Role.ADVISOR) },
+    select: selectRecipient,
   });
+  for (const user of advisors) users.set(user.id, user);
+  if (!users.size) return;
 
-  const studentIdLabel = formatStudentIdForResponse(student.studentId);
-
-  if (plan.action === "notify_advisors") {
-    const advisors = await prisma.user.findMany({
-      where: { id: { in: plan.advisorIds }, isActive: true },
-      select: { id: true, email: true },
-    });
-    const emailCopy = buildHighRiskAdvisorEmail({
-      studentName: student.name,
-      studentIdLabel,
-      sourceLabel: input.sourceLabel,
-    });
-
-    const result = await notifyManyUsers({
-      recipients: advisors.map((advisor) => ({
-        userId: advisor.id,
-        email: advisor.email,
-      })),
-      channels: { inApp: true, email: true },
-      alert: {
-        studentId: student.id,
-        type: AlertType.HIGH_RISK_SCREENING,
-        priority: AlertPriority.CRITICAL,
-        title: plan.title,
-        message: plan.message,
-        sourceType: input.sourceType,
-        sourceId: input.sourceId ?? null,
-      },
-      email: emailCopy,
-    });
-    return { notified: result.alertCount, mode: plan.action };
-  }
-
-  const staff = await prisma.user.findMany({
+  const count = rows[0].escalationCount;
+  const claimed = await tx.alert.updateMany({
     where: {
-      isActive: true,
-      OR: [buildUserHasRoleWhere(Role.STUDENT_DEVELOPMENT), buildUserHasRoleWhere(Role.ADMIN)],
+      ...source, type: screeningAlert.type, status: "OPEN", acknowledgedAt: null, closedAt: null,
+      dueAt: { lte: now }, escalationCount: count,
+      OR: [{ lastEscalatedAt: null }, { lastEscalatedAt: { lte: cutoff } }],
     },
-    select: { id: true, email: true },
+    data: { escalationCount: { increment: 1 }, lastEscalatedAt: now },
   });
-  const emailCopy = buildHighRiskUnassignedEmail({
-    studentName: student.name,
-    studentIdLabel,
-    sourceLabel: input.sourceLabel,
-  });
+  if (!claimed.count) return;
+  if (claimed.count !== rows.length) throw new Error("SCREENING_GROUP_CHANGED");
 
-  const result = await notifyManyUsers({
-    recipients: staff.map((user) => ({
-      userId: user.id,
-      email: user.email,
-    })),
-    channels: { inApp: true, email: true },
-    alert: {
-      studentId: student.id,
-      type: AlertType.HIGH_RISK_SCREENING,
-      priority: AlertPriority.CRITICAL,
-      title: plan.title,
-      message: plan.message,
-      sourceType: input.sourceType,
-      sourceId: input.sourceId ?? null,
-    },
-    email: emailCopy,
+  return recordFollowUp(tx, [...users.values()], {
+    ...screeningAlert,
+    ...source,
+    dueAt: new Date(now.getTime() + intervalMs),
+    escalationCount: count + 1,
+    lastEscalatedAt: now,
+    isEscalation: true,
   });
+}
 
-  return { notified: result.alertCount, mode: plan.action };
+/** เลือกทีละกลุ่มด้วยคีย์ต้นทาง ข้ามกลุ่มที่มีคนรับเรื่องหรือปิดสำเนาใดแล้ว */
+export async function dueScreenings(now: Date, intervalMs: number, after?: ScreeningSource) {
+  const cursor = after ? Prisma.sql`
+    AND (a."sourceType", a."sourceId", a."studentId") >
+        (${after.sourceType}, ${after.sourceId}, ${after.studentId})` : Prisma.empty;
+  const cutoff = new Date(now.getTime() - intervalMs);
+  return prisma.$queryRaw<ScreeningSource[]>`
+    SELECT DISTINCT a."sourceType", a."sourceId", a."studentId"
+    FROM "Alert" a
+    WHERE a.type = 'HIGH_RISK_SCREENING' AND a.status = 'OPEN'
+      AND a."sourceType" IN ('StudentAssessment', 'SurveyResponse')
+      AND a."sourceId" IS NOT NULL AND a."studentId" IS NOT NULL
+      AND a."dueAt" <= ${now} AND a."escalationCount" < ${MAX_ESCALATIONS}
+      AND (a."lastEscalatedAt" IS NULL OR a."lastEscalatedAt" <= ${cutoff})
+      ${cursor}
+      AND NOT EXISTS (
+        SELECT 1 FROM "Alert" b
+        WHERE b.type = a.type AND b."sourceType" = a."sourceType"
+          AND b."sourceId" = a."sourceId" AND b."studentId" = a."studentId"
+          AND (b.status <> 'OPEN' OR b."acknowledgedAt" IS NOT NULL OR b."closedAt" IS NOT NULL)
+      )
+    ORDER BY a."sourceType", a."sourceId", a."studentId"
+    LIMIT 100`;
 }

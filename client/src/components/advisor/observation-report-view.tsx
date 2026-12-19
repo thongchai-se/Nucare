@@ -25,6 +25,7 @@ import {
   UI_SEVERITY_LOW,
   UI_SEVERITY_MEDIUM,
   UI_STATUS_SCHEDULED,
+  UI_DIALOG_CLOSE,
 } from "@/lib/ui-classes";
 import { ObservationRoadmap, type ObservationRoadmapStep } from "./observation-roadmap";
 
@@ -303,7 +304,7 @@ export function ObservationReportView({
 
       {selectedRecord ? (
         <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดข้อสังเกต
@@ -315,10 +316,10 @@ export function ObservationReportView({
             <button
               type="button"
               onClick={() => setSelectedRecordId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิดรายละเอียด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 

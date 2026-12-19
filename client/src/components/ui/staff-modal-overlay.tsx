@@ -7,7 +7,7 @@ type StaffModalOverlayProps = {
   children: ReactNode;
   /** ความกว้างแผง modal เช่น max-w-xl / max-w-2xl */
   panelClassName?: string;
-  onBackdropClick?: () => void;
+  onEscape?: () => void;
 };
 
 /**
@@ -17,12 +17,12 @@ type StaffModalOverlayProps = {
 export function StaffModalOverlay({
   children,
   panelClassName = "max-w-2xl",
-  onBackdropClick,
+  onEscape,
 }: StaffModalOverlayProps) {
   return (
     <AppDialogShell
       panelClassName={panelClassName}
-      onBackdropClick={onBackdropClick}
+      onEscape={onEscape}
       asDialog={false}
     >
       {children}

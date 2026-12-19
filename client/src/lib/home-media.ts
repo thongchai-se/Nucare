@@ -1,3 +1,5 @@
+import type { SiteMediaArticle } from "./site-media-article";
+
 export type HomeHeroSlide = {
   id: string;
   /** ใส่พาธรูปใน `public/home-gallery/` เช่น `/home-gallery/hero-01.jpg` — ว่างไว้แสดงช่องว่าง */
@@ -12,6 +14,7 @@ export type HomeGalleryItem = {
   src: string;
   title: string;
   alt: string;
+  articleContent?: SiteMediaArticle | null;
 };
 
 export type HomeYoutubeConfig = {
@@ -23,7 +26,7 @@ export type HomeYoutubeConfig = {
 
 /**
  * ค่าสำรองของสื่อหน้าแรก — ใช้หลังโหลด API แล้วเท่านั้น (ไม่โชว์ตอนรีเฟรช)
- * - แอดมินจัดการรูป/คลิปได้ที่ `/admin/site-media` (HOME_HERO / HOME_GALLERY / HOME_VIDEO)
+ * - ฝ่ายพัฒนานักศึกษาจัดการรูปและคลิปได้ที่ `/student-development?view=publicity`
  * - ถ้ายังไม่มีรายการในฐานข้อมูล จะใช้ค่าด้านล่าง (ช่องว่าง) เป็น placeholder
  * - `homeYoutube` เป็นค่าสำรองเมื่อยังไม่มีคลิปในช่อง HOME_VIDEO
  */

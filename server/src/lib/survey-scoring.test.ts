@@ -6,16 +6,56 @@ import {
   calculateSurveyMaxScore,
   calculateSurveyResponseScore,
   enrichSurveyResponseScores,
+  findSurveyScoreBand,
   getGhq28DistressLevel,
   getGhq28OptionScore,
   getGhq28RiskLevel,
   getSurveyRiskLevel,
   GHQ28_MAX_SCORE,
+  needsLegacySurveyScore,
   parseSurveyScoringRules,
   resolveRiskCutoffs,
+  surveyScoringRulesSchema,
 } from "./survey-scoring";
 
 const ghq28Title = "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28";
+
+it("combines choice points and fixed answer points, including a zero-point choice", () => {
+  const questions = [
+    { id: "choice", type: SurveyQuestionType.SINGLE_CHOICE, minValue: null, maxValue: null,
+      options: [{ label: "A", value: "a", score: 0 }, { label: "B", value: "b", score: 5 }] },
+    { id: "text", type: SurveyQuestionType.TEXT, minValue: null, maxValue: null, options: null, pointsWhenAnswered: 2 },
+  ];
+  assert.equal(calculateSurveyResponseScore(questions, [{ questionId: "choice", value: "a" }]), 0);
+  assert.equal(calculateSurveyResponseScore(questions, [{ questionId: "choice", value: "b" }, { questionId: "text", value: "answer" }]), 7);
+  assert.equal(calculateSurveyMaxScore(questions), 7);
+});
+
+it("matches both ends of score bands, rejects overlap, and leaves gaps to the existing cutoffs", () => {
+  const scoreBands = [
+    { min: 0, max: 4, label: "ช่วงแรก", riskLevel: RiskLevel.NORMAL },
+    { min: 6, max: 10, label: "ช่วงถัดไป", riskLevel: RiskLevel.HIGH },
+  ];
+  const rules = { scoreBands };
+  assert.equal(findSurveyScoreBand(0, rules)?.label, "ช่วงแรก");
+  assert.equal(findSurveyScoreBand(4, rules)?.label, "ช่วงแรก");
+  assert.equal(findSurveyScoreBand(6, rules)?.label, "ช่วงถัดไป");
+  assert.equal(findSurveyScoreBand(10, rules)?.label, "ช่วงถัดไป");
+  assert.equal(findSurveyScoreBand(5, rules), null);
+  assert.equal(getSurveyRiskLevel("Custom", 6, 10, rules), RiskLevel.HIGH);
+  assert.equal(getSurveyRiskLevel("Custom", 5, 10, rules), RiskLevel.MEDIUM);
+  assert.equal(getSurveyRiskLevel(ghq28Title, 6, 84, rules), RiskLevel.HIGH);
+  assert.equal(getSurveyRiskLevel(ghq28Title, 5, 84, rules), RiskLevel.NORMAL);
+  assert.equal(surveyScoringRulesSchema.safeParse({ scoreBands: [scoreBands[0], { ...scoreBands[1], min: 4 }] }).success, false);
+  assert.equal(surveyScoringRulesSchema.safeParse({ scoreBands: [{ ...scoreBands[0], min: 8 }] }).success, false);
+});
+
+it("keeps the saved zero score for an unscored questionnaire while recovering legacy results", () => {
+  const scored = { totalScore: 0, maxScore: 0, scoredAt: new Date() };
+  assert.equal(needsLegacySurveyScore(scored), false);
+  assert.equal(needsLegacySurveyScore({ ...scored, scoredAt: null }), true);
+  assert.equal(needsLegacySurveyScore({ ...scored, totalScore: null, maxScore: 10 }), true);
+});
 
 const createGhq28Question = (id: string, order: number) => ({
   id,
@@ -33,6 +73,23 @@ const createGhq28Question = (id: string, order: number) => ({
 const ghq28Questions = Array.from({ length: 28 }, (_, index) =>
   createGhq28Question(`q-${index + 1}`, index + 1)
 );
+
+it("uses the GHQ-28 version's matching band and keeps the standard fallback outside it", () => {
+  const scoringRules = { scoreBands: [{ min: 2, max: 2, label: "ติดตามผล", riskLevel: RiskLevel.MEDIUM }] };
+  const options = { scoringRules, instrumentCode: SurveyInstrumentCode.GHQ28 };
+  const matched = enrichSurveyResponseScores(ghq28Title, ghq28Questions, [{ questionId: "q-1", value: "q1_3" }], options);
+  assert.equal(matched.totalScore, 2);
+  assert.equal(matched.maxScore, 84);
+  assert.equal(matched.resultLabel, "ติดตามผล");
+  assert.equal(matched.distressLevel, null);
+  assert.equal(matched.riskLevel, RiskLevel.MEDIUM);
+
+  const fallback = enrichSurveyResponseScores(ghq28Title, ghq28Questions, [{ questionId: "q-1", value: "q1_4" }], options);
+  assert.equal(fallback.totalScore, 3);
+  assert.equal(fallback.resultLabel, null);
+  assert.equal(fallback.distressLevel, "NORMAL");
+  assert.equal(fallback.riskLevel, RiskLevel.NORMAL);
+});
 
 describe("GHQ-28 Likert scoring", () => {
   it("SC-01 score 0 is NORMAL", () => {

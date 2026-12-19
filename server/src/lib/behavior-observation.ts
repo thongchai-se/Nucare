@@ -6,6 +6,7 @@ import {
   Role,
 } from "@prisma/client";
 import { prisma } from "./prisma";
+import { visibleWelfareReferralReason } from "./student-development-case-view";
 import { getBehaviorRecordFollowUpStatus } from "./behavior-follow-up";
 import { buildObservationRoadmap } from "./observation-roadmap";
 import { formatStudentIdForResponse } from "./user-format";
@@ -283,6 +284,7 @@ export async function listReporterObservations(reporterUserId: string) {
       ? prisma.caseReferral.findMany({
           where: {
             studentId: { in: studentIds },
+            advisorId: { not: null },
             createdAt: { gte: earliestCreatedAt },
           },
           select: {
@@ -291,6 +293,7 @@ export async function listReporterObservations(reporterUserId: string) {
             createdAt: true,
             target: true,
             reason: true,
+            acceptedByUserId: true,
             status: true,
             advisor: { select: { name: true } },
           },
@@ -351,8 +354,8 @@ export async function listReporterObservations(reporterUserId: string) {
         id: referral.id,
         createdAt: referral.createdAt,
         targetLabel: referralTargetLabel(referral.target),
-        reason: referral.reason,
-        advisorName: referral.advisor.name,
+        reason: visibleWelfareReferralReason(referral, reporterUserId),
+        advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
         status: referral.status,
       }));
 

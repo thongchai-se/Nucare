@@ -1,3 +1,5 @@
+import type { StudentRequestChannel } from "@/lib/student-dashboard";
+
 export type MentalHealthCareSession = {
   id: string;
   sessionDate: string;
@@ -40,13 +42,17 @@ export type MentalHealthAlert = {
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   title: string;
   message: string;
+  sourceId?: string | null;
   status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
   createdAt: string;
 };
 
 export type MentalHealthEmergencyCase = {
   id: string;
-  summary: string;
+  summary: string | null;
+  detailRestricted: boolean;
+  /** เบอร์ติดต่อที่เซิร์ฟเวอร์ส่งให้เฉพาะผู้รับเรื่อง */
+  contact?: { phone: string | null; guardianPhone: string | null } | null;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
   openedAt: string;
   student: {
@@ -80,6 +86,8 @@ export type MentalHealthCase = {
   riskLevel: "high" | "medium" | "normal";
   advisorName: string;
   reason: string;
+  preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   createdAt: string;
@@ -93,10 +101,13 @@ export type MentalHealthCase = {
   latestPendingScheduleOffer?: MentalHealthScheduleOffer | null;
 };
 
-export type MentalHealthAppointmentStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+export type MentalHealthAppointmentStatus = "SCHEDULED" | "AWAITING_OUTCOME" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+
+export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED" | "AWAITING_OUTCOME">;
 
 export type MentalHealthAppointment = {
   id: string;
+  referralId?: string | null;
   studentId: string;
   studentName: string;
   date: string;

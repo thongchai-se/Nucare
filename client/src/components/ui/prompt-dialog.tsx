@@ -17,6 +17,7 @@ type PromptDialogOption = {
 
 type PromptDialogProps = {
   cancelLabel?: string;
+  centerTitle?: boolean;
   confirmLabel?: string;
   description: string;
   loading?: boolean;
@@ -30,12 +31,14 @@ type PromptDialogProps = {
   options?: PromptDialogOption[];
   placeholder?: string;
   selectPlaceholder?: string;
+  submitError?: string;
   title: string;
 };
 
 /** กล่องถามข้อความหรือเลือกจากรายการในแอป — แทน window.prompt */
 export function PromptDialog({
   cancelLabel = "ยกเลิก",
+  centerTitle = false,
   confirmLabel = "ยืนยัน",
   description,
   loading = false,
@@ -48,6 +51,7 @@ export function PromptDialog({
   options,
   placeholder,
   selectPlaceholder = "เลือกเหตุผล",
+  submitError,
   title,
 }: PromptDialogProps) {
   const titleId = useId();
@@ -84,7 +88,7 @@ export function PromptDialog({
       describedBy={descriptionId}
       panelClassName="max-w-md"
       zIndexClassName="z-[10001]"
-      onBackdropClick={loading ? undefined : onCancel}
+      onEscape={loading ? undefined : onCancel}
     >
       <button
         type="button"
@@ -99,7 +103,7 @@ export function PromptDialog({
       <div className="relative min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-8 sm:px-8 sm:pt-9">
         <h2
           id={titleId}
-          className="pr-8 text-lg font-bold leading-snug tracking-tight text-slate-900 sm:text-xl"
+          className={`text-lg font-bold leading-snug tracking-tight text-slate-900 sm:text-xl ${centerTitle ? "px-8 text-center" : "pr-8"}`}
         >
           {title}
         </h2>
@@ -170,7 +174,7 @@ export function PromptDialog({
               className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-800 outline-none transition-shadow focus:border-[#0057A8]/40 focus:ring-4 focus:ring-[#0057A8]/10 disabled:opacity-60"
             />
           )}
-          {error ? <p className="text-xs font-medium text-red-600">{error}</p> : null}
+          {error || submitError ? <p role="alert" className="text-sm font-medium text-red-700">{error || submitError}</p> : null}
         </div>
       </div>
 

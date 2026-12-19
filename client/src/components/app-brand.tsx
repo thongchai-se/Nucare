@@ -18,6 +18,8 @@ type AppBrandProps = {
   subtitle?: string;
   subtitleClassName?: string;
   size?: "default" | "compact";
+  showDivider?: boolean;
+  showWordmark?: boolean;
   /** Prefer loading the seal early on public chrome. */
   markPriority?: boolean;
   /** Use on dark surfaces (footer / auth panel) without a white plate. */
@@ -30,6 +32,8 @@ type AppBrandProps = {
  */
 export function AppBrand({
   size = "default",
+  showDivider = true,
+  showWordmark = true,
   markPriority = false,
   tone = "default",
 }: AppBrandProps) {
@@ -49,12 +53,15 @@ export function AppBrand({
     >
       <FacultyLogo size={logoSize} priority={markPriority} />
 
-      <span
+      {showDivider && showWordmark && <span
         aria-hidden="true"
         className={`shrink-0 ${dividerClass} ${compact ? "h-8 w-px" : "h-10 w-px sm:h-11"}`}
-      />
+      />}
 
-      <div className="flex min-w-0 flex-col justify-center">
+      <div
+        aria-hidden={showWordmark ? undefined : true}
+        className={`flex min-w-0 flex-col justify-center motion-safe:transition-opacity ${showWordmark ? "" : "opacity-0"}`}
+      >
         <span
           className={`font-display font-semibold tracking-[-0.01em] ${
             compact ? "text-[13px] leading-[1.12]" : "text-[16px] leading-[1.12] sm:text-[18px]"

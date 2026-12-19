@@ -19,11 +19,8 @@ type RoleActor =
 
 /** ช่องสื่อที่บทบาทนี้จัดการได้ — deny by default */
 export function getManageableSiteMediaSlots(actor: RoleActor): SiteMediaSlot[] {
-  if (hasAssignedRole(actor, Role.ADMIN)) {
-    return [...ALL_SLOTS];
-  }
   if (hasAssignedRole(actor, Role.STUDENT_DEVELOPMENT)) {
-    return [SiteMediaSlot.STUDENT_ACTIVITY];
+    return [...ALL_SLOTS];
   }
   return [];
 }

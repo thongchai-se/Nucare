@@ -23,6 +23,6 @@ describe("preferred-channel-label", () => {
       ONLINE: "ออนไลน์",
       IN_PERSON: "ออนไซต์",
     });
-    assert.equal(resolvePreferredChannelLabel("MESSAGE"), "ข้อความในระบบ");
+    assert.equal(resolvePreferredChannelLabel("MESSAGE"), "ข้อความในระบบ (เดิม)");
   });
 });

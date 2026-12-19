@@ -4,9 +4,11 @@ import { z } from "zod";
 import { canAccessStudent } from "../lib/access-control";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { auditExecutiveIndividualRequest } from "../lib/executive-individual-access";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import { buildStudentAssessmentTimeline } from "../lib/survey-assessment-history";
+import { logger } from "../lib/logger";
 
 const assessmentHistoryParamsSchema = z
   .object({
@@ -86,18 +88,28 @@ export function createAssessmentHistoryController(role: Role): RequestHandler {
         to: parseDateBoundary(parsedQuery.data.to, true),
       });
 
-      await writeAuditLog({
-        actorUserId,
-        action: `${role.toLowerCase()}.assessment-history.view`,
-        entityType: "User",
-        entityId: student.id,
-        description: formatAuditMetadata({ op: "view_assessment_history" }),
-        ipAddress: getRequestIpAddress(req),
-      });
+      // ผู้บริหารไม่เห็นคำตอบดิบ (ไม่ส่ง includeExecutiveAnswers) และต้องมี audit รายนิสิตก่อนตอบ
+      if (role === Role.EXECUTIVE) {
+        await auditExecutiveIndividualRequest(req, {
+          actorUserId,
+          studentId: student.id,
+          action: "executive.assessment-history.view",
+          op: "view_assessment_history",
+        });
+      } else {
+        await writeAuditLog({
+          actorUserId,
+          action: `${role.toLowerCase()}.assessment-history.view`,
+          entityType: "User",
+          entityId: student.id,
+          description: formatAuditMetadata({ op: "view_assessment_history" }),
+          ipAddress: getRequestIpAddress(req),
+        });
+      }
 
       res.status(200).json({ timeline });
     } catch (error) {
-      console.error("Get assessment history error:", error);
+      logger.error("Get assessment history error:", error);
       res.status(500).json({ message: "Failed to fetch assessment history" });
     }
   };
@@ -106,3 +118,50 @@ export function createAssessmentHistoryController(role: Role): RequestHandler {
 export const getAdvisorAssessmentHistory = createAssessmentHistoryController(Role.ADVISOR);
 export const getMentalHealthAssessmentHistory = createAssessmentHistoryController(Role.MENTAL_HEALTH);
 export const getExecutiveAssessmentHistory = createAssessmentHistoryController(Role.EXECUTIVE);
+
+/**
+ * ส่งออกผลแบบประเมินรายนิสิตสำหรับผู้บริหาร — เฉพาะคะแนน/ระดับความเสี่ยงรายรอบ
+ * ไม่รวมคำตอบดิบที่เก็บไว้ (retained answers) และบันทึก AuditLog ทุกครั้งที่ส่งออก
+ */
+export const exportExecutiveAssessmentAnswers: RequestHandler = async (req, res): Promise<void> => {
+  res.set("Cache-Control", "private, no-store");
+  const actorUserId = req.user?.userId;
+  if (!actorUserId || !hasAssignedRole(req.user, Role.EXECUTIVE)) {
+    res.status(403).json({ message: "ไม่มีสิทธิ์ดาวน์โหลดข้อมูลนี้" });
+    return;
+  }
+  const params = assessmentHistoryParamsSchema.safeParse(req.params);
+  if (!params.success || Object.keys(req.query).length) {
+    res.status(400).json({ message: "ดาวน์โหลดข้อมูลไม่ได้ กรุณาเลือกนักศึกษาอีกครั้ง" });
+    return;
+  }
+  try {
+    const student = await prisma.user.findFirst({
+      where: { id: params.data.studentUserId, role: Role.STUDENT, isActive: true },
+      select: { id: true },
+    });
+    if (!student) {
+      res.status(404).json({ message: "ไม่มีข้อมูลที่ดาวน์โหลดได้" });
+      return;
+    }
+    const timeline = await buildStudentAssessmentTimeline({ studentId: student.id });
+    const responses = timeline
+      .filter((entry) => entry.status === "COMPLETED")
+      .map((entry) => ({ ...entry, responseId: entry.id }));
+    if (!responses.length) {
+      res.status(404).json({ message: "ไม่มีข้อมูลที่ดาวน์โหลดได้" });
+      return;
+    }
+    // เขียน audit ก่อนตอบ: ถ้าบันทึกไม่ได้ต้องไม่ส่งข้อมูลออก
+    await auditExecutiveIndividualRequest(req, {
+      actorUserId,
+      studentId: student.id,
+      action: "executive.assessment-history.export",
+      op: "export_assessment_scores",
+    });
+    res.status(200).json({ responses });
+  } catch {
+    logger.error("[assessment-history] Failed to export assessment scores");
+    res.status(500).json({ message: "ดาวน์โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};

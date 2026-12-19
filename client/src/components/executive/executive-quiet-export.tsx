@@ -1,28 +1,33 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { useState } from "react";
+import { RoleToast } from "@/components/role-toast";
+import { AnimatedDownloadButton } from "@/components/ui/animated-download-button";
 
 type ExecutiveQuietExportProps = {
   onClick: () => void;
-  label?: string;
   disabled?: boolean;
 };
 
-/** ลิงก์ส่งออก CSV โทนเบา — วางในหัวข้อ section ไม่แข่งกับตัวกรองชั้นปี */
 export function ExecutiveQuietExport({
   onClick,
-  label = "ส่งออก CSV",
   disabled = false,
 }: ExecutiveQuietExportProps) {
+  const [error, setError] = useState(false);
+
+  const handleDownload = () => {
+    setError(false);
+    try {
+      onClick();
+    } catch {
+      setError(true);
+    }
+  };
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-slate-500"
-    >
-      <Download className="h-3.5 w-3.5" />
-      {label}
-    </button>
+    <>
+      <AnimatedDownloadButton disabled={disabled} onClick={handleDownload} />
+      <RoleToast open={error} tone="error" title="ดาวน์โหลดไฟล์ไม่สำเร็จ" description="ลองใหม่อีกครั้ง" onClose={() => setError(false)} />
+    </>
   );
 }

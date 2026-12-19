@@ -1,5 +1,6 @@
 "use client";
 
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useId, useMemo, useState } from "react";
 import { Send, Users, X } from "lucide-react";
 import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
@@ -21,7 +22,7 @@ import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import { UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL } from "@/lib/ui-classes";
+import { UI_DIALOG_CLOSE, UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL } from "@/lib/ui-classes";
 import { ObservationRoadmap } from "./observation-roadmap";
 import type { AdvisorReferralItem, ReferralStatus, ReferralTarget } from "./types";
 
@@ -130,9 +131,7 @@ export function ReferralHistoryView({
             กดการ์ดสถานะเพื่อกรองรายการ — กดแถวเพื่อดูรายละเอียดและหมุดเส้นทาง
           </p>
         </div>
-        {loadingReferrals ? (
-          <span className="loader h-3.5 w-3.5 text-blue-600" aria-label="กำลังโหลด" />
-        ) : null}
+        {loadingReferrals && referrals.length > 0 && <LoadingStatus />}
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะการส่งต่อ">
@@ -173,92 +172,98 @@ export function ReferralHistoryView({
           </>
         }
       >
-        <RosterTable
-          columns={[
-            { key: "student", label: "นักศึกษา", width: "32%" },
-            { key: "target", label: "ส่งถึง", width: "24%" },
-            { key: "date", label: "วันที่ส่ง", width: "20%" },
-            { key: "status", label: "สถานะ", width: "24%" },
-          ]}
-          emptyMessage={emptyLabel}
-        >
-          {pageItems.map((referral) => {
-            const status = referralStatusMap[referral.status];
-            const code = formatStudentIdDisplay(referral.studentCode);
-            return (
-              <RosterRow key={referral.id} onClick={() => setSelectedId(referral.id)}>
-                <RosterTd>
-                  <RosterPersonCell
-                    name={referral.studentName}
-                    meta={`${code} · ปี ${referral.year || "-"}`}
-                    avatarText={code}
-                  />
-                </RosterTd>
-                <RosterTd>
-                  <p className="truncate text-slate-600">{referralTargetMap[referral.target]}</p>
-                </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
-                  {formatThaiDateTime(referral.createdAt)}
-                </RosterTd>
-                <RosterTd>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`${STATUS_BADGE_COMPACT} ${status.className}`}>{status.label}</span>
-                    {referral.isUrgent ? (
-                      <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>SOS</span>
-                    ) : null}
-                  </div>
-                </RosterTd>
-              </RosterRow>
-            );
-          })}
-        </RosterTable>
+        {loadingReferrals && referrals.length === 0 ? (
+          <InlineLoader variant="table" label="กำลังโหลดประวัติการส่งต่อ" />
+        ) : (
+          <>
+            <RosterTable
+              columns={[
+                { key: "student", label: "นักศึกษา", width: "32%" },
+                { key: "target", label: "ส่งถึง", width: "24%" },
+                { key: "date", label: "วันที่ส่ง", width: "20%" },
+                { key: "status", label: "สถานะ", width: "24%" },
+              ]}
+              emptyMessage={emptyLabel}
+            >
+              {pageItems.map((referral) => {
+                const status = referralStatusMap[referral.status];
+                const code = formatStudentIdDisplay(referral.studentCode);
+                return (
+                  <RosterRow key={referral.id} onClick={() => setSelectedId(referral.id)}>
+                    <RosterTd>
+                      <RosterPersonCell
+                        name={referral.studentName}
+                        meta={`${code} · ปี ${referral.year || "-"}`}
+                        avatarText={code}
+                      />
+                    </RosterTd>
+                    <RosterTd>
+                      <p className="truncate text-slate-600">{referralTargetMap[referral.target]}</p>
+                    </RosterTd>
+                    <RosterTd className="whitespace-nowrap text-slate-500">
+                      {formatThaiDateTime(referral.createdAt)}
+                    </RosterTd>
+                    <RosterTd>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`${STATUS_BADGE_COMPACT} ${status.className}`}>{referral.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : status.label}</span>
+                        {referral.isUrgent ? (
+                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>SOS</span>
+                        ) : null}
+                      </div>
+                    </RosterTd>
+                  </RosterRow>
+                );
+              })}
+            </RosterTable>
 
-        <RosterMobileList emptyMessage={emptyLabel}>
-          {pageItems.map((referral) => {
-            const status = referralStatusMap[referral.status];
-            const code = formatStudentIdDisplay(referral.studentCode);
-            return (
-              <button
-                key={referral.id}
-                type="button"
-                onClick={() => setSelectedId(referral.id)}
-                className="w-full text-left"
-              >
-                <RosterMobileCard>
-                  <div className="flex items-start justify-between gap-3">
-                    <RosterPersonCell
-                      name={referral.studentName}
-                      meta={`${code} · ${referralTargetMap[referral.target]}`}
-                      avatarText={code}
-                    />
-                    <span className={`shrink-0 ${STATUS_BADGE_COMPACT} ${status.className}`}>
-                      {status.label}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
-                </RosterMobileCard>
-              </button>
-            );
-          })}
-        </RosterMobileList>
+            <RosterMobileList emptyMessage={emptyLabel}>
+              {pageItems.map((referral) => {
+                const status = referralStatusMap[referral.status];
+                const code = formatStudentIdDisplay(referral.studentCode);
+                return (
+                  <button
+                    key={referral.id}
+                    type="button"
+                    onClick={() => setSelectedId(referral.id)}
+                    className="w-full text-left"
+                  >
+                    <RosterMobileCard>
+                      <div className="flex items-start justify-between gap-3">
+                        <RosterPersonCell
+                          name={referral.studentName}
+                          meta={`${code} · ${referralTargetMap[referral.target]}`}
+                          avatarText={code}
+                        />
+                        <span className={`shrink-0 ${STATUS_BADGE_COMPACT} ${status.className}`}>
+                          {referral.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : status.label}
+                        </span>
+                      </div>
+                      <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
+                    </RosterMobileCard>
+                  </button>
+                );
+              })}
+            </RosterMobileList>
 
-        {pagination.total > 0 ? (
-          <ListPaginationFooter
-            total={pagination.total}
-            rangeStart={pagination.rangeStart}
-            rangeEnd={pagination.rangeEnd}
-            currentPage={pagination.currentPage}
-            canGoPrev={pagination.canGoPrev}
-            canGoNext={pagination.canGoNext}
-            onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
-          />
-        ) : null}
+            {pagination.total > 0 ? (
+              <ListPaginationFooter
+                total={pagination.total}
+                rangeStart={pagination.rangeStart}
+                rangeEnd={pagination.rangeEnd}
+                currentPage={pagination.currentPage}
+                canGoPrev={pagination.canGoPrev}
+                canGoNext={pagination.canGoNext}
+                onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
+                onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
+              />
+            ) : null}
+          </>
+        )}
       </RosterTableCard>
 
       {selected ? (
         <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดการส่งต่อ
@@ -270,10 +275,10 @@ export function ReferralHistoryView({
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิดรายละเอียด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
@@ -282,7 +287,7 @@ export function ReferralHistoryView({
               <p className="text-xs font-semibold text-slate-600">สถานะที่ติดตามได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className={`${STATUS_BADGE_COMPACT} ${referralStatusMap[selected.status].className}`}>
-                  {referralStatusMap[selected.status].label}
+                  {selected.hospitalReferredAt ? "ส่งต่อโรงพยาบาล" : referralStatusMap[selected.status].label}
                 </span>
                 {selected.isUrgent ? (
                   <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต (SOS)</span>

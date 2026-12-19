@@ -10,7 +10,8 @@ export type ReferralOwnerSnapshot = {
  * ถ้ายังไม่มี (ข้อมูลเก่า) ค่อย fallback จาก audit log
  */
 export const getAcceptedReferralOwners = async (
-  referralIds: string[]
+  referralIds: string[],
+  db: Pick<typeof prisma, "caseReferral" | "auditLog"> = prisma,
 ): Promise<Map<string, ReferralOwnerSnapshot>> => {
   if (referralIds.length === 0) {
     return new Map();
@@ -18,7 +19,7 @@ export const getAcceptedReferralOwners = async (
 
   const ownerByReferralId = new Map<string, ReferralOwnerSnapshot>();
 
-  const referrals = await prisma.caseReferral.findMany({
+  const referrals = await db.caseReferral.findMany({
     where: {
       id: { in: referralIds },
       acceptedByUserId: { not: null },
@@ -44,7 +45,7 @@ export const getAcceptedReferralOwners = async (
     return ownerByReferralId;
   }
 
-  const auditLogs = await prisma.auditLog.findMany({
+  const auditLogs = await db.auditLog.findMany({
     where: {
       entityType: "CaseReferral",
       entityId: {

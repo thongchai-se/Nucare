@@ -4,64 +4,62 @@ import { SendHorizontal } from "lucide-react";
 
 type ChatComposerProps = {
   value: string;
-  disabled?: boolean;
-  accent?: "male" | "female";
+  sending?: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
 };
 
+const inputLayout = "col-start-1 row-start-1 whitespace-pre-wrap break-words px-2.5 py-2.5 text-base leading-6 [overflow-wrap:anywhere]";
+
 export function ChatComposer({
   value,
-  disabled,
-  accent = "male",
+  sending,
   onChange,
   onSubmit,
 }: ChatComposerProps) {
-  const canSend = !disabled && value.trim().length > 0;
-  const sendTone =
-    accent === "male"
-      ? "bg-sky-600 hover:bg-sky-700 focus-visible:ring-sky-200"
-      : "bg-rose-500 hover:bg-rose-600 focus-visible:ring-rose-200";
+  const canSend = !sending && value.trim().length > 0;
 
   return (
     <form
-      className="border-t border-slate-200/80 bg-white/95 p-3 backdrop-blur sm:p-4"
+      className="flex items-end gap-2 rounded-2xl border border-slate-300 bg-slate-50 p-1.5 transition-colors focus-within:border-[#0057A8] focus-within:bg-white motion-reduce:transition-none"
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit();
+        if (canSend) onSubmit();
       }}
     >
-      <div className="flex items-end gap-2 rounded-[1.35rem] border border-slate-200 bg-slate-50 px-2 py-2 shadow-inner transition-colors focus-within:border-slate-300 focus-within:bg-white">
+      <div className="grid min-w-0 flex-1">
         <label className="sr-only" htmlFor="student-chat-input">
           พิมพ์ข้อความ
         </label>
+        <div aria-hidden="true" className={`invisible max-h-32 min-h-11 overflow-hidden ${inputLayout}`}>
+          {value}{"\u200b"}
+        </div>
         <textarea
           id="student-chat-input"
           value={value}
-          disabled={disabled}
+          readOnly={sending}
           maxLength={2000}
           rows={1}
-          placeholder="พิมพ์สิ่งที่อยากเล่า..."
+          enterKeyHint="send"
+          placeholder="พิมพ์ข้อความ…"
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
-              onSubmit();
+              event.currentTarget.form?.requestSubmit();
             }
           }}
-          className="max-h-28 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400 disabled:text-slate-400"
+          className={`h-full min-h-0 w-full min-w-0 resize-none overflow-y-auto bg-transparent text-slate-950 outline-none placeholder:text-slate-600 ${inputLayout}`}
         />
-        <button
-          type="submit"
-          disabled={!canSend}
-          aria-label="ส่งข้อความ"
-          className={`mb-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:bg-slate-300 ${
-            canSend ? sendTone : ""
-          }`}
-        >
-          <SendHorizontal className="h-4 w-4" />
-        </button>
       </div>
+      <button
+        type="submit"
+        disabled={!canSend}
+        aria-label="ส่งข้อความ"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#0057A8] text-white ui-press transition-colors hover:bg-[#00468a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0057A8] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 motion-reduce:transition-none"
+      >
+        <SendHorizontal className="size-5" aria-hidden="true" />
+      </button>
     </form>
   );
 }

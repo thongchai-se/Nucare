@@ -1,3 +1,5 @@
+export const MENTAL_HEALTH_HOTLINE = "1323";
+
 /** ตัดเหลือเฉพาะตัวเลข */
 export function digitsOnlyPhone(raw: string): string {
   return raw.replace(/\D/g, "");

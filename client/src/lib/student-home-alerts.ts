@@ -17,6 +17,7 @@ export type StudentHomeAlertDto = {
 export type PendingSurveyForPopup = {
   id: string;
   title: string;
+  waveId?: string;
   waveLabel?: string | null;
 };
 
@@ -25,6 +26,8 @@ export function isAssessmentReminderAlert(alert: StudentHomeAlertDto): boolean {
   if (alert.sourceType === "StudentDevelopmentReminder" || alert.sourceType === "SurveyWave") {
     return true;
   }
+  // แจ้งเตือนที่ระบุแหล่งที่มาแล้วตัดสินจากแหล่งที่มาเท่านั้น คำในข้อความใช้กับข้อมูลเก่าที่ไม่มีแหล่งที่มา
+  if (alert.sourceType) return false;
   const haystack = `${alert.title} ${alert.message}`;
   return /แบบประเมิน|คัดกรอง|สุขภาพจิต/.test(haystack);
 }
@@ -43,12 +46,15 @@ export function listOpenAssessmentReminderAlerts(
 }
 
 /**
- * ตัดสินใจป๊อปอัป: โชว์เฉพาะเมื่อมีแบบค้างทำและมีแจ้งเตือน
- * — ถ้าทำครบแล้วให้ acknowledge Alert เตือนที่ค้าง OPEN
+ * เลือกแบบค้างทำตามนโยบายป๊อปอัป และรับทราบ Alert เดิมเมื่อทำครบทุกแบบ
  */
 export function resolveAssessmentReminderPopup(input: {
   pendingSurveys: PendingSurveyForPopup[];
   alerts: StudentHomeAlertDto[];
+  policy?: {
+    surveyMode: "legacy" | "selected" | "off";
+    reminderWaveIds: string[];
+  };
 }): {
   show: boolean;
   pendingSurveys: PendingSurveyForPopup[];
@@ -63,6 +69,16 @@ export function resolveAssessmentReminderPopup(input: {
       pendingSurveys: [],
       alertsToAcknowledge: reminderAlerts,
     };
+  }
+
+  if (input.policy?.surveyMode === "off") {
+    return { show: false, pendingSurveys: [], alertsToAcknowledge: [] };
+  }
+
+  if (input.policy?.surveyMode === "selected") {
+    const waves = new Set(input.policy.reminderWaveIds);
+    const selected = pendingSurveys.filter(({ waveId }) => waveId && waves.has(waveId));
+    return { show: selected.length > 0, pendingSurveys: selected, alertsToAcknowledge: [] };
   }
 
   if (reminderAlerts.length === 0) {
