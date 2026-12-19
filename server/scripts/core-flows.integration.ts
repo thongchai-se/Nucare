@@ -21,6 +21,7 @@ function configureIntegrationEnvironment(): void {
   process.env.TRUST_PROXY_HOPS = "1";
   process.env.AUTH_RATE_LIMIT_MAX = "2";
   process.env.API_WRITE_RATE_LIMIT_MAX = "200";
+  process.env.CONSULTATION_REQUEST_RATE_LIMIT_MAX = "50";
   process.env.SPECIALIST_REQUEST_ESCALATION_HOURS = "8";
   process.env.HIGH_RISK_ESCALATION_HOURS = "2";
 }
