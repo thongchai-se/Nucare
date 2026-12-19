@@ -39,6 +39,7 @@ import {
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   isGhq28SurveyTitle,
+  isSurveySupportRecommended,
   needsLegacySurveyScore,
   parseSurveyScoringRules,
   readSurveyResultLabel,
@@ -1948,6 +1949,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     // ส่งสรุปผลให้นิสิตดูหลังทำแบบ (ตามเกณฑ์ในคำอธิบายแบบประเมิน)
     res.status(201).json({
       message: "Survey response submitted successfully",
+      supportRecommended: isSurveySupportRecommended(surveyResponse.riskLevel),
       response: buildStudentFacingSurveyResult({
         id: surveyResponse.id,
         submittedAt: surveyResponse.submittedAt,

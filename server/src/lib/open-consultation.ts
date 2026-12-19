@@ -3,21 +3,33 @@ import { prisma } from "./prisma";
 import { requireHealthDataConsentForWrite } from "./health-data-consent";
 import { buildUserHasRoleWhere } from "./roles";
 import { bangkokCareDate } from "./care-report-period";
+import { evaluateChatHours, getChatHoursSnapshot } from "./site-settings";
 
 export type OpenConsultationActor = { id: string; author: OpenConsultationAuthor };
 export type OpenConsultationCursor = { roomId?: string; after?: number; before?: number };
 
 export const OPEN_CONSULTATION_MESSAGE_LIMIT = 2000;
+export const OPEN_CONSULTATION_CLOSED_MESSAGE =
+  "ขณะนี้อยู่นอกเวลาทำการแชทผู้เชี่ยวชาญ กรุณาขอนัดหมายหรือกลับมาในเวลาทำการ";
+
 const PAGE_SIZE = 50;
 const IDLE_MS = 24 * 60 * 60 * 1000;
 const CLOSING_MS = 3_500;
 const roomSummarySelect = { id: true, mode: true, createdAt: true } as const;
-const roomSelect = { ...roomSummarySelect, studentId: true, specialistId: true, lastSequence: true, expiresAt: true, closingBy: true, hospitalReferred: true } as const;
+const roomSelect = {
+  ...roomSummarySelect,
+  studentId: true,
+  specialistId: true,
+  lastSequence: true,
+  expiresAt: true,
+  closingBy: true,
+  hospitalReferred: true,
+} as const;
 const messageSelect = { sequence: true, author: true, body: true, createdAt: true } as const;
 const studentEligible = { isActive: true, ...buildUserHasRoleWhere(Role.STUDENT) };
 
 export class OpenConsultationError extends Error {
-  constructor(readonly status: 404 | 409, message: string) {
+  constructor(readonly status: 403 | 404 | 409, message: string) {
     super(message);
   }
 }
@@ -26,12 +38,20 @@ const expiredAt = (now: Date) => new Date(now.getTime() + IDLE_MS);
 const ownerWhere = (actor: OpenConsultationActor) =>
   actor.author === "STUDENT" ? { studentId: actor.id } : { specialistId: actor.id };
 const roomMissing = () => new OpenConsultationError(404, "ห้องนี้ปิดแล้วหรือคุณไม่มีสิทธิ์เข้าห้อง");
-const claimConflict = () => new OpenConsultationError(409, "มีผู้เชี่ยวชาญรับห้องนี้แล้ว หรือห้องไม่อยู่ในคิว กรุณาตรวจคิวอีกครั้ง");
+const claimConflict = () =>
+  new OpenConsultationError(409, "มีผู้เชี่ยวชาญรับห้องนี้แล้ว หรือห้องไม่อยู่ในคิว กรุณาตรวจคิวอีกครั้ง");
 const waitingWhere = (specialistId: string, now: Date) => ({
-  specialistId: null, expiresAt: { gt: now }, studentId: { not: specialistId }, student: studentEligible,
+  specialistId: null,
+  expiresAt: { gt: now },
+  studentId: { not: specialistId },
+  student: studentEligible,
 });
 
-async function countIdentifiedService(tx: Prisma.TransactionClient, now: Date, metric: "acceptedCount" | "hospitalCount") {
+async function countIdentifiedService(
+  tx: Pick<Prisma.TransactionClient, "identifiedConsultationDailyTotal">,
+  now: Date,
+  metric: "acceptedCount" | "hospitalCount",
+) {
   const day = new Date(`${bangkokCareDate(now)}T00:00:00Z`);
   await tx.identifiedConsultationDailyTotal.upsert({
     where: { day },
@@ -49,7 +69,15 @@ export async function countWaitingOpenConsultations(specialistId: string): Promi
 
 /** ส่งข้อมูลที่จำเป็นต่อการแสดงห้องเท่านั้น และเปิดเผยชื่อเมื่อห้องเปิดเผยตัวตนและมีผู้เชี่ยวชาญแล้ว */
 export function serializeOpenConsultationRoom(
-  room: { id: string; mode: OpenConsultationMode; createdAt: Date; specialistId: string | null; expiresAt: Date; closingBy: OpenConsultationAuthor | null; hospitalReferred?: boolean },
+  room: {
+    id: string;
+    mode: OpenConsultationMode;
+    createdAt: Date;
+    specialistId: string | null;
+    expiresAt: Date;
+    closingBy: OpenConsultationAuthor | null;
+    hospitalReferred?: boolean;
+  },
   peerName: string | null,
   now = new Date(),
 ) {
@@ -59,33 +87,55 @@ export function serializeOpenConsultationRoom(
     createdAt: room.createdAt,
     joined: room.specialistId !== null,
     peerName: room.mode === "IDENTIFIED" && room.specialistId !== null ? peerName : null,
-    closing: room.closingBy ? {
-      author: room.closingBy,
-      endsAt: room.expiresAt,
-      remainingMs: Math.max(0, room.expiresAt.getTime() - now.getTime()),
-      ...(room.hospitalReferred ? { hospitalReferred: true } : {}),
-    } : null,
+    closing: room.closingBy
+      ? {
+          author: room.closingBy,
+          endsAt: room.expiresAt,
+          remainingMs: Math.max(0, room.expiresAt.getTime() - now.getTime()),
+          ...(room.hospitalReferred ? { hospitalReferred: true } : {}),
+        }
+      : null,
   };
 }
 
+type OpenConsultationReadDb = Pick<
+  typeof prisma,
+  "openConsultationRoom" | "openConsultationMessage" | "user" | "siteSettings"
+>;
+
 /** อ่านเฉพาะห้องที่เป็นของผู้ขอ หรือคิวถัดไปที่ยังไม่ถูกจองโดยไม่ส่งข้อมูลบัญชี */
-export async function readOpenConsultation(actor: OpenConsultationActor, cursor: OpenConsultationCursor) {
-  const now = new Date();
+export async function readOpenConsultation(
+  actor: OpenConsultationActor,
+  cursor: OpenConsultationCursor,
+  options: { now?: Date; db?: OpenConsultationReadDb } = {},
+) {
+  const now = options.now ?? new Date();
+  const db = options.db ?? prisma;
   const owner = ownerWhere(actor);
-  const room = await prisma.openConsultationRoom.findFirst({ where: owner, select: roomSelect });
+  const [room, studentHours] = await Promise.all([
+    db.openConsultationRoom.findFirst({ where: owner, select: roomSelect }),
+    actor.author === "STUDENT" ? getChatHoursSnapshot(db) : null,
+  ]);
+  const servicePayload = studentHours
+    ? { hours: studentHours, ...evaluateChatHours(studentHours, now) }
+    : {};
+
   const expired = room !== null && room.expiresAt <= now;
   if (expired && room.closingBy) {
-    await prisma.openConsultationRoom.deleteMany({ where: { id: room.id, ...owner, expiresAt: { lte: now } } });
+    await db.openConsultationRoom.deleteMany({
+      where: { id: room.id, ...owner, expiresAt: { lte: now } },
+    });
   }
   if (!room || expired || room.closingBy === actor.author) {
-    const nextRoom = actor.author === "SPECIALIST"
-      ? await prisma.openConsultationRoom.findFirst({
-          where: waitingWhere(actor.id, now),
-          select: roomSummarySelect,
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        })
-      : null;
-    return { room: null, nextRoom, messages: [], hasEarlier: false };
+    const nextRoom =
+      actor.author === "SPECIALIST"
+        ? await db.openConsultationRoom.findFirst({
+            where: waitingWhere(actor.id, now),
+            select: roomSummarySelect,
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          })
+        : null;
+    return { room: null, nextRoom, messages: [], hasEarlier: false, ...servicePayload };
   }
 
   const peerId = actor.author === "STUDENT" ? room.specialistId : room.studentId;
@@ -93,11 +143,15 @@ export async function readOpenConsultation(actor: OpenConsultationActor, cursor:
   const before = cursor.roomId === room.id ? cursor.before : undefined;
   const [peer, messages] = await Promise.all([
     room.mode === "IDENTIFIED" && peerId && room.specialistId
-      ? prisma.user.findUnique({ where: { id: peerId }, select: { name: true } })
+      ? db.user.findUnique({ where: { id: peerId }, select: { name: true } })
       : null,
     room.specialistId && room.lastSequence > (after ?? 0)
-      ? prisma.openConsultationMessage.findMany({
-          where: { roomId: room.id, room: { ...owner, expiresAt: { gt: now } }, sequence: { gt: after, lt: before } },
+      ? db.openConsultationMessage.findMany({
+          where: {
+            roomId: room.id,
+            room: { ...owner, expiresAt: { gt: now } },
+            sequence: { gt: after, lt: before },
+          },
           orderBy: { sequence: after === undefined ? "desc" : "asc" },
           take: PAGE_SIZE + 1,
           select: messageSelect,
@@ -106,27 +160,92 @@ export async function readOpenConsultation(actor: OpenConsultationActor, cursor:
   ]);
   const page = messages.slice(0, PAGE_SIZE);
   return {
-    room: serializeOpenConsultationRoom(room, peer?.name ?? null),
+    room: serializeOpenConsultationRoom(room, peer?.name ?? null, now),
     nextRoom: null,
     messages: after === undefined ? page.reverse() : page,
     hasEarlier: after === undefined && messages.length > PAGE_SIZE,
+    ...servicePayload,
   };
 }
 
-/** เปิดห้องหนึ่งห้องต่อนิสิตและคงโหมดเดิมหากมีการส่งคำขอซ้ำ */
-export async function startOpenConsultation(studentId: string, mode: OpenConsultationMode): Promise<void> {
-  const now = new Date();
-  await prisma.$transaction(async (tx) => {
+/** เปิดห้องหนึ่งห้องต่อนิสิตเฉพาะในช่วงเวลาทำการแชท และคงโหมดเดิมหากมีการส่งคำขอซ้ำ */
+export async function startOpenConsultation(
+  studentId: string,
+  mode: OpenConsultationMode,
+  options: {
+    now?: Date;
+    db?: Pick<typeof prisma, "$transaction">;
+  } = {},
+): Promise<void> {
+  const now = options.now ?? new Date();
+  const db = options.db ?? prisma;
+  await db.$transaction(async (tx) => {
+    const hours = await getChatHoursSnapshot(tx, { bypassCache: true });
+    const availability = evaluateChatHours(hours, now);
+    if (!availability.open) {
+      throw new OpenConsultationError(409, OPEN_CONSULTATION_CLOSED_MESSAGE);
+    }
     await requireHealthDataConsentForWrite(tx, studentId);
     await tx.openConsultationRoom.deleteMany({ where: { studentId, expiresAt: { lte: now } } });
     await tx.openConsultationRoom.createMany({
-      data: { studentId, mode, expiresAt: expiredAt(now) }, skipDuplicates: true,
+      data: { studentId, mode, expiresAt: expiredAt(now) },
+      skipDuplicates: true,
     });
-    const room = await tx.openConsultationRoom.findUnique({ where: { studentId }, select: { mode: true, closingBy: true } });
+    const room = await tx.openConsultationRoom.findUnique({
+      where: { studentId },
+      select: { mode: true, closingBy: true },
+    });
     if (room?.closingBy) throw new OpenConsultationError(409, "ห้องเดิมกำลังปิด กรุณาลองอีกครั้ง");
     if (room?.mode !== mode) {
       throw new OpenConsultationError(409, "คุณมีห้องที่เปิดอยู่แล้ว กรุณากลับเข้าห้องเดิม");
     }
+  });
+}
+
+/** เปิดเผยตัวตนทางเดียวจาก ANONYMOUS เป็น IDENTIFIED โดยอนุญาตเฉพาะนิสิตเจ้าของห้องที่จับคู่แล้ว */
+export async function revealOpenConsultationIdentity(
+  actor: OpenConsultationActor,
+  roomId: string,
+  options: {
+    now?: Date;
+    db?: Pick<typeof prisma, "$transaction">;
+  } = {},
+): Promise<void> {
+  if (actor.author !== "STUDENT") {
+    throw new OpenConsultationError(403, "เฉพาะนิสิตเจ้าของห้องเท่านั้นที่เปิดเผยตัวตนได้");
+  }
+  const now = options.now ?? new Date();
+  const db = options.db ?? prisma;
+  await db.$transaction(async (tx) => {
+    await requireHealthDataConsentForWrite(tx, actor.id);
+    const updated = await tx.openConsultationRoom.updateMany({
+      where: {
+        id: roomId,
+        studentId: actor.id,
+        specialistId: { not: null },
+        mode: "ANONYMOUS",
+        closingBy: null,
+        expiresAt: { gt: now },
+      },
+      data: {
+        mode: "IDENTIFIED",
+        expiresAt: expiredAt(now),
+      },
+    });
+    if (updated.count === 1) {
+      await countIdentifiedService(tx, now, "acceptedCount");
+      return;
+    }
+
+    const existing = await tx.openConsultationRoom.findFirst({
+      where: { id: roomId, studentId: actor.id, closingBy: null, expiresAt: { gt: now } },
+      select: { mode: true, specialistId: true },
+    });
+    if (!existing) throw roomMissing();
+    if (!existing.specialistId) {
+      throw new OpenConsultationError(409, "เปิดเผยตัวตนได้เมื่อผู้เชี่ยวชาญรับห้องแล้วเท่านั้น");
+    }
+    throw new OpenConsultationError(409, "เปิดเผยตัวตนในห้องนี้แล้ว");
   });
 }
 
@@ -138,8 +257,11 @@ export async function claimOpenConsultation(specialistId: string, roomId: string
       await tx.openConsultationRoom.deleteMany({ where: { specialistId, expiresAt: { lte: now } } });
       const [claimed] = await tx.openConsultationRoom.updateManyAndReturn({
         where: {
-          id: roomId, specialistId: null, studentId: { not: specialistId },
-          expiresAt: { gt: now }, student: studentEligible,
+          id: roomId,
+          specialistId: null,
+          studentId: { not: specialistId },
+          expiresAt: { gt: now },
+          student: studentEligible,
         },
         data: { specialistId, expiresAt: expiredAt(now) },
         select: { mode: true },
@@ -147,7 +269,8 @@ export async function claimOpenConsultation(specialistId: string, roomId: string
       if (claimed?.mode === "IDENTIFIED") await countIdentifiedService(tx, now, "acceptedCount");
       if (!claimed) {
         const sameRoom = await tx.openConsultationRoom.findFirst({
-          where: { id: roomId, specialistId, expiresAt: { gt: now } }, select: { id: true },
+          where: { id: roomId, specialistId, expiresAt: { gt: now } },
+          select: { id: true },
         });
         if (!sameRoom) throw claimConflict();
       }
@@ -169,7 +292,12 @@ export async function sendOpenConsultationMessage(
   await prisma.$transaction(async (tx) => {
     if (actor.author === "STUDENT") await requireHealthDataConsentForWrite(tx, actor.id);
     const [room] = await tx.openConsultationRoom.updateManyAndReturn({
-      where: { id: input.roomId, closingBy: null, expiresAt: { gt: now }, AND: [{ specialistId: { not: null } }, ownerWhere(actor)] },
+      where: {
+        id: input.roomId,
+        closingBy: null,
+        expiresAt: { gt: now },
+        AND: [{ specialistId: { not: null } }, ownerWhere(actor)],
+      },
       data: { lastSequence: { increment: 1 }, expiresAt: expiredAt(now) },
       select: { lastSequence: true },
     });
@@ -184,7 +312,9 @@ export async function sendOpenConsultationMessage(
     if (message.sequence < room.lastSequence) {
       // การส่งซ้ำไม่มีข้อความใหม่ จึงคืนตัวนับก่อนปลดล็อกห้อง
       await tx.openConsultationRoom.update({
-        where: { id: input.roomId }, data: { lastSequence: { decrement: 1 } }, select: { id: true },
+        where: { id: input.roomId },
+        data: { lastSequence: { decrement: 1 } },
+        select: { id: true },
       });
     }
   });

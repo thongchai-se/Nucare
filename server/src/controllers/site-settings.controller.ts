@@ -13,7 +13,7 @@ import {
   toAdminSiteSettingsDto,
   toPublicSiteSettingsDto,
 } from "../lib/site-settings";
-import { patchSiteSettingsSchema } from "../validators/site-settings";
+import { patchSiteSettingsSchema, validateMergedChatHours } from "../validators/site-settings";
 
 /** คืนค่าตั้งค่าสาธารณะสำหรับ footer / โหมดปิดปรับปรุง */
 export const getPublicSiteSettings = async (_req: Request, res: Response): Promise<void> => {
@@ -56,6 +56,13 @@ export const patchAdminSiteSettings = async (req: Request, res: Response): Promi
     }
 
     const current = await getOrCreateSiteSettings();
+    const mergedChatHours = validateMergedChatHours(current, parsed.data);
+    if (!mergedChatHours.success) {
+      const firstMessage =
+        mergedChatHours.error.issues[0]?.message ?? "เวลาทำการแชทผู้เชี่ยวชาญไม่ถูกต้อง";
+      res.status(400).json({ message: firstMessage, errors: mergedChatHours.error.flatten() });
+      return;
+    }
     const updateData = buildSiteSettingsUpdateData(current, parsed.data);
     if (Object.keys(updateData).length === 0) {
       res.status(200).json(toAdminSiteSettingsDto(current));

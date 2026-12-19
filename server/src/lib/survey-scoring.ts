@@ -393,6 +393,11 @@ const STUDENT_FACING_RISK_LABEL: Record<RiskLevel, string> = {
   [RiskLevel.HIGH]: "ระดับที่ควรขอคำปรึกษา",
 };
 
+/** ตรวจว่าผลแบบประเมินควรแสดงทางเลือกขอความช่วยเหลือทันทีหลังส่งหรือไม่ (เฉพาะความเสี่ยงระดับสูง) */
+export function isSurveySupportRecommended(riskLevel: RiskLevel | null | undefined): boolean {
+  return riskLevel === RiskLevel.HIGH;
+}
+
 /** สรุปผลแบบประเมินที่ส่งกลับให้นิสิตดูเอง — ไม่รวมข้อมูลผู้อื่น */
 export function buildStudentFacingSurveyResult(input: {
   id: string;
