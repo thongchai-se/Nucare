@@ -1,8 +1,9 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { getAccountAvatar, getAccountProfile, updateAccountProfile } from "../controllers/account-profile.controller";
 import { changePassword, login, logout, me, session, refresh } from "../controllers/auth.controller";
+import { loginOptions, ssoCallback, startSso } from "../controllers/sso.controller";
 import { authenticateCredentialSession, authenticateToken } from "../middleware/auth.middleware";
-import { changePasswordRateLimit, loginIpRateLimit, loginRateLimit, refreshRateLimit } from "../middleware/rate-limit.middleware";
+import { changePasswordRateLimit, loginIpRateLimit, loginRateLimit, refreshRateLimit, ssoRateLimit } from "../middleware/rate-limit.middleware";
 
 const router = Router();
 
@@ -17,6 +18,9 @@ router.use((_req, res, next) => {
 });
 
 router.post("/login", loginIpRateLimit, loginRateLimit, login);
+router.get("/login-options", loginOptions);
+router.get("/sso/start", ssoRateLimit, startSso);
+router.get("/sso/callback", ssoRateLimit, ssoCallback);
 router.post("/logout", logout);
 router.get("/session", session);
 router.get("/me", authenticateCredentialSession, me);

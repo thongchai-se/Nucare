@@ -1,0 +1,23 @@
+# ใช้คู่กับ docker-compose.faculty.yml เมื่อได้ค่า SSO จากมหาวิทยาลัย
+x-oidc-client-secret-source: &oidc_client_secret_source ${NUCARE_OIDC_CLIENT_SECRET_FILE:-./secrets/oidc_client_secret.txt}
+
+services:
+  server:
+    environment:
+      AUTH_LOGIN_MODE: ${NUCARE_AUTH_LOGIN_MODE:-both}
+      OIDC_ISSUER_URL: ${NUCARE_OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${NUCARE_OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      OIDC_SCOPES: ${NUCARE_OIDC_SCOPES:-openid email profile}
+      OIDC_EMAIL_CLAIM: ${NUCARE_OIDC_EMAIL_CLAIM:-email}
+      OIDC_TRUST_EMAIL: ${NUCARE_OIDC_TRUST_EMAIL:-false}
+      OIDC_STUDENT_ID_CLAIM: ${NUCARE_OIDC_STUDENT_ID_CLAIM:-}
+      OIDC_EMPLOYEE_ID_CLAIM: ${NUCARE_OIDC_EMPLOYEE_ID_CLAIM:-}
+      OIDC_ALLOWED_EMAIL_DOMAINS: ${NUCARE_OIDC_ALLOWED_EMAIL_DOMAINS:-}
+      NUCARE_OIDC_CLIENT_SECRET_FILE_SOURCE: *oidc_client_secret_source
+    secrets:
+      - oidc_client_secret
+
+secrets:
+  oidc_client_secret:
+    file: *oidc_client_secret_source

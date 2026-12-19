@@ -20,6 +20,7 @@ value() { sed -n "s/^$1=//p" <<< "${resolved//$'\r'/}" | tail -n 1; }
 project="$(value NUCARE_RESOURCE_PREFIX)"
 compose=(docker compose -p "${project:-nucare}" --env-file "$ENV_FILE" -f docker-compose.faculty.yml)
 [[ "$(value NUCARE_EMAIL_PROVIDER)" != smtp ]] || compose+=(-f docker-compose.faculty.smtp.yml)
+case "$(value NUCARE_AUTH_LOGIN_MODE)" in both|sso) compose+=(-f docker-compose.faculty.sso.yml) ;; esac
 [[ "$(value NUCARE_STUDENT_AI_CHAT_ENABLED)" != true ]] || compose+=(-f docker-compose.faculty.ai.yml)
 
 # หยุดก่อนแตะระบบเดิมถ้าสำรองไม่สำเร็จ เพราะ migration จะรันตอน server เริ่ม

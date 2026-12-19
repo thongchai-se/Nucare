@@ -6,6 +6,7 @@ import { requireEnv } from "../lib/env";
 import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
+import { isSessionMethodAllowed } from "../lib/sso";
 import { writePrivilegeProbeSecurityAudit } from "../lib/security-audit-write";
 
 export interface AuthTokenPayload extends JwtPayload {
@@ -13,6 +14,8 @@ export interface AuthTokenPayload extends JwtPayload {
   role: Role;
   roles?: Role[];
   credentialVersion?: number;
+  /** เซสชันนี้เริ่มจาก SSO จึงไม่ต้องเปลี่ยนรหัสชั่วคราว */
+  sso?: boolean;
 }
 
 declare global {
@@ -49,7 +52,7 @@ const authenticate = (allowTemporary: boolean) => async (
     return;
   }
 
-  if (!decoded.userId) {
+  if (!decoded.userId || !isSessionMethodAllowed(decoded)) {
     res.status(401).json({ message: "Invalid or expired access token" });
     return;
   }
@@ -72,7 +75,7 @@ const authenticate = (allowTemporary: boolean) => async (
       return;
     }
 
-    if (user.mustChangePassword && !allowTemporary) {
+    if (user.mustChangePassword && !decoded.sso && !allowTemporary) {
       res.status(403).json({ code: "PASSWORD_CHANGE_REQUIRED", message: "กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน" });
       return;
     }

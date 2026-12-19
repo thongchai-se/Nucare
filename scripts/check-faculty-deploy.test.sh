@@ -7,7 +7,7 @@ unset FIELD_ENCRYPTION_KEYS_FILE
 scratch="$(mktemp -d ./.env.faculty.preflight-XXXXXX)"
 prod="$scratch/.env.faculty"
 stage="$scratch/.env.faculty.staging"
-trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin,fields}.txt; rmdir "$scratch"' EXIT
+trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin,fields,oidc}.txt; rmdir "$scratch"' EXIT
 
 write_config() {
   local target=$1 scope=$2 prefix=$3 origin=$4 port=$5 database=$6 database_user=$7
@@ -58,6 +58,16 @@ reject 'FIELD_ENCRYPTION_KEYS_FILE must be independent of production'
 printf '%s\n' "$previous_field_key" > "$scratch/stage-fields.txt"
 preflight "$scratch/absent.env" | grep -F 'checked local staging boundaries'
 ENV_FILE="$prod" CHECK_FACULTY_BUILD=0 bash scripts/check-faculty-deploy.sh | grep -F 'PASSED: faculty deploy checks'
+
+# SSO ต้องมีค่าครบก่อน deploy และไม่พิมพ์ค่า secret
+default_stage
+printf 'NUCARE_AUTH_LOGIN_MODE=sso\nNUCARE_OIDC_CLIENT_SECRET_FILE=%s\n' "'$scratch/stage-oidc.txt'" >> "$stage"
+reject 'NUCARE_OIDC_ISSUER_URL must be an HTTPS URL'
+reject 'NUCARE_OIDC_CLIENT_SECRET_FILE file missing'
+printf 'NUCARE_OIDC_ISSUER_URL=https://sso.example.test\nNUCARE_OIDC_CLIENT_ID=nucare\n' >> "$stage"
+printf 'stage-oidc-synthetic-fixture\n' > "$scratch/stage-oidc.txt"
+preflight "$prod" | grep -F 'PASSED: faculty deploy checks'
+default_stage
 
 write_stage https://PILOT.example.test:443 189 nucare_stage nucare_stage
 reject 'different public origin, client port, database and database user'

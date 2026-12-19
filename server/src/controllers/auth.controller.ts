@@ -12,6 +12,7 @@ import { formatAuditMetadata } from "../lib/audit-metadata";
 import { requireEnv } from "../lib/env";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
+import { getLoginOptions, isSessionMethodAllowed } from "../lib/sso";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import { AuthTokenPayload } from "../middleware/auth.middleware";
 
@@ -76,15 +77,16 @@ const hashToken = (token: string): string => createHash("sha256").update(token).
 
 type CredentialUser = { id: string; role: Role; additionalRoles?: Role[] | null; credentialVersion: number };
 
-const createAccessToken = (user: CredentialUser): string =>
-  jwt.sign({
-    userId: user.id, role: user.role, roles: getAssignedRoles(user), credentialVersion: user.credentialVersion,
-  }, getAccessSecret(), { expiresIn: "15m" });
+const sessionClaims = (user: CredentialUser, sso: boolean) => ({
+  userId: user.id, role: user.role, roles: getAssignedRoles(user), credentialVersion: user.credentialVersion,
+  ...(sso ? { sso } : {}),
+});
 
-const createRefreshToken = (user: CredentialUser): string =>
-  jwt.sign({
-    userId: user.id, role: user.role, roles: getAssignedRoles(user), credentialVersion: user.credentialVersion,
-  }, getRefreshSecret(), {
+const createAccessToken = (user: CredentialUser, sso: boolean): string =>
+  jwt.sign(sessionClaims(user, sso), getAccessSecret(), { expiresIn: "15m" });
+
+const createRefreshToken = (user: CredentialUser, sso: boolean): string =>
+  jwt.sign(sessionClaims(user, sso), getRefreshSecret(), {
     expiresIn: "7d",
     jwtid: randomBytes(16).toString("hex"),
   });
@@ -99,7 +101,24 @@ const clearAuthCookies = (res: Response): void => {
   res.clearCookie(REFRESH_TOKEN_COOKIE, clearCookieOptions);
 };
 
-const writeAuthAuditLog = async (input: {
+/** ออกเซสชันแบบเดียวกันทั้งรหัสผ่านและ SSO */
+export const startAuthSession = async (res: Response, user: CredentialUser, sso: boolean): Promise<void> => {
+  const accessToken = createAccessToken(user, sso);
+  const refreshToken = createRefreshToken(user, sso);
+  await prisma.refreshToken.deleteMany({
+    where: { userId: user.id, expiresAt: { lt: new Date() } },
+  });
+  await prisma.refreshToken.create({
+    data: {
+      token: hashToken(refreshToken),
+      userId: user.id,
+      expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
+    },
+  });
+  setAuthCookies(res, accessToken, refreshToken);
+};
+
+export const writeAuthAuditLog = async (input: {
   action: string;
   actorUserId?: string | null;
   description: string;
@@ -130,7 +149,7 @@ const sanitizeUser = (user: {
   image: string | null;
   createdAt: Date;
   updatedAt: Date;
-}) => ({
+}, sso = false) => ({
   id: user.id,
   name: user.name,
   studentId: formatStudentIdForResponse(user.studentId),
@@ -140,7 +159,7 @@ const sanitizeUser = (user: {
   section: user.section ?? null,
   phone: user.phone ?? null,
   guardianPhone: user.guardianPhone ?? null,
-  mustChangePassword: user.mustChangePassword,
+  mustChangePassword: user.mustChangePassword && !sso,
   role: user.role,
   roles: getAssignedRoles({
     role: user.role,
@@ -207,7 +226,15 @@ const resolveLoginIdentifierKind = (identifier: string): "email" | "studentId" |
   return "employeeId";
 };
 
+/** ปฏิเสธการใช้รหัสผ่านเมื่อเปิดใช้เฉพาะ SSO */
+const rejectPasswordLogin = (res: Response): boolean => {
+  if (getLoginOptions().password) return false;
+  res.status(403).json({ code: "SSO_REQUIRED", message: "กรุณาเข้าสู่ระบบด้วย KKU SSO" });
+  return true;
+};
+
 export const login = async (req: Request, res: Response): Promise<void> => {
+  if (rejectPasswordLogin(res)) return;
   const parsed = loginSchema.safeParse(req.body);
   const ipAddress = getRequestIpAddress(req);
 
@@ -254,25 +281,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const accessToken = createAccessToken(user);
-    const refreshToken = createRefreshToken(user);
-
-    await prisma.refreshToken.deleteMany({
-      where: {
-        userId: user.id,
-        expiresAt: { lt: new Date() },
-      },
-    });
-
-    await prisma.refreshToken.create({
-      data: {
-        token: hashToken(refreshToken),
-        userId: user.id,
-        expiresAt: new Date(Date.now() + REFRESH_TOKEN_MAX_AGE_MS),
-      },
-    });
-
-    setAuthCookies(res, accessToken, refreshToken);
+    await startAuthSession(res, user, false);
 
     await writeAuthAuditLog({
       action: "auth.login.success",
@@ -345,7 +354,7 @@ export const me = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.status(200).json({ user: sanitizeUser(user) });
+    res.status(200).json({ user: sanitizeUser(user, req.user.sso) });
   } catch (error) {
     logger.error("Me error:", error);
     res.status(500).json({ message: "Failed to fetch current user" });
@@ -360,10 +369,10 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     if (accessToken) {
       try {
         const decoded = jwt.verify(accessToken, getAccessSecret()) as AuthTokenPayload;
-        if (decoded.userId) {
+        if (decoded.userId && isSessionMethodAllowed(decoded)) {
           const user = await findActiveUserForSession(decoded.userId);
           if (user?.isActive && isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
-            res.status(200).json({ user: sanitizeUser(user) });
+            res.status(200).json({ user: sanitizeUser(user, decoded.sso) });
             return;
           }
         }
@@ -417,7 +426,8 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     }
 
     const user = await findActiveUserForSession(decodedRefreshToken.userId);
-    if (!user?.isActive || !isCurrentCredentialVersion(decodedRefreshToken.credentialVersion, user.credentialVersion)) {
+    if (!user?.isActive || !isSessionMethodAllowed(decodedRefreshToken) ||
+        !isCurrentCredentialVersion(decodedRefreshToken.credentialVersion, user.credentialVersion)) {
       await prisma.refreshToken.deleteMany({ where: { token: hashedRefreshToken } });
       clearAuthCookies(res);
       res.status(200).json({ user: null });
@@ -426,9 +436,9 @@ export const session = async (req: Request, res: Response): Promise<void> => {
 
     // Renew access only. Do not rotate refresh here — concurrent dashboard API
     // calls may also hit /api/auth/refresh and racing token rotation logs users out.
-    const newAccessToken = createAccessToken(user);
+    const newAccessToken = createAccessToken(user, decodedRefreshToken.sso === true);
     res.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, buildCookieOptions(ACCESS_TOKEN_MAX_AGE_MS));
-    res.status(200).json({ user: sanitizeUser(user) });
+    res.status(200).json({ user: sanitizeUser(user, decodedRefreshToken.sso) });
   } catch (error) {
     logger.error("Session error:", error);
     res.status(500).json({ message: "Failed to check session" });
@@ -458,7 +468,8 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
       // Serialize refresh and reuse checks for the same account.
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${decoded.userId} FOR UPDATE`;
       const user = await findActiveUserForSession(decoded.userId, tx);
-      if (!user?.isActive || !isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
+      if (!user?.isActive || !isSessionMethodAllowed(decoded) ||
+          !isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
         return { kind: "invalid" } as const;
       }
 
@@ -474,7 +485,7 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
         return { kind: "reuse" } as const;
       }
 
-      const nextRefreshToken = createRefreshToken(user);
+      const nextRefreshToken = createRefreshToken(user, decoded.sso === true);
       const claimed = await tx.refreshToken.updateMany({
         where: { token: hashedRefreshToken, rotatedAt: null },
         data: { rotatedAt: now },
@@ -511,8 +522,8 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    setAuthCookies(res, createAccessToken(outcome.user), outcome.nextRefreshToken);
-    res.status(200).json({ message: "Token refreshed", user: sanitizeUser(outcome.user) });
+    setAuthCookies(res, createAccessToken(outcome.user, decoded.sso === true), outcome.nextRefreshToken);
+    res.status(200).json({ message: "Token refreshed", user: sanitizeUser(outcome.user, decoded.sso) });
   } catch {
     res.status(500).json({ message: "Failed to refresh session" });
   }
@@ -528,6 +539,7 @@ export const changePasswordSchema = z.object({
 
 /** เปลี่ยนรหัสของบัญชีตนเองโดยยืนยันรหัสเดิมและยกเลิก session ทุกเครื่อง */
 export const changePassword = async (req: Request, res: Response): Promise<void> => {
+  if (rejectPasswordLogin(res)) return;
   const userId = req.user?.userId;
   if (!userId) {
     res.status(401).json({ message: "Unauthorized" });

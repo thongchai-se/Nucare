@@ -234,6 +234,9 @@ model User {
   /// บังคับเปลี่ยนรหัสผ่านหลังสร้าง/นำเข้าด้วยรหัสชั่วคราว
   mustChangePassword                Boolean                       @default(false)
   credentialVersion                 Int                           @default(0)
+  /// ตัวตนจากระบบ SSO ผูกเมื่อเข้าสู่ระบบครั้งแรก
+  ssoIssuer                         String?
+  ssoSubject                        String?
   isActive                          Boolean                       @default(true)
   /// วันปิดบัญชีล่าสุด ใช้นับกำหนดลบบัญชีนักศึกษา
   deactivatedAt                     DateTime?
@@ -288,6 +291,7 @@ model User {
   ephemeralChatMessagesSent         EphemeralChatMessage[]        @relation("EphemeralChatMessageSender")
   openConsultationAsStudent         OpenConsultationRoom?        @relation("OpenConsultationStudent")
   openConsultationAsSpecialist      OpenConsultationRoom?        @relation("OpenConsultationSpecialist")
+  @@unique([ssoIssuer, ssoSubject])
   @@index([role, name, id])
   @@index([role, studyYear])
   @@index([role, isActive, updatedAt])

@@ -20,9 +20,10 @@ import { HomeSupportPathways } from "@/components/home-support-pathways";
 import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
-import { getSafeNextPath } from "@/lib/auth-routes";
+import { getPostLoginPath, getSafeNextPath } from "@/lib/auth-routes";
 import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 import { getDefaultRole, getRoleHomePath } from "@/lib/roles";
+import { takeSsoNextPath } from "@/lib/sso-login";
 import { UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 
 const ASSESSMENT_PATH = "/student/assessment";
@@ -30,11 +31,12 @@ const ADVISOR_PATH = "/student/advisor";
 const FEATURE_ACTION_CLASS = "min-h-11 max-w-full text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
 const SUPPORT_ACTION_CLASS = `${UI_BUTTON_PRIMARY} ${FEATURE_ACTION_CLASS}`;
 
-type LoginRequest = { nextPath: string | null };
+type LoginRequest = { nextPath: string | null; ssoStatus: string | null };
 
 /** เก็บปลายทางใน URL เพื่อเปิดต่อหลังโหลดใหม่ และล้างเมื่อปิดล็อกอิน */
 function syncLoginQuery(request: LoginRequest | null) {
   const url = new URL(window.location.href);
+  url.searchParams.delete("sso");
   if (request) url.searchParams.set("auth", "login");
   else url.searchParams.delete("auth");
 
@@ -60,7 +62,7 @@ export default function HomePage() {
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
 
   const openAuthPopup = (nextPath?: string) => {
-    const request = { nextPath: getSafeNextPath(nextPath) };
+    const request = { nextPath: getSafeNextPath(nextPath), ssoStatus: null };
     setLoginRequest(request);
     syncLoginQuery(request);
   };
@@ -88,7 +90,9 @@ export default function HomePage() {
   useEffect(() => {
     const syncPopupFromUrl = () => {
       const query = new URLSearchParams(window.location.search);
-      setLoginRequest(query.get("auth") === "login" ? { nextPath: getSafeNextPath(query.get("next")) } : null);
+      setLoginRequest(query.get("auth") === "login" ? {
+        nextPath: getSafeNextPath(query.get("next")), ssoStatus: query.get("sso"),
+      } : null);
     };
 
     syncPopupFromUrl();
@@ -100,8 +104,13 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated && loginRequest) closeAuthPopup();
-  }, [closeAuthPopup, isAuthenticated, loginRequest]);
+    if (!user || !loginRequest) return;
+    if (loginRequest.ssoStatus === "done") {
+      router.replace(getPostLoginPath(takeSsoNextPath(window.sessionStorage), user));
+      return;
+    }
+    closeAuthPopup();
+  }, [closeAuthPopup, loginRequest, router, user]);
 
   return (
     <div className="overflow-x-clip">
@@ -198,6 +207,7 @@ export default function HomePage() {
       <AuthPopup
         isOpen={!loading && !isAuthenticated && loginRequest !== null}
         nextPath={loginRequest?.nextPath ?? null}
+        ssoStatus={loginRequest?.ssoStatus ?? null}
         onClose={closeAuthPopup}
         fallbackFocusRef={mobileMenuButtonRef}
       />

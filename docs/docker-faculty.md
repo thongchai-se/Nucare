@@ -59,7 +59,7 @@ bash scripts/deploy-faculty.sh --seed-admin
 
 อัปเดตครั้งต่อไปใช้ `bash scripts/deploy-faculty.sh` สคริปต์สำรองข้อมูลก่อน และหยุดถ้าสำรองไม่สำเร็จ
 
-ปุ่ม KKU SSO ยังปิดอยู่ ระบบใช้อีเมลหรือรหัสนักศึกษากับรหัสผ่านจนกว่าจะเชื่อม SSO
+ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน เปิด KKU SSO ได้ตามหัวข้อ “เปิดใช้ KKU SSO”
 
 ขั้นตอนที่ 1 ถึง 5 ด้านล่างใช้เมื่อต้องการตั้งค่าเองทีละขั้น
 
@@ -82,6 +82,33 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -
 ```
 
 ใช้ SMTP overlay ทุกครั้งที่สร้าง container ใหม่ และทดสอบส่งไปยังกล่องรับอีเมลสำหรับ pilot
+
+### เปิดใช้ KKU SSO
+
+ระบบรองรับ OpenID Connect ขอข้อมูลต่อไปนี้จากผู้ดูแล SSO ของมหาวิทยาลัย
+
+- Issuer URL ที่เปิด `/.well-known/openid-configuration` ได้
+- Client ID และ Client secret
+- ชื่อ claim ของอีเมล รหัสนักศึกษา และรหัสบุคลากร พร้อมคำยืนยันว่าอีเมลที่ส่งมาเป็นของผู้ใช้จริง
+
+แจ้ง Callback URL นี้ให้มหาวิทยาลัยลงทะเบียน โดยใช้ origin เดียวกับ `NUCARE_PUBLIC_APP_ORIGIN`
+
+```text
+https://<โดเมนของระบบ>/api/auth/sso/callback
+```
+
+หากกำหนด `NUCARE_CLIENT_ORIGIN` หลายค่า ระบบใช้ค่าแรกสร้าง Callback URL
+
+1. เก็บ Client secret ใน `./secrets/oidc_client_secret.txt` ด้วยสิทธิ์ `600` แล้วชี้ `NUCARE_OIDC_CLIENT_SECRET_FILE` ไปที่ไฟล์นี้
+2. กรอก `NUCARE_OIDC_ISSUER_URL` และ `NUCARE_OIDC_CLIENT_ID` ใน `.env.faculty` แล้วตั้ง `NUCARE_AUTH_LOGIN_MODE=both`
+3. รัน `bash scripts/check-faculty-deploy.sh` แล้ว deploy ด้วย `bash scripts/deploy-faculty.sh` สคริปต์เลือก SSO และ SMTP overlay จากไฟล์ env ให้เอง
+4. ทดสอบบัญชีนักศึกษา บุคลากร และผู้ดูแลระบบอย่างละหนึ่งบัญชี เมื่อเข้าได้ครบให้เปลี่ยนเป็น `sso` แล้ว deploy อีกครั้ง
+
+ระบบจับคู่เฉพาะบัญชีที่มีอยู่และเปิดใช้งาน โดยใช้อีเมลที่ยืนยันแล้วหรือรหัสจาก claim ที่ตั้งไว้ จึงต้องนำเข้ารายชื่อให้ครบก่อน หากมหาวิทยาลัยไม่ส่ง `email_verified` แต่ยืนยันว่าอีเมลเชื่อถือได้ ให้ตั้ง `NUCARE_OIDC_TRUST_EMAIL=true`
+
+เมื่อเปลี่ยนเป็น `sso` ผู้ที่เข้าด้วยรหัสผ่านอยู่ต้องเข้าสู่ระบบใหม่ หากผู้ใช้เข้าไม่ได้ ให้ดูรหัสเหตุผลของ `auth.login.failed` ในบันทึกการใช้งาน การแก้อีเมลหรือรหัสประจำตัวในหน้าผู้ดูแลจะล้างการผูกเดิมและจับคู่ใหม่ครั้งถัดไป
+
+หาก SSO ขัดข้อง ตั้ง `NUCARE_AUTH_LOGIN_MODE=password` แล้ว deploy ใหม่เพื่อกลับไปใช้รหัสผ่าน เก็บรหัสผ่านของผู้ดูแลอย่างน้อยหนึ่งบัญชีไว้สำหรับกรณีนี้
 
 ### เปิด Sentry/แจ้งเตือน
 

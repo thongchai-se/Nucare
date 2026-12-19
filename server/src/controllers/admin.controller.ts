@@ -1396,11 +1396,16 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
       await lockActiveAdminChanges(tx);
       const existing = await tx.user.findUnique({
         where: { id: userId },
-        select: { role: true, additionalRoles: true, isActive: true },
+        select: {
+          role: true, additionalRoles: true, isActive: true, email: true, studentId: true, employeeId: true,
+        },
       });
       if (!existing) {
         return { status: 404, message: "User not found" } as const;
       }
+      // ข้อมูลระบุตัวตนเปลี่ยน ต้องจับคู่ SSO ใหม่ในการเข้าสู่ระบบครั้งถัดไป
+      const identityChanged = (["email", "studentId", "employeeId"] as const)
+        .some((field) => (payload[field] || null) !== existing[field]);
       if (!payloadHasAdmin || !payload.isActive) {
         if (actorUserId === userId) {
           return { status: 409, message: "เปลี่ยนสิทธิ์ผู้ดูแลหรือปิดใช้งานบัญชีที่กำลังใช้อยู่ไม่ได้" } as const;
@@ -1437,6 +1442,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           employeeId: payload.employeeId,
           studyYear: payload.studyYear,
           section: payload.section,
+          ...(identityChanged ? { ssoIssuer: null, ssoSubject: null } : {}),
           ...accountStatusData(payload.isActive, existing.isActive),
         },
         select: {

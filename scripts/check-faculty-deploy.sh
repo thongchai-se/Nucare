@@ -56,6 +56,12 @@ fi
 if [[ "${NUCARE_STUDENT_AI_CHAT_ENABLED:-false}" == "true" ]]; then
   COMPOSE_ARGS+=(-f docker-compose.faculty.ai.yml)
 fi
+LOGIN_MODE="${NUCARE_AUTH_LOGIN_MODE:-password}"
+case "$LOGIN_MODE" in
+  password) ;;
+  both|sso) COMPOSE_ARGS+=(-f docker-compose.faculty.sso.yml) ;;
+  *) bad "NUCARE_AUTH_LOGIN_MODE must be password, both or sso" ;;
+esac
 if docker compose -p "$PROJECT_NAME" --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" config --quiet; then
   ok "docker compose config is valid"
 else
@@ -78,6 +84,17 @@ fi
 
 if [[ "${NUCARE_EMAIL_PROVIDER:-console}" == "smtp" ]]; then
   SECRET_VARS+=(NUCARE_SMTP_PASSWORD_SECRET_FILE)
+fi
+
+if [[ "$LOGIN_MODE" == both || "$LOGIN_MODE" == sso ]]; then
+  NUCARE_OIDC_CLIENT_SECRET_FILE="${NUCARE_OIDC_CLIENT_SECRET_FILE:-./secrets/oidc_client_secret.txt}"
+  SECRET_VARS+=(NUCARE_OIDC_CLIENT_SECRET_FILE)
+  if [[ "${NUCARE_OIDC_ISSUER_URL:-}" != https://* ]]; then
+    bad "NUCARE_OIDC_ISSUER_URL must be an HTTPS URL"
+  fi
+  if [[ -z "${NUCARE_OIDC_CLIENT_ID:-}" ]]; then
+    bad "NUCARE_OIDC_CLIENT_ID is not set in $ENV_FILE"
+  fi
 fi
 
 for var_name in "${SECRET_VARS[@]}"; do

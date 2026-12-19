@@ -22,6 +22,7 @@
 - `postgres_password.txt` ใช้รหัสผ่านของ PostgreSQL ที่ใช้งานอยู่ หรือสร้างรหัสสำหรับฐานใหม่ด้วย `openssl rand -hex 32`
 - `database_url.txt` ใช้รูปแบบ `postgresql://USER:PASSWORD@db:5432/DB?schema=public` โดยใช้ชื่อผู้ใช้ ฐานข้อมูล และรหัสผ่านที่ตรงกับ PostgreSQL และเข้ารหัสอักขระพิเศษในรหัสผ่านตามรูปแบบ URL
 - `smtp_password.txt` ใช้รหัสผ่านจากผู้ให้บริการ SMTP สำหรับ Production และ Faculty ที่เปิด SMTP
+- `oidc_client_secret.txt` ใช้ Client secret จาก SSO ของมหาวิทยาลัยสำหรับ Faculty ที่เปิด SSO
 - `ai_api_key.txt` ใช้ API key จาก KKU Gen AI สำหรับ Production และ Faculty ที่เปิด AI chat
 - `admin_seed_password.txt` ใช้รหัสตั้งต้นของผู้ดูแลสำหรับ Faculty
 

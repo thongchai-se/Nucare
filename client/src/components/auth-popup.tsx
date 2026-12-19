@@ -6,8 +6,11 @@ import { useAuth } from "@/context/auth.context";
 import { AppBrand } from "@/components/app-brand";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { InlineLoader } from "@/components/ui/page-loader";
 import { getLoginErrorMessage, INVALID_LOGIN_CREDENTIALS } from "@/lib/auth-login";
 import { getPostLoginPath } from "@/lib/auth-routes";
+import api from "@/lib/axios";
+import { getSsoErrorMessage, rememberSsoNextPath, SSO_START_PATH, type LoginOptions } from "@/lib/sso-login";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { facultyFullName } from "@/lib/brand";
@@ -16,6 +19,7 @@ import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 type AuthPopupProps = {
   isOpen: boolean;
   nextPath: string | null;
+  ssoStatus: string | null;
   onClose: () => void;
   fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
 };
@@ -34,7 +38,7 @@ const formatStudentIdentifier = (value: string): string => {
   return `${onlyDigits.slice(0, 9)}-${onlyDigits.slice(9)}`;
 };
 
-export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef }: AuthPopupProps) {
+export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallbackFocusRef }: AuthPopupProps) {
   const id = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock(isOpen);
@@ -46,6 +50,8 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [isLoginLoading, setIsLoginLoading] = useState(false);
+  const [isSsoLoading, setIsSsoLoading] = useState(false);
+  const [options, setOptions] = useState<LoginOptions | null>(null);
 
   const resetPopupState = () => {
     setShowPassword(false);
@@ -53,6 +59,7 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
     setPassword("");
     setLoginError("");
     setIsLoginLoading(false);
+    setIsSsoLoading(false);
   };
 
   useEffect(() => {
@@ -60,6 +67,29 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
       resetPopupState();
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    // เซิร์ฟเวอร์ยังเป็นผู้บังคับโหมดจริง หากอ่านไม่ได้ให้แสดงแบบรหัสผ่านตามค่าเริ่มต้น
+    api.get<LoginOptions>("/api/auth/login-options", { timeout: 10_000 })
+      .then(({ data }) => { if (active) setOptions(data); })
+      .catch(() => { if (active) setOptions({ password: true, sso: false }); });
+    return () => { active = false; };
+  }, [isOpen]);
+
+  useEffect(() => {
+    // ปุ่มย้อนกลับของเบราว์เซอร์อาจคืนหน้าที่ค้างสถานะกำลังโหลด
+    const restore = () => setIsSsoLoading(false);
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+
+  const startSso = () => {
+    setIsSsoLoading(true);
+    rememberSsoNextPath(nextPath, window.sessionStorage);
+    window.location.assign(SSO_START_PATH);
+  };
 
   const handleIdentifierChange = (value: string): void => {
     const compact = value.replace(/\s+/g, "");
@@ -122,6 +152,8 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
     return null;
   }
 
+  const errorMessage = loginError || getSsoErrorMessage(ssoStatus);
+
   return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center overflow-hidden p-4 sm:p-6">
       <DialogBackdrop />
@@ -179,8 +211,11 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
             <p className="text-sm text-slate-500">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
           </div>
 
-          <form className="space-y-5" onSubmit={handleLoginSubmit}>
-            {loginError ? <InlineAlert className="p-3">{loginError}</InlineAlert> : null}
+          {errorMessage ? <InlineAlert className="mb-5 p-3">{errorMessage}</InlineAlert> : null}
+
+          {!options ? <InlineLoader label="กำลังโหลด" /> : null}
+
+          {options?.password ? <form className="space-y-5" onSubmit={handleLoginSubmit}>
 
             <div>
               <label htmlFor={`${id}-identifier`} className="mb-1.5 block text-sm font-medium text-slate-700">รหัสประจำตัว หรือ อีเมล</label>
@@ -191,6 +226,7 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
                 <input
                   id={`${id}-identifier`}
                   data-dialog-initial-focus
+                  autoFocus
                   type="text"
                   value={identifier}
                   onChange={(event) => handleIdentifierChange(event.target.value)}
@@ -242,21 +278,24 @@ export default function AuthPopup({ isOpen, nextPath, onClose, fallbackFocusRef 
                 </>
               )}
             </button>
-          </form>
-          <div className="mt-5 space-y-2 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              disabled
-              aria-describedby={`${id}-sso-status`}
-              className="flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-600"
-            >
-              <GraduationCap className="size-4 shrink-0" aria-hidden="true" />
-              เข้าสู่ระบบด้วย KKU SSO
-            </button>
-            <p id={`${id}-sso-status`} className="text-center text-xs leading-relaxed text-slate-600">
-              รอเปิดใช้งานบัญชีมหาวิทยาลัยขอนแก่น
-            </p>
-          </div>
+          </form> : null}
+          {options?.sso ? (
+            <div className={options.password ? "mt-5 border-t border-slate-200 pt-5" : ""}>
+              <button
+                type="button"
+                onClick={startSso}
+                disabled={isSsoLoading || isLoginLoading}
+                className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold ui-press disabled:cursor-not-allowed disabled:opacity-60 ${
+                  options.password
+                    ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                    : "bg-blue-600 text-white hover:bg-blue-700"
+                }`}
+              >
+                <GraduationCap className="size-5 shrink-0" aria-hidden="true" />
+                {isSsoLoading ? "กำลังไปหน้า KKU SSO…" : "เข้าสู่ระบบด้วย KKU SSO"}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

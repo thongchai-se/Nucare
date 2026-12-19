@@ -1,6 +1,7 @@
 import rateLimit from "express-rate-limit";
 import { Request, Response } from "express";
 import { loginAttemptKey } from "../lib/login-attempt-key";
+import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { writeRateLimitSecurityAudit } from "../lib/security-audit-write";
 
 const parsePositiveInt = (value: string | undefined, fallback: number): number => {
@@ -96,6 +97,20 @@ export const loginIpRateLimit = createAuthLimiter(
   LOGIN_LIMIT_MESSAGE,
   { skipSuccessfulRequests: true, securityScope: "login-ip" }
 );
+
+/** จำกัด SSO ที่ล้มเหลวต่อ IP การเข้าสู่ระบบสำเร็จไม่ถูกนับ */
+export const ssoRateLimit = rateLimit({
+  windowMs: AUTH_WINDOW_MS,
+  max: parsePositiveInt(process.env.AUTH_RATE_LIMIT_IP_MAX, 200),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode < 400 && !res.locals.ssoFailed,
+  handler: (req: Request, res: Response) => {
+    void writeRateLimitSecurityAudit({ req, scope: "login-ip" });
+    res.redirect(302, `${getPrimaryClientOrigin()}/?auth=login&sso=limited`);
+  },
+});
 
 /** จำกัดการใส่รหัสผิดต่อบัญชีจาก IP เดียวกัน — คนหนึ่งพิมพ์ผิดไม่กระทบคนอื่นในเครือข่าย */
 export const loginRateLimit = createAuthLimiter(

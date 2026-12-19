@@ -3,6 +3,7 @@ import { assertFacultyAuthTransport } from "./auth-cookie";
 import { assertEmailReadyForEnvironment } from "./email";
 import { readEnv, requireEnv } from "./env";
 import { getFieldEncryption } from "./field-encryption";
+import { assertSsoReadyForEnvironment } from "./sso";
 import { assertChatReadyForEnvironment } from "./student-chat/provider";
 import { readPilotFeatures } from "./pilot-features";
 
@@ -51,6 +52,8 @@ export function assertRequiredConfiguration(): void {
   if (missing.length > 0) {
     throw new Error(`Missing required environment variables: ${missing.join(", ")}`);
   }
+
+  assertSsoReadyForEnvironment();
 
   if (process.env.NODE_ENV !== "production") {
     getFieldEncryption();
