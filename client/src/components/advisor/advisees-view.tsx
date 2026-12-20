@@ -59,7 +59,7 @@ function StatusPills({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClassName}`}>
+      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClassName}`}>
         {meta.label}
       </span>
       {referralBadge ? (

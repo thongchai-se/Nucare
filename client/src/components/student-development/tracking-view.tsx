@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
+import { OverdueWorkPanel } from "./overdue-work-panel";
 import type { PendingStudent } from "./types";
 
 type TrackingViewProps = {
@@ -65,6 +66,8 @@ export function TrackingView({
       </div>
 
       <ReferralUpdates viewer="staff" onCaseOpened={onCaseOpened} />
+
+      <OverdueWorkPanel />
 
       <ScreeningReviewQueue
         basePath="/api/student-development/screening-reviews"

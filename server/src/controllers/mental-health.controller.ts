@@ -29,8 +29,9 @@ import {
   pickLatestPendingMentalHealthOffer,
 } from "../lib/mental-health-schedule-offers";
 import {
+  everySpecialistDeclined,
   mergeDeclinedUserIds,
-  shouldCloseReferralAfterDeclines,
+  returnDeclinedReferralToQueue,
 } from "../lib/mental-health-referral-decline";
 import {
   canTransitionMentalHealthReferralStatus,
@@ -53,6 +54,8 @@ import {
   getMentalHealthStudentHistoryByReferral,
 } from "../lib/mental-health-student-history";
 import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-request-escalation";
+import { OVERDUE_WORK_SOURCE } from "../lib/overdue-work";
+import { advanceFollowUpAfterSession } from "../lib/case-follow-up";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
 import { notifyUser } from "../lib/notify-user";
@@ -278,7 +281,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             { type: AlertType.REFERRAL_RECEIVED },
             { type: AlertType.SOS_OPENED },
             // ความคืบหน้าของเคสที่ดูแล เช่น มีผู้รับช่วง
-            { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: { in: ["CaseReferral", COUNSELING_TEAM_SOURCE] } },
+            { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: { in: ["CaseReferral", COUNSELING_TEAM_SOURCE, OVERDUE_WORK_SOURCE, "MentalHealthAppointment"] } },
           ],
         },
         orderBy: { createdAt: "desc" },
@@ -368,6 +371,9 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           isUrgent: referral.isUrgent,
           createdAt: referral.createdAt,
           updatedAt: referral.updatedAt,
+          careLevel: referral.careLevel,
+          followUpDays: referral.followUpDays,
+          followUpDueAt: referral.followUpDueAt,
           advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           openedBySelf: referral.advisorId === userId,
           acceptedByUserId: referral.acceptedByUserId ?? null,
@@ -1044,7 +1050,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       }
     }
 
-    // ปฏิเสธคิว PENDING: ซ่อนจากคนปฏิเสธก่อน — ปิดและแจ้งที่ปรึกษาเมื่อผู้เชี่ยวชาญที่ยังใช้งานปฏิเสธครบ
+    // ปฏิเสธคิว PENDING: ซ่อนจากคนปฏิเสธก่อน — เมื่อปฏิเสธครบทุกคนให้คืนเข้าคิวและแจ้งผู้เกี่ยวข้อง ไม่ปิดเคส
     if (
       existingReferral.status === ReferralStatus.PENDING &&
       nextStatus === ReferralStatus.CLOSED
@@ -1079,12 +1085,6 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           update: {},
         });
 
-        if (stillPending.requestedSpecialistId === userId && !stillPending.openedToTeamAt) {
-          const sendEmail = await openSpecialistRequest(tx, existingReferral.id, new Date(), userId);
-          if (!sendEmail) throw new Error("SPECIALIST_REQUEST_CHANGED");
-          return { kind: "hidden" as const, declinedUserIds: [userId], sendEmail };
-        }
-
         const [declines, activeExperts] = await Promise.all([
           tx.caseReferralDecline.findMany({
             where: { referralId: existingReferral.id },
@@ -1100,24 +1100,18 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
           declines.map((row) => row.userId),
           userId
         );
-        const closeNow = shouldCloseReferralAfterDeclines({
+        if (everySpecialistDeclined({
           activeExpertIds: activeExperts.map((row) => row.id),
           declinedUserIds,
-        });
+        })) {
+          const sendEmail = await returnDeclinedReferralToQueue(tx, existingReferral.id, userId, new Date());
+          return { kind: "returned" as const, declinedUserIds, sendEmail };
+        }
 
-        if (closeNow) {
-          const closed = await tx.caseReferral.updateMany({
-            where: {
-              id: existingReferral.id,
-              target: ReferralTarget.COUNSELING_CENTER,
-              status: ReferralStatus.PENDING,
-            },
-            data: { status: ReferralStatus.CLOSED },
-          });
-          if (closed.count === 0) {
-            return { kind: "conflict" as const };
-          }
-          return { kind: "closed" as const, declinedUserIds };
+        if (stillPending.requestedSpecialistId === userId && !stillPending.openedToTeamAt) {
+          const sendEmail = await openSpecialistRequest(tx, existingReferral.id, new Date(), userId);
+          if (!sendEmail) throw new Error("SPECIALIST_REQUEST_CHANGED");
+          return { kind: "hidden" as const, declinedUserIds, sendEmail };
         }
 
         return { kind: "hidden" as const, declinedUserIds };
@@ -1140,7 +1134,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         return;
       }
 
-      if ("sendEmail" in outcome) await outcome.sendEmail?.();
+      if ("sendEmail" in outcome) void outcome.sendEmail?.().catch(() => logger.error("referral.email_failed"));
       const referral = await prisma.caseReferral.findUniqueOrThrow({
         where: { id: existingReferral.id },
         select: {
@@ -1151,19 +1145,6 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         },
       });
 
-      if (outcome.kind === "closed") {
-        await notifyReferralAdvisor(existingReferral, userId, "ผู้เชี่ยวชาญปฏิเสธคิวส่งต่อครบแล้ว");
-        await notifyStudent(existingReferral.student, {
-          actorUserId: userId,
-          title: "ผู้เชี่ยวชาญยังไม่สามารถรับคำขอได้",
-          message: "คุณเลือกผู้เชี่ยวชาญคนอื่นได้ในหน้าขอคำปรึกษา",
-          sourceType: "CaseReferral",
-          sourceId: referral.id,
-        });
-
-        await closeReferralReceivedAlerts(referral.id);
-      }
-
       await writeAuditLog({
         actorUserId: userId,
         action: "mental-health.referral.update-status",
@@ -1172,6 +1153,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         description: formatAuditMetadata({
           status: referral.status,
           declineOnly: outcome.kind === "hidden",
+          returnedToQueue: outcome.kind === "returned",
           declinedCount: outcome.declinedUserIds.length,
         }),
         ipAddress: getRequestIpAddress(req),
@@ -1179,11 +1161,12 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
 
       res.status(200).json({
         message:
-          outcome.kind === "closed"
-            ? "ปฏิเสธคำขอแล้ว"
+          outcome.kind === "returned"
+            ? "ยังไม่มีผู้เชี่ยวชาญท่านอื่นรับ เคสจึงยังอยู่ในคิว และแจ้งทีมที่เกี่ยวข้องแล้ว"
             : "ซ่อนคิวสำหรับคุณแล้ว รอผู้เชี่ยวชาญท่านอื่น",
         referral,
         declineOnly: outcome.kind === "hidden",
+        returnedToQueue: outcome.kind === "returned",
       });
       return;
     }
@@ -1345,24 +1328,27 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
       return;
     }
 
-    const record = await prisma.specializedCareRecord.create({
-      data: {
-        studentId: student.id,
-        mentalHealthUserId: userId,
-        referralId,
-        sessionDate,
-        summary: parsed.data.summary,
-        interventionPlan: parsed.data.interventionPlan,
-        confidentialNotes: parsed.data.confidentialNotes || null,
-      },
-      select: {
-        id: true,
-        sessionDate: true,
-        summary: true,
-        interventionPlan: true,
-        referralId: true,
-        createdAt: true,
-      },
+    const record = await prisma.$transaction(async (tx) => {
+      await advanceFollowUpAfterSession(tx, referralId, sessionDate);
+      return tx.specializedCareRecord.create({
+        data: {
+          studentId: student.id,
+          mentalHealthUserId: userId,
+          referralId,
+          sessionDate,
+          summary: parsed.data.summary,
+          interventionPlan: parsed.data.interventionPlan,
+          confidentialNotes: parsed.data.confidentialNotes || null,
+        },
+        select: {
+          id: true,
+          sessionDate: true,
+          summary: true,
+          interventionPlan: true,
+          referralId: true,
+          createdAt: true,
+        },
+      });
     });
 
     await writeAuditLog({

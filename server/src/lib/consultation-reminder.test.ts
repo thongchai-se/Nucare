@@ -38,11 +38,13 @@ function fixture(input: { request?: object | null; released?: object[] }) {
 }
 
 describe("reminder timing", () => {
-  it("counts from the last reminder and stops after three", () => {
+  it("counts from the last reminder, then keeps going weekly after three", () => {
     const item = { createdAt: hoursAgo(100), escalationCount: 1, lastEscalatedAt: hoursAgo(23) };
     assert.equal(isReminderDue(item, 24 * HOUR_MS, now), false);
     assert.equal(isReminderDue({ ...item, lastEscalatedAt: hoursAgo(24) }, 24 * HOUR_MS, now), true);
     assert.equal(isReminderDue({ ...item, escalationCount: 3, lastEscalatedAt: hoursAgo(99) }, 24 * HOUR_MS, now), false);
+    assert.equal(isReminderDue({ ...item, escalationCount: 3, lastEscalatedAt: hoursAgo(168) }, 24 * HOUR_MS, now), true);
+    assert.equal(isReminderDue({ ...item, escalationCount: 9, lastEscalatedAt: hoursAgo(167) }, 24 * HOUR_MS, now), false);
   });
 });
 
@@ -67,6 +69,13 @@ describe("consultation requests nobody has answered", () => {
     ]);
     assert.equal(mails.length, 3);
     for (const mail of mails) assert.doesNotMatch(`${mail.subject}${mail.text}`, /ชื่อ/);
+  });
+
+  it("shows staff again in the weekly phase without telling the student twice", async () => {
+    const { tx, created, alertUpdates } = fixture({ request: { alert: { id: "alert", escalationCount: 3, lastEscalatedAt: hoursAgo(168) } } });
+    assert.ok(await claimConsultationReminder(tx, "request", now));
+    assert.deepEqual(created.map((alert) => alert.recipientUserId), ["staff"]);
+    assert.deepEqual(alertUpdates.at(-1), { status: "CLOSED", closedAt: now });
   });
 
   it("does nothing when answered or not yet due", async () => {

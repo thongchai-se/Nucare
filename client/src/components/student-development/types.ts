@@ -1,3 +1,5 @@
+import type { CareLevel } from "@/lib/care-level";
+
 export type ActiveView =
   | "dashboard"
   | "tracking"
@@ -56,6 +58,9 @@ export type WelfareTask = {
   acceptedByName?: string | null;
   staffNote?: string | null;
   closedReason?: string | null;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
   email?: string | null;
@@ -66,6 +71,8 @@ export type ScreeningStats = {
   completed: number;
   pending: number;
   percentage: number;
+  /** คนที่ไม่ได้รับแบบประเมินของรอบที่เปิดอยู่ */
+  notAssigned: number;
   normalRiskCount: number;
   mediumRiskCount: number;
   highRiskCount: number;

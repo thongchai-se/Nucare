@@ -32,8 +32,19 @@ export function upcomingDeletionWhere(now = new Date()): Prisma.UserWhereInput {
   return { ...studentOnlyInactive, deactivatedAt: { lte: accountRetentionCutoff(horizon) } };
 }
 
-const studentOnlyInactive = {
-  role: Role.STUDENT, additionalRoles: { isEmpty: true }, employeeId: null, isActive: false,
+/** บัญชีที่เป็นนักศึกษาอย่างเดียว ไม่มีบทบาทบุคลากร */
+export const studentOnlyWhere = {
+  role: Role.STUDENT, additionalRoles: { isEmpty: true }, employeeId: null,
+} satisfies Prisma.UserWhereInput;
+
+const studentOnlyInactive = { ...studentOnlyWhere, isActive: false } satisfies Prisma.UserWhereInput;
+
+/** ไม่มีคำขอปรึกษา นัดหมาย เคสส่งต่อ หรือเคสฉุกเฉินค้างอยู่ */
+export const noOpenCareWhere = {
+  studentConsultationRequests: { none: { status: { in: ACTIVE_CONSULTATION_STATUSES } } },
+  mentalHealthAppointmentsAsStudent: { none: { status: "SCHEDULED" } },
+  studentReferrals: { none: { status: { not: "CLOSED" } } },
+  studentEmergencyCases: { none: { status: { not: "RESOLVED" } } },
 } satisfies Prisma.UserWhereInput;
 
 /** ลบได้เฉพาะบัญชีนักศึกษาที่ปิดครบกำหนดและไม่มีเคสหรือนัดค้าง บัญชีที่ไม่มีวันปิดจะไม่ถูกเลือก */
@@ -41,9 +52,6 @@ export function expiredStudentAccountWhere(cutoff: Date): Prisma.UserWhereInput 
   return {
     ...studentOnlyInactive,
     deactivatedAt: { lte: cutoff },
-    studentConsultationRequests: { none: { status: { in: ACTIVE_CONSULTATION_STATUSES } } },
-    mentalHealthAppointmentsAsStudent: { none: { status: "SCHEDULED" } },
-    studentReferrals: { none: { status: { not: "CLOSED" } } },
-    studentEmergencyCases: { none: { status: { not: "RESOLVED" } } },
+    ...noOpenCareWhere,
   };
 }

@@ -138,13 +138,14 @@ export async function claimObservationReminder(tx: Prisma.TransactionClient, id:
 
 /** ตรวจข้อสังเกตรุนแรงที่ครบเวลาเตือน รายการที่เตือนแล้วหลุดจากเงื่อนไขเองจึงไม่วนซ้ำ */
 export async function remindUnansweredObservations(now = new Date()): Promise<void> {
-  const cutoff = new Date(now.getTime() - escalationHours().highRisk * HOUR_MS);
+  const intervalMs = escalationHours().highRisk * HOUR_MS;
+  const cutoff = new Date(now.getTime() - intervalMs);
   let after: string | undefined;
   while (true) {
     const groups = await prisma.alert.findMany({
       where: {
         type: AlertType.BEHAVIOR_REPORTED, sourceType: OBSERVATION_SOURCE, priority: AlertPriority.HIGH,
-        status: AlertStatus.OPEN, createdAt: { lte: cutoff }, ...reminderDueWhere(cutoff),
+        status: AlertStatus.OPEN, createdAt: { lte: cutoff }, ...reminderDueWhere(intervalMs, now),
         sourceId: after ? { gt: after } : { not: null },
       },
       distinct: ["sourceId"], orderBy: { sourceId: "asc" }, select: { sourceId: true }, take: BATCH,

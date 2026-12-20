@@ -1,6 +1,8 @@
 import rateLimit from "express-rate-limit";
 import { Request, Response } from "express";
+import { readEnv } from "../lib/env";
 import { loginAttemptKey } from "../lib/login-attempt-key";
+import { refreshLimitKey } from "../lib/refresh-limit-key";
 import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { writeRateLimitSecurityAudit } from "../lib/security-audit-write";
 
@@ -134,10 +136,14 @@ export const changePasswordRateLimit = createAuthLimiter(
   }
 );
 
+/** จำกัดการต่ออายุเซสชันต่อบัญชี คำขอที่ token ไม่ถูกต้องนับตาม IP */
 export const refreshRateLimit = createAuthLimiter(
   60,
   "คำขอต่ออายุเซสชันมากเกินไป กรุณาลองใหม่อีกครั้ง",
-  { securityScope: "refresh" }
+  {
+    keyGenerator: (req) => refreshLimitKey(req.ip, req.cookies?.refreshToken, readEnv("JWT_REFRESH_SECRET")),
+    securityScope: "refresh",
+  }
 );
 
 export const assessmentSubmitRateLimit = createLimiter(
@@ -154,9 +160,10 @@ export const surveySubmitRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey }
 );
 
+/** นับตาม IP เพราะยังไม่ล็อกอิน เพดานสูงพอให้ทั้งคณะกดพร้อมกันบนเครือข่ายเดียว */
 export const consentRateLimit = createLimiter(
   parsePositiveInt(process.env.CONSENT_RATE_LIMIT_WINDOW_MS, 60 * 60 * 1000),
-  parsePositiveInt(process.env.CONSENT_RATE_LIMIT_MAX, 20),
+  parsePositiveInt(process.env.CONSENT_RATE_LIMIT_MAX, 2000),
   "บันทึกความยินยอมบ่อยเกินไป กรุณาลองใหม่ภายหลัง"
 );
 

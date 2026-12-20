@@ -31,6 +31,7 @@ import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
 import { getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
 import { getApiErrorMessage } from "@/lib/api-error";
+import type { CareLevel } from "@/lib/care-level";
 import {
   UI_DIALOG_CANCEL,
   UI_DIALOG_CLOSE,
@@ -102,6 +103,9 @@ type StudentDevelopmentDashboardResponse = {
     acceptedByName?: string | null;
     staffNote?: string | null;
     closedReason?: string | null;
+    careLevel?: CareLevel | null;
+    followUpDays?: number | null;
+    followUpDueAt?: string | null;
     advisorName: string;
     /** true = เคสนี้ไม่ใช่ของผู้ใช้ จึงได้เฉพาะข้อมูลขั้นต่ำ */
     detailRedacted?: boolean;
@@ -114,7 +118,7 @@ type StudentDevelopmentDashboardResponse = {
       email?: string | null;
       phone?: string | null;
       guardianPhone?: string | null;
-      riskLevel?: "high" | "medium" | "normal";
+      riskLevel?: "high" | "medium" | "normal" | "none";
       latestAssessment?: {
         totalScore: number;
         instrument: string;
@@ -142,6 +146,7 @@ const emptyScreeningStats: ScreeningStats = {
   completed: 0,
   pending: 0,
   percentage: 0,
+  notAssigned: 0,
   normalRiskCount: 0,
   mediumRiskCount: 0,
   highRiskCount: 0,
@@ -308,6 +313,9 @@ function StudentDevelopmentDashboardContent() {
         acceptedByName: caseItem.acceptedByName ?? null,
         staffNote: caseItem.staffNote ?? null,
         closedReason: caseItem.closedReason ?? null,
+        careLevel: caseItem.careLevel,
+        followUpDays: caseItem.followUpDays,
+        followUpDueAt: caseItem.followUpDueAt,
         phone: caseItem.student.phone ?? null,
         guardianPhone: caseItem.student.guardianPhone ?? null,
         email: caseItem.student.email ?? null,
@@ -624,6 +632,10 @@ function StudentDevelopmentDashboardContent() {
                 welfareTasks={welfareTasks}
                 onUpdateStatus={handleUpdateWelfareStatus}
                 onClaimOwnership={handleClaimWelfare}
+                onFollowUpSaved={async () => {
+                  await loadDashboard();
+                  setToast({ show: true, message: "บันทึกการติดตามแล้ว", tone: "success" });
+                }}
               />
             )}
             {activeView === "publicity" && <PublicityView />}

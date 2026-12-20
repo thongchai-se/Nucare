@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
+  Archive,
   Building2,
   Clock,
   HardDrive,
@@ -31,6 +32,7 @@ import {
   UI_FILTER_CHIP,
 } from "@/lib/ui-classes";
 import api from "@/lib/axios";
+import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 
 const MAINTENANCE_CONFIRM_PHRASE = "ปิดปรับปรุง";
 
@@ -38,6 +40,7 @@ type SystemHealth = {
   ok: boolean;
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
+  backup?: BackupStatus | null;
   timestamp: string;
 };
 
@@ -411,6 +414,14 @@ export function SettingsView() {
             }
             ok={Boolean(health?.database.ok)}
           />
+          {health?.backup ? (
+            <StatusCard
+              icon={<Archive className="h-4 w-4" />}
+              label="สำรองข้อมูล"
+              value={backupStatusText(health.backup)}
+              ok={health.backup.ok}
+            />
+          ) : null}
         </div>
         )}
         {health?.timestamp ? (

@@ -1,6 +1,5 @@
 import {
   AlertStatus,
-  AlertType,
   Prisma,
   ReferralStatus,
   ReferralTarget,
@@ -17,7 +16,7 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { resolveReferralSenderKind } from "./care-teacher";
 import { prisma } from "./prisma";
-import { loadScreeningFollowUps, UNREACHED_CONTACT, type ScreeningFollowUpState } from "./screening-follow-up";
+import { followUpReferralSelect, isFollowUpReferral, loadScreeningFollowUps, SCREENING_ALERT_TYPES, UNREACHED_CONTACT, type FollowUpReferral, type ScreeningFollowUpState } from "./screening-follow-up";
 import { notifyReferralReceived } from "./referral-reminder";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import { hasAssignedRole } from "./roles";
@@ -178,7 +177,7 @@ export function studentSurveyKey(studentId: string, surveyId: string): string {
   return `${studentId}:${surveyId}`;
 }
 
-/** สถานะคิว: มีเคสส่งต่อที่ยังเปิดอยู่ = REFERRED, รับทราบแล้ว = ACKNOWLEDGED, นอกนั้น PENDING */
+/** สถานะคิว: มีเคสที่ติดตามผลนี้และยังเปิดอยู่ = REFERRED, รับทราบแล้ว = ACKNOWLEDGED, นอกนั้น PENDING */
 export function deriveScreeningReviewStatus(input: {
   activeReferrals: readonly { status: ReferralStatus }[];
   acknowledged: boolean;
@@ -262,11 +261,12 @@ export function toScreeningReviewItem(input: {
       studentAssignments?: { advisor: { name: string } }[];
     };
   };
-  activeReferrals: ScreeningReviewReferralInfo[];
+  activeReferrals: readonly FollowUpReferral[];
   acknowledgedAt: Date | null;
   followUp: ScreeningFollowUpState;
 }): ScreeningReviewItem {
   const { response } = input;
+  const result = { sourceType: SCREENING_REVIEW_SOURCE_TYPE, sourceId: response.id, since: response.submittedAt };
   return {
     responseId: response.id,
     studentUserId: response.student.id,
@@ -282,12 +282,12 @@ export function toScreeningReviewItem(input: {
     waveLabel: response.wave.label,
     submittedAt: response.submittedAt,
     status: deriveScreeningReviewStatus({
-      activeReferrals: input.activeReferrals,
+      activeReferrals: input.activeReferrals.filter((referral) => isFollowUpReferral(referral, result)),
       acknowledged: input.acknowledgedAt !== null,
     }),
     acknowledgedAt: input.acknowledgedAt,
     followUp: input.followUp,
-    activeReferrals: input.activeReferrals,
+    activeReferrals: input.activeReferrals.map(({ id, target, status }) => ({ id, target, status })),
   };
 }
 
@@ -393,7 +393,7 @@ export async function listScreeningReviews(input: {
     }),
     prisma.caseReferral.findMany({
       where: { studentId: { in: studentIds }, status: { in: ACTIVE_REFERRAL_STATUSES } },
-      select: { id: true, studentId: true, target: true, status: true },
+      select: followUpReferralSelect,
     }),
   ]);
 
@@ -412,10 +412,10 @@ export async function listScreeningReviews(input: {
     latestByStudentSurvey
   );
 
-  const referralsByStudent = new Map<string, ScreeningReviewReferralInfo[]>();
+  const referralsByStudent = new Map<string, FollowUpReferral[]>();
   for (const referral of referralRows) {
     const list = referralsByStudent.get(referral.studentId) ?? [];
-    list.push({ id: referral.id, target: referral.target, status: referral.status });
+    list.push(referral);
     referralsByStudent.set(referral.studentId, list);
   }
 
@@ -587,7 +587,7 @@ export async function recordScreeningFollowUp(input: {
     });
     await tx.alert.updateMany({
       where: {
-        type: AlertType.HIGH_RISK_SCREENING,
+        type: { in: SCREENING_ALERT_TYPES },
         studentId: loaded.response.studentId,
         sourceType: SCREENING_REVIEW_SOURCE_TYPE,
         sourceId: loaded.response.id,

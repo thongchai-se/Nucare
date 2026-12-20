@@ -1,24 +1,35 @@
 import type { Prisma } from "@prisma/client";
 
 export const HOUR_MS = 60 * 60 * 1000;
-/** จำนวนครั้งสูงสุดที่เตือนเรื่องเดิม */
+export const DAY_MS = 24 * HOUR_MS;
+/** จำนวนครั้งที่เตือนถี่ตามเวลาของแต่ละเรื่อง หลังจากนั้นเตือนทุกสัปดาห์จนกว่าจะมีคนรับ */
 export const MAX_REMINDERS = 3;
+export const WEEKLY_REMINDER_MS = 7 * DAY_MS;
 
-/** ครบเวลาเตือนเมื่อนับจากวันที่สร้างหรือการเตือนครั้งล่าสุด และยังไม่ครบจำนวนครั้ง */
+/** ช่วงรอก่อนเตือนครั้งถัดไป */
+export function nextReminderInterval(escalationCount: number, intervalMs: number): number {
+  return escalationCount < MAX_REMINDERS ? intervalMs : Math.max(intervalMs, WEEKLY_REMINDER_MS);
+}
+
+/** ครบเวลาเตือนเมื่อนับจากวันที่สร้างหรือการเตือนครั้งล่าสุด */
 export function isReminderDue(
   item: { createdAt: Date; escalationCount: number; lastEscalatedAt: Date | null },
   intervalMs: number,
   now: Date,
 ): boolean {
-  return item.escalationCount < MAX_REMINDERS
-    && (item.lastEscalatedAt ?? item.createdAt).getTime() + intervalMs <= now.getTime();
+  return (item.lastEscalatedAt ?? item.createdAt).getTime()
+    + nextReminderInterval(item.escalationCount, intervalMs) <= now.getTime();
 }
 
 /** เงื่อนไขแจ้งเตือนที่ยังเตือนได้อีก ใช้คู่กับการตรวจอายุของเรื่อง */
-export function reminderDueWhere(cutoff: Date) {
+export function reminderDueWhere(intervalMs: number, now: Date) {
+  const before = (count: number) => ({ lte: new Date(now.getTime() - nextReminderInterval(count, intervalMs)) });
   return {
-    escalationCount: { lt: MAX_REMINDERS },
-    OR: [{ lastEscalatedAt: null }, { lastEscalatedAt: { lte: cutoff } }],
+    OR: [
+      { lastEscalatedAt: null },
+      { escalationCount: { lt: MAX_REMINDERS }, lastEscalatedAt: before(0) },
+      { escalationCount: { gte: MAX_REMINDERS }, lastEscalatedAt: before(MAX_REMINDERS) },
+    ],
   } satisfies Prisma.AlertWhereInput;
 }
 

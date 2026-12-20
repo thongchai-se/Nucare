@@ -7,6 +7,7 @@ import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import type { StudentConsultationRequest } from "@/lib/student-dashboard";
 import { getAppointmentMeetingUrl, resolveAppointmentLocation, type StudentMentalHealthAppointmentPreview } from "@/lib/student-consultation-inbox";
 import { buildAppointmentMonthWeeks, groupConfirmedStudentAppointments, shiftAppointmentMonth } from "@/lib/appointment-calendar";
+import { UI_ACTION_DANGER_COMPACT } from "@/lib/ui-classes";
 import styles from "./student-appointments-calendar.module.css";
 
 const weekdays = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] as const;
@@ -42,6 +43,7 @@ export function StudentAppointmentsCalendar({
   consultations,
   mentalHealthAppointments,
   detailsHref,
+  onCancelSpecialist,
   className = "",
 }: {
   id?: string;
@@ -49,6 +51,8 @@ export function StudentAppointmentsCalendar({
   consultations: readonly StudentConsultationRequest[];
   mentalHealthAppointments: readonly StudentMentalHealthAppointmentPreview[];
   detailsHref?: string;
+  /** แสดงปุ่มยกเลิกเฉพาะนัดผู้เชี่ยวชาญที่ยังไม่ถึงเวลา */
+  onCancelSpecialist?: (appointment: StudentMentalHealthAppointmentPreview) => void;
   className?: string;
 }) {
   const [displayMonth, setDisplayMonth] = useState<string | null>(null);
@@ -150,6 +154,16 @@ export function StudentAppointmentsCalendar({
                           เข้าร่วมนัดออนไลน์<span className="sr-only">กับ {provider} (เปิดแท็บใหม่)</span>
                         </a>
                       ) : location ? <p className={`${styles.muted} mt-0.5 text-xs leading-5`}>{location}</p> : null}
+                      {onCancelSpecialist && item.kind === "mh" && Date.parse(appointment.scheduledAt) > Date.now() ? (
+                        <button
+                          type="button"
+                          onClick={() => onCancelSpecialist(item.appointment)}
+                          aria-label={`ยกเลิกนัดกับ ${provider}`}
+                          className={`${UI_ACTION_DANGER_COMPACT} mt-2 min-h-11`}
+                        >
+                          ยกเลิกนัด
+                        </button>
+                      ) : null}
                     </div>
                   </li>
                 );

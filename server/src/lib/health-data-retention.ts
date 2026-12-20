@@ -72,7 +72,7 @@ export async function purgeExpiredStudentHealthData(db: Pick<PrismaClient, "user
         await tx.alert.deleteMany({ where: { studentId, updatedAt: { lt: cutoff }, sourceType: { in: [
           "CaseReferral", "EmergencyCase", "StudentAssessment", "SurveyResponse",
           "StudentWellnessTrend", "CareRecord", "SpecializedCareRecord", "MentalHealthAppointment", "ConsultationRequest",
-          "ConsultationFollowUp",
+          "ConsultationFollowUp", "OverdueWork",
         ] } } });
         await tx.mentalHealthAppointment.deleteMany({ where: { studentId } });
         await tx.specializedCareRecord.deleteMany({ where: { studentId } });

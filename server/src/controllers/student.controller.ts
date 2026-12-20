@@ -1145,26 +1145,41 @@ export const cancelStudentMentalHealthAppointment = async (req: Request, res: Re
   }
   try {
     await ensureAppointmentDayCurrent();
-    const cancelled = await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const sendEmail = await prisma.$transaction(async (tx) => {
       const [appointment] = await tx.mentalHealthAppointment.updateManyAndReturn({
-        where: { id: params.data.appointmentId, studentId, status: MentalHealthAppointmentStatus.SCHEDULED },
-        data: { status: MentalHealthAppointmentStatus.CANCELLED, cancelledAt: new Date() },
-        select: { id: true, mentalHealthUserId: true },
+        where: { id: params.data.appointmentId, studentId, status: MentalHealthAppointmentStatus.SCHEDULED, scheduledAt: { gt: now } },
+        data: { status: MentalHealthAppointmentStatus.CANCELLED, cancelledAt: now },
+        select: {
+          id: true, scheduledAt: true, student: { select: { name: true } },
+          mentalHealthUser: { select: { id: true, email: true } },
+        },
       });
-      if (!appointment) return false;
-      await tx.alert.create({ data: {
-        recipientUserId: appointment.mentalHealthUserId, studentId, actorUserId: studentId,
-        title: "นิสิตยกเลิกนัดหมาย", message: "ตรวจสอบนัดที่ยกเลิกได้จากประวัตินัดหมาย",
-        type: AlertType.ADVISOR_FOLLOW_UP, sourceType: "MentalHealthAppointment", sourceId: appointment.id,
-      } });
+      if (!appointment) return null;
+      // แจ้งเตือนเรื่องนัดนี้ที่นิสิตยังไม่อ่านไม่มีผลแล้ว
+      await tx.alert.updateMany({
+        where: {
+          recipientUserId: studentId, status: AlertStatus.OPEN, sourceType: "MentalHealthAppointment", sourceId: appointment.id,
+        },
+        data: { status: AlertStatus.CLOSED, closedAt: now },
+      });
+      const when = appointment.scheduledAt.toLocaleString("th-TH", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok",
+      });
+      const send = await recordFollowUp(tx, [appointment.mentalHealthUser], {
+        actorUserId: studentId, studentId, type: AlertType.ADVISOR_FOLLOW_UP,
+        title: "นิสิตยกเลิกนัดหมาย", message: `${appointment.student.name} ยกเลิกนัด ${when} เคสยังเปิดอยู่ นัดใหม่ได้จากเคส`,
+        sourceType: "MentalHealthAppointment", sourceId: appointment.id,
+      }, { subject: "[NUCare] มีการยกเลิกนัดหมาย", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด" });
       await writeAuditLog({ actorUserId: studentId, action: "student.mental-health-appointment.cancel", entityType: "MentalHealthAppointment",
         entityId: appointment.id, description: formatAuditMetadata({ op: "cancel" }), ipAddress: getRequestIpAddress(req) }, tx);
-      return true;
+      return send;
     });
-    if (!cancelled) {
+    if (!sendEmail) {
       res.status(404).json({ message: "ไม่พบนัดที่ยกเลิกได้" });
       return;
     }
+    void sendEmail().catch(() => logger.error("appointment.cancel_email_failed"));
     res.status(200).json({ message: "ยกเลิกนัดแล้ว" });
   } catch {
     res.status(500).json({ message: "ไม่สามารถยกเลิกนัดได้" });

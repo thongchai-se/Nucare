@@ -1,5 +1,6 @@
 "use client";
 
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useId, useMemo, useState } from "react";
 import { Send, Users, X } from "lucide-react";
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
+import { caseCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import { UI_DIALOG_CLOSE, UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
@@ -305,6 +307,12 @@ export function ReferralHistoryView({
                 ) : null}
               </div>
               <p className="mt-2 text-sm text-slate-700">{statusHint(selected)}</p>
+              {selected.status === "PENDING" ? null : (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <CareStatusBadge status={caseCareStatus(selected.status, selected.careLevel)} />
+                  {selected.status === "ACCEPTED" ? <FollowUpDueText dueAt={selected.followUpDueAt} /> : null}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

@@ -100,7 +100,7 @@ services:
       SURVEY_RATE_LIMIT_MAX: ${NUCARE_SURVEY_RATE_LIMIT_MAX:-60}
       SURVEY_SCHEDULE_INTERVAL_MS: ${NUCARE_SURVEY_SCHEDULE_INTERVAL_MS:-600000}
       CONSENT_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSENT_RATE_LIMIT_WINDOW_MS:-3600000}
-      CONSENT_RATE_LIMIT_MAX: ${NUCARE_CONSENT_RATE_LIMIT_MAX:-20}
+      CONSENT_RATE_LIMIT_MAX: ${NUCARE_CONSENT_RATE_LIMIT_MAX:-2000}
       STUDENT_CHAT_RATE_LIMIT_WINDOW_MS: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_WINDOW_MS:-600000}
       STUDENT_CHAT_RATE_LIMIT_MAX: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_MAX:-40}
       SOS_RATE_LIMIT_WINDOW_MS: ${NUCARE_SOS_RATE_LIMIT_WINDOW_MS:-600000}
@@ -117,6 +117,8 @@ services:
 
       STUDENT_IMPORT_BCRYPT_ROUNDS: ${NUCARE_STUDENT_IMPORT_BCRYPT_ROUNDS:-12}
       STUDENT_IMPORT_CONCURRENCY: ${NUCARE_STUDENT_IMPORT_CONCURRENCY:-4}
+      # อ่านเวลาสำรองล่าสุดเพื่อเตือนผู้ดูแล volume นี้ไม่มีไฟล์สำรอง
+      BACKUP_STATUS_DIR: /app/backup-status
       EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-}
       EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-false}
       EMAIL_HTTP_URL: ${NUCARE_EMAIL_HTTP_URL:-}
@@ -155,6 +157,7 @@ services:
       - site_media:/app/uploads/site-media
       - profiles:/app/uploads/profiles
       - activity_photos:/app/uploads/activity-photos
+      - backup_status:/app/backup-status:ro
     secrets:
       - database_url
       - jwt_access_secret
@@ -207,12 +210,13 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       NUCARE_BACKUP_DIR: /backups
       NUCARE_BACKUP_UPLOADS_DIR: /uploads
+      NUCARE_BACKUP_STATUS_DIR: /status
       NUCARE_BACKUP_RETENTION_DAYS: ${NUCARE_BACKUP_RETENTION_DAYS:-14}
       NUCARE_BACKUP_HOUR: ${NUCARE_BACKUP_HOUR:-2}
       NUCARE_BACKUP_PASSPHRASE_FILE: ${NUCARE_BACKUP_PASSPHRASE_FILE:-}
       TZ: ${TZ:-Asia/Bangkok}
     healthcheck:
-      test: ["CMD-SHELL", "test -d /backups && test -w /backups"]
+      test: ["CMD-SHELL", "NUCARE_BACKUP_CHECK=true /bin/sh /usr/local/bin/backup-loop.sh"]
       interval: 60s
       timeout: 5s
       retries: 3
@@ -227,6 +231,7 @@ services:
     volumes:
       - ./scripts/backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
       - backups:/backups
+      - backup_status:/status
       - site_media:/uploads/site-media:ro
       - profiles:/uploads/profiles:ro
       - activity_photos:/uploads/activity-photos:ro
@@ -261,5 +266,7 @@ volumes:
     name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_profiles
   activity_photos:
     name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_activity_photos
+  backup_status:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backup_status
   backups:
     name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backups

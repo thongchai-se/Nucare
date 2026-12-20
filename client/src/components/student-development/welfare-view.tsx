@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CaseFollowUpPanel } from "@/components/case-follow-up-panel";
+import { caseCareStatus } from "@/lib/care-level";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -47,6 +50,7 @@ type WelfareViewProps = {
   ) => void | Promise<void>;
   /** รับช่วงเคสที่เพื่อนร่วมทีมกำลังประสาน */
   onClaimOwnership?: (referralId: string) => void | Promise<void>;
+  onFollowUpSaved?: () => void | Promise<void>;
 };
 
 type PendingAction =
@@ -73,6 +77,7 @@ export function WelfareView({
   currentUserId,
   onUpdateStatus,
   onClaimOwnership,
+  onFollowUpSaved = () => undefined,
 }: WelfareViewProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<WelfareFilter>("PENDING");
@@ -303,6 +308,10 @@ export function WelfareView({
                       task.acceptedByUserId === currentUserId ? (
                         <span className={`${STATUS_BADGE_COMPACT} ${OWNERSHIP_BADGE_CLASS}`}>ของฉัน</span>
                       ) : null}
+                      {task.referralStatus === "PENDING" ? null : (
+                        <CareStatusBadge status={caseCareStatus(task.referralStatus, task.careLevel)} />
+                      )}
+                      {task.referralStatus === "ACCEPTED" ? <FollowUpDueText dueAt={task.followUpDueAt} /> : null}
                     </div>
                   </div>
                 </button>
@@ -406,6 +415,15 @@ export function WelfareView({
                   ) : null}
                 </div>
               </div>
+
+              {selectedTask.referralStatus === "ACCEPTED" && currentUserId && selectedTask.acceptedByUserId === currentUserId ? (
+                <CaseFollowUpPanel
+                  key={selectedTask.id}
+                  basePath="/api/student-development"
+                  item={{ ...selectedTask, referralId: selectedTask.id }}
+                  onSaved={onFollowUpSaved}
+                />
+              ) : null}
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="text-[10px] font-bold tracking-wide text-slate-600">เหตุผลที่ส่งต่อ</p>

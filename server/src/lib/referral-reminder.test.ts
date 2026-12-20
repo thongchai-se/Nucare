@@ -17,6 +17,7 @@ function fixture(input: {
 }) {
   const created: Prisma.AlertCreateManyInput[] = [];
   let closed = 0;
+  let cleared = 0;
   const referral = input.referral === null ? null : {
     studentId: "student", advisorId: "advisor", target: "COUNSELING_CENTER", isUrgent: false, createdAt: hoursAgo(25),
     student: { name: "ชื่อสมมติ" }, declines: (input.declined ?? []).map((userId) => ({ userId })), ...input.referral,
@@ -38,13 +39,12 @@ function fixture(input: {
     user: {
       findFirst: async () => user("advisor"),
       findMany: async ({ where }: Prisma.UserFindManyArgs) => {
-        if (!where?.id) return [user("admin")];
-        assert.deepEqual(where.id, { notIn: input.declined ?? [] });
-        return input.team ?? [user("mh")];
+        return JSON.stringify(where).includes('"ADMIN"') ? [user("admin")] : input.team ?? [user("mh")];
       },
     },
+    caseReferralDecline: { deleteMany: async () => { cleared++; return { count: 1 }; } },
   } as unknown as Prisma.TransactionClient;
-  return { tx, created, closedCount: () => closed };
+  return { tx, created, closedCount: () => closed, clearedCount: () => cleared };
 }
 
 describe("referred cases nobody has accepted", () => {
@@ -55,11 +55,12 @@ describe("referred cases nobody has accepted", () => {
     assert.equal(isReferralReminderDue({ isUrgent: false, createdAt: hoursAgo(4) }, null, now), false);
   });
 
-  it("counts from the last reminder and stops after three", () => {
+  it("counts from the last reminder, then keeps going weekly after three", () => {
     const referral = { isUrgent: false, createdAt: hoursAgo(100) };
     assert.equal(isReferralReminderDue(referral, { escalationCount: 1, lastEscalatedAt: hoursAgo(23) }, now), false);
     assert.equal(isReferralReminderDue(referral, { escalationCount: 2, lastEscalatedAt: hoursAgo(24) }, now), true);
     assert.equal(isReferralReminderDue(referral, { escalationCount: 3, lastEscalatedAt: hoursAgo(99) }, now), false);
+    assert.equal(isReferralReminderDue(referral, { escalationCount: 3, lastEscalatedAt: hoursAgo(168) }, now), true);
   });
 
   it("reminds the team and the sender, with no student detail in any message", async (t) => {
@@ -83,8 +84,22 @@ describe("referred cases nobody has accepted", () => {
     assert.doesNotMatch(mails.join(" "), /student|case|ชื่อสมมติ/);
   });
 
-  it("skips people who declined and tells an admin when no one is left", async () => {
-    const { tx, created } = fixture({ team: [], declined: ["mh"] });
+  it("skips people who declined while someone else can still accept", async () => {
+    const { tx, created, clearedCount } = fixture({ team: [user("mh"), user("mh2")], declined: ["mh"] });
+    await claimReferralReminder(tx, "case", now);
+    assert.deepEqual(created.map((row) => row.recipientUserId), ["mh2", "advisor"]);
+    assert.equal(clearedCount(), 0);
+  });
+
+  it("puts the case back in the queue when everyone left has declined, and tells an admin", async () => {
+    const { tx, created, clearedCount } = fixture({ team: [user("mh")], declined: ["mh", "former"] });
+    await claimReferralReminder(tx, "case", now);
+    assert.deepEqual(created.map((row) => row.recipientUserId), ["mh", "admin", "advisor"]);
+    assert.equal(clearedCount(), 1);
+  });
+
+  it("tells an admin when the team has no active member", async () => {
+    const { tx, created } = fixture({ team: [] });
     await claimReferralReminder(tx, "case", now);
     assert.deepEqual(created.map((row) => row.recipientUserId), ["admin", "advisor"]);
   });

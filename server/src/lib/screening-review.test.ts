@@ -239,14 +239,33 @@ describe("toScreeningReviewItem", () => {
     assert.ok(!("answers" in item));
   });
 
+  const referral = {
+    id: "c1", studentId: response.student.id, target: ReferralTarget.COUNSELING_CENTER as ReferralTarget,
+    status: ReferralStatus.PENDING, advisorId: "a1", acceptedByUserId: null, sourceType: null, sourceId: null,
+    createdAt: new Date(+response.submittedAt + 1),
+  };
+
   it("marks REFERRED when an active referral exists", () => {
     const item = toScreeningReviewItem({
       response,
-      activeReferrals: [{ id: "c1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING }],
+      activeReferrals: [referral],
       acknowledgedAt: at("2026-11-02T00:00:00Z"),
       followUp: "FOLLOWED_UP",
     });
     assert.equal(item.status, "REFERRED");
+    assert.deepEqual(item.activeReferrals, [
+      { id: "c1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING },
+    ]);
+  });
+
+  it("keeps the row open when the active case is an unrelated welfare case", () => {
+    const item = toScreeningReviewItem({
+      response,
+      activeReferrals: [{ ...referral, target: ReferralTarget.STUDENT_DEVELOPMENT }],
+      acknowledgedAt: null,
+      followUp: "WAITING",
+    });
+    assert.equal(item.status, "PENDING");
     assert.equal(item.activeReferrals.length, 1);
   });
 });

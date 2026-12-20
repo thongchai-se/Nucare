@@ -43,7 +43,7 @@ export async function listTeamCases(actorUserId: string) {
     orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
     take: 500,
     select: {
-      id: true, status: true, closedReason: true, updatedAt: true, acceptedByUserId: true,
+      id: true, status: true, closedReason: true, updatedAt: true, acceptedByUserId: true, careLevel: true, followUpDueAt: true,
       acceptedBy: { select: { name: true, isActive: true, role: true, additionalRoles: true } },
       student: { select: { name: true, studentId: true, studyYear: true } },
       specializedCareRecords: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
@@ -60,6 +60,8 @@ export async function listTeamCases(actorUserId: string) {
       ownerId: row.acceptedByUserId,
       ownerName: row.acceptedBy?.name ?? null,
       ownerAvailable: Boolean(row.acceptedBy?.isActive && hasAssignedRole(row.acceptedBy, Role.MENTAL_HEALTH)),
+      careLevel: row.careLevel,
+      followUpDueAt: row.followUpDueAt,
       lastActivityAt: row.specializedCareRecords[0]?.createdAt ?? row.updatedAt,
     }))
     .sort((left, right) => Number(left.ownerAvailable) - Number(right.ownerAvailable));

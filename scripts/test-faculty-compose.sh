@@ -133,7 +133,8 @@ assertNoStore(session);
 assert.equal((await session.json()).user.role, "ADMIN");
 cookie = sessionCookies(await request("/api/auth/refresh", 200, { cookie, body: {} }));
 const health = await (await request("/api/admin/system/health", 200, { cookie })).json();
-assert.deepEqual(Object.keys(health).sort(), ["api", "database", "ok", "timestamp"]);
+assert.deepEqual(Object.keys(health).sort(), ["api", "backup", "database", "ok", "timestamp"]);
+assert.deepEqual(health.backup, { ok: true, state: "waiting", lastSuccessAt: null });
 assert.equal(health.api.ok, true);
 assert.equal(health.database.ok, true);
 for (const path of ["/api/admin/external-directory", "/api/admin/external-directory/status", "/api/admin/external-directory/catalog"]) {
@@ -204,6 +205,13 @@ await request("/api/auth/logout", 200, { cookie: student, body: {} });
 await request("/api/auth/logout", 200, { cookie: recipient, body: {} });
 console.log("PASS Faculty Compose: health consent gate, counseling request delivery, role isolation and lifecycle");
 JS
+
+# สำรองจริงหนึ่งรอบ แล้วตรวจว่า API อ่านผลจาก volume ที่ใช้ร่วมกันได้
+"${compose[@]}" exec -T backup sh -c "NUCARE_BACKUP_RUN_ONCE=true sh /usr/local/bin/backup-loop.sh"
+"${compose[@]}" exec -T backup sh -c "NUCARE_BACKUP_CHECK=true sh /usr/local/bin/backup-loop.sh"
+"${compose[@]}" exec -T server node -e \
+  "require('./dist/lib/backup-status').readBackupStatus().then((s)=>{if(s?.state!=='ok')throw new Error('backup state '+s?.state)}).catch((e)=>{console.error(e.message);process.exitCode=1})"
+echo "PASS Faculty Compose: backup status reaches the API"
 
 # ซ้อม API หยุดทำงานและกลับมาพร้อม โดยใช้ container และฐานสังเคราะห์เดิม
 await_client_health() {

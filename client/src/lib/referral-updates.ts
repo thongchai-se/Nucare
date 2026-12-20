@@ -13,7 +13,7 @@ export type ReferralUpdateAlert = {
 export const isObservation = (item: ReferralUpdateAlert) =>
   item.type === "BEHAVIOR_REPORTED" && item.sourceType === "BehaviorRecord";
 
-/** เรื่องที่ยังไม่รับทราบ เจ้าหน้าที่เห็นคำขอปรึกษาและข้อสังเกตที่ไม่มีอาจารย์ดูแลด้วย */
+/** เรื่องที่ยังไม่รับทราบ อาจารย์เห็นเรื่องของตัวเองที่ค้าง เจ้าหน้าที่มีรายการค้างแยกต่างหาก เจ้าหน้าที่เห็นคำขอปรึกษาและข้อสังเกตที่ไม่มีอาจารย์ดูแลด้วย */
 export function selectReferralUpdates(
   alerts: readonly ReferralUpdateAlert[],
   viewer: "advisor" | "staff" = "advisor",
@@ -21,6 +21,7 @@ export function selectReferralUpdates(
   return alerts.filter((item) => {
     if (item.status !== "OPEN") return false;
     if (item.type === "ADVISOR_FOLLOW_UP" && item.sourceType === "CaseReferral") return true;
+    if (item.sourceType === "OverdueWork") return viewer === "advisor";
     return viewer === "staff" && (item.sourceType === "ConsultationFollowUp" || isObservation(item));
   });
 }

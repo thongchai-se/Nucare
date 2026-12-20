@@ -2,6 +2,7 @@ import { Prisma, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { Request, Response } from "express";
 import { z } from "zod";
+import { importOnboardingHint, issuedCredential } from "../lib/issued-credential";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { deleteAdminManagedAccount } from "../lib/admin-account-deletion";
 import { isLastActiveAdmin, lockActiveAdminChanges } from "../lib/active-admin-lock";
@@ -22,6 +23,12 @@ import {
 } from "../lib/roles";
 import { normalizeStudentPhoneInput } from "../lib/student-contact-phones";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR, normalizeStudyYear } from "../lib/study-year";
+import {
+  planStudyYearPromotion,
+  promoteStudyYears,
+  STUDY_YEAR_PROMOTION_ACTION,
+  studyYearPromotionSchema,
+} from "../lib/study-year-promotion";
 import { createTemporaryPassword } from "../lib/temporary-password";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import {
@@ -190,13 +197,6 @@ const assignAdvisorStudentsSchema = z
   .object({
     advisorId: z.string().trim().min(1),
     studentIds: z.array(z.string().trim().min(1)).min(1).max(500),
-  })
-  .strict();
-
-const bulkUpdateStudentStudyYearSchema = z
-  .object({
-    fromStudyYear: z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR),
-    toStudyYear: z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR),
   })
   .strict();
 
@@ -1043,9 +1043,7 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
     res.status(201).json({
       message: "Student created successfully",
       student: mapStudent(created),
-      temporaryPassword,
-      onboardingHint:
-        "ส่งรหัสผ่านชั่วคราวให้นิสิตครั้งเดียว — ระบบจะบังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
+      ...issuedCredential(temporaryPassword),
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1214,9 +1212,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
     res.status(201).json({
       message: "User created successfully",
       user: mapManagedUser(created),
-      temporaryPassword,
-      onboardingHint:
-        "ส่งรหัสผ่านชั่วคราวให้ผู้ใช้ครั้งเดียว — ระบบจะบังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
+      ...issuedCredential(temporaryPassword),
     });
   } catch (error) {
     if (error instanceof Error && (error.message === "Advisor not found" || error.message === "Instructor not found")) {
@@ -1827,7 +1823,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
     const failures: Array<{ studentId: string; reason: string }> = [];
     const updatedStudents: Array<{ studentId: string; reason: string }> = [];
     const skippedStudents: Array<{ studentId: string; reason: string }> = [];
-    const createdCredentials: Array<{ studentId: string; temporaryPassword: string }> = [];
+    const createdCredentials: Array<{ studentId: string; temporaryPassword?: string }> = [];
 
     await runWithConcurrency(normalizedRows, IMPORT_CONCURRENCY, async (row) => {
       try {
@@ -1895,7 +1891,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         created += 1;
         createdCredentials.push({
           studentId: row.studentId,
-          temporaryPassword,
+          temporaryPassword: issuedCredential(temporaryPassword).temporaryPassword,
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1945,8 +1941,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
       updatedStudents,
       skippedStudents,
       createdCredentials,
-      onboardingHint:
-        "บัญชีที่สร้างใหม่ได้รหัสผ่านชั่วคราวแบบสุ่มใน createdCredentials — บังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
+      onboardingHint: importOnboardingHint(),
     });
   } catch (error) {
     logger.error("Import students error:", error);
@@ -1976,64 +1971,53 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
   }
 };
 
-export const bulkPromoteStudentStudyYear = async (req: Request, res: Response): Promise<void> => {
-  const actorUserId = req.user?.userId;
-  const parsed = bulkUpdateStudentStudyYearSchema.safeParse(req.body);
-
-  if (!parsed.success) {
-    res.status(400).json({
-      message: "Invalid payload",
-      errors: parsed.error.flatten(),
-    });
-    return;
+/** แสดงผลของการเลื่อนชั้นปีก่อนยืนยัน พร้อมวันที่เลื่อนครั้งล่าสุดที่ยังอยู่ใน audit log */
+export const getStudyYearPromotion = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const [plan, last] = await Promise.all([
+      planStudyYearPromotion(prisma),
+      prisma.auditLog.findFirst({
+        where: { action: STUDY_YEAR_PROMOTION_ACTION }, orderBy: { createdAt: "desc" }, select: { createdAt: true },
+      }),
+    ]);
+    res.json({ plan, lastPromotedAt: last?.createdAt ?? null });
+  } catch (error) {
+    logger.error("Plan study year promotion error:", error);
+    res.status(500).json({ message: "โหลดข้อมูลชั้นปีไม่สำเร็จ" });
   }
+};
 
-  const fromStudyYear = normalizeStudyYear(parsed.data.fromStudyYear);
-  const toStudyYear = normalizeStudyYear(parsed.data.toStudyYear);
-
-  if (fromStudyYear === toStudyYear) {
-    res.status(400).json({ message: "Source and target study year must be different" });
+/** เลื่อนทุกชั้นปีพร้อมกันและระงับบัญชีปีสุดท้ายที่จบ โดยบันทึก audit ในธุรกรรมเดียวกัน */
+export const promoteStudentStudyYears = async (req: Request, res: Response): Promise<void> => {
+  const parsed = studyYearPromotionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Invalid payload", errors: parsed.error.flatten() });
     return;
   }
 
   try {
-    const result = await prisma.user.updateMany({
-      where: {
-        role: Role.STUDENT,
-        studyYear: fromStudyYear,
-      },
-      data: {
-        studyYear: toStudyYear,
-      },
-    });
-
-    const auditMetadata = getAdminUserAuditMetadata(Role.STUDENT);
-
-    await writeAuditLog({
-      actorUserId,
-      action: "admin.student.study-year.bulk-update",
-      entityType: auditMetadata.entityType,
-      description: formatAuditMetadata({
-        op: "bulk_study_year",
-        fromStudyYear,
-        toStudyYear,
-        updatedCount: result.count,
-      }),
-      ipAddress: getRequestIpAddress(req),
-    });
-
-    res.status(200).json({
-      message:
-        result.count > 0
-          ? `Updated ${result.count} students from year ${fromStudyYear} to year ${toStudyYear}`
-          : `No students found in study year ${fromStudyYear}`,
-      fromStudyYear,
-      toStudyYear,
-      updatedCount: result.count,
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      const moved = await promoteStudyYears(tx, parsed.data);
+      if (!moved) return null;
+      await writeAuditLog({
+        actorUserId: req.user?.userId,
+        action: STUDY_YEAR_PROMOTION_ACTION,
+        entityType: getAdminUserAuditMetadata(Role.STUDENT).entityType,
+        description: formatAuditMetadata({
+          op: "promote_all_years", promotedCount: moved.promoted, graduatedCount: moved.graduated,
+        }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return moved;
+    }, { timeout: 30_000 });
+    if (!result) {
+      res.status(409).json({ message: "จำนวนนักศึกษาเปลี่ยนไปแล้ว กรุณาตรวจจำนวนล่าสุดก่อนยืนยัน" });
+      return;
+    }
+    res.json(result);
   } catch (error) {
-    logger.error("Bulk promote student study year error:", error);
-    res.status(500).json({ message: "Failed to bulk update student study year" });
+    logger.error("Promote study years error:", error);
+    res.status(500).json({ message: "เลื่อนชั้นปีไม่สำเร็จ ข้อมูลยังเหมือนเดิม" });
   }
 };
 
@@ -2184,7 +2168,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       employeeId: string;
       role: ManagedStaffRole;
       roles: ManagedStaffRole[];
-      temporaryPassword: string;
+      temporaryPassword?: string;
     }> = [];
 
     for (const row of normalizedRows) {
@@ -2316,7 +2300,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
           employeeId: createdUser.employeeId || "-",
           role: createdUser.role as ManagedStaffRole,
           roles: getAssignedRoles(createdUser) as ManagedStaffRole[],
-          temporaryPassword,
+          temporaryPassword: issuedCredential(temporaryPassword).temporaryPassword,
         });
         if (createdUser.email) {
           existingUsersByEmail.set(normalizeEmail(createdUser.email) as string, createdUser);
@@ -2368,8 +2352,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       updatedUsers,
       skippedUsers,
       createdUsers,
-      onboardingHint:
-        "บัญชีบุคลากรใหม่ได้รหัสผ่านชั่วคราวแบบสุ่มใน createdUsers — บังคับเปลี่ยนรหัสผ่านเมื่อเข้าสู่ระบบครั้งแรก",
+      onboardingHint: importOnboardingHint(),
     });
   } catch (error) {
     logger.error("Import staff users error:", error);

@@ -88,6 +88,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "mental-health.appointment.cancel": "ยกเลิกนัดหมาย",
   "mental-health.appointment.clear-scheduled": "ยกเลิกนัดหมายที่รอดำเนินการ",
   "mental-health.appointment.update-status": "อัปเดตสถานะนัดหมาย",
+  "case-follow-up.create": "บันทึกการติดตามเคส",
   "mental-health.referral.update-status": "อัปเดตสถานะการส่งต่อ",
   "mental-health.specialized-care.create": "เพิ่มบันทึกการดูแลเฉพาะทาง",
   "mental-health.emergency.resolve": "ปิดเคสฉุกเฉิน",
@@ -107,6 +108,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "student.consultation-request.create": "สร้างคำขอปรึกษา",
   "student.consultation-request.cancel-request": "ยกเลิกคำขอปรึกษา",
   "student.counseling-request.create": "ขอรับคำปรึกษาจากผู้เชี่ยวชาญ",
+  "student.mental-health-appointment.cancel": "ยกเลิกนัดผู้เชี่ยวชาญ",
   "student.chat.message": "สนทนากับเพื่อน AI",
   "student.chat.blocked": "ข้อความแชทถูกบล็อก",
 };
@@ -163,6 +165,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "mental-health.appointment.cancel": "ยกเลิกนัดหมายที่กำหนดไว้",
   "mental-health.appointment.clear-scheduled": "ยกเลิกนัดหมายที่ยังไม่ถึงกำหนดหลายรายการ",
   "mental-health.appointment.update-status": "ปรับสถานะการนัดหมาย",
+  "case-follow-up.create": "บันทึกผลติดตาม สี และรอบติดตามถัดไปของเคส",
   "mental-health.referral.update-status": "อัปเดตสถานะการติดตามเคสส่งต่อ",
   "mental-health.specialized-care.create": "เพิ่มข้อมูลการดูแลเฉพาะทางในระบบ",
   "mental-health.emergency.resolve": "ปิดเคสฉุกเฉินหลังดำเนินการแล้ว",
@@ -181,6 +184,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "student.consultation-request.create": "นักศึกษาสร้างคำขอปรึกษาใหม่",
   "student.consultation-request.cancel-request": "นักศึกษายกเลิกคำขอปรึกษา",
   "student.counseling-request.create": "นักศึกษาขอรับคำปรึกษาจากผู้เชี่ยวชาญ",
+  "student.mental-health-appointment.cancel": "นักศึกษายกเลิกนัดกับผู้เชี่ยวชาญ",
   "student.chat.message": "บันทึกการสนทนากับเพื่อน AI",
   "student.chat.blocked": "ระบบบล็อกข้อความที่ไม่ผ่านเกณฑ์ความปลอดภัย",
 };

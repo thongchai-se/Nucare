@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RiskLevel, SurveyInstrumentCode, SurveyQuestionType } from "@prisma/client";
 import {
+  CRITICAL_ANSWER_LABEL,
+  hasCriticalGhq28Answer,
   buildStudentFacingSurveyResult,
   calculateSurveyMaxScore,
   calculateSurveyResponseScore,
@@ -268,5 +270,44 @@ describe("getSurveyRiskLevel — CUSTOM scoring rules", () => {
       instrumentCode: SurveyInstrumentCode.CUSTOM,
     });
     assert.equal(strict.riskLevel, RiskLevel.NORMAL);
+  });
+});
+
+describe("GHQ-28 answers about not wanting to live", () => {
+  const prompts = new Map([
+    [24, "รู้สึกไม่คุ้มค่าที่จะมีชีวิตอยู่ต่อไป"], [25, "คิดว่ามีความเป็นไปได้ที่อยากจบชีวิตตัวเอง"],
+    [27, "พบว่าตัวเองรู้สึกอยากตายไปให้พ้น ๆ"], [28, "พบว่ามีความรู้สึกที่อยากจะทำลายชีวิตตัวเองเข้ามาอยู่ในความคิดเสมอ"],
+  ]);
+  const questions = ghq28Questions.map((question, index) => ({ ...question, prompt: prompts.get(index + 1) ?? "ข้อทั่วไป" }));
+  const score = (choice: (order: number) => number, options?: Parameters<typeof enrichSurveyResponseScores>[3]) =>
+    enrichSurveyResponseScores(ghq28Title, questions, questions.map(({ id }, index) => ({
+      questionId: id, value: `q${index + 1}_${choice(index + 1) + 1}`,
+    })), options);
+
+  it("one such answer raises a low total to HIGH and never shows as normal", () => {
+    for (const order of prompts.keys()) {
+      const result = score((current) => current === order ? 2 : 0);
+      assert.equal(result.totalScore, 2);
+      assert.equal(result.riskLevel, RiskLevel.HIGH, `ข้อ ${order}`);
+      assert.deepEqual([result.distressLevel, result.distressLabel, result.resultLabel], [null, null, CRITICAL_ANSWER_LABEL]);
+    }
+  });
+
+  it("outranks a custom score band", () => {
+    const scoringRules = { scoreBands: [{ min: 0, max: 84, label: "ปกติ", riskLevel: RiskLevel.NORMAL }] };
+    const result = score((order) => order === 25 ? 3 : 0, { scoringRules, instrumentCode: SurveyInstrumentCode.GHQ28 });
+    assert.deepEqual([result.riskLevel, result.resultLabel], [RiskLevel.HIGH, CRITICAL_ANSWER_LABEL]);
+  });
+
+  it("leaves the first two choices, other questions and already high totals to the total score", () => {
+    assert.equal(score((order) => prompts.has(order) ? 1 : 0).riskLevel, RiskLevel.NORMAL);
+    assert.equal(score((order) => order === 23 ? 3 : 0).riskLevel, RiskLevel.NORMAL);
+    const severe = score(() => 3);
+    assert.deepEqual([severe.riskLevel, severe.distressLevel, severe.resultLabel], [RiskLevel.HIGH, "SEVERE", null]);
+  });
+
+  it("still recognises the standard questions after their wording changes", () => {
+    const standard = { ...questions[24], prompt: "ข้อความใหม่", options: [0, 1, 2, 3].map((index) => ({ label: `${index}`, score: index, value: `ghq28_q25_${index + 1}` })) };
+    assert.equal(hasCriticalGhq28Answer([standard], [{ questionId: standard.id, value: "ghq28_q25_3" }]), true);
   });
 });

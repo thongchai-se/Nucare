@@ -11,6 +11,8 @@ import {
   Search,
   Users,
 } from "lucide-react";
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CaseFollowUpPanel } from "@/components/case-follow-up-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { AssessmentTimelineList, type AssessmentTimelineEntry } from "@/components/assessment/assessment-timeline-panel";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
@@ -167,6 +169,7 @@ type CasesViewProps = {
   updatingAppointment: boolean;
   onAcceptCase: (referralId: string) => void | Promise<void>;
   onCloseCase: (referralId: string) => void | Promise<void>;
+  onFollowUpSaved?: () => void | Promise<void>;
   onReferHospital?: (referralId: string) => void;
   busyReferralId?: string | null;
   initialReferralId?: string | null;
@@ -220,6 +223,7 @@ export function CasesView({
   updatingAppointment,
   onAcceptCase,
   onCloseCase,
+  onFollowUpSaved = () => undefined,
   onReferHospital,
   busyReferralId = null,
   initialReferralId = null,
@@ -437,6 +441,12 @@ export function CasesView({
                         {getCaseStatusLabel(item)}
                       </span>
                     </div>
+                    {isQueue ? null : (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <CareStatusBadge status={item.careLevel ?? "UNSET"} />
+                        <FollowUpDueText dueAt={item.followUpDueAt} />
+                      </div>
+                    )}
                   </div>
                 </button>
               );
@@ -566,6 +576,15 @@ export function CasesView({
                     </div>
                   )}
                 </section>
+              ) : null}
+
+              {!isQueue ? (
+                <CaseFollowUpPanel
+                  key={selectedCase.referralId}
+                  basePath="/api/mental-health"
+                  item={{ ...selectedCase, studentName: selectedCase.name }}
+                  onSaved={onFollowUpSaved}
+                />
               ) : null}
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

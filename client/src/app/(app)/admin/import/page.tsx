@@ -576,7 +576,7 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
         const { data } = await api.post<{
           summary: BatchSummary;
           failures: Array<{ email: string; reason: string }>;
-          createdUsers: Array<{ email: string; temporaryPassword: string }>;
+          createdUsers: Array<{ email: string; temporaryPassword?: string }>;
         }>("/api/admin/staff/import", {
           rows: batch.map(({ name, email, roles }) => ({ name, email, roles })),
         });
@@ -585,6 +585,8 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
         totals.failed += data.summary.failed;
         const names = new Map(batch.map((row) => [row.email, row.name]));
         for (const item of data.createdUsers) {
+          // โหมด SSO อย่างเดียวไม่มีรหัสผ่านให้ส่งต่อ
+          if (!item.temporaryPassword) continue;
           credentials.push({
             kind: "staff",
             login: item.email,
@@ -788,7 +790,7 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
           failures: Array<{ studentId: string; reason: string }>;
           createdCredentials?: Array<{
             studentId: string;
-            temporaryPassword: string;
+            temporaryPassword?: string;
           }>;
         }>("/api/admin/students/import", { rows: batch });
         totals.created += data.summary.created;
@@ -796,6 +798,7 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
         totals.failed += data.summary.failed;
         const names = new Map(batch.map((row) => [row.studentId, row.name]));
         for (const item of data.createdCredentials ?? []) {
+          if (!item.temporaryPassword) continue;
           credentials.push({
             kind: "student",
             login: item.studentId,

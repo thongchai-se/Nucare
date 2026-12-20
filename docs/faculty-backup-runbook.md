@@ -50,6 +50,22 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
   exec -T backup ls -lh /backups
 ```
 
+#### ตรวจผลการสำรอง
+
+service `backup` บันทึกเวลาที่สำเร็จและล้มเหลวล่าสุดใน volume `backup_status` ซึ่งไม่มีไฟล์สำรองอยู่ เมื่อรอบล่าสุดล้มเหลว หรือไม่มีรอบที่สำเร็จเกิน 26 ชั่วโมง:
+
+- แดชบอร์ดและหน้าตั้งค่าระบบของ Admin แสดงคำเตือนพร้อมเวลาที่สำเร็จล่าสุด
+- ระบบส่งอีเมลถึง Admin ทุกบัญชีที่เปิดใช้งาน และ `ALERT_WEBHOOK_URL` ถ้าตั้งไว้ วันละหนึ่งครั้งจนกว่าจะสำเร็จ (เริ่ม API ใหม่จะส่งอีกครั้ง)
+- `docker compose ps` แสดง service `backup` เป็น `unhealthy`
+
+ดูสาเหตุจาก log แก้ไข แล้วสั่งสำรองทันทีด้วยคำสั่งด้านบน คำเตือนบนหน้าเว็บจะหายเมื่อโหลดหน้าใหม่หลังสำรองสำเร็จ
+
+```bash
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml logs --tail 50 backup
+```
+
+เมื่อ service เริ่มทำงานแล้วพบว่ารอบก่อนล้มเหลวหรือเลยกำหนด จะสำรองให้ทันที หากเปลี่ยน `NUCARE_BACKUP_INTERVAL_SECONDS` ให้นานกว่า 24 ชั่วโมง ต้องปรับเกณฑ์ 26 ชั่วโมงใน `scripts/backup-loop.sh` และ `server/src/lib/backup-status.ts` ด้วย
+
 ### 1.2 การเข้ารหัสชุดสำรอง (ทางเลือก)
 
 หากต้องการเข้ารหัสไฟล์ก่อนเขียนลง volume `backups` ให้ mount ไฟล์ passphrase (สิทธิ์ `0600`) เข้า container `backup` ผ่าน Compose override แล้วตั้ง `NUCARE_BACKUP_PASSPHRASE_FILE` ชี้ไปยัง path ใน container (เช่น `/run/secrets/backup_passphrase`):

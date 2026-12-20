@@ -49,9 +49,9 @@ enum CareTeacherKind {
 }
 
 model IdentifiedConsultationDailyTotal {
-  day              DateTime @id @db.Date
-  acceptedCount    Int      @default(0)
-  hospitalCount    Int      @default(0)
+  day           DateTime @id @db.Date
+  acceptedCount Int      @default(0)
+  hospitalCount Int      @default(0)
 }
 
 /// ช่องแสดงสื่อที่แอดมินจัดการได้ (หน้าแรก / หน้านิสิต)
@@ -60,6 +60,14 @@ enum SiteMediaSlot {
   HOME_GALLERY
   HOME_VIDEO
   STUDENT_ACTIVITY
+}
+
+/// สีการติดตามที่ผู้ดูแลเคสเลือก ฟ้า (ปิดเคสแล้ว) มาจาก ReferralStatus.CLOSED
+enum CareLevel {
+  RED
+  ORANGE
+  YELLOW
+  GREEN
 }
 
 enum ReferralStatus {
@@ -274,6 +282,7 @@ model User {
   reportedEmergencyCases            EmergencyCase[]               @relation("EmergencyCaseReporter")
   ownedEmergencyCases               EmergencyCase[]               @relation("EmergencyCaseOwner")
   studentEmergencyCases             EmergencyCase[]               @relation("EmergencyCaseStudent")
+  recordedCaseFollowUps             CaseFollowUp[]                @relation("CaseFollowUpRecorder")
   mentalHealthCareRecords           SpecializedCareRecord[]       @relation("SpecializedCareRecordProvider")
   studentSpecializedCareRecords     SpecializedCareRecord[]       @relation("SpecializedCareRecordStudent")
   mentalHealthAppointmentsProvided  MentalHealthAppointment[]     @relation("MentalHealthAppointmentProvider")
@@ -289,8 +298,9 @@ model User {
   ephemeralChatSessionsAsStudent    EphemeralChatSession[]        @relation("EphemeralChatSessionStudent")
   ephemeralChatSessionsAsStaff      EphemeralChatSession[]        @relation("EphemeralChatSessionStaff")
   ephemeralChatMessagesSent         EphemeralChatMessage[]        @relation("EphemeralChatMessageSender")
-  openConsultationAsStudent         OpenConsultationRoom?        @relation("OpenConsultationStudent")
-  openConsultationAsSpecialist      OpenConsultationRoom?        @relation("OpenConsultationSpecialist")
+  openConsultationAsStudent         OpenConsultationRoom?         @relation("OpenConsultationStudent")
+  openConsultationAsSpecialist      OpenConsultationRoom?         @relation("OpenConsultationSpecialist")
+
   @@unique([ssoIssuer, ssoSubject])
   @@index([role, name, id])
   @@index([role, studyYear])
@@ -300,20 +310,20 @@ model User {
 
 /// แบบประเมินการใช้งานเว็บ แยกจากผลคัดกรองสุขภาพจิต
 model ServiceEvaluation {
-  id             String                    @id @default(cuid())
+  id             String                      @id @default(cuid())
   title          String
-  description    String                    @default("")
+  description    String                      @default("")
   questions      String[]
   audienceRoles  Role[]
-  collectComment Boolean                   @default(false)
-  status         ServiceEvaluationStatus   @default(DRAFT)
-  revision       Int                       @default(0)
+  collectComment Boolean                     @default(false)
+  status         ServiceEvaluationStatus     @default(DRAFT)
+  revision       Int                         @default(0)
   publishedAt    DateTime?
   opensAt        DateTime?
   closesAt       DateTime?
   closedAt       DateTime?
-  createdAt      DateTime                  @default(now())
-  updatedAt      DateTime                  @updatedAt
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
   responses      ServiceEvaluationResponse[]
 
   @@index([status, opensAt, id])
@@ -346,18 +356,18 @@ model ServiceEvaluationRating {
 
 /// ห้องแชทชั่วคราวนิสิต↔บุคลากร — hard-delete เมื่อจบคุย (ไม่เก็บประวัติข้อความ)
 model EphemeralChatSession {
-  id                     String                     @id @default(cuid())
-  studentId              String
-  staffId                String
-  status                 EphemeralChatSessionStatus @default(ACTIVE)
-  consultationRequestId  String?                    @unique
-  lastMessageAt          DateTime?
+  id                    String                     @id @default(cuid())
+  studentId             String
+  staffId               String
+  status                EphemeralChatSessionStatus @default(ACTIVE)
+  consultationRequestId String?                    @unique
+  lastMessageAt         DateTime?
   /// นิสิตอ่านถึงเมื่อไหร่ — ใช้ขึ้น badge ข้อความใหม่
-  studentLastReadAt      DateTime?
+  studentLastReadAt     DateTime?
   /// บุคลากรอ่านถึงเมื่อไหร่ — ใช้ขึ้น badge ข้อความใหม่
-  staffLastReadAt        DateTime?
-  createdAt              DateTime                   @default(now())
-  updatedAt              DateTime                   @updatedAt
+  staffLastReadAt       DateTime?
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
 
   student             User                   @relation("EphemeralChatSessionStudent", fields: [studentId], references: [id], onDelete: Cascade)
   staff               User                   @relation("EphemeralChatSessionStaff", fields: [staffId], references: [id], onDelete: Cascade)
@@ -386,18 +396,18 @@ model EphemeralChatMessage {
 
 /// ห้องปรึกษาตัวต่อตัว ลบห้องและข้อความเมื่อสิ้นสุดหรือหมดอายุ
 model OpenConsultationRoom {
-  id            String               @id @default(cuid())
-  studentId     String               @unique
-  specialistId  String?              @unique
-  mode          OpenConsultationMode
-  lastSequence  Int                   @default(0)
-  createdAt     DateTime              @default(now())
-  expiresAt     DateTime
-  closingBy     OpenConsultationAuthor?
-  hospitalReferred Boolean             @default(false)
-  student       User                  @relation("OpenConsultationStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  specialist    User?                 @relation("OpenConsultationSpecialist", fields: [specialistId], references: [id], onDelete: Cascade)
-  messages      OpenConsultationMessage[]
+  id               String                    @id @default(cuid())
+  studentId        String                    @unique
+  specialistId     String?                   @unique
+  mode             OpenConsultationMode
+  lastSequence     Int                       @default(0)
+  createdAt        DateTime                  @default(now())
+  expiresAt        DateTime
+  closingBy        OpenConsultationAuthor?
+  hospitalReferred Boolean                   @default(false)
+  student          User                      @relation("OpenConsultationStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  specialist       User?                     @relation("OpenConsultationSpecialist", fields: [specialistId], references: [id], onDelete: Cascade)
+  messages         OpenConsultationMessage[]
 
   @@index([specialistId, createdAt, id])
   @@index([expiresAt])
@@ -409,8 +419,8 @@ model OpenConsultationMessage {
   author          OpenConsultationAuthor
   clientMessageId String
   body            String
-  createdAt       DateTime @default(now())
-  room            OpenConsultationRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt       DateTime               @default(now())
+  room            OpenConsultationRoom   @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@id([roomId, sequence])
   @@unique([roomId, author, clientMessageId])
@@ -436,12 +446,12 @@ model StudentChatMemory {
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
-  token     String   @unique
+  id        String    @id @default(cuid())
+  token     String    @unique
   userId    String
   expiresAt DateTime
   rotatedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -617,7 +627,7 @@ model BehaviorRecord {
 }
 
 model CaseReferral {
-  id                    String         @id @default(cuid())
+  id                    String                        @id @default(cuid())
   studentId             String
   advisorId             String?
   acceptedByUserId      String?
@@ -629,8 +639,8 @@ model CaseReferral {
   studentRequestChannel ConsultationPreferredChannel?
   target                ReferralTarget
   reason                String
-  isUrgent              Boolean        @default(false)
-  status                ReferralStatus @default(PENDING)
+  isUrgent              Boolean                       @default(false)
+  status                ReferralStatus                @default(PENDING)
   /// บันทึกความคืบหน้าฝั่งผู้รับเคส (เช่น งานพัฒนานิสิต)
   staffNote             String?
   /// เหตุผลเมื่อปิด/ปฏิเสธคิว
@@ -640,8 +650,13 @@ model CaseReferral {
   sourceId              String?
   senderTeacherKind     CareTeacherKind?
   hospitalReferredAt    DateTime?
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
+  /// ว่างเมื่อผู้ดูแลยังไม่ได้เลือกสี
+  careLevel             CareLevel?
+  /// รอบติดตามที่เลือกเป็นวัน สีเขียวไม่มีรอบ
+  followUpDays          Int?
+  followUpDueAt         DateTime?
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
 
   student                    User                        @relation("CaseReferralStudent", fields: [studentId], references: [id], onDelete: Cascade)
   advisor                    User?                       @relation("CaseReferralAdvisor", fields: [advisorId], references: [id], onDelete: Restrict)
@@ -651,7 +666,9 @@ model CaseReferral {
   specializedCareRecords     SpecializedCareRecord[]
   mentalHealthAppointments   MentalHealthAppointment[]
   mentalHealthScheduleOffers MentalHealthScheduleOffer[]
+  followUps                  CaseFollowUp[]
 
+  @@index([status, followUpDueAt])
   @@index([studentId, createdAt])
   @@index([advisorId, createdAt])
   @@index([status, createdAt])
@@ -661,6 +678,24 @@ model CaseReferral {
   @@index([sourceType, sourceId])
   @@index([createdAt])
   @@index([hospitalReferredAt])
+}
+
+/// ผลการติดตามแต่ละรอบของเคส พร้อมสีและกำหนดถัดไป ณ เวลานั้น
+model CaseFollowUp {
+  id               String    @id @default(cuid())
+  referralId       String
+  recordedByUserId String?
+  careLevel        CareLevel
+  contactType      String
+  note             String
+  nextDueAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  referral   CaseReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  recordedBy User?        @relation("CaseFollowUpRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([referralId, createdAt])
+  @@index([recordedByUserId])
 }
 
 /// ผู้เชี่ยวชาญที่ปฏิเสธคิว PENDING — ซ่อนจากคนนั้นจนกว่าผู้เชี่ยวชาญที่ยังใช้งานครบจะปฏิเสธจึงปิดคิว
@@ -728,10 +763,10 @@ model ConsultationRequest {
   createdAt        DateTime                     @default(now())
   updatedAt        DateTime                     @updatedAt
 
-  student             User                        @relation("ConsultationRequestStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  teacher             User                        @relation("ConsultationRequestTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
-  alert               Alert?                      @relation(fields: [alertId], references: [id], onDelete: SetNull)
-  scheduleOffers      ConsultationScheduleOffer[]
+  student              User                        @relation("ConsultationRequestStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  teacher              User                        @relation("ConsultationRequestTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  alert                Alert?                      @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  scheduleOffers       ConsultationScheduleOffer[]
   ephemeralChatSession EphemeralChatSession?
 
   @@index([studentId, createdAt])
@@ -779,10 +814,10 @@ model EmergencyCase {
   reportedBy User? @relation("EmergencyCaseReporter", fields: [reportedByUserId], references: [id], onDelete: SetNull)
   owner      User? @relation("EmergencyCaseOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
 
+  @@unique([studentId, requestKey])
   @@index([studentId, createdAt])
   @@index([status, openedAt])
   @@index([ownerUserId])
-  @@unique([studentId, requestKey])
 }
 
 model SpecializedCareRecord {
@@ -972,20 +1007,20 @@ model SurveyAssignment {
 }
 
 model SurveyQuestion {
-  id          String             @id @default(cuid())
-  surveyId    String
-  type        SurveyQuestionType
-  prompt      String
-  description String?
-  isRequired  Boolean            @default(true)
-  retainAnswer Boolean           @default(false)
+  id                 String             @id @default(cuid())
+  surveyId           String
+  type               SurveyQuestionType
+  prompt             String
+  description        String?
+  isRequired         Boolean            @default(true)
+  retainAnswer       Boolean            @default(false)
   pointsWhenAnswered Int?
-  order       Int
-  options     Json?
-  minValue    Int?
-  maxValue    Int?
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+  order              Int
+  options            Json?
+  minValue           Int?
+  maxValue           Int?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
   survey  Survey         @relation(fields: [surveyId], references: [id], onDelete: Cascade)
   answers SurveyAnswer[]
@@ -1020,18 +1055,18 @@ model SurveyVersion {
 
 /// คำถามที่ freeze ไว้ในเวอร์ชัน
 model SurveyVersionQuestion {
-  id               String             @id @default(cuid())
-  versionId        String
-  sourceQuestionId String?
-  type             SurveyQuestionType
-  prompt           String
-  description      String?
-  isRequired       Boolean            @default(true)
+  id                 String             @id @default(cuid())
+  versionId          String
+  sourceQuestionId   String?
+  type               SurveyQuestionType
+  prompt             String
+  description        String?
+  isRequired         Boolean            @default(true)
   pointsWhenAnswered Int?
-  order            Int
-  options          Json?
-  minValue         Int?
-  maxValue         Int?
+  order              Int
+  options            Json?
+  minValue           Int?
+  maxValue           Int?
 
   version SurveyVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
 
@@ -1070,13 +1105,13 @@ model SurveyResponse {
 }
 
 model SurveyAnswer {
-  id         String   @id @default(cuid())
-  responseId String
-  questionId String
-  value      Json
+  id             String   @id @default(cuid())
+  responseId     String
+  questionId     String
+  value          Json
   /// ข้อมูลสำหรับแสดงคำตอบที่เลือกเก็บ โดยตรึงข้อความคำถามและชื่อตัวเลือกขณะส่ง
   reviewSnapshot Json?
-  createdAt  DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   response SurveyResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
   question SurveyQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
@@ -1137,7 +1172,7 @@ model SiteMediaItem {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  photos          ActivityPhoto[]
+  photos ActivityPhoto[]
 
   @@index([slot, isActive, sortOrder])
   @@index([createdByUserId])
@@ -1158,25 +1193,25 @@ model ActivityPhoto {
 
 /// การตั้งค่าระบบ/ไซต์ — แถวเดียว id = "default" (ไม่เก็บ secrets)
 model SiteSettings {
-  id                       String   @id @default("default")
-  maintenanceEnabled       Boolean  @default(false)
-  maintenanceMessage       String   @default("")
-  publicAnnouncement       Json?
-  studentAnnouncement      Json?
-  facultyNameTh            String
-  universityNameTh         String
-  facultyEnglishBanner     String
-  contactAddress           String
-  contactPhoneDisplay      String
-  contactPhoneTel          String
-  contactFaxDisplay        String   @default("")
-  contactOfficeHoursLabel  String   @default("")
-  contactOfficeHours       String   @default("")
-  chatEnabled              Boolean  @default(true)
-  chatDays                 Int[]    @default([1, 2, 3, 4, 5])
-  chatStart                String   @default("08:30")
-  chatEnd                  String   @default("16:30")
-  updatedByUserId          String?
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  id                      String   @id @default("default")
+  maintenanceEnabled      Boolean  @default(false)
+  maintenanceMessage      String   @default("")
+  publicAnnouncement      Json?
+  studentAnnouncement     Json?
+  facultyNameTh           String
+  universityNameTh        String
+  facultyEnglishBanner    String
+  contactAddress          String
+  contactPhoneDisplay     String
+  contactPhoneTel         String
+  contactFaxDisplay       String   @default("")
+  contactOfficeHoursLabel String   @default("")
+  contactOfficeHours      String   @default("")
+  chatEnabled             Boolean  @default(true)
+  chatDays                Int[]    @default([1, 2, 3, 4, 5])
+  chatStart               String   @default("08:30")
+  chatEnd                 String   @default("16:30")
+  updatedByUserId         String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 }

@@ -11,7 +11,8 @@ test("shows only unread updates about referred cases", () => {
     { ...base, id: "b", status: "ACKNOWLEDGED" },
     { ...base, id: "c", type: "REFERRAL_RECEIVED" },
     { ...base, id: "d", sourceType: "ConsultationRequest" },
-  ]).map(({ id }) => id), ["a"]);
+    { ...base, id: "e", sourceType: "OverdueWork" },
+  ]).map(({ id }) => id), ["a", "e"]);
 });
 
 test("staff also see students whose teacher has not responded", () => {
@@ -21,7 +22,9 @@ test("staff also see students whose teacher has not responded", () => {
     { ...base, id: "b", type: "BEHAVIOR_REPORTED", sourceType: "BehaviorRecord" },
     { ...base, id: "c", sourceType: "ConsultationRequest" },
     { ...base, id: "d", status: "CLOSED" },
+    // รายการค้างของเจ้าหน้าที่อยู่ในส่วนแยก
+    { ...base, id: "e", sourceType: "OverdueWork" },
   ];
   assert.deepEqual(selectReferralUpdates(alerts, "staff").map(({ id }) => id), ["a", "b"]);
-  assert.deepEqual(selectReferralUpdates(alerts).map(({ id }) => id), []);
+  assert.deepEqual(selectReferralUpdates(alerts).map(({ id }) => id), ["e"]);
 });

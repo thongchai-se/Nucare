@@ -78,6 +78,7 @@ jobs:
       - name: Build and smoke-test Faculty Compose
         run: bash scripts/test-faculty-compose.sh
       - run: sh scripts/verify-faculty-media.test.sh
+      - run: sh scripts/backup-loop.test.sh
       - name: Rehearse restoring a synthetic Faculty database
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}

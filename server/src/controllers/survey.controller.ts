@@ -28,6 +28,7 @@ import {
   syncWaveAssignments,
   toEligibilityRuleInput,
 } from "../lib/survey-eligibility-service";
+import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
 import { validateCustomSchedule } from "../lib/survey-schedule";
 import {
   buildStudentFacingSurveyResult,
@@ -750,6 +751,12 @@ export const getAdminSurvey = async (req: Request, res: Response): Promise<void>
   }
 };
 
+/** แจ้งนักศึกษาหลังบันทึก เมื่อแบบประเมินมีรอบเปิดอยู่ */
+async function notifySurveyOpenWave(waves: { id: string; status: SurveyWaveStatus }[], actorUserId?: string) {
+  const openWave = waves.find(({ status }) => status === SurveyWaveStatus.OPEN);
+  if (openWave) await notifyOpenWaveStudents({ waveId: openWave.id, actorUserId });
+}
+
 export const createAdminSurvey = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
   if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
@@ -870,6 +877,7 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
       });
     });
 
+    await notifySurveyOpenWave(survey.waves, actorUserId);
     await writeAuditLog({
       actorUserId,
       action: "admin.survey.create",
@@ -1091,6 +1099,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
       });
     });
 
+    await notifySurveyOpenWave(survey.waves, actorUserId);
     await writeAuditLog({
       actorUserId,
       action: "admin.survey.update",

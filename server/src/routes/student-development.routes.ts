@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { ReferralTarget, Role } from "@prisma/client";
 import { Router } from "express";
 import { createStaffIntake } from "../controllers/case-intake.controller";
 import { listCareStudents, sendCareAdvisorReminder } from "../controllers/student-care.controller";
@@ -49,7 +49,8 @@ import {
 } from "../controllers/survey-wave.controller";
 import { getAdminAnnouncements, patchAdminAnnouncement } from "../controllers/site-announcements.controller";
 import { activityPhotosRouter } from "./activity-photos.routes";
-import { getStudentDevelopmentCareOverview } from "../controllers/care-overview.controller";
+import { getOverdueWork, getStudentDevelopmentCareOverview } from "../controllers/care-overview.controller";
+import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import {
   changeEvaluationStatus, createEvaluation, editEvaluation, getEvaluationResults, makeListEvaluations,
@@ -61,6 +62,7 @@ router.use(authenticateToken, authorizeRoles(Role.STUDENT_DEVELOPMENT));
 
 router.get("/dashboard", getStudentDevelopmentDashboard);
 router.get("/care-overview", getStudentDevelopmentCareOverview);
+router.get("/overdue-work", getOverdueWork);
 router.get("/care-students", listCareStudents);
 router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
 router.post("/case-intakes", createStaffIntake);
@@ -70,6 +72,8 @@ router.post("/service-evaluations", createEvaluation);
 router.patch("/service-evaluations/:id", editEvaluation);
 router.patch("/service-evaluations/:id/status", changeEvaluationStatus);
 router.get("/service-evaluations/:id/results", getEvaluationResults);
+router.get("/referrals/:referralId/follow-ups", makeListCaseFollowUps(ReferralTarget.STUDENT_DEVELOPMENT));
+router.post("/referrals/:referralId/follow-ups", makeCreateCaseFollowUp(ReferralTarget.STUDENT_DEVELOPMENT));
 router.patch("/referrals/:referralId/status", updateStudentDevelopmentReferralStatus);
 router.post("/referrals/:referralId/claim", claimStudentDevelopmentReferral);
 

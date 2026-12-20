@@ -10,6 +10,7 @@ import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
 import { useAdminRoster } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
+import { StudyYearPromotionDialog } from "@/components/admin/study-year-promotion-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
 import { BodyPortal } from "@/components/ui/body-portal";
@@ -95,10 +96,6 @@ type FormErrors = {
   studentId: string;
 };
 
-type BulkStudyYearUpdateResponse = {
-  updatedCount: number;
-};
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SECTION_MAX_LENGTH = 50;
 
@@ -160,9 +157,6 @@ export default function ManageStudentsPage() {
   const [initialFormSnapshot, setInitialFormSnapshot] = useState<UserFormSnapshot | null>(null);
   const [advisorOptions, setAdvisorOptions] = useState<StaffUser[]>([]);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [bulkFromStudyYear, setBulkFromStudyYear] = useState("1");
-  const [bulkToStudyYear, setBulkToStudyYear] = useState("2");
-  const [bulkUpdating, setBulkUpdating] = useState(false);
 
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
   const [successMessage, setSuccessMessage] = useState("บันทึกข้อมูลสำเร็จ");
@@ -209,18 +203,6 @@ export default function ManageStudentsPage() {
   const canGoPrev = visiblePage > 1;
   const canGoNext = visiblePage < totalPages;
   const yearOptions = yearCounts.flatMap(({ studyYear }) => studyYear !== null && studyYear > 0 ? [studyYear] : []);
-  const studentCountsByStudyYear = STUDY_YEAR_OPTIONS.map((studyYear) => ({
-    count: yearCounts.find((item) => item.studyYear === studyYear)?.count ?? 0,
-    studyYear,
-  }));
-  const bulkPromotionMatchCount = studentCountsByStudyYear.find((item) => String(item.studyYear) === bulkFromStudyYear)?.count ?? 0;
-  const bulkPromotionHasChanges = bulkFromStudyYear !== bulkToStudyYear;
-
-  useEffect(() => {
-    const nextStudyYear = Math.min(MAX_STUDY_YEAR, Number.parseInt(bulkFromStudyYear, 10) + 1);
-    setBulkToStudyYear(String(nextStudyYear));
-  }, [bulkFromStudyYear]);
-
   const canSubmit = useMemo(() => {
     const trimmedName = formName.trim();
     const trimmedEmail = formEmail.trim();
@@ -477,48 +459,6 @@ export default function ManageStudentsPage() {
     }
   };
 
-  const openBulkPromotionModal = () => {
-    const firstAvailableStudyYear = studentCountsByStudyYear.find((item) => item.count > 0)?.studyYear ?? 1;
-    setBulkFromStudyYear(String(firstAvailableStudyYear));
-    setBulkToStudyYear(String(Math.min(MAX_STUDY_YEAR, firstAvailableStudyYear + 1)));
-    setBulkModalOpen(true);
-  };
-
-  const closeBulkPromotionModal = () => {
-    if (bulkUpdating) {
-      return;
-    }
-
-    setBulkModalOpen(false);
-  };
-
-  const submitBulkPromotion = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setServerError("");
-
-    if (!bulkPromotionHasChanges) {
-      setServerError("กรุณาเลือกชั้นปีก่อนหน้าและชั้นปีเป้าหมายให้ต่างกัน");
-      return;
-    }
-
-    setBulkUpdating(true);
-
-    try {
-      const response = await api.post<BulkStudyYearUpdateResponse>("/api/admin/students/promote-study-year", {
-        fromStudyYear: Number.parseInt(bulkFromStudyYear, 10),
-        toStudyYear: Number.parseInt(bulkToStudyYear, 10),
-      });
-      const { updatedCount } = response.data;
-      showSuccess(updatedCount > 0 ? `เลื่อนชั้นปีให้ ${updatedCount} คนแล้ว` : "ไม่มีนักศึกษาในชั้นปีนี้");
-      setBulkModalOpen(false);
-      refreshRoster();
-    } catch (error) {
-      setServerError(getApiErrorMessage(error, "เลื่อนชั้นปีไม่สำเร็จ ลองใหม่อีกครั้ง"));
-    } finally {
-      setBulkUpdating(false);
-    }
-  };
-
   const showRosterPreview = loadingUsers && !hasRequestedPage;
 
   if (loading) {
@@ -597,10 +537,10 @@ export default function ManageStudentsPage() {
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <button
               type="button"
-              onClick={openBulkPromotionModal}
+              onClick={() => setBulkModalOpen(true)}
               className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
             >
-              เลื่อนชั้นปีแบบกลุ่ม
+              เลื่อนชั้นปี
             </button>
             <button
               type="button"
@@ -1010,89 +950,16 @@ export default function ManageStudentsPage() {
       </>
       </BodyPortal>
 
-      <BodyPortal>
-      <>
-      <DialogBackdrop
-        className={`fixed inset-0 z-[240] bg-slate-900/40 transition-opacity duration-200 ${
-          bulkModalOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
-      />
-      <div className="pointer-events-none fixed inset-0 z-[250] flex items-center justify-center overflow-hidden p-4 sm:p-6">
-        <div
-          className={`flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] transition-all duration-200 ${
-            bulkModalOpen ? "pointer-events-auto scale-100 opacity-100" : "scale-95 opacity-0"
-          }`}
-        >
-          <div className="relative shrink-0 border-b border-slate-100 bg-white px-6 py-4 pr-16">
-            <div className="min-w-0 pr-2">
-              <h3 className="text-lg font-bold tracking-tight text-slate-900">เลื่อนชั้นปีแบบกลุ่ม</h3>
-              <p className="mt-1 text-sm leading-6 text-slate-600">เลือกชั้นปีก่อนหน้าและชั้นปีเป้าหมายเพื่ออัปเดตทีเดียวหลายคน</p>
-            </div>
-            <button type="button" onClick={closeBulkPromotionModal} className={UI_DIALOG_CLOSE} aria-label="ปิด">
-              <X className="size-4" aria-hidden />
-            </button>
-          </div>
-
-          <form className="min-h-0 space-y-4 overflow-y-auto p-5 sm:p-6" onSubmit={submitBulkPromotion}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">จากชั้นปี</label>
-                <select
-                  value={bulkFromStudyYear}
-                  onChange={(event) => setBulkFromStudyYear(event.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
-                >
-                  {studentCountsByStudyYear.map((item) => (
-                    <option key={item.studyYear} value={item.studyYear}>
-                      ชั้นปี {item.studyYear} ({item.count} คน)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-sm font-medium text-gray-700">เป็นชั้นปี</label>
-                <select
-                  value={bulkToStudyYear}
-                  onChange={(event) => setBulkToStudyYear(event.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
-                >
-                  {STUDY_YEAR_OPTIONS.map((studyYear) => (
-                    <option key={studyYear} value={studyYear}>
-                      ชั้นปี {studyYear}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <InlineAlert tone="info">
-              จะอัปเดตนักศึกษาชั้นปี <span className="font-semibold">{bulkFromStudyYear}</span> จำนวน{" "}
-              <span className="font-semibold">{bulkPromotionMatchCount}</span> คน ให้เป็นชั้นปี{" "}
-              <span className="font-semibold">{bulkToStudyYear}</span>
-            </InlineAlert>
-
-            <div className="flex justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={closeBulkPromotionModal}
-                className="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="submit"
-                disabled={bulkUpdating || !bulkPromotionHasChanges}
-                className="inline-flex min-w-[148px] items-center justify-center rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60"
-              >
-                {bulkUpdating ? <span className="loader h-4 w-4"></span> : "ยืนยันการเลื่อนชั้นปี"}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-      </>
-      </BodyPortal>
+      {bulkModalOpen ? (
+        <StudyYearPromotionDialog
+          onClose={() => setBulkModalOpen(false)}
+          onDone={(message) => {
+            setBulkModalOpen(false);
+            showSuccess(message);
+            refreshRoster();
+          }}
+        />
+      ) : null}
 
       <style jsx>{`
         .checkmark {

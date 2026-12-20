@@ -1,3 +1,4 @@
+import type { CareLevel } from "@/lib/care-level";
 import type { StudentRequestChannel } from "@/lib/student-dashboard";
 
 export type MentalHealthCareSession = {
@@ -92,6 +93,9 @@ export type MentalHealthCase = {
   openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   lastUpdatedAt: string;
   currentOwnerName: string | null;
@@ -114,6 +118,8 @@ export type TeamCase = {
   ownerName: string | null;
   ownerAvailable: boolean;
   lastActivityAt: string;
+  careLevel: CareLevel | null;
+  followUpDueAt: string | null;
 };
 
 export type HospitalOutcome = "ARRIVED" | "NOT_ARRIVED" | "UNREACHABLE" | "STOPPED";

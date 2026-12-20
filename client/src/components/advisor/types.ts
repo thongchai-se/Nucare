@@ -1,4 +1,5 @@
-export type StudentRiskLevel = "high" | "medium" | "normal";
+import type { CareLevel } from "@/lib/care-level";
+export type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 export type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 export type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
 export type ConsultationRequestStatus =
@@ -73,6 +74,8 @@ export type AdvisorReferralItem = {
   updatedAt: string;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
+  careLevel?: CareLevel | null;
+  followUpDueAt?: string | null;
   careSessionCount: number;
   latestCareSessionAt: string | null;
   roadmap?: ReferralRoadmapStep[];

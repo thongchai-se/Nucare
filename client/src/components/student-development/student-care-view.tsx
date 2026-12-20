@@ -4,6 +4,7 @@ import { Send } from "lucide-react";
 import { isAxiosError } from "axios";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
 import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/roster-table";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import { CARE_STATUS, type StudentCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import {
@@ -37,15 +39,19 @@ const reminderStatus = {
   CLOSED: { text: "ติดตามเสร็จแล้ว", style: UI_STATUS_DONE },
 };
 
+/** เรียงจากที่ต้องติดตามถี่ที่สุด */
+const careFilters: StudentCareStatus[] = ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "UNSET"];
+
 type CareStudent = {
   id: string;
   name: string;
   studentCode: string | null;
   advisor: { id: string; name: string } | null;
   screening: { level: keyof typeof screeningStatus; date: string } | null;
+  care: { status: StudentCareStatus; dueAt: string | null } | null;
   reminder: { status: keyof typeof reminderStatus; createdAt: string } | null;
 };
-type CareRoster = { students: CareStudent[]; total: number; page: number; pageSize: number };
+type CareRoster = { careCounts: Record<StudentCareStatus, number>; students: CareStudent[]; total: number; page: number; pageSize: number };
 type CareRecipient = CareStudent & { advisor: NonNullable<CareStudent["advisor"]> };
 
 function CareStatus({ status, date }: { status: { text: string; style: string }; date?: string }) {
@@ -53,6 +59,17 @@ function CareStatus({ status, date }: { status: { text: string; style: string };
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block">
       <span className={`${STATUS_BADGE_COMPACT} ${status.style}`}>{status.text}</span>
       {date ? <p className="text-xs text-slate-600 sm:mt-1">{formatThaiDate(date)}</p> : null}
+    </div>
+  );
+}
+
+/** สีรวมของทุกเคส คนที่ไม่มีเคสไม่มีสี เพราะยังไม่มีใครประเมินให้ */
+function CareLevelCell({ care }: { care: CareStudent["care"] }) {
+  if (!care) return <span className="text-sm text-slate-600">ไม่มีเคส</span>;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <CareStatusBadge status={care.status} />
+      <FollowUpDueText dueAt={care.dueAt} />
     </div>
   );
 }
@@ -173,6 +190,7 @@ function OpenCaseButton({ student, onOpen }: { student: CareStudent; onOpen: (st
 export function StudentCareView() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
+  const [careFilter, setCareFilter] = useState<StudentCareStatus | null>(null);
   const [page, setPage] = useState(1);
   const [roster, setRoster] = useState<CareRoster | null>(null);
   const [error, setError] = useState("");
@@ -189,7 +207,7 @@ export function StudentCareView() {
     const timer = window.setTimeout(async () => {
       try {
         const response = await api.get<CareRoster>(CARE_PATH, {
-          params: { search: search.trim(), page },
+          params: { search: search.trim(), page, care: careFilter ?? undefined },
           signal: request.signal,
         });
         if (!request.signal.aborted) setRoster(response.data);
@@ -203,7 +221,7 @@ export function StudentCareView() {
       window.clearTimeout(timer);
       request.abort();
     };
-  }, [page, revision, search]);
+  }, [careFilter, page, revision, search]);
 
   const refresh = () => setRevision((current) => current + 1);
   const onSent = () => {
@@ -212,7 +230,7 @@ export function StudentCareView() {
     pushToast({ title: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว", tone: "success" });
     refresh();
   };
-  const emptyMessage = "ไม่พบนิสิตที่ตรงกับคำค้น";
+  const emptyMessage = careFilter ? "ไม่พบนิสิตในสีนี้" : "ไม่พบนิสิตที่ตรงกับคำค้น";
   const noScreening = { text: "ยังไม่มีผล", style: UI_STATUS_NEUTRAL };
   const noReminder = { text: "ยังไม่เคยแจ้ง", style: UI_STATUS_NEUTRAL };
 
@@ -221,6 +239,29 @@ export function StudentCareView() {
       <div>
         <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-semibold text-slate-950">ประสานการดูแลนิสิต</h1>
         <p className="mt-1 text-sm text-slate-600">ดูผลคัดกรองล่าสุด ขอให้อาจารย์ที่ปรึกษาช่วยติดตาม และตรวจสถานะการรับเรื่อง</p>
+      </div>
+      <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
+        {careFilters.map((status) => {
+          const selected = careFilter === status;
+          return (
+            <button
+              key={status}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => {
+                setCareFilter(selected ? null : status);
+                setPage(1);
+              }}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${
+                selected ? "border-[#0057A8] bg-blue-50 text-[#0057A8]" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+              }`}
+            >
+              <span className={`size-3 rounded-full ${CARE_STATUS[status].dot}`} aria-hidden />
+              {CARE_STATUS[status].label}
+              <span className="tabular-nums">{roster?.careCounts[status] ?? 0}</span>
+            </button>
+          );
+        })}
       </div>
       <RosterTableCard toolbar={
         <>
@@ -251,7 +292,7 @@ export function StudentCareView() {
                   { key: "student", label: "นิสิต" },
                   { key: "advisor", label: "อาจารย์ที่ปรึกษา" },
                   { key: "screening", label: "ผลคัดกรองล่าสุด" },
-                  { key: "reminder", label: "สถานะการติดตาม" },
+                  { key: "care", label: "สีการติดตาม" },
                   { key: "action", label: "จัดการ", align: "right" },
                 ]}
                 emptyMessage={pending ? "กำลังค้นหารายชื่อนิสิต" : emptyMessage}
@@ -259,13 +300,16 @@ export function StudentCareView() {
                 {roster.students.map((student) => (
                   <RosterRow key={student.id}>
                     <RosterTd><RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} /></RosterTd>
-                    <RosterTd className="[overflow-wrap:anywhere]">{student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}</RosterTd>
+                    <RosterTd className="[overflow-wrap:anywhere]">
+                      {student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}
+                      {student.reminder ? (
+                        <div className="mt-1.5"><CareStatus status={reminderStatus[student.reminder.status]} date={student.reminder.createdAt} /></div>
+                      ) : null}
+                    </RosterTd>
                     <RosterTd>
                       <CareStatus status={student.screening ? screeningStatus[student.screening.level] : noScreening} date={student.screening?.date} />
                     </RosterTd>
-                    <RosterTd>
-                      <CareStatus status={student.reminder ? reminderStatus[student.reminder.status] : noReminder} date={student.reminder?.createdAt} />
-                    </RosterTd>
+                    <RosterTd><CareLevelCell care={student.care} /></RosterTd>
                     <RosterTd align="right">
                       <div className="flex justify-end gap-2">
                         <OpenCaseButton student={student} onOpen={setIntake} />
@@ -284,7 +328,9 @@ export function StudentCareView() {
                       <dd>{student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}</dd>
                       <dt className="text-slate-600">คัดกรองล่าสุด</dt>
                       <dd><CareStatus status={student.screening ? screeningStatus[student.screening.level] : noScreening} date={student.screening?.date} /></dd>
-                      <dt className="text-slate-600">ติดตาม</dt>
+                      <dt className="text-slate-600">สีการติดตาม</dt>
+                      <dd><CareLevelCell care={student.care} /></dd>
+                      <dt className="text-slate-600">แจ้งอาจารย์</dt>
                       <dd><CareStatus status={student.reminder ? reminderStatus[student.reminder.status] : noReminder} date={student.reminder?.createdAt} /></dd>
                     </dl>
                     <CareReminderButton student={student} onOpen={setRecipient} />

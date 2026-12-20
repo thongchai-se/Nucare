@@ -30,7 +30,7 @@ export function referralReminderInterval(isUrgent: boolean): number {
   return (isUrgent ? hours.urgentReferral : hours.referral) * HOUR_MS;
 }
 
-/** ครบเวลาเตือนเมื่อนับจากวันที่ส่งหรือการเตือนครั้งล่าสุด และยังไม่ครบจำนวนครั้ง */
+/** ครบเวลาเตือนเมื่อนับจากวันที่ส่งหรือการเตือนครั้งล่าสุด */
 export function isReferralReminderDue(
   referral: { isUrgent: boolean; createdAt: Date },
   last: { escalationCount: number; lastEscalatedAt: Date | null } | null,
@@ -90,21 +90,28 @@ export async function claimReferralReminder(tx: Prisma.TransactionClient, id: st
   if (!isReferralReminderDue(referral, last, now)) return;
 
   const declined = referral.declines.map(({ userId }) => userId);
-  const [team, sender] = await Promise.all([
-    tx.user.findMany({
-      where: { ...activeRecipientWhere(recipientRole[referral.target]), id: { notIn: declined } }, select: selectRecipient,
-    }),
+  const [activeTeam, sender] = await Promise.all([
+    tx.user.findMany({ where: activeRecipientWhere(recipientRole[referral.target]), select: selectRecipient }),
     tx.user.findFirst({
       where: { id: referral.advisorId!, isActive: true, NOT: buildUserHasRoleWhere(Role.EXECUTIVE) }, select: selectRecipient,
     }),
   ]);
-  // ไม่มีคนในทีมรับได้เลย ต้องให้ผู้ดูแลระบบรู้
-  const receivers = team.length
-    ? team
-    : await tx.user.findMany({ where: activeRecipientWhere(Role.ADMIN), select: selectRecipient });
+  const undecided = activeTeam.filter(({ id: userId }) => !declined.includes(userId));
+  // คนที่เหลือปฏิเสธครบแล้ว เช่น อีกคนถูกปิดบัญชี ต้องคืนเคสเข้าคิวให้รับได้ และให้ผู้ดูแลระบบรู้
+  if (!undecided.length && declined.length) await tx.caseReferralDecline.deleteMany({ where: { referralId: id } });
+  const receivers = undecided.length ? undecided : [...new Map([
+    ...activeTeam,
+    ...await tx.user.findMany({ where: activeRecipientWhere(Role.ADMIN), select: selectRecipient }),
+  ].map((user) => [user.id, user])).values()];
 
   await tx.alert.updateMany({
-    where: buildCloseReferralAlertWhere(id),
+    // แจ้งเตือนของเจ้าหน้าที่ที่ช่วยประสานต้องอยู่จนกว่าจะมีผู้รับเคส
+    where: {
+      AND: [
+        buildCloseReferralAlertWhere(id),
+        { OR: [{ type: AlertType.REFERRAL_RECEIVED }, { recipientUserId: referral.advisorId! }] },
+      ],
+    },
     data: { status: AlertStatus.CLOSED, closedAt: now },
   });
   const source = { studentId: referral.studentId, sourceType: "CaseReferral", sourceId: id };

@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { ReferralTarget, Role } from "@prisma/client";
 import { Router } from "express";
 import {
   cancelMentalHealthAppointment,
@@ -16,6 +16,7 @@ import { getMentalHealthAssessmentHistory } from "../controllers/assessment-hist
 import { createSpecialistIntake, searchIntakeStudents } from "../controllers/case-intake.controller";
 import { takeOverCounselingCase } from "../controllers/case-takeover.controller";
 import { recordHospitalOutcome, referCounselingCaseToHospital } from "../controllers/hospital-referral.controller";
+import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import { consultationRequestRateLimit } from "../middleware/rate-limit.middleware";
 import { openConsultationRoutes } from "./open-consultation.routes";
@@ -29,6 +30,8 @@ router.get("/dashboard", getMentalHealthDashboard);
 router.get("/students/:studentUserId/history", getMentalHealthStudentHistoryDetail);
 router.get("/students/:studentUserId/assessment-history", getMentalHealthAssessmentHistory);
 router.get("/referrals/:referralId/history", getMentalHealthReferralHistoryDetail);
+router.get("/referrals/:referralId/follow-ups", makeListCaseFollowUps(ReferralTarget.COUNSELING_CENTER));
+router.post("/referrals/:referralId/follow-ups", makeCreateCaseFollowUp(ReferralTarget.COUNSELING_CENTER));
 router.patch("/referrals/:referralId/status", updateReferralStatus);
 router.post("/referrals/:referralId/hospital-referral", referCounselingCaseToHospital);
 router.patch("/referrals/:referralId/hospital-outcome", recordHospitalOutcome);

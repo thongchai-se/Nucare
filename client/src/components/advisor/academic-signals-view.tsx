@@ -20,7 +20,7 @@ import {
   UI_STATUS_ACTIVE,
   UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
-import type { AdvisorAlertItem } from "./types";
+import type { AdvisorAlertItem, StudentRiskLevel } from "./types";
 
 export type AcademicAdviseeSignal = {
   id: string;
@@ -28,7 +28,7 @@ export type AcademicAdviseeSignal = {
   studentId: string | null;
   year: string;
   behaviorRecordCount: number;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: StudentRiskLevel;
 };
 
 type AcademicSignalsViewProps = {
@@ -237,7 +237,9 @@ export function AcademicSignalsView({
                     ? "เสี่ยงสูง"
                     : student.riskLevel === "medium"
                       ? "ปานกลาง"
-                      : "ปกติ"}
+                      : student.riskLevel === "none"
+                        ? "ยังไม่ประเมิน"
+                        : "ปกติ"}
                 </span>
               </RosterTd>
               <RosterTd align="right">
@@ -278,7 +280,9 @@ export function AcademicSignalsView({
                     ? "เสี่ยงสูง"
                     : student.riskLevel === "medium"
                       ? "ปานกลาง"
-                      : "ปกติ"}
+                      : student.riskLevel === "none"
+                        ? "ยังไม่ประเมิน"
+                        : "ปกติ"}
                 </span>
                 <RosterActionLink onClick={() => onOpenAdvisee(student.id)}>
                   <Users className="h-3.5 w-3.5" />

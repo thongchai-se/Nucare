@@ -1,0 +1,252 @@
+import {
+  AlertPriority, AlertStatus, AlertType, type CareLevel, ConsultationRequestStatus, MentalHealthAppointmentStatus, ReferralStatus,
+  ReferralTarget, Role, type Prisma,
+} from "@prisma/client";
+import { getAsiaBangkokDayStart } from "./appointment-lifecycle";
+import { DAY_MS, HOUR_MS, WEEKLY_REMINDER_MS } from "./escalation-config";
+import { activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
+import { hospitalReferredWhere, needsHospitalFollowUp } from "./hospital-outcome";
+import { logger } from "./logger";
+import { prisma } from "./prisma";
+import { hasAssignedRole } from "./roles";
+import { formatStudentIdForResponse } from "./user-format";
+
+/** ที่มาของแจ้งเตือนเรื่องที่มีคนรับแล้วแต่ไม่มีความคืบหน้า */
+export const OVERDUE_WORK_SOURCE = "OverdueWork";
+/** เริ่มส่ง 8 โมงเช้าตามเวลาไทย ไม่ส่งอีเมลกลางดึก */
+const SEND_FROM_HOUR = 8;
+/** เตือนครั้งที่เท่าไรจึงแจ้งเจ้าหน้าที่ด้วย */
+const STAFF_REMINDER_COUNT = 2;
+
+/** จำนวนวันที่รอได้ก่อนถือว่าค้าง และข้อความที่ไม่บอกรายละเอียดของเคส */
+export const OVERDUE_RULES = {
+  REFERRAL_UNACCEPTED: { days: 3, label: "ยังไม่มีผู้รับเคส" },
+  CONSULTATION_UNANSWERED: { days: 3, label: "ขอคำปรึกษาแล้วอาจารย์ยังไม่ตอบ" },
+  CONSULTATION_UNSCHEDULED: { days: 7, label: "รับคำขอแล้วยังไม่ได้นัดหรือปิดเรื่อง" },
+  CONSULTATION_OUTCOME: { days: 2, label: "ผ่านวันนัดแล้วยังไม่บันทึกผล" },
+  APPOINTMENT_OUTCOME: { days: 2, label: "ผ่านวันนัดแล้วยังไม่บันทึกผล" },
+  CASE_IDLE: { days: 14, label: "รับเคสแล้วไม่มีความคืบหน้า" },
+  /** ใช้กำหนดที่ผู้ดูแลเลือกตามสี ไม่ใช่จำนวนวันคงที่ */
+  FOLLOW_UP_DUE: { days: 0, label: "ถึงรอบติดตามแล้ว" },
+  HOSPITAL_OUTCOME: { days: 7, label: "ส่งโรงพยาบาลแล้วยังไม่ทราบผล" },
+} as const;
+
+/** นัดภายในกี่วันจึงถือว่ารอบติดตามที่ครบกำหนดมีแผนแล้ว */
+const PLANNED_VISIT_DAYS = 7;
+
+export type OverdueKind = keyof typeof OVERDUE_RULES;
+
+type Owner = Recipient & { name: string; isActive: boolean; role: Role; additionalRoles: Role[] };
+export type OverdueItem = {
+  kind: OverdueKind;
+  id: string;
+  /** ไม่มีความคืบหน้าตั้งแต่เมื่อไร */
+  since: Date;
+  student: { id: string; name: string; studentId: string | null };
+  owner: Owner | null;
+  careLevel?: CareLevel | null;
+  /** บทบาทที่ต้องรับช่วงเมื่อไม่มีผู้ดูแล */
+  team: Role;
+  /** เรื่องที่มีงานเตือนของตัวเองอยู่แล้วจะแสดงในรายการเท่านั้น */
+  remind: boolean;
+};
+
+const studentSelect = { select: { id: true, name: true, studentId: true } } as const;
+const ownerSelect = {
+  select: { id: true, name: true, email: true, isActive: true, role: true, additionalRoles: true },
+} as const;
+const activeStudent = { isActive: true };
+const teamOf = (target: ReferralTarget) =>
+  target === ReferralTarget.COUNSELING_CENTER ? Role.MENTAL_HEALTH : Role.STUDENT_DEVELOPMENT;
+const latest = (...dates: (Date | null | undefined)[]) =>
+  new Date(Math.max(...dates.map((date) => date?.getTime() ?? 0)));
+
+/** รวมเรื่องที่ค้างเกินเวลาจากข้อมูลจริง ไม่ขึ้นกับว่าใครกดรับทราบแจ้งเตือนไปแล้วหรือยัง เรียงค้างนานก่อน */
+export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> {
+  const before = (kind: OverdueKind) => ({ lt: new Date(now.getTime() - OVERDUE_RULES[kind].days * DAY_MS) });
+  const [referrals, consultations, appointments, hospital] = await Promise.all([
+    prisma.caseReferral.findMany({
+      where: {
+        student: activeStudent,
+        OR: [
+          { status: ReferralStatus.PENDING, createdAt: before("REFERRAL_UNACCEPTED") },
+          {
+            status: ReferralStatus.ACCEPTED, followUpDueAt: { lte: now },
+            mentalHealthAppointments: { none: { OR: [
+              { status: MentalHealthAppointmentStatus.AWAITING_OUTCOME },
+              {
+                status: MentalHealthAppointmentStatus.SCHEDULED,
+                scheduledAt: { lte: new Date(now.getTime() + PLANNED_VISIT_DAYS * DAY_MS) },
+              },
+            ] } },
+          },
+          {
+            // เคสที่ยังไม่เลือกสีใช้เกณฑ์ไม่มีความคืบหน้า ส่วนสีเขียวดูแลตามปกติจึงไม่เตือน
+            status: ReferralStatus.ACCEPTED, careLevel: null, updatedAt: before("CASE_IDLE"),
+            specializedCareRecords: { none: { createdAt: { gte: before("CASE_IDLE").lt } } },
+            // นัดที่ยังไม่ถึงวันคือมีแผนแล้ว นัดที่ผ่านไปแล้วนับแยกเป็นรอบันทึกผล
+            mentalHealthAppointments: { none: { OR: [
+              { status: { in: [MentalHealthAppointmentStatus.SCHEDULED, MentalHealthAppointmentStatus.AWAITING_OUTCOME] } },
+              { updatedAt: { gte: before("CASE_IDLE").lt } },
+            ] } },
+          },
+        ],
+      },
+      select: {
+        id: true, status: true, target: true, advisorId: true, createdAt: true, updatedAt: true,
+        student: studentSelect, acceptedBy: ownerSelect,
+        careLevel: true, followUpDueAt: true,
+        specializedCareRecords: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+        mentalHealthAppointments: { select: { updatedAt: true }, orderBy: { updatedAt: "desc" }, take: 1 },
+      },
+    }),
+    prisma.consultationRequest.findMany({
+      where: {
+        student: activeStudent,
+        OR: [
+          { status: ConsultationRequestStatus.PENDING, createdAt: before("CONSULTATION_UNANSWERED") },
+          {
+            status: ConsultationRequestStatus.ACCEPTED, updatedAt: before("CONSULTATION_UNSCHEDULED"),
+            scheduleOffers: { none: { createdAt: { gte: before("CONSULTATION_UNSCHEDULED").lt } } },
+          },
+          { status: ConsultationRequestStatus.AWAITING_OUTCOME, scheduledAt: before("CONSULTATION_OUTCOME") },
+        ],
+      },
+      select: {
+        id: true, status: true, createdAt: true, updatedAt: true, scheduledAt: true, student: studentSelect, teacher: ownerSelect,
+        scheduleOffers: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
+      },
+    }),
+    prisma.mentalHealthAppointment.findMany({
+      where: {
+        student: activeStudent, status: MentalHealthAppointmentStatus.AWAITING_OUTCOME, scheduledAt: before("APPOINTMENT_OUTCOME"),
+      },
+      select: { id: true, scheduledAt: true, student: studentSelect, mentalHealthUser: ownerSelect },
+    }),
+    prisma.caseReferral.findMany({
+      where: { ...hospitalReferredWhere, student: activeStudent, updatedAt: before("HOSPITAL_OUTCOME") },
+      select: { id: true, closedReason: true, updatedAt: true, student: studentSelect, acceptedBy: ownerSelect },
+    }),
+  ]);
+
+  const items: OverdueItem[] = [
+    ...referrals.map(({ id, status, target, advisorId, student, acceptedBy, careLevel, followUpDueAt, ...row }): OverdueItem => {
+      if (status === ReferralStatus.ACCEPTED && followUpDueAt) {
+        return { kind: "FOLLOW_UP_DUE", id, student, careLevel, team: teamOf(target), since: followUpDueAt, owner: acceptedBy, remind: true };
+      }
+      const waiting = status === ReferralStatus.PENDING;
+      return {
+        kind: waiting ? "REFERRAL_UNACCEPTED" : "CASE_IDLE", id, student, team: teamOf(target),
+        since: waiting ? row.createdAt : latest(
+          row.updatedAt, row.specializedCareRecords[0]?.createdAt, row.mentalHealthAppointments[0]?.updatedAt,
+        ),
+        owner: waiting ? null : acceptedBy,
+        // เคสที่บุคลากรส่งต่อมีงานเตือนทีมปลายทางแล้ว คำขอตรงของนิสิตยังไม่มี
+        remind: !waiting || advisorId === null,
+      };
+    }),
+    ...consultations.map(({ id, status, student, teacher, ...row }): OverdueItem => {
+      const base = { id, student, owner: teacher, team: Role.STUDENT_DEVELOPMENT };
+      if (status === ConsultationRequestStatus.PENDING) {
+        return { ...base, kind: "CONSULTATION_UNANSWERED", since: row.createdAt, remind: false };
+      }
+      return status === ConsultationRequestStatus.ACCEPTED
+        ? { ...base, kind: "CONSULTATION_UNSCHEDULED", since: latest(row.updatedAt, row.scheduleOffers[0]?.createdAt), remind: true }
+        : { ...base, kind: "CONSULTATION_OUTCOME", since: row.scheduledAt ?? row.updatedAt, remind: true };
+    }),
+    ...appointments.map(({ id, scheduledAt, student, mentalHealthUser }): OverdueItem => ({
+      kind: "APPOINTMENT_OUTCOME", id, student, owner: mentalHealthUser, since: scheduledAt, team: Role.MENTAL_HEALTH, remind: true,
+    })),
+    ...hospital.filter(({ closedReason }) => needsHospitalFollowUp(closedReason))
+      .map(({ id, updatedAt, student, acceptedBy }): OverdueItem => ({
+        kind: "HOSPITAL_OUTCOME", id, student, owner: acceptedBy, since: updatedAt, team: Role.MENTAL_HEALTH, remind: true,
+      })),
+  ];
+  return items.sort((left, right) => left.since.getTime() - right.since.getTime());
+}
+
+/** ไม่รวมเคสที่เพิ่งครบรอบวันนี้ ให้ผู้ดูแลได้ลงมือก่อน รายการมีเพียงชื่อ สิ่งที่ค้าง และผู้ที่ต้องประสาน ไม่มีเหตุผลหรือบันทึกของเคส */
+export async function listOverdueWorkForStaff(now = new Date()) {
+  return (await listOverdueWork(now)).map(({ kind, id, since, student, owner, careLevel }) => ({
+    id: overdueKey({ kind, id }),
+    label: OVERDUE_RULES[kind].label,
+    studentName: student.name,
+    studentCode: formatStudentIdForResponse(student.studentId),
+    ownerName: owner?.name ?? null,
+    careLevel: careLevel ?? null,
+    days: Math.floor((now.getTime() - since.getTime()) / DAY_MS),
+  })).filter(({ days }) => days > 0);
+}
+
+const overdueKey = ({ kind, id }: Pick<OverdueItem, "kind" | "id">) => `${kind}:${id}`;
+
+/** เตือนครั้งแรกทันทีที่เลยกำหนด แล้วทุกสัปดาห์ รอบใหม่เริ่มนับใหม่เมื่อมีความคืบหน้าแล้วค้างอีก */
+export function nextOverdueCount(
+  since: Date,
+  last: { escalationCount: number; lastEscalatedAt: Date | null } | null,
+  now: Date,
+): number | null {
+  if (!last?.lastEscalatedAt || last.lastEscalatedAt < since) return 1;
+  return last.lastEscalatedAt.getTime() + WEEKLY_REMINDER_MS <= now.getTime() ? last.escalationCount + 1 : null;
+}
+
+/** บันทึกแจ้งเตือนของเรื่องเดียว คืนผู้รับเพื่อรวมส่งอีเมลฉบับเดียวต่อคน */
+export async function claimOverdueReminder(tx: Prisma.TransactionClient, item: OverdueItem, now: Date): Promise<Recipient[]> {
+  const sourceId = overdueKey(item);
+  // กันหลายโปรเซสเตือนเรื่องเดียวกันพร้อมกัน
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${sourceId}))::text`;
+  const group = { sourceType: OVERDUE_WORK_SOURCE, sourceId };
+  const last = await tx.alert.findFirst({
+    where: group, orderBy: { lastEscalatedAt: "desc" }, select: { escalationCount: true, lastEscalatedAt: true },
+  });
+  const count = nextOverdueCount(item.since, last, now);
+  if (count === null) return [];
+
+  const { owner } = item;
+  const available = owner?.isActive && !hasAssignedRole(owner, Role.EXECUTIVE) ? owner : null;
+  const responsible: Recipient[] = available ? [available] : await tx.user.findMany({
+    where: activeRecipientWhere(item.team), select: { id: true, email: true },
+  });
+  const staff = !responsible.length || count >= STAFF_REMINDER_COUNT ? await findFollowUpStaff(tx) : [];
+  const users = [...new Map([...responsible, ...staff].map(({ id, email }) => [id, { id, email }])).values()];
+  await tx.alert.updateMany({
+    where: { ...group, status: { not: AlertStatus.CLOSED } }, data: { status: AlertStatus.CLOSED, closedAt: now },
+  });
+  await recordFollowUp(tx, users, {
+    ...group,
+    studentId: item.student.id,
+    type: AlertType.ADVISOR_FOLLOW_UP,
+    priority: AlertPriority.HIGH,
+    title: `${item.student.name} · ${OVERDUE_RULES[item.kind].label}`,
+    message: owner ? `ผู้ดูแล: ${owner.name}` : "ยังไม่มีผู้ดูแล",
+    escalationCount: count,
+    lastEscalatedAt: now,
+    isEscalation: true,
+  });
+  return users;
+}
+
+/** เตือนผู้ดูแลของเรื่องที่ค้าง และปิดแจ้งเตือนของเรื่องที่คืบหน้าแล้ว */
+export async function remindOverdueWork(now = new Date()): Promise<void> {
+  const items = (await listOverdueWork(now)).filter(({ remind }) => remind);
+  await prisma.alert.updateMany({
+    where: {
+      sourceType: OVERDUE_WORK_SOURCE, status: { not: AlertStatus.CLOSED }, sourceId: { notIn: items.map(overdueKey) },
+    },
+    data: { status: AlertStatus.CLOSED, closedAt: now },
+  });
+  if (now.getTime() < getAsiaBangkokDayStart(now).getTime() + SEND_FROM_HOUR * HOUR_MS) return;
+
+  const recipients = new Map<string, Recipient>();
+  for (const item of items) {
+    try {
+      for (const user of await prisma.$transaction((tx) => claimOverdueReminder(tx, item, now))) recipients.set(user.id, user);
+    } catch {
+      logger.error("overdue_work.reminder_failed");
+    }
+  }
+  await emailRecipients([...recipients.values()], {
+    subject: "[NUCare] มีเรื่องที่ค้างเกินกำหนด",
+    text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูและดำเนินการต่อ",
+  });
+}

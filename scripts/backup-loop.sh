@@ -12,6 +12,10 @@ INTERVAL_SECONDS="${NUCARE_BACKUP_INTERVAL_SECONDS:-}"
 PASSPHRASE_FILE="${NUCARE_BACKUP_PASSPHRASE_FILE:-}"
 RUN_ONCE="${NUCARE_BACKUP_RUN_ONCE:-false}"
 RUN_ON_START="${NUCARE_BACKUP_ON_START:-false}"
+STATUS_DIR="${NUCARE_BACKUP_STATUS_DIR:-}"
+CHECK="${NUCARE_BACKUP_CHECK:-false}"
+# สำรองทุกคืน เผื่อสองชั่วโมงให้งานทำเสร็จ ต้องตรงกับ BACKUP_OVERDUE_MS ใน server/src/lib/backup-status.ts
+OVERDUE_SECONDS=93600
 
 log() {
   printf '%s [backup] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1"
@@ -20,6 +24,36 @@ log() {
 err() {
   printf '%s [backup] ERROR: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" >&2
 }
+
+# บันทึกเวลาให้ API อ่าน เขียนไฟล์ชั่วคราวก่อนเพื่อไม่ให้อ่านเจอไฟล์ครึ่งเดียว
+mark() {
+  [ -n "$STATUS_DIR" ] || return 0
+  { date +%s > "$STATUS_DIR/.$1.tmp" && chmod 644 "$STATUS_DIR/.$1.tmp" \
+    && mv -f -- "$STATUS_DIR/.$1.tmp" "$STATUS_DIR/$1"; } || err "cannot write backup status: $1"
+}
+
+read_mark() {
+  value="$(cat "$STATUS_DIR/$1" 2>/dev/null || true)"
+  case "$value" in ''|*[!0-9]*) value=0 ;; esac
+  printf '%s\n' "$value"
+}
+
+# healthcheck: ไม่ผ่านเมื่อรอบล่าสุดล้มเหลวหรือเกินกำหนด
+check_status() {
+  [ -d "$BACKUP_DIR" ] && [ -w "$BACKUP_DIR" ] || return 1
+  [ -n "$STATUS_DIR" ] || return 0
+  success="$(read_mark last-success)"
+  failure="$(read_mark last-failure)"
+  [ "$failure" -le "$success" ] || return 1
+  since="$success"
+  [ "$since" -gt 0 ] || since="$(read_mark started)"
+  [ $(( $(date +%s) - since )) -le "$OVERDUE_SECONDS" ]
+}
+
+if [ "$CHECK" = "true" ]; then
+  check_status
+  exit $?
+fi
 
 is_non_neg_int() {
   case "$1" in
@@ -116,7 +150,7 @@ archive_upload_dir() {
     err "tar failed for ${vol}"
     return 1
   fi
-  mv -f -- "$tmp_tar" "$final_tar"
+  mv -f -- "$tmp_tar" "$final_tar" || return 1
   encrypt_file "$final_tar"
 }
 
@@ -129,8 +163,17 @@ prune_old_backups() {
 }
 
 run_backup() {
+  if create_backup; then
+    mark last-success
+    return 0
+  fi
+  mark last-failure
+  return 1
+}
+
+create_backup() {
   load_pgpassword || return 1
-  mkdir -p "$BACKUP_DIR"
+  mkdir -p "$BACKUP_DIR" || return 1
   stamp="$(date +%Y%m%d-%H%M%S)"
   log "starting backup set ${stamp}"
 
@@ -146,7 +189,7 @@ run_backup() {
     err "pg_dump produced an empty file"
     return 1
   fi
-  mv -f -- "$tmp_dump" "$final_dump"
+  mv -f -- "$tmp_dump" "$final_dump" || return 1
   encrypt_file "$final_dump" || return 1
 
   for vol in site-media profiles activity-photos; do
@@ -194,7 +237,10 @@ if [ "$RUN_ONCE" = "true" ]; then
   exit $?
 fi
 
-if [ "$RUN_ON_START" = "true" ]; then
+[ -z "$STATUS_DIR" ] || [ -f "$STATUS_DIR/started" ] || mark started
+
+# เครื่องปิดข้ามรอบหรือรอบก่อนล้มเหลว ให้สำรองทันทีแทนการรอคืนถัดไป
+if [ "$RUN_ON_START" = "true" ] || ! check_status; then
   run_backup || err "initial backup failed; continuing schedule"
 fi
 

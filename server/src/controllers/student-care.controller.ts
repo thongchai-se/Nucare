@@ -2,6 +2,7 @@ import { AlertType, Prisma, RiskLevel } from "@prisma/client";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { countStudentCare, STUDENT_CARE_STATUSES, summarizeStudentCare } from "../lib/care-level";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
 import {
@@ -16,6 +17,7 @@ import { formatStudentIdForResponse } from "../lib/user-format";
 const PAGE_SIZE = 10;
 const rosterQuery = z.object({
   search: z.string().trim().max(100).default(""),
+  care: z.enum(STUDENT_CARE_STATUSES).optional(),
   page: z.string().regex(/^[1-9]\d{0,5}$/).default("1").transform(Number),
 }).strict();
 const studentParam = z.object({ studentId: z.string().trim().min(1).max(120) }).strict();
@@ -33,9 +35,16 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
   }
 
   try {
-    const { search, page } = parsed.data;
+    const { search, care: careFilter, page } = parsed.data;
+    const careByStudent = summarizeStudentCare(await prisma.caseReferral.findMany({
+      where: { student: activeCareStudentWhere },
+      select: { studentId: true, status: true, careLevel: true, followUpDueAt: true },
+    }));
     const where: Prisma.UserWhereInput = {
       ...activeCareStudentWhere,
+      ...(careFilter ? {
+        id: { in: [...careByStudent].flatMap(([id, { status }]) => status === careFilter ? [id] : []) },
+      } : {}),
       ...(search ? {
         OR: [
           { name: { contains: search, mode: "insensitive" } },
@@ -84,6 +93,7 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
       total,
       page: currentPage,
       pageSize: PAGE_SIZE,
+      careCounts: countStudentCare(careByStudent),
       students: students.map((student) => {
         const [survey] = student.surveyResponses;
         const [assessment] = student.studentAssessments;
@@ -96,6 +106,7 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
             survey && { riskLevel: survey.riskLevel, date: survey.submittedAt },
             assessment && { riskLevel: assessment.riskLevel, date: assessment.assessedAt },
           ),
+          care: careByStudent.get(student.id) ?? null,
           reminder: remindersByStudent.get(student.id) ?? null,
         };
       }),

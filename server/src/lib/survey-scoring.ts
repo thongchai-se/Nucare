@@ -62,6 +62,7 @@ export function parseSurveyScoringRules(raw: unknown): SurveyScoringRules | null
 export type SurveyQuestionForScore = {
   id: string;
   type: SurveyQuestionType;
+  prompt?: string;
   options: Prisma.JsonValue | null;
   minValue: number | null;
   maxValue: number | null;
@@ -140,6 +141,28 @@ export const getGhq28OptionScore = (
   const index = options.findIndex((option) => option.value === selectedValue);
   return index >= 0 ? index : 0;
 };
+
+/** ผลที่แสดงเมื่อคำตอบรายข้อเข้าเกณฑ์ติดตามทันทีแม้คะแนนรวมไม่สูง ไม่บอกว่าเป็นข้อใด */
+export const CRITICAL_ANSWER_LABEL = "ควรขอคำปรึกษาโดยเร็ว";
+
+/** ข้อ 24, 25, 27, 28 ถามเรื่องไม่อยากมีชีวิตอยู่ จับจากข้อความด้วยเพราะค่าตัวเลือกเปลี่ยนได้เมื่อแก้แบบประเมิน */
+const CRITICAL_GHQ28_PROMPT = /มีชีวิตอยู่ต่อ|จบชีวิต|อยากตาย|ทำลายชีวิต|ฆ่าตัวตาย/;
+const CRITICAL_GHQ28_VALUE = /^ghq28_q(24|25|27|28)_/;
+/** ลำดับตัวเลือกที่ GHQ นับว่ามีอาการ (0-0-1-1) คือตั้งแต่ตัวเลือกที่สามขึ้นไป */
+const GHQ28_SYMPTOM_OPTION = 2;
+
+/** มีคำตอบเรื่องไม่อยากมีชีวิตอยู่ที่ต้องมีคนติดต่อ ไม่ว่าคะแนนรวมเท่าไร */
+export function hasCriticalGhq28Answer(questions: SurveyQuestionForScore[], answers: SurveyAnswerForScore[]): boolean {
+  const questionById = new Map(questions.map((question) => [question.id, question]));
+  return answers.some(({ questionId, value }) => {
+    const question = questionById.get(questionId);
+    if (question?.type !== SurveyQuestionType.SINGLE_CHOICE || typeof value !== "string") return false;
+    const options = getChoiceOptions(question);
+    const critical = CRITICAL_GHQ28_PROMPT.test(question.prompt ?? "")
+      || options.some((option) => CRITICAL_GHQ28_VALUE.test(option.value));
+    return critical && getGhq28OptionScore(options, value) >= GHQ28_SYMPTOM_OPTION;
+  });
+}
 
 export const getGhq28DistressLevel = (score: number | null): Ghq28DistressResult | null => {
   if (score === null) {
@@ -373,17 +396,19 @@ export const enrichSurveyResponseScores = (
   const totalScore = calculateSurveyResponseScore(questions, answers, scoringTitle);
   const scorePercent = calculateSurveyScorePercent(totalScore, maxScore);
   const band = findSurveyScoreBand(totalScore, options?.scoringRules);
-  const distress = ghq28 && !band ? getGhq28DistressLevel(totalScore) : null;
-  const riskLevel = getSurveyRiskLevel(scoringTitle, totalScore, maxScore, options?.scoringRules, options?.instrumentCode);
+  const scoreRisk = getSurveyRiskLevel(scoringTitle, totalScore, maxScore, options?.scoringRules, options?.instrumentCode);
+  // คำตอบรายข้อมีน้ำหนักกว่าคะแนนรวมและช่วงคะแนนที่ผู้ดูแลตั้งเอง
+  const raised = ghq28 && scoreRisk !== RiskLevel.HIGH && hasCriticalGhq28Answer(questions, answers);
+  const distress = ghq28 && !band && !raised ? getGhq28DistressLevel(totalScore) : null;
 
   return {
     totalScore,
     maxScore,
     scorePercent,
-    riskLevel,
+    riskLevel: raised ? RiskLevel.HIGH : scoreRisk,
     distressLevel: distress?.level ?? null,
     distressLabel: distress?.labelTh ?? null,
-    resultLabel: band?.label ?? null,
+    resultLabel: raised ? CRITICAL_ANSWER_LABEL : band?.label ?? null,
   };
 };
 

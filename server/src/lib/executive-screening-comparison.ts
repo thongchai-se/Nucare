@@ -297,7 +297,9 @@ const resolveResponseScore = (
     score: totalScore,
     distressLabel:
       instrumentCode === SurveyInstrumentCode.GHQ28
-        ? distress?.labelTh ?? "ไม่ระบุ"
+        ? response.riskLevel === RiskLevel.HIGH && distress?.level !== "SEVERE"
+          ? customRiskLabel[RiskLevel.HIGH]
+          : distress?.labelTh ?? "ไม่ระบุ"
         : customRiskLabel[response.riskLevel],
     submittedAt: response.submittedAt,
   };

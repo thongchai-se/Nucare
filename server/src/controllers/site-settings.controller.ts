@@ -1,6 +1,7 @@
 import { Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { readBackupStatus } from "../lib/backup-status";
 import { checkDatabaseHealth } from "../lib/health";
 import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
@@ -113,12 +114,13 @@ export const createAdminSystemHealthHandler =
         return;
       }
 
-      const dbHealth = await checkDatabaseHealth(pingDb);
+      const [dbHealth, backup] = await Promise.all([checkDatabaseHealth(pingDb), readBackupStatus()]);
 
       res.status(dbHealth.ok ? 200 : 503).json({
         ok: dbHealth.ok,
         api: { ok: true },
         database: { ok: dbHealth.ok, latencyMs: dbHealth.latencyMs },
+        backup,
         timestamp: new Date().toISOString(),
       });
     } catch (error) {

@@ -8,6 +8,7 @@ import { useAdminRoster } from "@/hooks/use-admin-roster";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { useAuth } from "@/context/auth.context";
 import api from "@/lib/axios";
+import type { BackupStatus } from "@/lib/backup-status";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import {
   formatAuditIpAddress,
@@ -81,6 +82,7 @@ type AdminSystemHealthResponse = {
   ok: boolean;
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
+  backup?: BackupStatus | null;
   timestamp: string;
 };
 
@@ -378,6 +380,7 @@ function AdminDashboardContent() {
     apiOk: true,
     databaseOk: true,
     databaseLatencyMs: null as number | null,
+    backup: null as BackupStatus | null,
   });
   const systemOnline = systemHealth.apiOk && systemHealth.databaseOk;
   const [initialDashboardReady, setInitialDashboardReady] = useState(false);
@@ -436,6 +439,7 @@ function AdminDashboardContent() {
           apiOk: Boolean(healthResponse.data.api?.ok),
           databaseOk: Boolean(healthResponse.data.database?.ok),
           databaseLatencyMs: healthResponse.data.database?.latencyMs ?? null,
+          backup: healthResponse.data.backup ?? null,
         });
       } catch (error) {
         setServerError(getErrorMessage(error));

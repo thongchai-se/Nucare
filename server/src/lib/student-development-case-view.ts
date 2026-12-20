@@ -1,7 +1,7 @@
-import { ReferralTarget, type Prisma, type ReferralStatus, type RiskLevel } from "@prisma/client";
+import { ReferralTarget, type CareLevel, type Prisma, type ReferralStatus, type RiskLevel } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
-import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
+import { formatStudentIdForResponse, inferStudyYear, normalizeLatestRiskLevel } from "./user-format";
 
 export const WELFARE_REFERRAL_LABEL = "เคสประสานการดูแล";
 
@@ -26,6 +26,9 @@ export type WelfareCaseRow = {
   acceptedByUserId: string | null;
   staffNote: string | null;
   closedReason: string | null;
+  careLevel: CareLevel | null;
+  followUpDays: number | null;
+  followUpDueAt: Date | null;
   acceptedBy: { name: string } | null;
   advisor: { name: string } | null;
   student: {
@@ -71,6 +74,9 @@ export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: s
     reason: visibleWelfareReferralReason({ ...row, target: ReferralTarget.STUDENT_DEVELOPMENT }, actorUserId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    careLevel: row.careLevel,
+    followUpDays: row.followUpDays,
+    followUpDueAt: row.followUpDueAt,
     acceptedByUserId: row.acceptedByUserId,
     acceptedByName: row.acceptedBy?.name ?? null,
     advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
@@ -103,7 +109,7 @@ export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: s
       email: row.student.email,
       phone: row.student.phone,
       guardianPhone: row.student.guardianPhone,
-      riskLevel: normalizeRiskLevel(latestAssessment?.riskLevel ?? "NORMAL"),
+      riskLevel: normalizeLatestRiskLevel(latestAssessment?.riskLevel),
       latestAssessment,
     },
   };

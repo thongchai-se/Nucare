@@ -178,39 +178,55 @@ export function DashboardView({
 
       <div className="grid gap-4 lg:grid-cols-[1.35fr_0.9fr]">
         <DashboardPanel title="ความคืบหน้าการคัดกรอง" icon={ClipboardCheck}>
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <p className="text-3xl font-semibold tabular-nums tracking-tight text-slate-950">
-                  {screeningStats.percentage}%
-                </p>
-                <p className="mt-1 text-sm text-slate-500">
-                  ทำแบบประเมินแล้ว {screeningStats.completed} จาก {screeningStats.totalTarget} คน
-                  {screeningStats.pending > 0 ? (
-                    <span className="text-amber-800"> · ค้าง {screeningStats.pending} คน</span>
+          {screeningMeta?.hasOpenSurveyWave ? (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="text-3xl font-semibold tabular-nums tracking-tight text-slate-950">
+                    {screeningStats.percentage}%
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    ทำแบบประเมินแล้ว {screeningStats.completed} จาก {screeningStats.totalTarget} คน
+                    {screeningStats.pending > 0 ? (
+                      <span className="text-amber-800"> · ค้าง {screeningStats.pending} คน</span>
+                    ) : null}
+                  </p>
+                  {screeningStats.notAssigned > 0 ? (
+                    <p className="mt-1 text-sm text-slate-500">
+                      ไม่อยู่ในกลุ่มเป้าหมายรอบนี้ {screeningStats.notAssigned} คน
+                    </p>
                   ) : null}
-                </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenReminder(null)}
+                  disabled={screeningStats.pending === 0}
+                  className={`${UI_BUTTON_PRIMARY} shrink-0 self-start`}
+                >
+                  <Megaphone className="h-4 w-4" aria-hidden />
+                  ส่งแจ้งเตือนทั้งหมด
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onOpenReminder(null)}
-                disabled={screeningStats.pending === 0}
-                className={`${UI_BUTTON_PRIMARY} shrink-0 self-start`}
-              >
-                <Megaphone className="h-4 w-4" aria-hidden />
-                ส่งแจ้งเตือนทั้งหมด
-              </button>
-            </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-[#0057A8] transition-[width] duration-300"
-                style={{ width: `${screeningStats.percentage}%` }}
-              />
+                role="progressbar"
+                aria-label="ความคืบหน้าการคัดกรอง"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={screeningStats.percentage}
+                className="h-2.5 overflow-hidden rounded-full bg-slate-100"
+              >
+                <div
+                  className="h-full rounded-full bg-[#0057A8] transition-[width] duration-300"
+                  style={{ width: `${screeningStats.percentage}%` }}
+                />
+              </div>
+              {screeningStats.pending === 0 && screeningStats.totalTarget > 0 ? (
+                <p className="text-sm text-emerald-700">ครบทุกรายการในรอบนี้แล้ว</p>
+              ) : null}
             </div>
-            {screeningStats.pending === 0 && screeningStats.totalTarget > 0 ? (
-              <p className="text-sm text-emerald-700">ครบทุกรายการในรอบนี้แล้ว</p>
-            ) : null}
-          </div>
+          ) : (
+            <p className="text-sm text-slate-600">ยังไม่มีรอบแบบประเมินที่เปิดอยู่</p>
+          )}
         </DashboardPanel>
 
         <DashboardPanel title="คิวงานที่ต้องทำ" description="ตัวเลขจริงจากระบบ กดเพื่อไปทำงานต่อ">

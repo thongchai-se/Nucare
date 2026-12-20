@@ -24,6 +24,7 @@ import {
 import { notifyUser } from "../lib/notify-user";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { logger } from "../lib/logger";
+import { acceptingWaveWhere } from "../lib/survey-wave-open-notify";
 import { prisma } from "../lib/prisma";
 import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
@@ -32,6 +33,7 @@ import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-porta
 import {
   escapeHtmlForEmail,
   isStudentDevelopmentPendingAssessment,
+  summarizeScreeningProgress,
 } from "../lib/student-development-pending";
 import { decideWelfareClaim } from "../lib/student-development-claim";
 import {
@@ -75,32 +77,27 @@ const normalizeScore = (riskLevel: RiskLevel | undefined): "normal" | "medium" |
   return normalizeRiskLevel(riskLevel ?? RiskLevel.NORMAL);
 };
 
-/** เงื่อนไขนิสิตค้างประเมิน — มี OPEN assignment ที่ยังไม่ทำเท่านั้น */
-const pendingStudentWhere: Prisma.UserWhereInput = {
-  role: Role.STUDENT,
-  isActive: true,
-  surveyAssignments: {
-    some: {
-      completedAt: null,
-      wave: { status: SurveyWaveStatus.OPEN },
+/** เงื่อนไขนิสิตของหน้าหลัก ทุกตัวเลขใช้รอบที่เปิดรับคำตอบอยู่ ณ เวลาเดียวกัน */
+const screeningStudentWhere = (now: Date) => {
+  const wave = acceptingWaveWhere(now);
+  const student = { role: Role.STUDENT, isActive: true } satisfies Prisma.UserWhereInput;
+  const unfinished = { completedAt: null, wave } satisfies Prisma.SurveyAssignmentWhereInput;
+  return {
+    wave,
+    active: student,
+    unfinished,
+    assigned: { ...student, surveyAssignments: { some: { wave } } },
+    pending: { ...student, surveyAssignments: { some: unfinished } },
+    /** ประเมินแล้วและไม่ค้าง ใช้สรุปกลุ่มเสี่ยง */
+    assessed: {
+      ...student,
+      surveyAssignments: { none: unfinished },
+      OR: [{ surveyResponses: { some: {} } }, { studentAssessments: { some: {} } }],
     },
-  },
+  };
 };
 
-/** นิสิตที่ประเมินแล้ว (ไม่ค้าง) — ใช้สรุปกลุ่มเสี่ยง */
-const assessedStudentWhere: Prisma.UserWhereInput = {
-  role: Role.STUDENT,
-  isActive: true,
-  surveyAssignments: {
-    none: {
-      completedAt: null,
-      wave: { status: SurveyWaveStatus.OPEN },
-    },
-  },
-  OR: [{ surveyResponses: { some: {} } }, { studentAssessments: { some: {} } }],
-};
-
-const pendingStudentSelect = {
+const pendingStudentSelect = (unfinished: Prisma.SurveyAssignmentWhereInput) => ({
   id: true,
   studentId: true,
   studyYear: true,
@@ -109,12 +106,7 @@ const pendingStudentSelect = {
   email: true,
   createdAt: true,
   surveyAssignments: {
-    where: {
-      completedAt: null,
-      wave: {
-        status: SurveyWaveStatus.OPEN,
-      },
-    },
+    where: unfinished,
     take: 5,
     select: {
       id: true,
@@ -149,7 +141,7 @@ const pendingStudentSelect = {
       },
     },
   },
-};
+}) satisfies Prisma.UserSelect;
 
 const assessedRiskSelect = {
   id: true,
@@ -174,20 +166,20 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
   }
 
   try {
-    const [totalTarget, pendingCount, pendingRows, assessedRows, referrals, openWave, openAlerts] =
+    const where = screeningStudentWhere(new Date());
+    const [activeStudents, assignedCount, pendingCount, pendingRows, assessedRows, referrals, openWave, openAlerts] =
       await Promise.all([
-        prisma.user.count({
-          where: { role: Role.STUDENT, isActive: true },
-        }),
-        prisma.user.count({ where: pendingStudentWhere }),
+        prisma.user.count({ where: where.active }),
+        prisma.user.count({ where: where.assigned }),
+        prisma.user.count({ where: where.pending }),
         prisma.user.findMany({
-          where: pendingStudentWhere,
-          select: pendingStudentSelect,
+          where: where.pending,
+          select: pendingStudentSelect(where.unfinished),
           orderBy: [{ studyYear: "asc" }, { studentId: "asc" }, { createdAt: "asc" }],
           take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
         }),
         prisma.user.findMany({
-          where: assessedStudentWhere,
+          where: where.assessed,
           select: assessedRiskSelect,
           take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
         }),
@@ -205,6 +197,9 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
             acceptedByUserId: true,
             staffNote: true,
             closedReason: true,
+            careLevel: true,
+            followUpDays: true,
+            followUpDueAt: true,
             acceptedBy: {
               select: { name: true },
             },
@@ -240,7 +235,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           take: 200,
         }),
         prisma.surveyWave.findFirst({
-          where: { status: SurveyWaveStatus.OPEN },
+          where: where.wave,
           select: { id: true, label: true },
           orderBy: { opensAt: "desc" },
         }),
@@ -384,16 +379,13 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       ipAddress: getRequestIpAddress(req),
     });
 
-    const completed = Math.max(0, totalTarget - pendingCount);
-    const pending = pendingCount;
-    const percentage = totalTarget === 0 ? 0 : Math.round((completed / totalTarget) * 100);
+    const progress = summarizeScreeningProgress({
+      activeStudents, assigned: assignedCount, pending: pendingCount, hasOpenWave: Boolean(openWave),
+    });
 
     res.status(200).json({
       screeningStats: {
-        totalTarget,
-        completed,
-        pending,
-        percentage,
+        ...progress,
         normalRiskCount,
         mediumRiskCount,
         highRiskCount,
@@ -786,7 +778,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
         role: Role.STUDENT,
         isActive: true,
       },
-      select: pendingStudentSelect,
+      select: pendingStudentSelect(screeningStudentWhere(new Date()).unfinished),
       take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
     });
 

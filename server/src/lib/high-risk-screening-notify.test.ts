@@ -4,20 +4,21 @@ import { type Prisma, Role } from "@prisma/client";
 import { getEmailProvider } from "./email";
 import { escalationHours, HOUR_MS } from "./escalation-config";
 import { activeRecipientWhere } from "./follow-up-notification";
-import { claimScreeningReminder, recordHighRiskScreening } from "./high-risk-screening-notify";
+import { claimScreeningReminder, handOverScreening, recordHighRiskScreening } from "./high-risk-screening-notify";
 import { logger } from "./logger";
 import { buildUserHasRoleWhere } from "./roles";
-import { createScreeningAlerts } from "./screening";
+import { createScreeningAlerts, createSurveyScreeningAlerts } from "./screening";
 
 const now = new Date("2026-12-19T09:00:00Z");
 const source = { studentId: "student", sourceId: "result", sourceType: "SurveyResponse" } as const;
 const user = (id: string) => ({ id, email: id + "@example.invalid" });
 const original = {
+  type: "HIGH_RISK_SCREENING" as "HIGH_RISK_SCREENING" | "ADVISOR_FOLLOW_UP",
   recipientUserId: "advisor", createdAt: new Date(+now - 24 * HOUR_MS), dueAt: now, lastEscalatedAt: null as Date | null,
   escalationCount: 0, isEscalation: false, acknowledgedAt: null as Date | null,
 };
 
-function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true, stop = false) {
+function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true, stop = false, specialists: string[] = []) {
   const alerts: Prisma.AlertCreateManyInput[] = [];
   let count = rows[0].escalationCount;
   const tx = {
@@ -27,14 +28,11 @@ function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true
     studentAdvisorAssignment: {
       findMany: async () => assigned ? [{ advisor: user("advisor") }, { advisor: user("advisor") }] : [],
     },
+    caseReferral: { findMany: async () => specialists.map((id) => ({ acceptedBy: user(id) })) },
     user: {
       findMany: async ({ where }: { where: Prisma.UserWhereInput }) => {
         assert.equal(where.isActive, true);
         assert.deepEqual(where.NOT, buildUserHasRoleWhere(Role.EXECUTIVE));
-        if (where.id) {
-          assert.deepEqual(where.id, { in: ["advisor"] });
-          return [user("advisor")];
-        }
         if (JSON.stringify(where) === JSON.stringify(activeRecipientWhere(Role.STUDENT_DEVELOPMENT))) return staff;
         assert.deepEqual(where, activeRecipientWhere(Role.ADMIN));
         assert.equal(staff.length, 0);
@@ -108,7 +106,7 @@ describe("high-risk follow-up", () => {
     for (const state of [
       { dueAt: new Date(+now + 1) },
       { escalationCount: 1, lastEscalatedAt: new Date(+now - HOUR_MS + 1) },
-      { escalationCount: 3 }, { acknowledgedAt: now }, { acknowledgedAt: new Date(+now - HOUR_MS + 1) },
+      { escalationCount: 3, lastEscalatedAt: new Date(+now - 167 * HOUR_MS) }, { acknowledgedAt: now }, { acknowledgedAt: new Date(+now - HOUR_MS + 1) },
     ]) {
       const { tx, alerts } = fixture([{ ...original, ...state }]);
       assert.equal(await claimScreeningReminder(tx, source, now, HOUR_MS), undefined);
@@ -122,6 +120,57 @@ describe("high-risk follow-up", () => {
     }]);
     assert.ok(await claimScreeningReminder(tx, source, now, HOUR_MS));
     assert.equal(alerts.length, 2);
+  });
+
+  it("keeps reminding every week after the third round", async () => {
+    const { tx, alerts } = fixture([{ ...original, createdAt: new Date(+now - 20 * 24 * HOUR_MS), escalationCount: 3, lastEscalatedAt: new Date(+now - 168 * HOUR_MS) }]);
+    assert.ok(await claimScreeningReminder(tx, source, now, HOUR_MS));
+    assert.ok(alerts.every(a => a.escalationCount === 4));
+  });
+
+  it("drops results too old for the review queue", async () => {
+    const { tx, alerts } = fixture([{ ...original, createdAt: new Date(+now - 91 * 24 * HOUR_MS) }]);
+    assert.equal(await claimScreeningReminder(tx, source, now, HOUR_MS), undefined);
+    assert.equal(alerts.length, 0);
+  });
+
+  it("reminds the current advisor instead of the one told first, and the specialist on the case", async () => {
+    const { tx, alerts } = fixture([{ ...original, recipientUserId: "former" }], undefined, undefined, undefined, ["mh"]);
+    assert.ok(await claimScreeningReminder(tx, source, now, HOUR_MS));
+    assert.deepEqual(alerts.map(a => a.recipientUserId).sort(), ["advisor", "mh", "sd"]);
+  });
+
+  it("tells the specialist already on the case about a new high result", async () => {
+    const { tx, alerts } = fixture(undefined, undefined, undefined, undefined, ["mh"]);
+    await recordHighRiskScreening(source, tx, now);
+    assert.deepEqual(alerts.map(a => a.recipientUserId), ["advisor", "mh"]);
+  });
+
+  it("medium results always reach someone and wait a week between reminders", async () => {
+    for (const assigned of [true, false]) {
+      const { tx, alerts } = fixture(undefined, undefined, assigned);
+      await createSurveyScreeningAlerts(tx, { studentId: "student", responseId: "result", riskLevel: "MEDIUM" });
+      assert.deepEqual(alerts.map(a => [a.recipientUserId, a.type]), [[assigned ? "advisor" : "sd", "ADVISOR_FOLLOW_UP"]]);
+    }
+    const medium = { ...original, type: "ADVISOR_FOLLOW_UP" as const, escalationCount: 1 };
+    for (const [state, due] of [
+      [{ lastEscalatedAt: new Date(+now - 167 * HOUR_MS) }, false],
+      [{ lastEscalatedAt: new Date(+now - 168 * HOUR_MS) }, true],
+      [{ escalationCount: 3, lastEscalatedAt: new Date(+now - 800 * HOUR_MS) }, false],
+    ] as const) {
+      const { tx, alerts } = fixture([{ ...medium, ...state }]);
+      assert.equal(Boolean(await claimScreeningReminder(tx, source, now, HOUR_MS)), due);
+      assert.deepEqual(alerts.map(a => a.recipientUserId), due ? ["advisor"] : []);
+    }
+  });
+
+  it("hands an open result to a new advisor once, keeping its reminder round", async () => {
+    const round = { recipientUserId: "former", escalationCount: 2, lastEscalatedAt: new Date(+now - HOUR_MS) };
+    const { tx, alerts } = fixture([{ ...original, ...round }]);
+    assert.ok(await handOverScreening(tx, source, now));
+    assert.deepEqual(alerts.map(a => [a.recipientUserId, a.escalationCount, a.lastEscalatedAt]), [["advisor", 2, round.lastEscalatedAt]]);
+    assert.equal(await handOverScreening(fixture().tx, source, now), undefined);
+    assert.equal(await handOverScreening(fixture([{ ...original, ...round }], undefined, undefined, true).tx, source, now), undefined);
   });
 
   it("stops once someone followed up", async () => {

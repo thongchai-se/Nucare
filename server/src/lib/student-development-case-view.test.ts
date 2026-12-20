@@ -18,6 +18,9 @@ const makeRow = (overrides: Partial<WelfareCaseRow> = {}): WelfareCaseRow => ({
   acceptedByUserId: "sd-1",
   staffNote: "โน้ตลับเจ้าหน้าที่",
   closedReason: "เหตุผลปิดลับ",
+  careLevel: null,
+  followUpDays: null,
+  followUpDueAt: null,
   acceptedBy: { name: "เจ้าหน้าที่ 1" },
   advisor: { name: "อ.ที่ปรึกษา" },
   student: {

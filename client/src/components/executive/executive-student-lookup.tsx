@@ -58,7 +58,7 @@ type ExecutiveStudentCard = {
   email?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   lastAssessment: string | null;
   careRecordCount: number;
   behaviorRecordCount: number;
@@ -147,18 +147,20 @@ type StudentRoster = {
   pageSize: number;
   counts: Record<RiskFilter, number>;
 };
-const emptyRiskCounts: StudentRoster["counts"] = { all: 0, high: 0, medium: 0, normal: 0, crisis: 0 };
+const emptyRiskCounts: StudentRoster["counts"] = { all: 0, high: 0, medium: 0, normal: 0, none: 0, crisis: 0 };
 
 const riskLabel: Record<ExecutiveStudentCard["riskLevel"], string> = {
   high: "เสี่ยงสูง",
   medium: "เสี่ยงปานกลาง",
   normal: "ปกติ",
+  none: "ยังไม่ประเมิน",
 };
 
 const riskBadgeClass: Record<ExecutiveStudentCard["riskLevel"], string> = {
   high: "bg-red-100 text-red-800",
   medium: "bg-amber-100 text-amber-800",
   normal: "bg-emerald-100 text-emerald-800",
+  none: "bg-slate-100 text-slate-700",
 };
 
 const formatShortDate = (value: string | null | undefined): string => {
@@ -274,6 +276,7 @@ export function ExecutiveStudentLookup({
     { id: "high", label: "เสี่ยงสูง" },
     { id: "medium", label: "ปานกลาง" },
     { id: "normal", label: "ปกติ" },
+    { id: "none", label: "ยังไม่ประเมิน" },
     { id: "crisis", label: "วิกฤตแชท" },
   ];
 
@@ -373,7 +376,7 @@ export function ExecutiveStudentLookup({
                   <RosterTd>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
                       >
                         {riskLabel[student.riskLevel]}
                       </span>
@@ -426,7 +429,7 @@ export function ExecutiveStudentLookup({
                   </button>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
                     >
                       {riskLabel[student.riskLevel]}
                     </span>

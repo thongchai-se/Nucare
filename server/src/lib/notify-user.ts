@@ -17,9 +17,9 @@ export type NotifyUserAlertInput = {
   message: string;
   sourceType?: string | null;
   sourceId?: string | null;
-  dueAt?: Date;
+  dueAt?: Date | null;
   escalationCount?: number;
-  lastEscalatedAt?: Date;
+  lastEscalatedAt?: Date | null;
   isEscalation?: boolean;
 };
 

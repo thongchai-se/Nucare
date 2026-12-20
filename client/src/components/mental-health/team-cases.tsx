@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Phone } from "lucide-react";
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -178,12 +179,14 @@ export function TeamCases({ items, busy, formatThaiDate, onTakeOver }: {
             <div className="min-w-0 flex-[1_1_16rem]">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-slate-900">{item.studentName}</p>
+                {item.stage === "CARE" ? <CareStatusBadge status={item.careLevel ?? "UNSET"} /> : null}
                 {item.ownerAvailable ? null : <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DANGER}`}>ไม่มีผู้ดูแล</span>}
                 {item.stage === "HOSPITAL" ? <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>รอผลโรงพยาบาล</span> : null}
               </div>
               <p className="mt-1 text-xs text-slate-600">
                 {item.studentCode || "ไม่ระบุรหัส"} · ปี {item.year} · ผู้ดูแล{item.ownerAvailable ? "" : "เดิม"} {item.ownerName || "ไม่ระบุ"} · ล่าสุด {formatThaiDate(item.lastActivityAt)}
               </p>
+              {item.stage === "CARE" ? <FollowUpDueText dueAt={item.followUpDueAt} /> : null}
             </div>
             <button
               type="button"

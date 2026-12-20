@@ -1,51 +1,88 @@
-import { AlertPriority, AlertType, Prisma, Role } from "@prisma/client";
+import { AlertPriority, AlertType, Prisma, ReferralStatus, ReferralTarget, Role } from "@prisma/client";
 import { screeningFollowUp } from "./email/messages";
-import { escalationHours, HOUR_MS } from "./escalation-config";
+import { escalationHours, HOUR_MS, MAX_REMINDERS, nextReminderInterval, WEEKLY_REMINDER_MS } from "./escalation-config";
 import { activeRecipientWhere, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { followedUpSql } from "./screening-follow-up";
+import { resolveScreeningReviewCutoff } from "./screening-review";
 
-const MAX_ESCALATIONS = 3;
 const selectRecipient = { id: true, email: true } as const;
 const screeningAlert = {
   type: AlertType.HIGH_RISK_SCREENING,
   priority: AlertPriority.CRITICAL,
   ...screeningFollowUp,
 };
+const mediumAlert = {
+  type: AlertType.ADVISOR_FOLLOW_UP,
+  priority: AlertPriority.MEDIUM,
+  title: "ติดตามนักศึกษาหลังแบบประเมิน",
+  message: "มีผลแบบประเมินที่ควรติดตาม กรุณานัดพูดคุยภายใน 1 สัปดาห์",
+};
+const screeningEmail = { subject: `[NUCare] ${screeningFollowUp.title}`, text: screeningFollowUp.message };
 
 type ScreeningSource = {
   studentId: string;
   sourceType: "SurveyResponse" | "StudentAssessment";
   sourceId: string;
 };
+type Db = Prisma.TransactionClient;
 
-/** บันทึกผลที่ต้องติดตามให้ที่ปรึกษาก่อน ถ้าไม่มีจึงส่งให้เจ้าหน้าที่ */
-export async function recordHighRiskScreening(
-  source: ScreeningSource,
-  db: Prisma.TransactionClient,
-  now = new Date(),
-) {
+const uniqueRecipients = (users: Recipient[]) => [...new Map(users.map((user) => [user.id, user])).values()];
+
+async function findCurrentAdvisors(db: Db, studentId: string): Promise<Recipient[]> {
   const assignments = await db.studentAdvisorAssignment.findMany({
-    where: { studentId: source.studentId, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
+    where: { studentId, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
     select: { advisor: { select: selectRecipient } },
   });
-  const advisors = new Map(assignments.map(({ advisor }) => [advisor.id, advisor]));
-  const users = advisors.size ? [...advisors.values()] : await findFollowUpStaff(db);
-  if (!users.length) logger.error("screening.no_eligible_recipient");
+  return uniqueRecipients(assignments.map(({ advisor }) => advisor));
+}
+
+/** ผู้เชี่ยวชาญที่กำลังดูแลนิสิตอยู่ ต้องรู้เมื่อมีผลเสี่ยงสูงใหม่ */
+async function findCaseSpecialists(db: Db, studentId: string): Promise<Recipient[]> {
+  const cases = await db.caseReferral.findMany({
+    where: {
+      studentId, target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.ACCEPTED,
+      acceptedBy: { is: activeRecipientWhere(Role.MENTAL_HEALTH) },
+    },
+    select: { acceptedBy: { select: selectRecipient } },
+  });
+  return uniqueRecipients(cases.flatMap(({ acceptedBy }) => acceptedBy ?? []));
+}
+
+/** ที่ปรึกษาก่อน ถ้าไม่มีจึงเป็นเจ้าหน้าที่ เพื่อให้ทุกผลมีผู้รับเสมอ */
+async function findResponsible(db: Db, studentId: string) {
+  const advisors = await findCurrentAdvisors(db, studentId);
+  return advisors.length
+    ? { users: advisors, mode: "notify_advisors" as const }
+    : { users: await findFollowUpStaff(db), mode: "notify_staff_unassigned" as const };
+}
+
+/** บันทึกผลเสี่ยงสูงให้ที่ปรึกษาหรือเจ้าหน้าที่ พร้อมผู้เชี่ยวชาญเจ้าของเคส */
+export async function recordHighRiskScreening(source: ScreeningSource, db: Db, now = new Date()) {
+  const { users: responsible, mode } = await findResponsible(db, source.studentId);
+  if (!responsible.length) logger.error("screening.no_eligible_recipient");
+  const users = uniqueRecipients([...responsible, ...await findCaseSpecialists(db, source.studentId)]);
   const sendEmail = await recordFollowUp(db, users, {
     ...screeningAlert,
     ...source,
     dueAt: new Date(now.getTime() + escalationHours().highRisk * HOUR_MS),
-  });
-  return {
-    notified: users.length,
-    mode: advisors.size ? "notify_advisors" : "notify_staff_unassigned",
-    sendEmail,
-  };
+  }, screeningEmail);
+  return { notified: users.length, mode, sendEmail };
+}
+
+/** บันทึกผลระดับปานกลาง ให้เวลาติดตามหนึ่งสัปดาห์ */
+export async function recordMediumRiskScreening(source: ScreeningSource, db: Db, now = new Date()) {
+  const { users, mode } = await findResponsible(db, source.studentId);
+  if (!users.length) logger.error("screening.no_eligible_recipient");
+  const sendEmail = await recordFollowUp(db, users, {
+    ...mediumAlert, ...source, dueAt: new Date(now.getTime() + WEEKLY_REMINDER_MS),
+  }, screeningEmail);
+  return { notified: users.length, mode, sendEmail };
 }
 
 type GroupRow = {
+  type: AlertType;
   recipientUserId: string;
   createdAt: Date;
   acknowledgedAt: Date | null;
@@ -56,50 +93,71 @@ type GroupRow = {
 };
 
 /**
- * ล็อกทุกสำเนาตามลำดับเดียวกัน เพื่อให้การรับเรื่องและการเตือนทำทีละงานต่อผล
- * การรับทราบเลื่อนรอบเตือนออกไปหนึ่งช่วงเท่านั้น หยุดเตือนเมื่อมีการติดตามจริง
+ * ทำทีละงานต่อผล ล็อกด้วยรหัสผลก่อน เพราะการล็อกแถวอย่างเดียวไม่เห็นสำเนาที่อีกงานเพิ่งเพิ่ม
+ * แล้วล็อกทุกสำเนาตามลำดับเดียวกันเพื่อไม่ให้ชนกับการรับเรื่อง
  */
-export async function claimScreeningReminder(
-  tx: Prisma.TransactionClient,
-  source: ScreeningSource,
-  now: Date,
-  intervalMs: number,
-) {
-  const rows = await tx.$queryRaw<GroupRow[]>`
-    SELECT "recipientUserId", "createdAt", "acknowledgedAt", "dueAt",
+async function lockGroup(tx: Db, source: ScreeningSource) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${source.sourceId}))::text`;
+  return tx.$queryRaw<GroupRow[]>`
+    SELECT type, "recipientUserId", "createdAt", "acknowledgedAt", "dueAt",
            "escalationCount", "lastEscalatedAt", "isEscalation"
-    FROM "Alert" WHERE type = 'HIGH_RISK_SCREENING'
+    FROM "Alert" WHERE type IN ('HIGH_RISK_SCREENING', 'ADVISOR_FOLLOW_UP')
       AND "sourceType" = ${source.sourceType} AND "sourceId" = ${source.sourceId}
       AND "studentId" = ${source.studentId}
     ORDER BY id FOR UPDATE`;
-  const cutoff = new Date(now.getTime() - intervalMs);
-  if (!rows.length || rows.some(row =>
-    !row.dueAt || row.dueAt > now || row.escalationCount >= MAX_ESCALATIONS ||
-    (row.acknowledgedAt && row.acknowledgedAt > cutoff) ||
-    (row.lastEscalatedAt && row.lastEscalatedAt > cutoff)
-  )) return;
-  const since = new Date(Math.min(...rows.map(row => row.createdAt.getTime())));
+}
+
+/** นิสิตทำแบบประเมินเดียวกันรอบใหม่แล้ว จึงให้ตามผลใหม่แทน */
+const replacedSql = (sourceId: Prisma.Sql) => Prisma.sql`
+    EXISTS (SELECT 1 FROM "SurveyResponse" o JOIN "SurveyResponse" n
+      ON n."studentId" = o."studentId" AND n."surveyId" = o."surveyId" AND n."submittedAt" > o."submittedAt"
+      WHERE o.id = ${sourceId})`;
+
+/** หยุดเมื่อมีการติดตามจริง ผลเก่าเกินคิวทบทวนหรือถูกแทนที่ หรือบัญชีนิสิตไม่ใช้งานแล้ว */
+async function isSettled(tx: Db, source: ScreeningSource, rows: GroupRow[], now: Date): Promise<boolean> {
+  const since = new Date(Math.min(...rows.map((row) => row.createdAt.getTime())));
+  if (since < resolveScreeningReviewCutoff(now)) return true;
   const [state] = await tx.$queryRaw<{ stop: boolean }[]>`
     SELECT ${followedUpSql({
       studentId: Prisma.sql`${source.studentId}`, sourceType: Prisma.sql`${source.sourceType}`,
       sourceId: Prisma.sql`${source.sourceId}`, since: Prisma.sql`${since}`,
-    })} OR NOT EXISTS (SELECT 1 FROM "User" u WHERE u.id = ${source.studentId} AND u."isActive") AS stop`;
-  if (state.stop) return;
+    })} OR ${replacedSql(Prisma.sql`${source.sourceId}`)}
+      OR NOT EXISTS (SELECT 1 FROM "User" u WHERE u.id = ${source.studentId} AND u."isActive") AS stop`;
+  return state.stop;
+}
 
-  const originalIds = rows.filter(row => !row.isEscalation).map(row => row.recipientUserId);
-  const staff = await findFollowUpStaff(tx);
-  const users = new Map<string, Recipient>(staff.map(user => [user.id, user]));
-  const advisors = await tx.user.findMany({
-    where: { id: { in: originalIds }, ...activeRecipientWhere(Role.ADVISOR) },
-    select: selectRecipient,
-  });
-  for (const user of advisors) users.set(user.id, user);
-  if (!users.size) return;
-
+/** เตือนผู้ดูแลปัจจุบันของนิสิต การรับทราบเลื่อนรอบเตือนออกไปหนึ่งช่วงเท่านั้น */
+export async function claimScreeningReminder(
+  tx: Db,
+  source: ScreeningSource,
+  now: Date,
+  intervalMs: number,
+) {
+  const rows = await lockGroup(tx, source);
+  if (!rows.length) return;
+  const medium = rows[0].type === AlertType.ADVISOR_FOLLOW_UP;
   const count = rows[0].escalationCount;
+  if (medium && count >= MAX_REMINDERS) return;
+  const wait = nextReminderInterval(count, medium ? WEEKLY_REMINDER_MS : intervalMs);
+  const cutoff = new Date(now.getTime() - wait);
+  if (rows.some(row =>
+    !row.dueAt || row.dueAt > now ||
+    (row.acknowledgedAt && row.acknowledgedAt > cutoff) ||
+    (row.lastEscalatedAt && row.lastEscalatedAt > cutoff)
+  )) return;
+  if (await isSettled(tx, source, rows, now)) return;
+
+  // ระดับปานกลางมีจำนวนมาก เจ้าหน้าที่เห็นในคิวอยู่แล้ว จึงเตือนเจ้าหน้าที่เฉพาะเมื่อไม่มีที่ปรึกษา
+  const users = medium ? (await findResponsible(tx, source.studentId)).users : uniqueRecipients([
+    ...await findFollowUpStaff(tx),
+    ...await findCurrentAdvisors(tx, source.studentId),
+    ...await findCaseSpecialists(tx, source.studentId),
+  ]);
+  if (!users.length) return;
+
   const claimed = await tx.alert.updateMany({
     where: {
-      ...source, type: screeningAlert.type,
+      ...source, type: rows[0].type,
       dueAt: { lte: now }, escalationCount: count,
       OR: [{ lastEscalatedAt: null }, { lastEscalatedAt: { lte: cutoff } }],
     },
@@ -108,38 +166,80 @@ export async function claimScreeningReminder(
   if (!claimed.count) return;
   if (claimed.count !== rows.length) throw new Error("SCREENING_GROUP_CHANGED");
 
-  return recordFollowUp(tx, [...users.values()], {
-    ...screeningAlert,
+  return recordFollowUp(tx, users, {
+    ...(medium ? mediumAlert : screeningAlert),
     ...source,
-    dueAt: new Date(now.getTime() + intervalMs),
+    dueAt: new Date(now.getTime() + (medium ? WEEKLY_REMINDER_MS : intervalMs)),
     escalationCount: count + 1,
     lastEscalatedAt: now,
     isEscalation: true,
-  });
+  }, screeningEmail);
 }
+
+const openGroupSql = (now: Date) => Prisma.sql`
+      min(a."createdAt") >= ${resolveScreeningReviewCutoff(now)}
+      AND NOT ${followedUpSql({
+        studentId: Prisma.sql`a."studentId"`, sourceType: Prisma.sql`a."sourceType"`,
+        sourceId: Prisma.sql`a."sourceId"`, since: Prisma.sql`min(a."createdAt")`,
+      })}
+      AND NOT ${replacedSql(Prisma.sql`a."sourceId"`)}`;
 
 /** เลือกทีละกลุ่มด้วยคีย์ต้นทาง ข้ามกลุ่มที่ติดตามแล้วหรือเพิ่งรับทราบ */
 export async function dueScreenings(now: Date, intervalMs: number, after?: ScreeningSource) {
   const cursor = after ? Prisma.sql`
     AND (a."sourceType", a."sourceId", a."studentId") >
         (${after.sourceType}, ${after.sourceId}, ${after.studentId})` : Prisma.empty;
-  const cutoff = new Date(now.getTime() - intervalMs);
+  const before = (count: number, interval: number) =>
+    Prisma.sql`${new Date(now.getTime() - nextReminderInterval(count, interval))}::timestamp`;
+  const cutoff = Prisma.sql`(CASE
+    WHEN a.type = 'ADVISOR_FOLLOW_UP' THEN ${before(0, WEEKLY_REMINDER_MS)}
+    WHEN a."escalationCount" < ${MAX_REMINDERS} THEN ${before(0, intervalMs)}
+    ELSE ${before(MAX_REMINDERS, intervalMs)} END)`;
   return prisma.$queryRaw<ScreeningSource[]>`
     SELECT a."sourceType", a."sourceId", a."studentId"
     FROM "Alert" a
     JOIN "User" u ON u.id = a."studentId" AND u."isActive"
-    WHERE a.type = 'HIGH_RISK_SCREENING'
+    WHERE a.type IN ('HIGH_RISK_SCREENING', 'ADVISOR_FOLLOW_UP')
       AND a."sourceType" IN ('StudentAssessment', 'SurveyResponse')
       AND a."sourceId" IS NOT NULL
       ${cursor}
     GROUP BY a."sourceType", a."sourceId", a."studentId"
-    HAVING bool_and(a."dueAt" IS NOT NULL AND a."dueAt" <= ${now} AND a."escalationCount" < ${MAX_ESCALATIONS}
+    HAVING bool_and(a."dueAt" IS NOT NULL AND a."dueAt" <= ${now}
+        AND (a.type <> 'ADVISOR_FOLLOW_UP' OR a."escalationCount" < ${MAX_REMINDERS})
         AND (a."lastEscalatedAt" IS NULL OR a."lastEscalatedAt" <= ${cutoff})
         AND (a."acknowledgedAt" IS NULL OR a."acknowledgedAt" <= ${cutoff}))
-      AND NOT ${followedUpSql({
-        studentId: Prisma.sql`a."studentId"`, sourceType: Prisma.sql`a."sourceType"`,
-        sourceId: Prisma.sql`a."sourceId"`, since: Prisma.sql`min(a."createdAt")`,
-      })}
+      AND ${openGroupSql(now)}
     ORDER BY a."sourceType", a."sourceId", a."studentId"
     LIMIT 100`;
+}
+
+/** ผลที่ยังไม่มีใครติดตามและที่ปรึกษาปัจจุบันยังไม่เคยได้รับแจ้ง เช่น เพิ่งเปลี่ยนที่ปรึกษา */
+export async function screeningsMissingAdvisor(now: Date) {
+  return prisma.$queryRaw<ScreeningSource[]>`
+    SELECT a."sourceType", a."sourceId", a."studentId"
+    FROM "Alert" a
+    JOIN "User" u ON u.id = a."studentId" AND u."isActive"
+    WHERE a.type IN ('HIGH_RISK_SCREENING', 'ADVISOR_FOLLOW_UP')
+      AND a."sourceType" IN ('StudentAssessment', 'SurveyResponse')
+      AND a."sourceId" IS NOT NULL
+      AND EXISTS (SELECT 1 FROM "StudentAdvisorAssignment" s JOIN "User" v ON v.id = s."advisorId" AND v."isActive"
+        WHERE s."studentId" = a."studentId" AND s."isActive"
+          AND NOT EXISTS (SELECT 1 FROM "Alert" k WHERE k."recipientUserId" = s."advisorId" AND k."studentId" = a."studentId"
+            AND k."sourceType" = a."sourceType" AND k."sourceId" = a."sourceId" AND k.type = a.type))
+    GROUP BY a."sourceType", a."sourceId", a."studentId"
+    HAVING ${openGroupSql(now)}`;
+}
+
+/** ส่งมอบผลที่ค้างให้ที่ปรึกษาปัจจุบันหนึ่งครั้ง คงรอบเตือนเดิมของผลนั้นไว้ */
+export async function handOverScreening(tx: Db, source: ScreeningSource, now: Date) {
+  const rows = await lockGroup(tx, source);
+  if (!rows.length || await isSettled(tx, source, rows, now)) return;
+  const told = new Set(rows.map(({ recipientUserId }) => recipientUserId));
+  const advisors = (await findCurrentAdvisors(tx, source.studentId)).filter(({ id }) => !told.has(id));
+  if (!advisors.length) return;
+  const { type, dueAt, escalationCount, lastEscalatedAt } = rows[0];
+  return recordFollowUp(tx, advisors, {
+    ...(type === AlertType.ADVISOR_FOLLOW_UP ? mediumAlert : screeningAlert),
+    ...source, dueAt, escalationCount, lastEscalatedAt,
+  }, screeningEmail);
 }

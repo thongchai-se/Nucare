@@ -220,6 +220,8 @@ function StudentAdvisorContent() {
   const [specialistRequest, setSpecialistRequest] = useState<StudentCounselingRequest | null>(null);
   const [pendingSpecialistCancelId, setPendingSpecialistCancelId] = useState<string | null>(null);
   const [cancellingSpecialistRequest, setCancellingSpecialistRequest] = useState(false);
+  const [pendingAppointment, setPendingAppointment] = useState<StudentMentalHealthAppointmentPreview | null>(null);
+  const [cancellingSpecialistAppointment, setCancellingSpecialistAppointment] = useState(false);
   const [consultationTopics, setConsultationTopics] = useState(defaultConsultationTopics);
   const [preferredChannels, setPreferredChannels] = useState(defaultPreferredChannels);
   const [selectedProviderId, setSelectedProviderId] = useState("");
@@ -509,6 +511,22 @@ function StudentAdvisorContent() {
     }
   };
 
+  const cancelSpecialistAppointment = async () => {
+    if (!pendingAppointment || cancellingSpecialistAppointment) return;
+    setCancellingSpecialistAppointment(true);
+    setServerError("");
+    try {
+      await api.post(`/api/student/mental-health-appointments/${encodeURIComponent(pendingAppointment.id)}/cancel`);
+      setToast({ open: true, tone: "success", title: "ยกเลิกนัดแล้ว", description: "แจ้งผู้เชี่ยวชาญให้แล้ว" });
+    } catch (error) {
+      setServerError(getApiErrorMessage(error, "ไม่สามารถยกเลิกนัดได้"));
+    } finally {
+      setPendingAppointment(null);
+      setCancellingSpecialistAppointment(false);
+      void loadAdvisorPage(false);
+    }
+  };
+
   return (
     <>
       <RoleToast
@@ -529,6 +547,19 @@ function StudentAdvisorContent() {
         cancelLabel="เก็บเคสไว้"
         onCancel={() => setPendingSpecialistCancelId(null)}
         onConfirm={() => void cancelSpecialistRequest()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingAppointment)}
+        loading={cancellingSpecialistAppointment}
+        title="ยกเลิกนัดกับผู้เชี่ยวชาญ"
+        description={pendingAppointment
+          ? `นัดกับ ${pendingAppointment.providerName} วันที่ ${formatThaiDateTime(pendingAppointment.scheduledAt, "Asia/Bangkok")} เคสของคุณยังเปิดอยู่ ผู้เชี่ยวชาญจะนัดใหม่ให้ได้`
+          : undefined}
+        confirmLabel="ยืนยันยกเลิกนัด"
+        cancelLabel="เก็บนัดไว้"
+        onCancel={() => setPendingAppointment(null)}
+        onConfirm={() => void cancelSpecialistAppointment()}
       />
 
       <PromptDialog
@@ -683,6 +714,7 @@ function StudentAdvisorContent() {
             today={appointmentDay}
             consultations={consultationRequests}
             mentalHealthAppointments={mentalHealthAppointments}
+            onCancelSpecialist={setPendingAppointment}
             className={`${styles.appointments} scroll-mt-28`}
           />
           <section

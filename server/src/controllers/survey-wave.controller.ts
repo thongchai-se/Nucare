@@ -1,6 +1,4 @@
 import {
-  AlertPriority,
-  AlertType,
   Prisma,
   RiskLevel,
   Role,
@@ -15,11 +13,8 @@ import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { resolveFormValidationMessage } from "../lib/http-error-message";
-import { sendAppEmail } from "../lib/email";
 import { logger } from "../lib/logger";
-import { chunkList } from "../lib/notify-batch";
 import { prisma } from "../lib/prisma";
-import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
 import {
   previewEligibilityCount,
@@ -42,10 +37,7 @@ import {
   deriveAssignmentStatus,
   syncSurveyActiveFromWaves,
 } from "../lib/survey-wave-lifecycle";
-import {
-  buildWaveOpenAlertCopy,
-  pickIncompleteWaveAssignees,
-} from "../lib/survey-wave-open-notify";
+import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
 
 const nullableDateSchema = z.preprocess((value) => {
   if (value === undefined || value === null || value === "") {
@@ -254,9 +246,14 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
       });
     });
 
+    const notifiedCount = parsed.data.openNow
+      ? await notifyOpenWaveStudents({ waveId: wave.id, actorUserId })
+      : 0;
+
     res.status(201).json({
       message: "สร้างรอบแบบสอบถามแล้ว",
       wave: serializeWave(wave),
+      notifiedCount,
     });
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : "unknown_error";
@@ -336,57 +333,11 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       return opened;
     });
 
-    // n = จำนวน assignment ที่ยังไม่ทำ — สร้าง Alert แบบ batch แล้วค่อยส่งเมลเมื่อเปิด EMAIL_NOTIFY_ON_WAVE_OPEN
-    const assignees = await prisma.surveyAssignment.findMany({
-      where: { waveId: updated.id },
-      select: {
-        completedAt: true,
-        student: {
-          select: { id: true, email: true, name: true },
-        },
-      },
+    const notifiedCount = await notifyOpenWaveStudents({
+      waveId: updated.id,
+      actorUserId,
+      notifyAgain: wave.status === SurveyWaveStatus.CLOSED,
     });
-    const students = pickIncompleteWaveAssignees(assignees);
-
-    const { title: alertTitle, message: alertMessage } = buildWaveOpenAlertCopy({
-      surveyTitle: survey.title,
-      waveLabel: updated.label,
-    });
-    if (students.length > 0) {
-      await prisma.alert.createMany({
-        data: students.map((student) => ({
-          recipientUserId: student.id,
-          actorUserId: actorUserId ?? null,
-          studentId: student.id,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: alertTitle,
-          message: alertMessage,
-          sourceType: "SurveyWave",
-          sourceId: updated.id,
-        })),
-      });
-    }
-
-    const notifyEmailOnOpen = `${process.env.EMAIL_NOTIFY_ON_WAVE_OPEN || "false"}`.toLowerCase() === "true";
-    if (notifyEmailOnOpen) {
-      const clientOrigin = getPrimaryClientOrigin();
-      const withEmail = students.filter(
-        (student): student is { id: string; email: string; name: string } => Boolean(student.email)
-      );
-      for (const batch of chunkList(withEmail, 8)) {
-        await Promise.allSettled(
-          batch.map((student) =>
-            sendAppEmail({
-              to: student.email,
-              subject: `NuCare: แบบประเมิน "${survey.title}" เปิดแล้ว`,
-              text: `เรียน ${student.name}\n\nรอบ "${updated.label}" ของแบบประเมิน "${survey.title}" เปิดให้ทำแล้ว\nเข้าสู่ระบบ: ${clientOrigin}/student/assessment`,
-            })
-          )
-        );
-      }
-    }
-    const notifiedCount = students.length;
 
     await writeAuditLog({
       actorUserId,

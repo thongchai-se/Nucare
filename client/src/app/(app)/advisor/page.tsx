@@ -23,6 +23,7 @@ import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
+import type { CareLevel } from "@/lib/care-level";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { AcademicSignalsView } from "@/components/advisor/academic-signals-view";
@@ -86,11 +87,12 @@ import {
   UI_STATUS_CANCEL,
   UI_STATUS_DANGER,
   UI_STATUS_DONE,
+  UI_STATUS_NEUTRAL,
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
 
-type StudentRiskLevel = "high" | "medium" | "normal";
+type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 type ActiveView =
   | "dashboard"
   | "advisees"
@@ -191,6 +193,8 @@ type AdvisorReferralItem = {
   updatedAt: string;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
+  careLevel?: CareLevel | null;
+  followUpDueAt?: string | null;
   careSessionCount: number;
   latestCareSessionAt: string | null;
   roadmap?: Array<{
@@ -298,6 +302,11 @@ const riskMeta: Record<
     label: "ต่ำ",
     badgeClassName: UI_STATUS_DONE,
     dotClassName: "bg-emerald-500",
+  },
+  none: {
+    label: "ยังไม่ประเมิน",
+    badgeClassName: UI_STATUS_NEUTRAL,
+    dotClassName: "bg-slate-400",
   },
 };
 

@@ -72,7 +72,7 @@ import {
   formatStudentIdForResponse,
   getUserInitials,
   inferStudyYear,
-  normalizeRiskLevel,
+  normalizeLatestRiskLevel,
 } from "../lib/user-format";
 import { logger } from "../lib/logger";
 
@@ -411,7 +411,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           email: student.email,
           phone: student.phone,
           guardianPhone: student.guardianPhone,
-          riskLevel: normalizeRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel ?? RiskLevel.NORMAL),
+          riskLevel: normalizeLatestRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel),
           lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
           careRecordCount: student._count.studentCareRecords,
           behaviorRecordCount: student._count.studentBehaviorRecords,
@@ -451,6 +451,8 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         status: true,
         hospitalReferredAt: true,
         closedReason: true,
+        careLevel: true,
+        followUpDueAt: true,
         createdAt: true,
         updatedAt: true,
         student: {
@@ -513,6 +515,8 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           reason,
           isUrgent: referral.isUrgent,
           status: referral.status,
+          careLevel: referral.careLevel,
+          followUpDueAt: referral.followUpDueAt,
           hospitalReferredAt: referral.hospitalReferredAt,
           hospitalOutcome,
           hospitalOpen: Boolean(referral.hospitalReferredAt) && needsHospitalFollowUp(referral.closedReason),
@@ -1197,7 +1201,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
         email: student.email,
         phone: student.phone,
         guardianPhone: student.guardianPhone,
-        riskLevel: normalizeRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel ?? RiskLevel.NORMAL),
+        riskLevel: normalizeLatestRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel),
         lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
         careRecordCount: student._count.studentCareRecords,
         behaviorRecordCount: student._count.studentBehaviorRecords,

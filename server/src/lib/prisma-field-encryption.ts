@@ -6,6 +6,7 @@ export const encryptedFields = {
   CareRecord: ["action", "outcome"],
   SpecializedCareRecord: ["summary", "interventionPlan", "confidentialNotes"],
   CaseReferral: ["studentRequestNote", "staffNote", "closedReason"],
+  CaseFollowUp: ["note"],
   EmergencyCase: ["summary"],
   BehaviorRecord: ["details"],
   ConsultationRequest: ["note", "advisorNote"],

@@ -362,11 +362,12 @@ const runSurveyScheduleTick = async (): Promise<void> => {
   surveyScheduleRunning = true;
   try {
     const result = await materializeDueWaves();
-    if (result.closed > 0 || result.created > 0 || result.opened > 0) {
+    if (result.closed > 0 || result.created > 0 || result.opened > 0 || result.notified > 0) {
       logger.info("survey-schedule.tick", {
         closed: result.closed,
         created: result.created,
         opened: result.opened,
+        notified: result.notified,
       });
     }
   } catch (error) {

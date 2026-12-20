@@ -40,6 +40,7 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { describeFollowUpDue, type CareLevel } from "@/lib/care-level";
 import { formatMhCareNotePayload } from "@/lib/clinical-note-display";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
@@ -66,6 +67,9 @@ type DashboardReferral = {
   preferredChannel?: StudentRequestChannel | null;
   openedToTeamAt?: string | null;
   isUrgent: boolean;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   updatedAt: string;
   advisorName: string;
@@ -114,6 +118,9 @@ type ActiveCase = {
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   acceptedByUserId: string | null;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   lastUpdatedAt: string;
   currentOwnerName: string | null;
@@ -124,14 +131,21 @@ type ActiveCase = {
   latestAssessment: DashboardReferral["student"]["latestAssessment"];
 };
 
+const isFollowUpDue = (item: ActiveCase) => Boolean(describeFollowUpDue(item.followUpDueAt)?.due);
+
 const sortWorkspaceCases = (items: ActiveCase[]) =>
   [...items].sort((left, right) => {
+    // เคสที่ครบกำหนดติดตามขึ้นก่อน
+    const dueDiff = Number(isFollowUpDue(right)) - Number(isFollowUpDue(left));
+    if (dueDiff !== 0) return dueDiff;
     const riskRank = { high: 0, medium: 1, none: 2, normal: 3 };
     const riskDiff = riskRank[left.riskLevel] - riskRank[right.riskLevel];
     if (riskDiff !== 0) {
       return riskDiff;
     }
-    return new Date(right.lastUpdatedAt).getTime() - new Date(left.lastUpdatedAt).getTime();
+    // ใกล้ครบรอบก่อน เคสที่ไม่มีกำหนดอยู่ท้าย
+    const dueAt = (item: ActiveCase) => item.followUpDueAt ? Date.parse(item.followUpDueAt) : Number.MAX_SAFE_INTEGER;
+    return dueAt(left) - dueAt(right) || Date.parse(right.lastUpdatedAt) - Date.parse(left.lastUpdatedAt);
   });
 
 type CareModalState = {
@@ -382,6 +396,9 @@ function MentalHealthDashboardContent() {
       isUrgent: referral.isUrgent,
       status: referral.status,
       acceptedByUserId: referral.acceptedByUserId ?? null,
+      careLevel: referral.careLevel,
+      followUpDays: referral.followUpDays,
+      followUpDueAt: referral.followUpDueAt,
       createdAt: referral.createdAt,
       lastUpdatedAt: referral.latestCareSessionAt || referral.updatedAt || referral.createdAt,
       currentOwnerName: referral.currentOwnerName,
@@ -596,15 +613,24 @@ function MentalHealthDashboardContent() {
     setBusyReferralId(referralId);
     try {
       const response = hospital
-        ? await api.post<{ message?: string; declineOnly?: boolean }>(`/api/mental-health/referrals/${referralId}/hospital-referral`, {})
+        ? await api.post<{ message?: string; declineOnly?: boolean; returnedToQueue?: boolean }>(`/api/mental-health/referrals/${referralId}/hospital-referral`, {})
         : await api.patch<{
         message?: string;
         declineOnly?: boolean;
+        returnedToQueue?: boolean;
       }>(`/api/mental-health/referrals/${referralId}/status`, { status });
       await loadDashboard();
       if (hospital) {
         const message = "ส่งต่อโรงพยาบาลแล้ว";
         setNotice({ tone: "success", title: message, message, description: "กลับมาบันทึกผลได้ที่เคสที่ดูแล" });
+        return;
+      }
+      if (response.data?.returnedToQueue) {
+        const message = "เคสยังอยู่ในคิว";
+        setNotice({
+          tone: "info", title: message, message,
+          description: "ไม่มีผู้เชี่ยวชาญท่านอื่นรับได้ แจ้งทีมที่เกี่ยวข้องให้ช่วยประสานแล้ว",
+        });
         return;
       }
       const declineOnly = Boolean(response.data?.declineOnly);
@@ -681,7 +707,7 @@ function MentalHealthDashboardContent() {
         referralId,
         title: isQueueReject ? "ไม่รับเคสนี้" : "ปิดเคส",
         description: isQueueReject
-          ? "เคสนี้จะหายจากคิวของคุณ และผู้เชี่ยวชาญคนอื่นในทีมยังรับได้"
+          ? "ผู้เชี่ยวชาญคนอื่นในทีมยังรับได้ ถ้าไม่มีใครรับ เคสจะกลับเข้าคิวและแจ้งทีมให้ช่วยประสาน"
           : "ใช้เมื่อดูแลเสร็จแล้ว เคสจะออกจากรายการที่ดูแลและเปิดกลับไม่ได้",
         confirmLabel: isQueueReject ? "ไม่รับเคสนี้" : "ปิดเคส",
       });
@@ -1151,6 +1177,10 @@ function MentalHealthDashboardContent() {
                     <HospitalFollowUps items={hospitalFollowUps} formatThaiDate={formatThaiDate} onRecord={setHospitalTarget} />
                     </div>
                   ) : null}
+                  onFollowUpSaved={async () => {
+                    await loadDashboard();
+                    setNotice({ tone: "success", message: "บันทึกการติดตามแล้ว" });
+                  }}
                   onReferHospital={(referralId) => setPendingConfirm({
                     kind: "hospital-referral", referralId,
                     title: "ส่งต่อโรงพยาบาลและปิดเคส",

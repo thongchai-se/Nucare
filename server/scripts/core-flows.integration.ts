@@ -1223,7 +1223,7 @@ async function main() {
     assert.equal((await request(`${executiveRoster}&page=101`, active.cookies)).status, 403);
     assert.equal((await request(`${executiveRoster}&page=100001`, executiveSession.cookies)).status, 400);
     const executiveTailResponse = await request("/api/executive/students", executiveSession.cookies, {
-      search: rosterFixtureTag, page: "999", year: "2", risk: "normal",
+      search: rosterFixtureTag, page: "999", year: "2", risk: "none",
     });
     assert.equal(executiveTailResponse.status, 200);
     assert.match(executiveTailResponse.headers.get("cache-control") ?? "", /no-store/);
@@ -1231,7 +1231,8 @@ async function main() {
     assert.equal(executiveTail.page, 251);
     assert.equal(executiveTail.total, 2502);
     assert.equal(executiveTail.students.length, 2);
-    assert.equal(executiveTail.counts.normal, 2502);
+    assert.equal(executiveTail.counts.none, 2502);
+    assert.equal(executiveTail.counts.normal, 0);
     assert.ok(executiveTail.students.every((row: Record<string, unknown>) => !("email" in row || "phone" in row || "wellnessSignals" in row)));
     const executiveEarlier = await (await request(`${executiveRoster}&page=250&year=2`, executiveSession.cookies)).json();
     const earlierIds = new Set(executiveEarlier.students.map((row: { id: string }) => row.id));
@@ -1248,7 +1249,7 @@ async function main() {
     } });
     const crisisRoster = await (await request(`${executiveRoster}&year=2&risk=crisis`, executiveSession.cookies)).json();
     assert.equal(crisisRoster.total, 1);
-    assert.equal(crisisRoster.counts.normal, 2501);
+    assert.equal(crisisRoster.counts.none, 2501);
     assert.equal(crisisRoster.counts.high, 1);
     assert.equal(crisisRoster.students[0].id, lastStudentId);
     const assignmentsPath = `/api/student-development/surveys/${overviewFixture.id}/waves/${overviewWave.id}/assignments`;

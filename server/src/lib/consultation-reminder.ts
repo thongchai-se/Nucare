@@ -1,6 +1,6 @@
 import { AlertPriority, AlertStatus, AlertType, ConsultationOfferStatus, ConsultationRequestStatus, Role, type Prisma } from "@prisma/client";
 import { ACTIVE_CONSULTATION_STATUSES } from "./active-consultation";
-import { escalationHours, HOUR_MS, isReminderDue, reminderDueWhere } from "./escalation-config";
+import { escalationHours, HOUR_MS, isReminderDue, MAX_REMINDERS, reminderDueWhere } from "./escalation-config";
 import { activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
@@ -55,13 +55,22 @@ export async function claimConsultationReminder(tx: Prisma.TransactionClient, id
     },
   });
   const sends = [() => emailRecipients([request.teacher], reminderEmail)];
-  if (count === STAFF_REMINDER_COUNT) {
+  // ช่วงเตือนรายสัปดาห์ให้เจ้าหน้าที่เห็นอีกครั้งด้วย โดยไม่ทิ้งสำเนาเก่าซ้อนกัน
+  if (count > MAX_REMINDERS) {
+    await tx.alert.updateMany({
+      where: { sourceType: CONSULTATION_STAFF_SOURCE, sourceId: id, status: { not: AlertStatus.CLOSED } },
+      data: { status: AlertStatus.CLOSED, closedAt: now },
+    });
+  }
+  if (count === STAFF_REMINDER_COUNT || count > MAX_REMINDERS) {
     sends.push(await recordFollowUp(tx, await findFollowUpStaff(tx), {
       studentId: request.studentId, type: AlertType.ADVISOR_FOLLOW_UP, priority: AlertPriority.HIGH,
       sourceType: CONSULTATION_STAFF_SOURCE, sourceId: id, isEscalation: true,
       title: `${request.student.name} ยังไม่ได้รับคำตอบจากอาจารย์`,
       message: `ส่งคำขอปรึกษาถึง ${request.teacher.name} กรุณาช่วยประสานอาจารย์หรือติดต่อนักศึกษา`,
     }, { subject: "[NUCare] มีคำขอปรึกษาที่อาจารย์ยังไม่ตอบ", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อช่วยประสาน" }));
+  }
+  if (count === STAFF_REMINDER_COUNT) {
     sends.push(await recordFollowUp(tx, [request.student], {
       studentId: request.studentId, type: AlertType.ADVISOR_FOLLOW_UP,
       sourceType: "ConsultationRequest", sourceId: id,
@@ -151,11 +160,11 @@ export async function followUpConsultations(now = new Date()): Promise<void> {
   await eachRequest({
     status: { in: ACTIVE_CONSULTATION_STATUSES }, teacher: { is: { NOT: availableTeacherWhere } },
   }, releaseUnavailableTeacherRequest, now);
-  const cutoff = new Date(now.getTime() - escalationHours().consultation * HOUR_MS);
+  const intervalMs = escalationHours().consultation * HOUR_MS;
   await eachRequest({
     status: ConsultationRequestStatus.PENDING,
-    createdAt: { lte: cutoff },
-    alert: { is: reminderDueWhere(cutoff) },
+    createdAt: { lte: new Date(now.getTime() - intervalMs) },
+    alert: { is: reminderDueWhere(intervalMs, now) },
   }, claimConsultationReminder, now);
   await closeAnsweredStaffAlerts(now);
 }

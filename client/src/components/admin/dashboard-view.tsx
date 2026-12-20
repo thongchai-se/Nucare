@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
   Database,
   HardDrive,
@@ -13,10 +14,12 @@ import {
   XCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
 import { useSiteSettings } from "@/context/site-settings.context";
+import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog, AdminStaffPreview } from "./types";
@@ -25,6 +28,7 @@ export type AdminSystemHealthSnapshot = {
   apiOk: boolean;
   databaseOk: boolean;
   databaseLatencyMs: number | null;
+  backup: BackupStatus | null;
 };
 
 type DashboardViewProps = {
@@ -99,6 +103,14 @@ export function DashboardView(props: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
+      {systemHealth.backup && !systemHealth.backup.ok ? (
+        <DashboardAlert
+          tone="red"
+          icon={Archive}
+          title="การสำรองข้อมูลไม่สำเร็จ"
+          description={`${backupStatusText(systemHealth.backup)} แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตรวจ service backup`}
+        />
+      ) : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         <h1 className="sr-only">แดชบอร์ดผู้ดูแลระบบ</h1>
         {quickStats.map((stat) => (
@@ -211,6 +223,14 @@ export function DashboardView(props: DashboardViewProps) {
               }
               ok={systemHealth.databaseOk}
             />
+            {systemHealth.backup ? (
+              <StatusRow
+                icon={Archive}
+                label="สำรองข้อมูล"
+                value={backupStatusText(systemHealth.backup)}
+                ok={systemHealth.backup.ok}
+              />
+            ) : null}
             <StatusRow
               icon={ShieldAlert}
               label="ปิดปรับปรุง"

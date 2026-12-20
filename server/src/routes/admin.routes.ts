@@ -2,7 +2,8 @@ import { Role } from "@prisma/client";
 import { Router } from "express";
 import {
   assignAdvisorStudents,
-  bulkPromoteStudentStudyYear,
+  getStudyYearPromotion,
+  promoteStudentStudyYears,
   checkExistingStaffUsers,
   createUser,
   listAuditLogs,
@@ -179,11 +180,18 @@ router.patch(
   patchAdminSiteSettings
 );
 
-router.post(
-  "/students/promote-study-year",
+router.get(
+  "/students/study-year-promotion",
   authenticateToken,
   authorizeRoles(Role.ADMIN),
-  bulkPromoteStudentStudyYear
+  getStudyYearPromotion
+);
+
+router.post(
+  "/students/study-year-promotion",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  promoteStudentStudyYears
 );
 
 router.get(

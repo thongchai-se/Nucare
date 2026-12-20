@@ -12,7 +12,7 @@ import {
   formatStudentIdForResponse,
   getUserInitials,
   inferStudyYear,
-  normalizeRiskLevel,
+  normalizeLatestRiskLevel,
 } from "./user-format";
 
 export type SensitiveStudentCard = {
@@ -25,7 +25,7 @@ export type SensitiveStudentCard = {
   email: string | null;
   phone: string | null;
   guardianPhone: string | null;
-  riskLevel: ReturnType<typeof normalizeRiskLevel>;
+  riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
   lastAssessment: Date | string | null;
   careRecordCount: number;
   behaviorRecordCount: number;
@@ -85,7 +85,7 @@ export const executiveStudentRosterQuery = z.object({
   search: z.string().trim().min(2).max(120).optional(),
   page: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100_000)).default(1),
   year: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)).optional(),
-  risk: z.enum(["all", "high", "medium", "normal", "crisis"]).default("all"),
+  risk: z.enum(["all", "high", "medium", "normal", "none", "crisis"]).default("all"),
 }).strict();
 
 /** แบ่งหน้ารายชื่อนิสิตสำหรับผู้บริหาร และนับทุกระดับความเสี่ยงจากข้อมูลชุดเดียวกัน */
@@ -105,7 +105,7 @@ export async function listExecutiveStudentRoster(
   const now = new Date();
 
   return db.$transaction(async (tx) => {
-    const counts = { all: 0, high: 0, medium: 0, normal: 0, crisis: 0 };
+    const counts = { all: 0, high: 0, medium: 0, normal: 0, none: 0, crisis: 0 };
     const students: RosterStudent[] = [];
     let lastPage: RosterStudent[] = [];
     let total = 0;
@@ -122,7 +122,7 @@ export async function listExecutiveStudentRoster(
       for (const row of rows) {
         const survey = surveyResults.get(row.id);
         const assessment = row.studentAssessments[0];
-        const riskLevel = normalizeRiskLevel(survey?.riskLevel ?? assessment?.riskLevel ?? RiskLevel.NORMAL);
+        const riskLevel = normalizeLatestRiskLevel(survey?.riskLevel ?? assessment?.riskLevel);
         const hasCrisis = row.wellnessTrendSummaries.length > 0;
         counts.all += 1;
         counts[riskLevel] += 1;
@@ -188,7 +188,7 @@ export const loadSensitiveStudentCardById = async (
     email: student.email,
     phone: student.phone,
     guardianPhone: student.guardianPhone,
-    riskLevel: normalizeRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel ?? RiskLevel.NORMAL),
+    riskLevel: normalizeLatestRiskLevel(latestSurvey?.riskLevel ?? latestAssessment?.riskLevel),
     lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
     careRecordCount: student._count.studentCareRecords,
     behaviorRecordCount: student._count.studentBehaviorRecords,
