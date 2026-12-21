@@ -31,8 +31,8 @@ const ROLE_PREFIX_LABEL: Record<string, string> = {
   mental_health: "ผู้เชี่ยวชาญ",
   "screening-review": "ทบทวนผลคัดกรอง",
   student: "นักศึกษา",
-  "student-development": "ฝ่ายพัฒนานักศึกษา",
-  student_development: "ฝ่ายพัฒนานักศึกษา",
+  "student-development": "งานพัฒนานักศึกษา",
+  student_development: "งานพัฒนานักศึกษา",
 };
 
 const ACTION_LABEL_MAP: Record<string, string> = {

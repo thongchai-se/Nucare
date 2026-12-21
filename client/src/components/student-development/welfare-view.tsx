@@ -54,14 +54,14 @@ type PendingAction =
 
 const FILTER_META: Array<{ id: WelfareFilter; label: string; empty: string }> = [
   { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อมายังงานพัฒนานักศึกษา" },
-  { id: "PENDING", label: "รอประสานงาน", empty: "ไม่มีเคสรอประสาน" },
-  { id: "ACCEPTED", label: "กำลังประสานงาน", empty: "ไม่มีเคสที่กำลังประสาน" },
+  { id: "PENDING", label: "รอรับเคส", empty: "ไม่มีเคสที่รอรับ" },
+  { id: "ACCEPTED", label: "กำลังดูแล", empty: "ไม่มีเคสที่กำลังดูแล" },
   { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
 ];
 
 const statusLabel = (status: WelfareReferralStatus): string => {
-  if (status === "PENDING") return "รอประสานงาน";
-  if (status === "ACCEPTED") return "กำลังประสานงาน";
+  if (status === "PENDING") return "รอรับเคส";
+  if (status === "ACCEPTED") return "กำลังดูแล";
   return "ปิดเคสแล้ว";
 };
 
@@ -213,7 +213,7 @@ export function WelfareView({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะการประสานงาน">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะเคส">
         {FILTER_META.map((tab) => (
           <FilterSummaryChip
             key={tab.id}
@@ -266,7 +266,7 @@ export function WelfareView({
               </div>
             ) : null}
           </div>
-          <div className="max-h-[40rem] space-y-1 overflow-y-auto p-2">
+          <div className="space-y-1 p-2">
             {pageItems.map((task) => {
               const selected = selectedTask?.id === task.id;
               const code = formatStudentIdDisplay(task.studentCode);
@@ -285,7 +285,7 @@ export function WelfareView({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">{task.studentName}</p>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      {code} · ปี {task.year}
+                      {code}{task.year && task.year !== "-" ? ` · ปี ${task.year}` : ""}
                       {task.referralStatus === "ACCEPTED" && task.acceptedByName
                         ? ` · ${task.acceptedByName}`
                         : ""}
@@ -360,7 +360,7 @@ export function WelfareView({
                     </div>
                     <p className="mt-1 flex flex-wrap gap-x-1 text-sm text-slate-600">
                       <span className="whitespace-nowrap">{formatStudentIdDisplay(selectedTask.studentCode)}</span>
-                      <span className="whitespace-nowrap">· ชั้นปี {selectedTask.year}</span>
+                      {selectedTask.year && selectedTask.year !== "-" ? <span className="whitespace-nowrap">· ชั้นปี {selectedTask.year}</span> : null}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       ส่งต่อโดย {selectedTask.owner}

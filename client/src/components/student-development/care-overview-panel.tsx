@@ -129,7 +129,7 @@ export function CareOverviewPanel() {
                 { label: "รายการย้อนหลังที่จำแนกไม่ได้", count: result.unclassifiedConsultations },
               ]} /> : undefined}
             />
-            <MetricCard icon={HeartHandshake} label="รายการเข้าถึงผู้เชี่ยวชาญ"
+            <MetricCard icon={HeartHandshake} label="พบผู้เชี่ยวชาญ"
               value={numbers.format(result.specialist.referral + result.specialist.direct + result.specialist.identifiedChat)}
               details={<MetricDetails items={[
                 { label: "เคสส่งต่อ", count: result.specialist.referral },

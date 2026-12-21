@@ -216,13 +216,13 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >
-            ซ้อนทุกเมตริก
+            ทุกตัวชี้วัดในกราฟเดียว
           </button>
         </div>
       </div>
 
       {overlayMode === "byYear" ? (
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="เมตริกกราฟ">
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="ตัวชี้วัดในกราฟ">
           {(
             [
               { id: "avgScore" as const, label: "คะแนนเฉลี่ย" },
@@ -272,7 +272,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
           <p className="mt-3 text-xs text-slate-500">
             รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนักศึกษา
             {overlayMode === "metrics"
-              ? " · โหมดซ้อนทุกเมตริกใช้สเกลร่วมกันเพื่อเทียบทิศทาง"
+              ? " · ดูทิศทางขึ้นลงร่วมกัน ไม่ใช่ค่าจริงของแต่ละตัว"
               : ` · แสดง${metricLabel}แยกชั้นปีคนละสี`}
           </p>
         </>

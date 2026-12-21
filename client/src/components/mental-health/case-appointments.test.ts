@@ -56,7 +56,7 @@ test("only allows cancelling before the appointment day", () => {
   }
 });
 
-test("hides only the alerts whose request is already listed on the page", () => {
+test("hides SOS alerts and referrals already listed on the page", () => {
   const alert = (id: string, type: string, sourceId: string | null): MentalHealthAlert => ({
     id, type, sourceId, priority: "HIGH", title: "", message: "", status: "OPEN", createdAt: "2026-12-03T00:00:00Z",
   });
@@ -68,7 +68,7 @@ test("hides only the alerts whose request is already listed on the page", () => 
     alert("no-source", "SOS_OPENED", null),
   ];
   assert.deepEqual(
-    getUnlistedAlerts(alerts, [{ id: "sos" }], [{ id: "referral" }]).map(({ id }) => id),
-    ["other-sos", "screening", "no-source"],
+    getUnlistedAlerts(alerts, [{ id: "referral" }]).map(({ id }) => id),
+    ["screening"],
   );
 });

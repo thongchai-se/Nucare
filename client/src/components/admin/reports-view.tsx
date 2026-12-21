@@ -50,7 +50,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
         <div>
           <h1 className={UI_PAGE_TITLE}>สถิติและรายงาน</h1>
           <p className={UI_PAGE_DESCRIPTION}>
-            สรุปภาพรวมแบบไม่ระบุตัวตน เชื่อมกับ audit export และหน้าแบบประเมิน
+            สรุปภาพรวมแบบไม่ระบุตัวตน
           </p>
         </div>
       </div>

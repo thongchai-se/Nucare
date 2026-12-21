@@ -397,7 +397,7 @@ export function CasesView({
           <p className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-800">
             {filteredActiveCases.length.toLocaleString()} รายการ
           </p>
-          <div className={`space-y-1 p-2 ${isQueue ? "max-h-[40rem] overflow-y-auto" : ""}`}>
+          <div className="space-y-1 p-2">
             {pageItems.map((item) => {
               const risk = getRiskClasses(item.riskLevel);
               const selected = selectedCase?.referralId === item.referralId;
@@ -417,7 +417,7 @@ export function CasesView({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">{item.name}</p>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      {item.maskedStudentId} · ปี {item.year}
+                      {item.maskedStudentId}{item.year && item.year !== "-" ? ` · ปี ${item.year}` : ""}
                       {isQueue ? ` · ${formatQueueWait(item.createdAt)}` : null}
                     </p>
                     {isQueue && item.reason ? (
@@ -441,9 +441,9 @@ export function CasesView({
                         {getCaseStatusLabel(item)}
                       </span>
                     </div>
-                    {isQueue ? null : (
+                    {isQueue || (!item.careLevel && !item.followUpDueAt) ? null : (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <CareStatusBadge status={item.careLevel ?? "UNSET"} />
+                        {item.careLevel ? <CareStatusBadge status={item.careLevel} /> : null}
                         <FollowUpDueText dueAt={item.followUpDueAt} />
                       </div>
                     )}

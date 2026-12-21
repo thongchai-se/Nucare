@@ -59,7 +59,7 @@ export function HospitalFollowUps({ items, formatThaiDate, onRecord }: {
                   {item.latest ? <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>{item.latest}</span> : null}
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  {item.studentCode || "ไม่ระบุรหัส"} · ปี {item.year} · ส่งต่อ {formatThaiDate(item.hospitalReferredAt)}
+                  {item.studentCode || "ไม่ระบุรหัส"}{item.year && item.year !== "-" ? ` · ปี ${item.year}` : ""} · ส่งต่อ {formatThaiDate(item.hospitalReferredAt)}
                 </p>
                 {item.note ? (
                   <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]">{item.note}</p>
@@ -179,12 +179,12 @@ export function TeamCases({ items, busy, formatThaiDate, onTakeOver }: {
             <div className="min-w-0 flex-[1_1_16rem]">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-slate-900">{item.studentName}</p>
-                {item.stage === "CARE" ? <CareStatusBadge status={item.careLevel ?? "UNSET"} /> : null}
+                {item.stage === "CARE" && item.careLevel ? <CareStatusBadge status={item.careLevel} /> : null}
                 {item.ownerAvailable ? null : <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DANGER}`}>ไม่มีผู้ดูแล</span>}
                 {item.stage === "HOSPITAL" ? <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>รอผลโรงพยาบาล</span> : null}
               </div>
               <p className="mt-1 text-xs text-slate-600">
-                {item.studentCode || "ไม่ระบุรหัส"} · ปี {item.year} · ผู้ดูแล{item.ownerAvailable ? "" : "เดิม"} {item.ownerName || "ไม่ระบุ"} · ล่าสุด {formatThaiDate(item.lastActivityAt)}
+                {item.studentCode || "ไม่ระบุรหัส"}{item.year && item.year !== "-" ? ` · ปี ${item.year}` : ""} · ผู้ดูแล{item.ownerAvailable ? "" : "เดิม"} {item.ownerName || "ไม่ระบุ"} · ล่าสุด {formatThaiDate(item.lastActivityAt)}
               </p>
               {item.stage === "CARE" ? <FollowUpDueText dueAt={item.followUpDueAt} /> : null}
             </div>

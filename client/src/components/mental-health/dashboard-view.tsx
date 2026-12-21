@@ -102,7 +102,7 @@ export function DashboardView({
   getRiskClasses,
 }: DashboardViewProps) {
   const [showAllAlerts, setShowAllAlerts] = useState(false);
-  const otherAlerts = getUnlistedAlerts(alerts, emergencyCases, pendingReferrals);
+  const otherAlerts = getUnlistedAlerts(alerts, pendingReferrals);
   const visibleAlerts = showAllAlerts ? otherAlerts : otherAlerts.slice(0, ALERT_PREVIEW_COUNT);
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
 

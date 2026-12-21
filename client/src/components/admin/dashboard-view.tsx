@@ -234,8 +234,8 @@ export function DashboardView(props: DashboardViewProps) {
             ) : null}
             <StatusRow
               icon={ShieldAlert}
-              label="ปิดปรับปรุง"
-              value={maintenanceOn ? "เปิดอยู่" : "ปิด"}
+              label="การใช้งานระบบ"
+              value={maintenanceOn ? "ปิดปรับปรุงอยู่" : "เปิดใช้ปกติ"}
               ok={!maintenanceOn}
               warn={maintenanceOn}
             />

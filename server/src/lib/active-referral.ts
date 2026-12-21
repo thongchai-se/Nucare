@@ -17,13 +17,9 @@ export function activeReferralConflictMessage(
   target?: ReferralTarget
 ): string {
   const targetLabel = target ? referralTargetLabel(target) : "ปลายทางนี้";
-  const isWelfare = target === ReferralTarget.STUDENT_DEVELOPMENT;
-  if (status === ReferralStatus.ACCEPTED) {
-    const openLabel = isWelfare ? "กำลังประสานงาน" : "กำลังดูแล";
-    return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${openLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
-  }
-  const pendingLabel = isWelfare ? "รอประสานงาน" : "รอรับเคส";
-  return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${pendingLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
+  // ใช้ชื่อสถานะเดียวกันทุกปลายทาง ให้ทุกบทบาทเห็นคำเดียวกัน
+  const label = status === ReferralStatus.ACCEPTED ? "กำลังดูแล" : "รอรับเคส";
+  return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${label}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
 }
 
 /** อนุญาตให้มี referral คนละ target พร้อมกันได้ — ชนเฉพาะ target เดียวกัน */

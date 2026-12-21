@@ -171,7 +171,7 @@ export default function CookieConsentPopup() {
     <>
       {isBannerVisible && (
         <div
-          className="fixed bottom-0 left-0 z-[150] max-h-[60dvh] w-full translate-y-0 overflow-y-auto bg-slate-900 text-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transition-transform duration-500 sm:max-h-none sm:overflow-visible"
+          className="fixed bottom-0 left-0 z-[240] max-h-[60dvh] w-full translate-y-0 overflow-y-auto bg-slate-900 text-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transition-transform duration-500 sm:max-h-none sm:overflow-visible"
           role="region"
           aria-labelledby="cookie-banner-title"
           aria-describedby="cookie-banner-description"
@@ -229,7 +229,7 @@ export default function CookieConsentPopup() {
       )}
 
       {isSettingsOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden p-4 sm:p-6">
+        <div className="fixed inset-0 z-[250] flex items-center justify-center overflow-hidden p-4 sm:p-6">
           <DialogBackdrop />
 
           <div

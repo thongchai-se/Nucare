@@ -70,7 +70,7 @@ export function DashboardView({
       continue;
     }
     openWelfareCount += 1;
-    if (task.status === "รอประสานงาน") {
+    if (task.status === "รอรับเคส") {
       waitingWelfareCount += 1;
     }
   }
@@ -96,14 +96,14 @@ export function DashboardView({
     },
     {
       id: "welfare",
-      label: "เคสรอประสานงาน",
+      label: "เคสรอรับ",
       count: waitingWelfareCount,
       hint:
         waitingWelfareCount > 0
           ? `เปิดอยู่ทั้งหมด ${openWelfareCount} เคส`
           : openWelfareCount > 0
             ? `กำลังประสาน ${openWelfareCount} เคส`
-            : "ไม่มีเคสรอประสาน",
+            : "ไม่มีเคสที่รอรับ",
       icon: ArrowRightLeft,
       tone: waitingWelfareCount > 0 ? "blue" : "slate",
       onClick: () => onNavigate("welfare"),
@@ -157,7 +157,7 @@ export function DashboardView({
                     <ArrowRightLeft className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-900">เคสส่งต่อ</p>
+                    <p className="text-sm font-semibold text-slate-900">{alert.studentName || "เคสส่งต่อ"}</p>
                     {note ? (
                       <p className="mt-0.5 line-clamp-2 text-sm leading-5 text-slate-600">{note}</p>
                     ) : (
@@ -224,7 +224,7 @@ export function DashboardView({
           )}
         </DashboardPanel>
 
-        <DashboardPanel title="คิวงานที่ต้องทำ" description="ตัวเลขจริงจากระบบ กดเพื่อไปทำงานต่อ">
+        <DashboardPanel title="คิวงานที่ต้องทำ" description="กดเพื่อไปทำงานต่อ">
           <ul className="space-y-2">
             {queueItems.map((item) => {
               const Icon = item.icon;

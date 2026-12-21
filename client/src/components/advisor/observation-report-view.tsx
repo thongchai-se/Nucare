@@ -193,9 +193,9 @@ export function ObservationReportView({
         <RosterTable
           columns={[
             { key: "student", label: "นักศึกษา", width: "26%" },
-            { key: "details", label: "รายละเอียด", width: "34%" },
-            { key: "status", label: "สถานะ", width: "22%" },
-            { key: "date", label: "วันที่", width: "18%" },
+            { key: "details", label: "รายละเอียด", width: "32%" },
+            { key: "status", label: "สถานะ", width: "26%" },
+            { key: "date", label: "วันที่", width: "16%" },
           ]}
           emptyMessage={search.trim() ? "ไม่พบประวัติที่ตรงกับคำค้น" : "ยังไม่มีประวัติการแจ้งข้อสังเกต"}
         >
@@ -225,19 +225,17 @@ export function ObservationReportView({
                 </RosterTd>
                 <RosterTd>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
+                    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
                       {statusLabelMap[record.status]}
                     </span>
                     {hasReferral ? (
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${UI_STATUS_SCHEDULED}`}>
+                      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${UI_STATUS_SCHEDULED}`}>
                         มีการส่งต่อ
                       </span>
                     ) : null}
                   </div>
                 </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
-                  {formatThaiDateTime(record.createdAt)}
-                </RosterTd>
+                <RosterTd className="text-slate-500">{formatThaiDateTime(record.createdAt)}</RosterTd>
               </RosterRow>
             );
           })}

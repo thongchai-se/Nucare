@@ -282,7 +282,7 @@ export async function listReporterObservations(reporterUserId: string) {
       return "ทีมสุขภาพจิต / จิตแพทย์";
     }
     if (target === "STUDENT_DEVELOPMENT") {
-      return "ฝ่ายพัฒนานักศึกษา";
+      return "งานพัฒนานักศึกษา";
     }
     return target;
   };

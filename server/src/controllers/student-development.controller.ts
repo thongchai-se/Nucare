@@ -238,6 +238,16 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       ReferralTarget.STUDENT_DEVELOPMENT
     );
 
+    // ชื่อนักศึกษาของเคสส่งต่อใหม่ ดึงครั้งเดียวด้วย id ทั้งชุด (ไม่ N+1)
+    const alertStudentIds = [...new Set(portalAlerts.map((alert) => alert.studentId).filter((id): id is string => Boolean(id)))];
+    const alertStudentNames = new Map(
+      alertStudentIds.length
+        ? (
+            await prisma.user.findMany({ where: { id: { in: alertStudentIds } }, select: { id: true, name: true } })
+          ).map((student) => [student.id, student.name] as const)
+        : []
+    );
+
     const pendingStudentIds = pendingRows
       .filter(isStudentDevelopmentPendingAssessment)
       .map((student) => student.id);
@@ -371,6 +381,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
         priority: alert.priority,
         createdAt: alert.createdAt,
         studentId: alert.studentId,
+        studentName: alert.studentId ? alertStudentNames.get(alert.studentId) ?? null : null,
       })),
     });
   } catch (error) {

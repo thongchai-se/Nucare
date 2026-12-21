@@ -65,7 +65,7 @@ type FormErrors = {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const roleOptions: Array<{ label: string; value: StaffRole }> = [
-  { value: "STUDENT_DEVELOPMENT", label: "ฝ่ายพัฒนานักศึกษา" },
+  { value: "STUDENT_DEVELOPMENT", label: "งานพัฒนานักศึกษา" },
   { value: "ADVISOR", label: "อาจารย์ที่ปรึกษา" },
   { value: "MENTAL_HEALTH", label: "ผู้เชี่ยวชาญ" },
   { value: "EXECUTIVE", label: "ผู้บริหาร" },
@@ -82,7 +82,7 @@ const roleBadgeMap: Record<StaffRole, string> = {
 };
 
 const roleLabelMap: Record<StaffRole, string> = {
-  STUDENT_DEVELOPMENT: "ฝ่ายพัฒนานักศึกษา",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
   ADMIN: "ผู้ดูแลระบบ",
   ADVISOR: "อาจารย์ที่ปรึกษา",
   EXECUTIVE: "ผู้บริหาร",

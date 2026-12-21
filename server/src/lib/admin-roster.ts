@@ -27,7 +27,7 @@ export const adminRosterQuerySchema = z.discriminatedUnion("directory", [
 ]);
 
 const staffSearchLabels = {
-  [Role.STUDENT_DEVELOPMENT]: "ฝ่ายพัฒนานักศึกษา",
+  [Role.STUDENT_DEVELOPMENT]: "งานพัฒนานักศึกษา",
   [Role.ADMIN]: "ผู้ดูแลระบบ",
   [Role.ADVISOR]: "อาจารย์ที่ปรึกษา",
   [Role.INSTRUCTOR]: "อาจารย์ที่ปรึกษา",

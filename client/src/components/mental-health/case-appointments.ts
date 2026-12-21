@@ -37,18 +37,18 @@ export function getAvailableOutcomes(
   return appointment.date > today ? ["CANCELLED"] : ["COMPLETED", "NO_SHOW", "CANCELLED"];
 }
 
-/** ตัดการแจ้งเตือนของคำขอด่วนและคิวที่แสดงอยู่บนหน้าหลักแล้ว เหลือเฉพาะเรื่องที่ไม่ซ้ำ */
+/**
+ * ตัดการแจ้งเตือนที่หน้าหลักแสดงอยู่แล้ว เหลือเฉพาะเรื่องที่ไม่ซ้ำ
+ * SOS ทุกเรื่องที่ยังเปิดอยู่แสดงในส่วน SOS แล้ว จึงไม่แสดงการแจ้งเตือน SOS ซ้ำอีก (รวมที่ไม่มี sourceId หรือปิดไปแล้ว)
+ */
 export function getUnlistedAlerts(
   alerts: readonly MentalHealthAlert[],
-  emergencyCases: readonly { id: string }[],
   pendingReferrals: readonly { id: string }[],
 ): MentalHealthAlert[] {
-  const emergencyIds = new Set(emergencyCases.map(({ id }) => id));
   const referralIds = new Set(pendingReferrals.map(({ id }) => id));
   return alerts.filter(({ type, sourceId }) => {
-    if (!sourceId) return true;
-    if (type === "SOS_OPENED") return !emergencyIds.has(sourceId);
-    if (type === "REFERRAL_RECEIVED") return !referralIds.has(sourceId);
+    if (type === "SOS_OPENED") return false;
+    if (type === "REFERRAL_RECEIVED" && sourceId) return !referralIds.has(sourceId);
     return true;
   });
 }

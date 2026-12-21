@@ -48,7 +48,7 @@ export type WelfareTask = {
   studentCode: string;
   year: string;
   owner: string;
-  status: "กำลังประสานงาน" | "รอประสานงาน" | "ปิดเคสแล้ว";
+  status: "กำลังดูแล" | "รอรับเคส" | "ปิดเคสแล้ว";
   referralStatus: WelfareReferralStatus;
   updatedAt: string;
   updatedAtRaw?: string;
@@ -92,4 +92,5 @@ export type StudentDevelopmentAlert = {
   priority: string;
   createdAt: string;
   studentId: string | null;
+  studentName?: string | null;
 };

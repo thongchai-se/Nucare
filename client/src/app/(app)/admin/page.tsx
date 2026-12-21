@@ -99,7 +99,7 @@ const roleBadgeMap: Record<Role, string> = {
 };
 
 const roleLabelMap: Record<Role, string> = {
-  STUDENT_DEVELOPMENT: "ฝ่ายพัฒนานักศึกษา",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
   ADMIN: "ผู้ดูแลระบบ",
   ADVISOR: "อาจารย์ที่ปรึกษา",
   EXECUTIVE: "ผู้บริหาร",
@@ -581,7 +581,7 @@ function AdminDashboardContent() {
       },
       {
         title: "สถานะระบบ",
-        value: systemOnline ? "พร้อมใช้งาน" : "ไม่พร้อมใช้งาน",
+        value: systemOnline ? "ปกติ" : "มีปัญหา",
         icon: Server,
         tone: "slate" as const,
       },

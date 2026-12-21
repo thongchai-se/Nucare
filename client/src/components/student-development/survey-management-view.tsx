@@ -108,19 +108,19 @@ const surveyRiskMeta: Record<SurveyRiskLevel, { className: string; label: string
 const ghq28DistressMeta: Record<Ghq28DistressLevel, { className: string; label: string }> = {
   NORMAL: {
     className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-    label: "ปกติ (Normal)",
+    label: "ปกติ",
   },
   MILD: {
     className: "border-sky-200 bg-sky-50 text-sky-700",
-    label: "ปัญหาสุขภาพจิตระดับน้อย (Mild Distress)",
+    label: "ทุกข์ใจระดับน้อย",
   },
   MODERATE: {
     className: "border-amber-200 bg-amber-50 text-amber-700",
-    label: "ปัญหาสุขภาพจิตระดับปานกลาง (Moderate Distress)",
+    label: "ทุกข์ใจระดับปานกลาง",
   },
   SEVERE: {
     className: "border-red-200 bg-red-50 text-red-700",
-    label: "ปัญหาสุขภาพจิตระดับรุนแรง (Severe Distress)",
+    label: "ทุกข์ใจระดับรุนแรง",
   },
 };
 

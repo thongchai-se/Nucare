@@ -301,9 +301,9 @@ function StudentDevelopmentDashboardContent() {
         referralStatus: caseItem.status,
         status:
           caseItem.status === "PENDING"
-            ? "รอประสานงาน"
+            ? "รอรับเคส"
             : caseItem.status === "ACCEPTED"
-              ? "กำลังประสานงาน"
+              ? "กำลังดูแล"
               : "ปิดเคสแล้ว",
         updatedAt: `อัปเดต ${formatThaiDateTime(caseItem.updatedAt)}`,
         updatedAtRaw: caseItem.updatedAt,
@@ -362,8 +362,8 @@ function StudentDevelopmentDashboardContent() {
 
     const waveHint = screeningMeta.openWaveLabel ? ` (${screeningMeta.openWaveLabel})` : "";
     const defaultMessage = student
-      ? `ประกาศจากฝ่ายพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} โดยเร็วที่สุด หากต้องการความช่วยเหลือสามารถติดต่อเจ้าหน้าที่ได้`
-      : `ประกาศจากฝ่ายพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} ให้ครบถ้วน ขอบคุณครับ/ค่ะ`;
+      ? `ประกาศจากงานพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} โดยเร็วที่สุด หากต้องการความช่วยเหลือสามารถติดต่อเจ้าหน้าที่ได้`
+      : `ประกาศจากงานพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} ให้ครบถ้วน ขอบคุณครับ/ค่ะ`;
 
     setReminderMessage(defaultMessage);
     setShowReminderModal(true);
@@ -598,7 +598,7 @@ function StudentDevelopmentDashboardContent() {
             {profileView ? <AccountProfileSettings /> : null}
             {activeView === "care" ? <StudentCareView /> : null}
             {needsDashboard && !initialDashboardReady && (
-              <InlineLoader variant={activeView === "dashboard" ? "dashboard-panels" : "table"} label="กำลังโหลดข้อมูลฝ่ายพัฒนานักศึกษา" />
+              <InlineLoader variant={activeView === "dashboard" ? "dashboard-panels" : "table"} label="กำลังโหลดข้อมูลงานพัฒนานักศึกษา" />
             )}
 
             {initialDashboardReady && activeView === "dashboard" && (

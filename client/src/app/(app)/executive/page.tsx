@@ -152,7 +152,12 @@ const formatHours = (hours: number | null): string => {
     return `${Math.round(hours * 60)} นาที`;
   }
 
-  return `${hours.toLocaleString()} ชม.`;
+  // เกิน 2 วันแสดงเป็นวัน อ่านง่ายกว่าชั่วโมงหลักร้อย
+  if (hours >= 48) {
+    return `${(Math.round((hours / 24) * 10) / 10).toLocaleString("th-TH")} วัน`;
+  }
+
+  return `${Math.round(hours).toLocaleString("th-TH")} ชั่วโมง`;
 };
 
 const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: ExecutiveYearFilter) => {
