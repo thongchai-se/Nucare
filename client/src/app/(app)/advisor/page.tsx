@@ -1493,7 +1493,6 @@ function AdvisorDashboardContent() {
                     pendingSignalsCount={pendingSignalsCount}
                     pendingReferralsCount={pendingReferralsCount}
                     riskMeta={riskMeta}
-                    scheduledConsultationCount={scheduledConsultationCount}
                     studentsCount={students.length}
                     upcomingAppointmentCount={upcomingAppointmentCount}
                     upcomingAppointments={upcomingAppointments}
