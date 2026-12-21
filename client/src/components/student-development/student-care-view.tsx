@@ -13,7 +13,7 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import {
   RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput,
-  RosterTable, RosterTableCard, RosterTd, RosterToolbarEnd,
+  RosterTable, RosterTableCard, RosterTd, RosterToolbarEnd, RosterWideFallback,
 } from "@/components/ui/roster-table";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
@@ -285,20 +285,22 @@ export function StudentCareView() {
           {roster ? (
             <>
               <RosterTable
-                cardsBelowXl
-                columns={[
-                  { key: "student", label: "นักศึกษา" },
-                  { key: "advisor", label: "อาจารย์ที่ปรึกษา" },
-                  { key: "screening", label: "ผลคัดกรองล่าสุด" },
-                  { key: "care", label: "สีการติดตาม" },
-                  { key: "action", label: "จัดการ", align: "right" },
+                  columns={[
+                  { key: "student", label: "นักศึกษา", width: "24%" },
+                  { key: "advisor", label: "อาจารย์ที่ปรึกษา", width: "18%", wideOnly: true },
+                  { key: "screening", label: "ผลคัดกรองล่าสุด", width: "16%" },
+                  { key: "care", label: "สีการติดตาม", width: "14%" },
+                  { key: "action", label: "จัดการ", align: "right", width: "28%" },
                 ]}
                 emptyMessage={pending ? "กำลังค้นหารายชื่อนักศึกษา" : emptyMessage}
               >
                 {roster.students.map((student) => (
                   <RosterRow key={student.id}>
-                    <RosterTd><RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} /></RosterTd>
-                    <RosterTd className="[overflow-wrap:anywhere]">
+                    <RosterTd>
+                      <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />
+                      <RosterWideFallback>ที่ปรึกษา: {student.advisor?.name ?? "ยังไม่มี"}</RosterWideFallback>
+                    </RosterTd>
+                    <RosterTd wideOnly className="[overflow-wrap:anywhere]">
                       {student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}
                       {student.reminder ? (
                         <div className="mt-1.5"><CareStatus status={reminderStatus[student.reminder.status]} date={student.reminder.createdAt} /></div>
@@ -309,7 +311,7 @@ export function StudentCareView() {
                     </RosterTd>
                     <RosterTd><CareLevelCell care={student.care} /></RosterTd>
                     <RosterTd align="right">
-                      <div className="flex justify-end gap-2">
+                      <div className="flex flex-nowrap justify-end gap-2">
                         <OpenCaseButton student={student} onOpen={setIntake} />
                         <CareReminderButton student={student} onOpen={setRecipient} />
                       </div>
@@ -317,7 +319,7 @@ export function StudentCareView() {
                   </RosterRow>
                 ))}
               </RosterTable>
-              <RosterMobileList cardsBelowXl emptyMessage={pending ? "กำลังค้นหารายชื่อนักศึกษา" : emptyMessage}>
+              <RosterMobileList emptyMessage={pending ? "กำลังค้นหารายชื่อนักศึกษา" : emptyMessage}>
                 {roster.students.map((student) => (
                   <RosterMobileCard key={student.id}>
                     <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />

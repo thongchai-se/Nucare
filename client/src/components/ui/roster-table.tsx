@@ -10,7 +10,14 @@ export type RosterColumn = {
   align?: "left" | "center" | "right";
   /** ความกว้างคอลัมน์แบบล็อก เช่น w-[28%] หรือ 28% */
   width?: string;
+  /** แสดงเฉพาะจอกว้าง (xl) — จอแล็ปท็อปเล็กซ่อนคอลัมน์นี้ ให้ใส่ข้อมูลนี้ไว้ในคอลัมน์หลักแทนด้วย RosterWideFallback */
+  wideOnly?: boolean;
 };
+
+/** คลาสซ่อนคอลัมน์รองบนจอที่แคบกว่า xl */
+const WIDE_ONLY_CELL = "hidden xl:table-cell";
+/** ช่องว่างในเซลล์: แคบลงบนจอกลางเพื่อให้ตารางพอดีโดยไม่ต้องเลื่อนแนวนอน */
+const CELL_PADDING_X = "px-4 xl:px-6";
 
 /**
  * กรอบตารางมาตรฐาน — อิง Admin manage-students / audit
@@ -62,9 +69,13 @@ export function RosterSearchInput({
   );
 }
 
-/** กลุ่มเครื่องมือด้านขวา — ดันไปขวาเสมอ แม้ไม่มีช่องค้นหา */
+/** กลุ่มเครื่องมือด้านขวา — ดันไปขวาเสมอ แม้ไม่มีช่องค้นหา; บนมือถือเต็มแถวและแบ่งช่องเท่ากัน */
 export function RosterToolbarEnd({ children }: { children: ReactNode }) {
-  return <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>;
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 *:flex-1 sm:ml-auto sm:w-auto sm:shrink-0 sm:justify-end sm:*:flex-none">
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -93,13 +104,13 @@ export function RosterSelectFilter({
   "aria-label"?: string;
 }) {
   return (
-    <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 focus-within:ring-2 focus-within:ring-blue-500">
+    <div className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 focus-within:ring-2 focus-within:ring-blue-500">
       <Filter className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-label={ariaLabel}
-        className={`max-w-[11rem] bg-transparent font-medium outline-none ${selectClassName}`}
+        className={`min-w-0 flex-1 bg-transparent font-medium outline-none sm:max-w-[11rem] sm:flex-none ${selectClassName}`}
       >
         {children}
       </select>
@@ -132,7 +143,6 @@ export function RosterTable({
   emptyMessage,
   scrollLabel,
   minWidthClass = "min-w-[640px]",
-  cardsBelowXl = false,
 }: {
   columns: RosterColumn[];
   children: ReactNode;
@@ -141,8 +151,6 @@ export function RosterTable({
   scrollLabel?: string;
   /** ความกว้างขั้นต่ำตอน scroll แนวนอน */
   minWidthClass?: string;
-  /** ตารางที่กว้างเกินจอ 1024px ให้แสดงเป็นรายการจนถึงขนาด xl ใช้คู่กับ RosterMobileList */
-  cardsBelowXl?: boolean;
 }) {
   const rowCount = Children.count(children);
   const showEmpty = Boolean(emptyMessage) && rowCount === 0;
@@ -152,25 +160,17 @@ export function RosterTable({
       role={scrollLabel ? "region" : undefined}
       aria-label={scrollLabel}
       tabIndex={scrollLabel ? 0 : undefined}
-      className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 ${cardsBelowXl ? "xl:block" : "md:block"} ${className}`}
+      className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${className}`}
     >
       <table className={`w-full ${minWidthClass} table-fixed text-left text-sm`}>
-        <colgroup>
-          {columns.map((column) => (
-            <col
-              key={column.key}
-              className={columnWidthClass(column.width)}
-              style={columnWidthStyle(column.width)}
-            />
-          ))}
-        </colgroup>
         <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
           <tr>
             {columns.map((column) => (
               <th
                 key={column.key}
                 scope="col"
-                className={`px-6 py-4 font-medium ${
+                style={columnWidthStyle(column.width)}
+                className={`${CELL_PADDING_X} py-4 font-medium ${columnWidthClass(column.width)} ${column.wideOnly ? WIDE_ONLY_CELL : ""} ${
                   column.align === "center"
                     ? "text-center"
                     : column.align === "right"
@@ -186,7 +186,7 @@ export function RosterTable({
         <tbody className="divide-y divide-slate-100 text-slate-700">
           {showEmpty ? (
             <tr>
-              <td colSpan={columns.length} className="px-6 py-10 text-center text-slate-500">
+              <td colSpan={columns.length} className={`${CELL_PADDING_X} py-10 text-center text-slate-500`}>
                 {emptyMessage}
               </td>
             </tr>
@@ -226,14 +226,26 @@ export function RosterTd({
   children,
   align = "left",
   className = "",
+  wideOnly = false,
 }: {
   children: ReactNode;
   align?: "left" | "center" | "right";
   className?: string;
+  /** คู่กับคอลัมน์ wideOnly: ซ่อนบนจอที่แคบกว่า xl */
+  wideOnly?: boolean;
 }) {
   const alignClass =
     align === "center" ? "text-center" : align === "right" ? "text-right" : "";
-  return <td className={`max-w-0 px-6 py-4 align-middle ${alignClass} ${className}`}>{children}</td>;
+  return (
+    <td className={`max-w-0 ${CELL_PADDING_X} py-4 align-middle ${alignClass} ${wideOnly ? WIDE_ONLY_CELL : ""} ${className}`}>
+      {children}
+    </td>
+  );
+}
+
+/** ข้อมูลของคอลัมน์ wideOnly ที่แสดงในคอลัมน์หลักแทน เมื่อจอแคบกว่า xl */
+export function RosterWideFallback({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <div className={`mt-1 text-xs text-slate-500 xl:hidden ${className}`}>{children}</div>;
 }
 
 /**
@@ -290,14 +302,12 @@ export function RosterPersonCell({
 export function RosterMobileList({
   children,
   emptyMessage,
-  cardsBelowXl = false,
 }: {
   children: ReactNode;
   emptyMessage?: ReactNode;
-  cardsBelowXl?: boolean;
 }) {
   const rowCount = Children.count(children);
-  const hiddenClass = cardsBelowXl ? "xl:hidden" : "md:hidden";
+  const hiddenClass = "md:hidden";
   if (rowCount === 0 && emptyMessage) {
     return <div className={`px-5 py-10 text-center text-sm text-slate-500 ${hiddenClass}`}>{emptyMessage}</div>;
   }

@@ -27,6 +27,7 @@ import {
   RosterTable,
   RosterTableCard,
   RosterTd,
+  RosterWideFallback,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import api from "@/lib/axios";
@@ -341,13 +342,12 @@ export function ExecutiveStudentLookup({
           </InlineAlert>
         ) : (
           <>
-            <RosterTable cardsBelowXl
+            <RosterTable
               scrollLabel="ตารางรายชื่อนักศึกษา"
               columns={[
-                { key: "student", label: "นักศึกษา", width: "28%" },
-                { key: "year", label: "ชั้นปี", width: "8%" },
-                { key: "risk", label: "ความเสี่ยง", width: "16%" },
-                { key: "summary", label: "สรุป", width: "28%" },
+                { key: "student", label: "นักศึกษา", width: "32%" },
+                { key: "risk", label: "ความเสี่ยง", width: "24%" },
+                { key: "summary", label: "สรุป", width: "24%", wideOnly: true },
                 { key: "actions", label: "จัดการ", align: "center", width: "20%" },
               ]}
               emptyMessage={
@@ -367,12 +367,11 @@ export function ExecutiveStudentLookup({
                   <RosterTd>
                     <RosterPersonCell
                       name={student.name}
-                      meta={formatStudentIdDisplay(student.studentId)}
+                      meta={`${formatStudentIdDisplay(student.studentId)}${student.year ? ` · ปี ${student.year}` : ""}`}
                       avatarText={getNameInitials(student.name, "นศ")}
                       onClick={() => setSelectedId(student.id)}
                     />
                   </RosterTd>
-                  <RosterTd className="font-medium text-slate-600">{student.year || "-"}</RosterTd>
                   <RosterTd>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
@@ -386,8 +385,16 @@ export function ExecutiveStudentLookup({
                         </span>
                       ) : null}
                     </div>
+                    <RosterWideFallback>
+                      <p className="truncate text-slate-500">
+                        {student.latestScore === null
+                          ? "ยังไม่มีคะแนน"
+                          : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
+                        {student.lastAssessment ? ` · ${formatShortDate(student.lastAssessment)}` : ""}
+                      </p>
+                    </RosterWideFallback>
                   </RosterTd>
-                  <RosterTd>
+                  <RosterTd wideOnly>
                     <p className="truncate text-slate-500">
                       {student.latestScore === null
                         ? "ยังไม่มีคะแนน"
@@ -411,7 +418,7 @@ export function ExecutiveStudentLookup({
               ))}
             </RosterTable>
 
-            <RosterMobileList cardsBelowXl
+            <RosterMobileList
               emptyMessage={
                 search.trim() || riskFilter !== "all" || yearFilter !== "ALL"
                   ? "ไม่พบนักศึกษาตามเงื่อนไข"

@@ -13,6 +13,7 @@ import {
   RosterTable,
   RosterTableCard,
   RosterTd,
+  RosterWideFallback,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
@@ -155,12 +156,12 @@ export function ReferralsView({
           </>
         }
       >
-        <RosterTable cardsBelowXl
+        <RosterTable
           columns={[
             { key: "student", label: "นักศึกษา", width: "30%" },
             { key: "risk", label: "ความเสี่ยง", width: "14%" },
-            { key: "advisor", label: "ผู้ส่งต่อ", width: "18%" },
-            { key: "date", label: "วันที่ส่งเรื่อง", width: "16%" },
+            { key: "advisor", label: "ผู้ส่งต่อ", width: "20%" },
+            { key: "date", label: "วันที่ส่งเรื่อง", width: "14%", wideOnly: true },
             { key: "actions", label: "จัดการ", align: "center", width: "22%" },
           ]}
           emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา"
@@ -188,8 +189,9 @@ export function ReferralsView({
                   {item.currentOwnerName ? (
                     <p className="mt-1 truncate text-xs text-slate-500">ผู้รับเคส: {item.currentOwnerName}</p>
                   ) : null}
+                  <RosterWideFallback>{formatThaiDateTime(item.createdAt)}</RosterWideFallback>
                 </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
+                <RosterTd wideOnly className="whitespace-nowrap text-slate-500">
                   {formatThaiDateTime(item.createdAt)}
                 </RosterTd>
                 <RosterTd align="center">
@@ -206,7 +208,7 @@ export function ReferralsView({
           })}
         </RosterTable>
 
-        <RosterMobileList cardsBelowXl emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา">
+        <RosterMobileList emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา">
           {pageItems.map((item) => {
             const risk = getRiskClasses(item.student.riskLevel);
             const statusLabel =

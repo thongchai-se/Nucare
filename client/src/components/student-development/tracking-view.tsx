@@ -96,11 +96,10 @@ export function TrackingView({
           </>
         }
       >
-        <RosterTable cardsBelowXl
+        <RosterTable
           columns={[
-            { key: "student", label: "นักศึกษา", width: "28%" },
-            { key: "year", label: "ชั้นปี", width: "10%" },
-            { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "22%" },
+            { key: "student", label: "นักศึกษา", width: "32%" },
+            { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "28%" },
             { key: "status", label: "สถานะการประเมิน", width: "20%" },
             { key: "actions", label: "จัดการ", align: "center", width: "20%" },
           ]}
@@ -111,11 +110,10 @@ export function TrackingView({
               <RosterTd>
                 <RosterPersonCell
                   name={student.name}
-                  meta={student.studentCode || student.id}
+                  meta={`${student.studentCode || student.id}${student.year && student.year !== "-" ? ` · ปี ${student.year}` : ""}`}
                   avatarText={student.studentCode || student.id}
                 />
               </RosterTd>
-              <RosterTd className="font-medium text-slate-600">{student.year}</RosterTd>
               <RosterTd>
                 <p className="truncate text-slate-500">{student.lastActive}</p>
               </RosterTd>
@@ -138,7 +136,7 @@ export function TrackingView({
           ))}
         </RosterTable>
 
-        <RosterMobileList cardsBelowXl emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
+        <RosterMobileList emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
           {pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
               <div className="flex items-start justify-between gap-3">

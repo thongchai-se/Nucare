@@ -162,10 +162,8 @@ export function ConsultationRequestsView({
         ) : (
           <>
             <RosterTable
-              cardsBelowXl
               columns={activeTab === "scheduled" ? scheduledColumns : defaultColumns}
               emptyMessage={emptyLabel}
-              minWidthClass={activeTab === "scheduled" ? "min-w-[980px]" : "min-w-[920px]"}
             >
               {pageItems.map((request) =>
                 activeTab === "scheduled" ? (
@@ -197,7 +195,7 @@ export function ConsultationRequestsView({
               )}
             </RosterTable>
 
-            <RosterMobileList cardsBelowXl emptyMessage={emptyLabel}>
+            <RosterMobileList emptyMessage={emptyLabel}>
               {pageItems.map((request) => (
                 <ConsultationMobileCard
                   key={request.id}
@@ -355,7 +353,7 @@ function ScheduledTableRow({
       <RosterTd>
         <RosterPersonCell
           name={request.studentName}
-          meta={`${code} · ปี ${request.year || "-"}`}
+          meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
       </RosterTd>
@@ -413,7 +411,7 @@ function ConsultationTableRow({
       <RosterTd>
         <RosterPersonCell
           name={request.studentName}
-          meta={`${code} · ปี ${request.year || "-"}`}
+          meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
       </RosterTd>

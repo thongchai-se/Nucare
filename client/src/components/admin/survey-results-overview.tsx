@@ -56,8 +56,8 @@ export function SurveyResultsOverview({
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-600 xl:hidden">
-        เลื่อนตารางเพื่อดูคะแนนเฉลี่ยและเวลาส่งล่าสุด
+      <p className="border-b border-slate-200 px-4 py-2 text-xs text-slate-600 md:hidden">
+        เลื่อนตารางเพื่อดูคะแนนเฉลี่ย
       </p>
       <div
         role="region"
@@ -65,16 +65,16 @@ export function SurveyResultsOverview({
         tabIndex={0}
         className="overflow-x-auto rounded-t-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
       >
-        <table className="w-full min-w-[44rem] text-left text-sm [overflow-wrap:anywhere]">
+        <table className="w-full min-w-[34rem] text-left text-sm [overflow-wrap:anywhere]">
           <caption className="sr-only">จำนวนการส่งคำตอบและคะแนนเฉลี่ยของแต่ละแบบสอบถาม</caption>
           <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
             <tr>
               <th scope="col" className="min-w-48 px-4 py-3">แบบสอบถาม</th>
               <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">ส่งแล้ว (ครั้ง)</th>
-              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">มีคะแนน (ครั้ง)</th>
+              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-3 text-right">มีคะแนน (ครั้ง)</th>
               <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">คะแนนเฉลี่ย</th>
               <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">เฉลี่ย (%)</th>
-              <th scope="col" className="whitespace-nowrap px-4 py-3">ส่งล่าสุด</th>
+              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-3">ส่งล่าสุด</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -87,7 +87,7 @@ export function SurveyResultsOverview({
                   ) : null}
                 </th>
                 <td className="px-4 py-3 text-right tabular-nums text-slate-800">{countFormat.format(row.responseCount)}</td>
-                <td className="px-4 py-3 text-right tabular-nums text-slate-800">{countFormat.format(row.scoredCount)}</td>
+                <td className="hidden xl:table-cell px-4 py-3 text-right tabular-nums text-slate-800">{countFormat.format(row.scoredCount)}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">
                   {row.averageScore !== null && row.maxScore !== null
                     ? `${averageFormat.format(row.averageScore)} / ${countFormat.format(row.maxScore)}`
@@ -96,7 +96,7 @@ export function SurveyResultsOverview({
                 <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
                   {formatPercent(row.averagePercent)}
                 </td>
-                <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDateTime(row.latestSubmittedAt)}</td>
+                <td className="hidden xl:table-cell whitespace-nowrap px-4 py-3 text-slate-600">{formatDateTime(row.latestSubmittedAt)}</td>
               </tr>
             ))}
           </tbody>
@@ -104,10 +104,10 @@ export function SurveyResultsOverview({
             <tr>
               <th scope="row" className="px-4 py-3">รวมทุกแบบสอบถาม</th>
               <td className="px-4 py-3 text-right tabular-nums">{countFormat.format(overview.responseCount)}</td>
-              <td className="px-4 py-3 text-right tabular-nums">{countFormat.format(overview.scoredCount)}</td>
+              <td className="hidden xl:table-cell px-4 py-3 text-right tabular-nums">{countFormat.format(overview.scoredCount)}</td>
               <td className="px-4 py-3 text-right">—</td>
               <td className="px-4 py-3 text-right tabular-nums">{formatPercent(overview.averagePercent)}</td>
-              <td className="whitespace-nowrap px-4 py-3">{formatDateTime(overview.latestSubmittedAt)}</td>
+              <td className="hidden xl:table-cell whitespace-nowrap px-4 py-3">{formatDateTime(overview.latestSubmittedAt)}</td>
             </tr>
           </tfoot>
         </table>

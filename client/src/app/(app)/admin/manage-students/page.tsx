@@ -603,104 +603,70 @@ export default function ManageStudentsPage() {
             ) : !rosterError && paginatedUsers.length === 0 ? (
               <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบนักศึกษา</p>
             ) : null}
-            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 xl:hidden ${showRosterPreview ? "invisible" : ""}`}>
-              {paginatedUsers.map((managedUser, index) => {
-                return (
-                  <div key={managedUser.id} className="min-h-[152px] space-y-3 px-4 py-4">
-                    <div className="min-w-0">
-                      <p className="text-xs text-slate-500">ลำดับที่ {startItemIndex + index + 1}</p>
-                      <p className="mt-0.5 font-medium text-slate-900">{managedUser.name}</p>
-                    </div>
-
-                    <div className="space-y-2 text-sm">
-                      <div>
-                        <p className="text-xs text-slate-500">รหัสนักศึกษา</p>
-                        <p className="mt-0.5 font-mono text-sm text-slate-700">{managedUser.studentId || "-"}</p>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <p className="text-xs text-slate-500">ชั้นปี</p>
-                          <p className="mt-0.5 text-slate-700">{managedUser.studyYear || "-"}</p>
-                        </div>
-                        <div>
-                          <p className="text-xs text-slate-500">เซค</p>
-                          <p className="mt-0.5 truncate text-slate-700">{managedUser.section || "-"}</p>
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">อีเมล</p>
-                        <p className="mt-0.5 truncate text-slate-700">{managedUser.email || "-"}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">อาจารย์ที่ปรึกษา</p>
-                        <p className="mt-0.5 truncate text-slate-700">{managedUser.advisorName || "ยังไม่กำหนด"}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">ผู้สอนที่มอบหมาย</p>
-                        <p className="mt-0.5 truncate text-slate-700">
-                          {managedUser.instructorNames?.length ? managedUser.instructorNames.join(", ") : "ยังไม่กำหนด"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                        <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
+            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
+              {paginatedUsers.map((managedUser) => (
+                <div key={managedUser.id} className="flex items-start gap-3 px-4 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      <span className="font-mono">{managedUser.studentId || "-"}</span>
+                      {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
+                      {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+                        <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                         {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                       </span>
                       <DeletionDate value={managedUser.deletionDate} />
-                      <button type="button" onClick={() => openEditModal(managedUser)} className={UI_ACTION_PRIMARY_COMPACT}>
-                        <Pencil className="h-3.5 w-3.5" />
-                        แก้ไข
-                      </button>
                     </div>
                   </div>
-                );
-              })}
+                  <button type="button" onClick={() => openEditModal(managedUser)} className={`${UI_ACTION_PRIMARY_COMPACT} shrink-0`}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    แก้ไข
+                  </button>
+                </div>
+              ))}
             </div>}
 
-            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนนักศึกษา" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 xl:block ${showRosterPreview ? "invisible" : ""}`}>
-              <table className="w-full min-w-[880px] table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-16" />
-                  <col className="w-[23%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[6%]" />
-                  <col className="w-[7%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-28" />
-                </colgroup>
+            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนนักศึกษา" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${showRosterPreview ? "invisible" : ""}`}>
+              <table className="w-full table-fixed text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-3 py-4 text-center font-medium">ลำดับ</th>
-                    <th className="px-4 py-4 font-medium">ชื่อ-นามสกุล</th>
-                    <th className="px-3 py-4 font-medium">รหัสนักศึกษา</th>
-                    <th className="px-3 py-4 text-center font-medium">ชั้นปี</th>
-                    <th className="px-3 py-4 text-center font-medium">เซค</th>
-                    <th className="px-4 py-4 font-medium">อีเมล</th>
-                    <th className="px-3 py-4 text-center font-medium">สถานะ</th>
-                    <th className="px-4 py-4 text-right font-medium">จัดการ</th>
+                    <th className="hidden xl:table-cell w-16 px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="w-[45%] px-4 py-4 font-medium xl:w-[23%]">ชื่อ-นามสกุล</th>
+                    <th className="hidden xl:table-cell w-[12%] px-3 py-4 font-medium">รหัสนักศึกษา</th>
+                    <th className="hidden xl:table-cell w-[6%] px-3 py-4 text-center font-medium">ชั้นปี</th>
+                    <th className="hidden xl:table-cell w-[7%] px-3 py-4 text-center font-medium">เซค</th>
+                    <th className="hidden xl:table-cell w-[20%] px-4 py-4 font-medium">อีเมล</th>
+                    <th className="w-[25%] px-3 py-4 text-center font-medium xl:w-[12%]">สถานะ</th>
+                    <th className="w-[30%] px-4 py-4 text-right font-medium xl:w-28">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
                         <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
+                          <p className="mt-1 truncate text-xs font-normal text-slate-500 xl:hidden">
+                            <span className="font-mono">{managedUser.studentId || "-"}</span>
+                            {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
+                            {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
+                          </p>
                           <p className="mt-1 truncate text-xs font-normal text-slate-500">
                             ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}
                             {managedUser.instructorNames?.length ? ` · ผู้สอน: ${managedUser.instructorNames.join(", ")}` : ""}
                           </p>
                         </td>
-                        <td className="px-3 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.studentId || "-"}</td>
-                        <td className="px-3 py-4 text-center text-slate-700">{managedUser.studyYear || "-"}</td>
-                        <td className="px-3 py-4 text-center text-slate-500">
+                        <td className="hidden xl:table-cell px-3 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.studentId || "-"}</td>
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-700">{managedUser.studyYear || "-"}</td>
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">
                           <p className="truncate">{managedUser.section || "-"}</p>
                         </td>
-                        <td className="px-4 py-4 text-slate-500">
+                        <td className="hidden xl:table-cell px-4 py-4 text-slate-500">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
                         <td className="px-3 py-4 text-center">

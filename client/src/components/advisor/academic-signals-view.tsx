@@ -198,14 +198,13 @@ export function AcademicSignalsView({
         <div className="border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-6">
           <h3 className="text-base font-semibold text-slate-900">รายชื่อที่มีบันทึกจากผู้สอน</h3>
         </div>
-        <RosterTable cardsBelowXl
+        <RosterTable
           scrollLabel="รายชื่อที่มีบันทึกจากผู้สอน"
           columns={[
-            { key: "student", label: "ชื่อ-นามสกุล", width: "36%" },
-            { key: "year", label: "ชั้นปี", width: "12%", align: "center" },
-            { key: "records", label: "บันทึก", width: "16%", align: "center" },
-            { key: "risk", label: "สถานะ", width: "18%", align: "center" },
-            { key: "actions", label: "จัดการ", width: "18%", align: "right" },
+            { key: "student", label: "ชื่อ-นามสกุล", width: "40%" },
+            { key: "records", label: "บันทึก", width: "14%", align: "center" },
+            { key: "risk", label: "สถานะ", width: "20%", align: "center" },
+            { key: "actions", label: "จัดการ", width: "26%", align: "right" },
           ]}
           emptyMessage={
             <span className="inline-flex flex-col items-center gap-2">
@@ -217,9 +216,8 @@ export function AcademicSignalsView({
           {pagination.pageItems.map((student) => (
             <RosterRow key={student.id}>
               <RosterTd>
-                <RosterPersonCell name={student.name} meta={student.studentId || "-"} />
+                <RosterPersonCell name={student.name} meta={`${student.studentId || "-"}${student.year ? ` · ปี ${student.year}` : ""}`} />
               </RosterTd>
-              <RosterTd align="center">{student.year || "-"}</RosterTd>
               <RosterTd align="center">{student.behaviorRecordCount}</RosterTd>
               <RosterTd align="center">
                 <span
@@ -249,7 +247,7 @@ export function AcademicSignalsView({
             </RosterRow>
           ))}
         </RosterTable>
-        <RosterMobileList cardsBelowXl
+        <RosterMobileList
           emptyMessage={
             <span className="inline-flex flex-col items-center gap-2">
               <Flag className="h-5 w-5 text-slate-300" />

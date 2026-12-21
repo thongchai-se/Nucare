@@ -111,70 +111,51 @@ export function SurveyResponseSummary({
             </dl>
           ) : null}
 
-        <div className="max-h-[32rem] space-y-3 overflow-y-auto p-3 xl:hidden">
+        <div className="divide-y divide-slate-100 md:hidden">
           {pagination.pageItems.map((response) => {
             const distressLevel = response.resultLabel ? null : response.distressLevel;
             const distressMeta = distressLevel ? ghq28DistressMeta[distressLevel] : null;
             const riskMeta = surveyRiskMeta[response.riskLevel];
             const selected = download.selectedIds.has(response.id);
-            const metricSurface = selected ? "bg-blue-100" : "bg-slate-50";
+            const result = isGhq28 && distressMeta
+              ? { className: distressMeta.className, label: response.distressLabel ?? distressMeta.label }
+              : { className: riskMeta.className, label: response.resultLabel ?? riskMeta.label };
 
             return (
-              <article key={`mobile-response-${response.id}`} className={`rounded-2xl border p-4 ${selected ? `border-blue-600 ${UI_SELECTED_RECORD}` : "border-slate-200 bg-white"}`}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  {checkbox(response, selected)}
-                  <div className="min-w-0 flex-1 basis-32">
-                    <h3 className="text-sm font-bold text-slate-950 [overflow-wrap:anywhere]">{response.student.name}</h3>
-                    <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
+              <article key={`mobile-response-${response.id}`} className={`flex items-start gap-3 px-4 py-3.5 ${selected ? UI_SELECTED_RECORD : ""}`}>
+                {checkbox(response, selected)}
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-sm font-semibold text-slate-950">{response.student.name}</h3>
+                  <p className="mt-0.5 truncate text-xs text-slate-500">
+                    {response.student.studentId || "-"}
+                    {response.student.studyYear ? ` · ปี ${response.student.studyYear}` : ""}
+                    {response.student.section ? ` · ${response.student.section}` : ""}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <span className={`rounded-lg border px-2 py-0.5 font-semibold ${result.className}`}>{result.label}</span>
+                    <span className="font-semibold tabular-nums text-slate-700">
+                      {formatSurveyScore(response)} · {formatSurveyPercent(response)}
+                    </span>
                   </div>
-                  <div className="flex min-w-0 max-w-full items-start sm:max-w-[52%]">
-                    {isGhq28 && distressMeta ? (
-                      <span className={`max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${distressMeta.className}`}>
-                        {response.distressLabel ?? distressMeta.label}
-                      </span>
-                    ) : (
-                      <span className={`max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${riskMeta.className}`}>
-                        {response.resultLabel ?? riskMeta.label}
-                      </span>
-                    )}
-                  </div>
+                  <p className="mt-1 text-xs text-slate-500">ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}</p>
                 </div>
-                <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                  <div className={`rounded-xl p-3 ${metricSurface}`}>
-                    <p className="text-xs font-bold text-slate-500">คะแนน</p>
-                    <p className="mt-1 font-black text-slate-950">{formatSurveyScore(response)}</p>
-                  </div>
-                  <div className={`rounded-xl p-3 ${metricSurface}`}>
-                    <p className="text-xs font-bold text-slate-500">เปอร์เซ็นต์</p>
-                    <p className="mt-1 font-black text-slate-950">{formatSurveyPercent(response)}</p>
-                  </div>
-                  <div className={`col-span-2 min-w-0 rounded-xl p-3 ${metricSurface}`}>
-                    <p className="text-xs font-bold text-slate-500">ชั้นปี/Section</p>
-                    <p className="mt-1 font-semibold text-slate-950 [overflow-wrap:anywhere]">
-                      ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-medium text-slate-500">ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}</p>
-                  {answerAction(response)}
-                </div>
+                <div className="shrink-0">{answerAction(response)}</div>
               </article>
             );
           })}
         </div>
 
-        <div role="region" aria-label="ตารางรายชื่อผู้ตอบ" tabIndex={0} className="hidden max-h-[30rem] overflow-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 xl:block">
-          <table className="w-full min-w-[55rem] text-left text-sm [overflow-wrap:anywhere]">
-            <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
+        <div role="region" aria-label="ตารางรายชื่อผู้ตอบ" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
+          <table className="w-full text-left text-sm [overflow-wrap:anywhere]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
               <tr>
                 <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
-                <th className="px-4 py-3">ส่งเมื่อ</th>
+                <th className="hidden xl:table-cell px-4 py-3">ส่งเมื่อ</th>
                 <th className="px-4 py-3">นักศึกษา</th>
-                <th className="px-4 py-3">ชั้นปี/Section</th>
-                <th className="px-4 py-3">แบบประเมิน</th>
+                <th className="hidden xl:table-cell px-4 py-3">ชั้นปี/เซค</th>
+                <th className="hidden xl:table-cell px-4 py-3">แบบประเมิน</th>
                 <th className="px-4 py-3">คะแนน</th>
-                <th className="px-4 py-3">เปอร์เซ็นต์</th>
+                <th className="hidden xl:table-cell px-4 py-3">เปอร์เซ็นต์</th>
                 <th className="px-4 py-3">ผลตามเกณฑ์</th>
                 {showAnswersColumn ? <th scope="col" className="px-4 py-3">คำตอบ</th> : null}
               </tr>
@@ -189,17 +170,23 @@ export function SurveyResponseSummary({
                 return (
                   <RosterRow key={response.id} selected={selected}>
                     <td className="px-4 py-4">{checkbox(response, selected)}</td>
-                    <td className="min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
+                    <td className="hidden xl:table-cell min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
                     <td className="px-4 py-4">
                       <p className="font-bold text-slate-900">{response.student.name}</p>
                       <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
+                      <p className="mt-1 text-xs text-slate-500 xl:hidden">
+                        ปี {response.student.studyYear || "-"}{response.student.section ? ` · ${response.student.section}` : ""} · ส่ง {formatThaiDateTime(response.submittedAt)}
+                      </p>
                     </td>
-                    <td className="px-4 py-4 text-slate-600">
+                    <td className="hidden px-4 py-4 text-slate-600 xl:table-cell">
                       ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
                     </td>
-                    <td className="px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
-                    <td className="px-4 py-4 font-bold text-slate-900">{formatSurveyScore(response)}</td>
-                    <td className="px-4 py-4 text-slate-600">{formatSurveyPercent(response)}</td>
+                    <td className="hidden xl:table-cell px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
+                    <td className="px-4 py-4 font-bold text-slate-900">
+                      {formatSurveyScore(response)}
+                      <span className="block text-xs font-normal text-slate-500 xl:hidden">{formatSurveyPercent(response)}</span>
+                    </td>
+                    <td className="hidden px-4 py-4 text-slate-600 xl:table-cell">{formatSurveyPercent(response)}</td>
                     <td className="px-4 py-4">
                       {isGhq28 && distressMeta ? (
                         <span className={`inline-block max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold ${distressMeta.className}`}>
