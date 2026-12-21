@@ -16,6 +16,11 @@ import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { isCrisisSignal, type AdvisorAlertItem, type StudentRiskLevel } from "./types";
+import { RISK_BADGE_CLASS, RISK_LABELS, type RiskLevelKey } from "@/lib/risk-labels";
+
+/** แปลงระดับความเสี่ยงของนักศึกษาเป็นคีย์ชุดกลาง ค่าอื่นถือเป็นปกติ */
+const riskKey = (level: string): RiskLevelKey =>
+  level === "high" || level === "medium" || level === "none" ? level : "normal";
 
 export type AcademicAdviseeSignal = {
   id: string;
@@ -220,23 +225,7 @@ export function AcademicSignalsView({
               </RosterTd>
               <RosterTd align="center">{student.behaviorRecordCount}</RosterTd>
               <RosterTd align="center">
-                <span
-                  className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
-                    student.riskLevel === "high"
-                      ? "bg-red-100 text-red-800"
-                      : student.riskLevel === "medium"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {student.riskLevel === "high"
-                    ? "เสี่ยงสูง"
-                    : student.riskLevel === "medium"
-                      ? "ปานกลาง"
-                      : student.riskLevel === "none"
-                        ? "ยังไม่ประเมิน"
-                        : "ปกติ"}
-                </span>
+                <span className={`${STATUS_BADGE_COMPACT} ${RISK_BADGE_CLASS[riskKey(student.riskLevel)]}`}>{RISK_LABELS[riskKey(student.riskLevel)]}</span>
               </RosterTd>
               <RosterTd align="right">
                 <RosterActionLink onClick={() => onOpenAdvisee(student.id)}>
@@ -259,27 +248,11 @@ export function AcademicSignalsView({
             <RosterMobileCard key={student.id}>
               <RosterPersonCell
                 name={student.name}
-                meta={`${student.studentId || "-"} · ปี ${student.year}`}
+                meta={`${student.studentId || "-"}${student.year ? ` · ปี ${student.year}` : ""}`}
               />
               <p className="text-sm text-slate-600">บันทึก {student.behaviorRecordCount} รายการ</p>
               <div className="flex items-center justify-between">
-                <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${
-                    student.riskLevel === "high"
-                      ? "bg-red-100 text-red-800"
-                      : student.riskLevel === "medium"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {student.riskLevel === "high"
-                    ? "เสี่ยงสูง"
-                    : student.riskLevel === "medium"
-                      ? "ปานกลาง"
-                      : student.riskLevel === "none"
-                        ? "ยังไม่ประเมิน"
-                        : "ปกติ"}
-                </span>
+                <span className={`${STATUS_BADGE_COMPACT} ${RISK_BADGE_CLASS[riskKey(student.riskLevel)]}`}>{RISK_LABELS[riskKey(student.riskLevel)]}</span>
                 <RosterActionLink onClick={() => onOpenAdvisee(student.id)}>
                   <Users className="h-3.5 w-3.5" />
                   เปิดประวัติ

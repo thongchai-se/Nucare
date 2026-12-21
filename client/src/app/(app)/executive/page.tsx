@@ -56,13 +56,14 @@ import type {
   ExecutiveYearFilter,
   StudyYearBucket,
 } from "@/types/executive";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 /** ระดับความเสี่ยงชุดเดียวกับตัวเลข "เสี่ยงสูง %" และหน้ารายงานแอดมิน */
 const RISK_SUMMARY_LEVELS = [
-  { key: "NORMAL", label: "ปกติ", textClassName: "text-emerald-700" },
-  { key: "MEDIUM", label: "เสี่ยงปานกลาง", textClassName: "text-amber-700" },
-  { key: "HIGH", label: "เสี่ยงสูง", textClassName: "text-red-700" },
-  { key: "unscreened", label: "ยังไม่คัดกรอง", textClassName: "text-slate-500" },
+  { key: "NORMAL", label: RISK_LABELS.normal, textClassName: "text-emerald-700" },
+  { key: "MEDIUM", label: RISK_LABELS.medium, textClassName: "text-amber-700" },
+  { key: "HIGH", label: RISK_LABELS.high, textClassName: "text-red-700" },
+  { key: "unscreened", label: RISK_LABELS.none, textClassName: "text-slate-500" },
 ] as const;
 
 const EMPTY_OPERATIONS: ExecutiveOperationsStats = {
@@ -188,7 +189,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     ["ความเสี่ยง: สูง", bucket.riskCounts.HIGH],
     ["ความเสี่ยง: ยังไม่ประเมิน", bucket.riskCounts.unscreened],
     ["เคสส่งต่อค้าง (ตามช่วง)", operations.openReferrals],
-    ["SOS ที่ยังไม่ปิด (ตามช่วง)", operations.openSos],
+    ["ขอความช่วยเหลือด่วนที่ยังไม่ปิด (ตามช่วง)", operations.openSos],
     ["อัตราปิดเคส (%)", operations.caseClosureRate === null ? "-" : operations.caseClosureRate],
     ["เวลาตอบปรึกษาเฉลี่ย", formatHours(operations.avgConsultationResponseHours)],
   ]);
@@ -252,7 +253,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     pushCsvSection(
       rows,
       "Trends",
-      ["เดือน", "ชื่อเดือน", "ประเมินแล้ว", "เสี่ยงสูง", "Referral", "SOS"],
+      ["เดือน", "ชื่อเดือน", "ประเมินแล้ว", "เสี่ยงสูง", "ส่งต่อ", "ขอความช่วยเหลือด่วน"],
       bucket.trends.map((trend) => [
         trend.month,
         trend.label,
@@ -554,7 +555,7 @@ function ExecutiveDashboardContent() {
           <ExecutiveSectionShell
             icon={<TrendingUp className="text-indigo-600" size={20} />}
             title="แนวโน้มรายเดือน"
-            subtitle="จำนวนการประเมิน กลุ่มเสี่ยงสูง การส่งต่อ และ SOS ย้อนหลัง 6 เดือน"
+            subtitle="จำนวนการประเมิน กลุ่มเสี่ยงสูง การส่งต่อ และขอความช่วยเหลือด่วน ย้อนหลัง 6 เดือน"
             className="w-full"
           >
             {(() => {
@@ -596,7 +597,7 @@ function ExecutiveDashboardContent() {
                     },
                     {
                       id: "sos",
-                      label: "SOS",
+                      label: "ขอความช่วยเหลือด่วน",
                       color: "#7c3aed",
                       values: trends.map((item) => item.sos),
                     },
@@ -613,7 +614,7 @@ function ExecutiveDashboardContent() {
                   <AlertTriangle size={16} className="text-amber-500" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
                 </h4>
                 <p className="text-sm leading-relaxed text-slate-600">
-                  เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ • SOS ที่ยังไม่ปิด{" "}
+                  เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ • ขอความช่วยเหลือด่วนที่ยังไม่ปิด{" "}
                   {activeOperations.openSos.toLocaleString()} รายการ
                 </p>
               </div>

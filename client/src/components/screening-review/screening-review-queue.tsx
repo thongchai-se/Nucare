@@ -28,6 +28,7 @@ import {
   UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 import { ScreeningFollowUpDialog } from "./screening-follow-up-dialog";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
@@ -85,8 +86,8 @@ const FOLLOW_UP_CLASS: Record<FollowUpState, string> = {
 
 const RISK_FILTERS: Array<{ value: RiskFilter; label: string }> = [
   { value: "ALL", label: "ทั้งหมด" },
-  { value: "high", label: "สูง" },
-  { value: "medium", label: "ปานกลาง" },
+  { value: "high", label: RISK_LABELS.high },
+  { value: "medium", label: RISK_LABELS.medium },
 ];
 
 const formatThaiDate = (value: string): string => {

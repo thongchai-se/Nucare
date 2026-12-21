@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 export type AdminReportsSummary = {
   generatedAt: string;
@@ -81,7 +82,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
                 <li className="flex justify-between"><span>ปกติ</span><span className="font-bold text-slate-900">{summary.overall.riskCounts.NORMAL}</span></li>
                 <li className="flex justify-between"><span>ปานกลาง</span><span className="font-bold text-amber-700">{summary.overall.riskCounts.MEDIUM}</span></li>
                 <li className="flex justify-between"><span>สูง</span><span className="font-bold text-red-700">{summary.overall.riskCounts.HIGH}</span></li>
-                <li className="flex justify-between"><span>ยังไม่คัดกรอง</span><span className="font-bold text-slate-500">{summary.overall.riskCounts.unscreened}</span></li>
+                <li className="flex justify-between"><span>{RISK_LABELS.none}</span><span className="font-bold text-slate-500">{summary.overall.riskCounts.unscreened}</span></li>
               </ul>
               <p className="mt-4 text-xs text-slate-400">
                 แบบประเมินที่ใช้งาน: {summary.activeSurvey?.title ?? "ยังไม่มีแบบประเมินเปิดอยู่"}

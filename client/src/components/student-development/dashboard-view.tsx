@@ -307,7 +307,7 @@ export function DashboardView({
 
         <DashboardPanel
           title="สรุปกลุ่มเสี่ยง"
-          description={`จากผลคัดกรองล่าสุด · ยังไม่คัดกรอง ${screeningStats.unscreenedRiskCount.toLocaleString("th-TH")} คน`}
+          description={`จากผลคัดกรองล่าสุด · ยังไม่ประเมิน ${screeningStats.unscreenedRiskCount.toLocaleString("th-TH")} คน`}
           action={
             <button type="button" onClick={() => onNavigate("wellness")} className={UI_TEXT_LINK}>
               ดูรายละเอียด

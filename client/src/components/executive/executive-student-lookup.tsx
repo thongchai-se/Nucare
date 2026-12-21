@@ -41,6 +41,7 @@ import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-dashboard";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
+import { RISK_LABELS, RISK_BADGE_CLASS } from "@/lib/risk-labels";
 
 type WellnessSignalItem = {
   code: string;
@@ -150,19 +151,9 @@ type StudentRoster = {
 };
 const emptyRiskCounts: StudentRoster["counts"] = { all: 0, high: 0, medium: 0, normal: 0, none: 0, crisis: 0 };
 
-const riskLabel: Record<ExecutiveStudentCard["riskLevel"], string> = {
-  high: "เสี่ยงสูง",
-  medium: "เสี่ยงปานกลาง",
-  normal: "ปกติ",
-  none: "ยังไม่ประเมิน",
-};
+const riskLabel: Record<ExecutiveStudentCard["riskLevel"], string> = RISK_LABELS;
 
-const riskBadgeClass: Record<ExecutiveStudentCard["riskLevel"], string> = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-amber-100 text-amber-800",
-  normal: "bg-emerald-100 text-emerald-800",
-  none: "bg-slate-100 text-slate-700",
-};
+const riskBadgeClass: Record<ExecutiveStudentCard["riskLevel"], string> = RISK_BADGE_CLASS;
 
 const formatShortDate = (value: string | null | undefined): string => {
   if (!value) {
@@ -274,11 +265,11 @@ export function ExecutiveStudentLookup({
 
   const riskFilters: Array<{ id: RiskFilter; label: string }> = [
     { id: "all", label: "ทั้งหมด" },
-    { id: "high", label: "เสี่ยงสูง" },
-    { id: "medium", label: "ปานกลาง" },
-    { id: "normal", label: "ปกติ" },
-    { id: "none", label: "ยังไม่ประเมิน" },
-    { id: "crisis", label: "วิกฤตแชท" },
+    { id: "high", label: RISK_LABELS.high },
+    { id: "medium", label: RISK_LABELS.medium },
+    { id: "normal", label: RISK_LABELS.normal },
+    { id: "none", label: RISK_LABELS.none },
+    { id: "crisis", label: "ติดต่อโดยเร็ว" },
   ];
 
   if (selectedId) {
@@ -347,7 +338,7 @@ export function ExecutiveStudentLookup({
               columns={[
                 { key: "student", label: "นักศึกษา", width: "32%" },
                 { key: "risk", label: "ความเสี่ยง", width: "24%" },
-                { key: "summary", label: "สรุป", width: "24%", wideOnly: true },
+                { key: "summary", label: "ประเมินล่าสุด", width: "24%", wideOnly: true },
                 { key: "actions", label: "จัดการ", align: "center", width: "20%" },
               ]}
               emptyMessage={
@@ -381,25 +372,19 @@ export function ExecutiveStudentLookup({
                       </span>
                       {student.hasCrisisWellnessSignal ? (
                         <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                          วิกฤตแชท
+                          ติดต่อโดยเร็ว
                         </span>
                       ) : null}
                     </div>
                     <RosterWideFallback>
                       <p className="truncate text-slate-500">
-                        {student.latestScore === null
-                          ? "ยังไม่มีคะแนน"
-                          : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
-                        {student.lastAssessment ? ` · ${formatShortDate(student.lastAssessment)}` : ""}
+                        {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
                       </p>
                     </RosterWideFallback>
                   </RosterTd>
                   <RosterTd wideOnly>
                     <p className="truncate text-slate-500">
-                      {student.latestScore === null
-                        ? "ยังไม่มีคะแนน"
-                        : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
-                      {student.lastAssessment ? ` · ${formatShortDate(student.lastAssessment)}` : ""}
+                      {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
                     </p>
                   </RosterTd>
                   <RosterTd align="center">
@@ -442,14 +427,12 @@ export function ExecutiveStudentLookup({
                     </span>
                     {student.hasCrisisWellnessSignal ? (
                       <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                        วิกฤตแชท
+                        ติดต่อโดยเร็ว
                       </span>
                     ) : null}
                   </div>
                   <p className="mt-3 text-sm text-slate-500">
-                    {student.latestScore === null
-                      ? "ยังไม่มีคะแนน"
-                      : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
+                    {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
                   </p>
                   <div className="mt-4">
                     <button
@@ -536,7 +519,7 @@ function ExecutiveStudentDetail({
                   </span>
                   {detail.hasCrisisWellnessSignal ? (
                     <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">
-                      วิกฤตแชท
+                      ติดต่อโดยเร็ว
                     </span>
                   ) : null}
                 </div>
@@ -574,7 +557,7 @@ function ExecutiveStudentDetail({
               />
               <StatChip
                 icon={<AlertTriangle size={14} />}
-                label="SOS"
+                label="ขอความช่วยเหลือด่วน"
                 value={String(dossier.emergencies.total)}
                 hint={`เปิด ${dossier.emergencies.open}`}
               />
@@ -671,7 +654,7 @@ function ExecutiveStudentDetail({
               </Panel>
 
               <Panel
-                title="SOS / ฉุกเฉิน"
+                title="ขอความช่วยเหลือด่วน"
                 icon={<MessageSquareWarning size={16} className="text-amber-600" />}
               >
                 {dossier.emergencies.recent.length === 0 ? (

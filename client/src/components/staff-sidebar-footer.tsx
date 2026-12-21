@@ -1,7 +1,6 @@
 "use client";
 
 import { LogOut } from "lucide-react";
-import { StaffRoleSwitcher } from "@/components/staff-role-switcher";
 import {
   STAFF_SIDEBAR_FOOTER,
   STAFF_SIDEBAR_LOGOUT_BUTTON,
@@ -10,13 +9,11 @@ import {
 
 type StaffSidebarFooterProps = {
   onLogout: () => void;
-  onRoleSelect?: () => void;
 };
 
-export function StaffSidebarFooter({ onLogout, onRoleSelect }: StaffSidebarFooterProps) {
+export function StaffSidebarFooter({ onLogout }: StaffSidebarFooterProps) {
   return (
     <div className={STAFF_SIDEBAR_FOOTER}>
-      <StaffRoleSwitcher onRoleSelect={onRoleSelect} />
       <button
         type="button"
         onClick={onLogout}

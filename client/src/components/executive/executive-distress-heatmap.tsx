@@ -19,8 +19,8 @@ export function ExecutiveDistressHeatmap({
   return (
     <ExecutiveSectionShell
       icon={<BarChart3 className="text-blue-600" size={20} />}
-      title="ภาพรวมสุขภาวะ (GHQ-28)"
-      subtitle="ระดับความทุกข์ 4 ระดับจาก GHQ-28 แยกตามชั้นปี"
+      title="ระดับความทุกข์ใจแยกชั้นปี"
+      subtitle="จากแบบประเมินสุขภาพทั่วไป (GHQ-28) แบ่ง 4 ระดับ"
     >
       {rows.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-6 py-10 text-center">

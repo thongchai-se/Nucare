@@ -220,7 +220,7 @@ export function ReferralHistoryView({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={badge.className}>{badge.label}</span>
                         {referral.isUrgent ? (
-                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>SOS</span>
+                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                         ) : null}
                       </div>
                     </RosterTd>
@@ -303,7 +303,7 @@ export function ReferralHistoryView({
                   {referralBadge(selected, referralStatusMap[selected.status]).label}
                 </span>
                 {selected.isUrgent ? (
-                  <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต (SOS)</span>
+                  <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต</span>
                 ) : null}
               </div>
               <p className="mt-2 text-sm text-slate-700">{statusHint(selected)}</p>

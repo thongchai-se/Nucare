@@ -185,7 +185,7 @@ export function DashboardView({
       {emergencyCases.length > 0 ? (
         <div id="mh-sos" className="scroll-mt-20">
           <DashboardPanel
-            title="ขอความช่วยเหลือด่วน (SOS)"
+            title="ขอความช่วยเหลือด่วน"
             description="รับเรื่องเพื่อดูรายละเอียดและเบอร์ติดต่อ หากฉุกเฉินนอกระบบให้แนะนำโทร 1323"
             icon={AlertTriangle}
           >

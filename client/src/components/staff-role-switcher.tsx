@@ -54,9 +54,10 @@ export function StaffRoleSwitcher({ onRoleSelect }: StaffRoleSwitcherProps) {
     return null;
   }
 
+  // วางไว้บนสุดของเมนู ใต้โลโก้ ให้ผู้มีหลายบทบาทเห็นทันทีว่ากำลังใช้งานในฐานะอะไร
   return (
     <div
-      className="relative"
+      className="relative px-3 pt-3"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -75,15 +76,18 @@ export function StaffRoleSwitcher({ onRoleSelect }: StaffRoleSwitcherProps) {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         title="สลับบทบาท"
-        className={`${STAFF_SIDEBAR_NAV_ITEM_BASE} ${open ? "bg-slate-100 text-slate-950" : STAFF_SIDEBAR_NAV_ITEM_INACTIVE}`}
+        className={`${STAFF_SIDEBAR_NAV_ITEM_BASE} border border-slate-200 ${open ? "bg-slate-100 text-slate-950" : `bg-white ${STAFF_SIDEBAR_NAV_ITEM_INACTIVE}`}`}
       >
-        <ShieldCheck size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
-        <span className={STAFF_SIDEBAR_NAV_LABEL}>{roleLabelMap[currentRole]}</span>
+        <ShieldCheck size={18} strokeWidth={1.75} className="shrink-0 text-[#0057A8]" aria-hidden="true" />
+        <span className={`${STAFF_SIDEBAR_NAV_LABEL} leading-tight`}>
+          <span className="block text-[11px] font-normal text-slate-500">ใช้งานในฐานะ</span>
+          <span className="block truncate font-semibold text-slate-900">{roleLabelMap[currentRole]}</span>
+        </span>
         <ChevronsUpDown size={16} className="shrink-0 text-slate-500 group-data-[collapsed]/sidebar:hidden" aria-hidden="true" />
       </button>
 
       {open && (
-        <div id={panelId} className="absolute inset-x-0 bottom-full z-40 mb-1 max-h-[50dvh] space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg group-data-[collapsed]/sidebar:inset-x-auto group-data-[collapsed]/sidebar:bottom-0 group-data-[collapsed]/sidebar:left-full group-data-[collapsed]/sidebar:mb-0 group-data-[collapsed]/sidebar:ml-2 group-data-[collapsed]/sidebar:w-56">
+        <div id={panelId} className="absolute inset-x-3 top-full z-40 mt-1 max-h-[50dvh] space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg group-data-[collapsed]/sidebar:inset-x-auto group-data-[collapsed]/sidebar:left-full group-data-[collapsed]/sidebar:top-3 group-data-[collapsed]/sidebar:mt-0 group-data-[collapsed]/sidebar:ml-2 group-data-[collapsed]/sidebar:w-56">
           {availableRoles.map((role) => {
             const isCurrent = role === currentRole;
 

@@ -50,7 +50,8 @@ import { HospitalFollowUps, HospitalOutcomeDialog, TeamCases } from "@/component
 import type { HospitalFollowUp, TeamCase } from "@/components/mental-health/types";
 import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type StudentRequestChannel } from "@/lib/student-dashboard";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import { RISK_LABELS, RISK_BADGE_CLASS } from "@/lib/risk-labels";
 
 type CareSession = {
   id: string;
@@ -217,31 +218,31 @@ const formatThaiDateTime = (value: string): string => {
 const getRiskClasses = (riskLevel: ActiveCase["riskLevel"] | DashboardReferral["student"]["riskLevel"]) => {
   if (riskLevel === "high") {
     return {
-      badge: "bg-red-700 text-white",
-      chip: "bg-red-700 text-white",
+      badge: RISK_BADGE_CLASS.high,
+      chip: RISK_BADGE_CLASS.high,
       text: "text-red-800",
-      label: "เสี่ยงสูง",
+      label: RISK_LABELS.high,
     };
   }
 
   if (riskLevel === "medium") {
     return {
-      badge: "bg-amber-700 text-white",
-      chip: "bg-amber-700 text-white",
+      badge: RISK_BADGE_CLASS.medium,
+      chip: RISK_BADGE_CLASS.medium,
       text: "text-amber-900",
-      label: "เสี่ยงปานกลาง",
+      label: RISK_LABELS.medium,
     };
   }
 
   if (riskLevel === "none") {
-    return { badge: UI_STATUS_NEUTRAL, chip: UI_STATUS_NEUTRAL, text: "text-slate-700", label: "ยังไม่มีผลล่าสุด" };
+    return { badge: RISK_BADGE_CLASS.none, chip: RISK_BADGE_CLASS.none, text: "text-slate-700", label: RISK_LABELS.none };
   }
 
   return {
-    badge: "bg-emerald-700 text-white",
-    chip: "bg-emerald-700 text-white",
+    badge: RISK_BADGE_CLASS.normal,
+    chip: RISK_BADGE_CLASS.normal,
     text: "text-emerald-900",
-    label: "ปกติ",
+    label: RISK_LABELS.normal,
   };
 };
 

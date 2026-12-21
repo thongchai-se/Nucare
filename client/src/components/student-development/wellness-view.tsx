@@ -21,7 +21,7 @@ export function WellnessView({ wellnessActivities, unscreenedCount }: WellnessVi
       <div>
         <h1 className={UI_PAGE_TITLE}>สรุปกลุ่มเสี่ยง</h1>
         <p className={UI_PAGE_DESCRIPTION}>
-          จากผลคัดกรองล่าสุด · ประเมินแล้ว {totalAssessed.toLocaleString("th-TH")} คน · ยังไม่คัดกรอง{" "}
+          จากผลคัดกรองล่าสุด · ประเมินแล้ว {totalAssessed.toLocaleString("th-TH")} คน · ยังไม่ประเมิน{" "}
           {unscreenedCount.toLocaleString("th-TH")} คน
         </p>
       </div>

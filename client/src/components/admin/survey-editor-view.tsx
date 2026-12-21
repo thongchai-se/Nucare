@@ -60,6 +60,7 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { pickLatestVersion } from "@/lib/survey-scoring-rules-input";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 function SurveyEditorSection({ id, title, openByDefault = false, children }: {
   id?: string;
@@ -152,9 +153,9 @@ const wellnessSignalLabels: Record<WellnessTrendSignalCode, string> = {
 };
 
 const riskLevelLabels: Record<SurveyRiskLevel, string> = {
-  NORMAL: "ปกติ",
-  MEDIUM: "ปานกลาง",
-  HIGH: "สูง",
+  NORMAL: RISK_LABELS.normal,
+  MEDIUM: RISK_LABELS.medium,
+  HIGH: RISK_LABELS.high,
 };
 
 const questionTypeLabels: Record<SurveyQuestionType, string> = {

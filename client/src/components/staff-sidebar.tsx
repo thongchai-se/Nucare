@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { AppBrand } from "@/components/app-brand";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
+import { StaffRoleSwitcher } from "@/components/staff-role-switcher";
 import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
@@ -147,6 +148,7 @@ export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChan
           </button>
         </div>
         <div id="staff-desktop-menu" className="flex min-h-0 flex-1 flex-col">
+          <StaffRoleSwitcher />
           <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{navigation}</nav>
           <StaffSidebarFooter onLogout={openLogout} />
         </div>
@@ -154,8 +156,9 @@ export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChan
 
       {mobileOpen && (
         <StaffMobileDrawer onClose={closeMobile}>
+          <StaffRoleSwitcher onRoleSelect={closeMobile} />
           <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{navigation}</nav>
-          <StaffSidebarFooter onLogout={openLogout} onRoleSelect={closeMobile} />
+          <StaffSidebarFooter onLogout={openLogout} />
         </StaffMobileDrawer>
       )}
 

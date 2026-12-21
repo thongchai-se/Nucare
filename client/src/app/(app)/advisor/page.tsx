@@ -92,6 +92,7 @@ import {
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 type ActiveView =
@@ -290,22 +291,22 @@ const riskMeta: Record<
   }
 > = {
   high: {
-    label: "เสี่ยงสูง",
+    label: RISK_LABELS.high,
     badgeClassName: UI_STATUS_DANGER,
     dotClassName: "bg-red-500",
   },
   medium: {
-    label: "ต้องติดตาม",
+    label: RISK_LABELS.medium,
     badgeClassName: UI_STATUS_PENDING,
     dotClassName: "bg-amber-500",
   },
   normal: {
-    label: "เสี่ยงต่ำ",
+    label: RISK_LABELS.normal,
     badgeClassName: UI_STATUS_DONE,
     dotClassName: "bg-emerald-500",
   },
   none: {
-    label: "ยังไม่ประเมิน",
+    label: RISK_LABELS.none,
     badgeClassName: UI_STATUS_NEUTRAL,
     dotClassName: "bg-slate-400",
   },
@@ -386,7 +387,7 @@ const urgencyOptions: Array<{
 }> = [
   { value: "normal", label: "ต่ำ", toneClassName: UI_CHOICE_CHIP_SUCCESS },
   { value: "moderate", label: "ปานกลาง", toneClassName: UI_CHOICE_CHIP_PRIMARY },
-  { value: "urgent", label: "วิกฤต (SOS)", toneClassName: UI_CHOICE_CHIP_DANGER },
+  { value: "urgent", label: "วิกฤต", toneClassName: UI_CHOICE_CHIP_DANGER },
 ];
 
 const formatThaiDate = (value: string | null): string => {
