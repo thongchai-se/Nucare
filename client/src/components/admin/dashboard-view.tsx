@@ -154,7 +154,7 @@ export function DashboardView(props: DashboardViewProps) {
             <EmptyState
               icon={Lock}
               title="ยังไม่มีเหตุการณ์ความปลอดภัยที่น่ากังวล"
-              description="เมื่อมี login ผิดพลาด การยิงถี่ผิดปกติ หรือพยายามเข้าโซนสิทธิ์สูง ระบบจะแสดงที่นี่"
+              description="เช่น เข้าสู่ระบบผิดหลายครั้ง ส่งคำขอถี่ผิดปกติ หรือพยายามเปิดหน้าที่ไม่มีสิทธิ์"
             />
           )}
         </DashboardPanel>

@@ -746,7 +746,7 @@ export default function ManageStaffPage() {
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-slate-500">Role เริ่มต้นหลัง login จะอิงจาก role ที่มีลำดับสูงสุดโดยอัตโนมัติ</p>
+              <p className="mt-1 text-xs text-slate-500">หลังเข้าสู่ระบบ ระบบจะเปิดหน้าของบทบาทที่สูงที่สุดก่อน สลับบทบาทได้จากเมนู</p>
               <div role="group" aria-label="เลือกบทบาท" aria-describedby={formErrors.roles ? "staff-account-roles-error" : undefined} className="mt-3 grid gap-2 sm:grid-cols-2">
                 {roleOptions.map((option) => {
                   const checked = formRoles.includes(option.value);
@@ -777,7 +777,7 @@ export default function ManageStaffPage() {
                 })}
               </div>
               {formErrors.roles && <p id="staff-account-roles-error" className="mt-1 text-xs text-red-600">{formErrors.roles}</p>}
-              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-500">ล็อก role ไว้เพื่อไม่ให้กระทบสิทธิ์และความสัมพันธ์ของข้อมูลเดิม</p>}
+              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-500">แก้บทบาทหลักไม่ได้ เพื่อไม่ให้กระทบสิทธิ์และข้อมูลเดิม</p>}
             </div>
 
             <div>

@@ -6,13 +6,13 @@ import {
   ClipboardCheck,
   Megaphone,
   Send,
+  HeartHandshake,
   ShieldAlert,
-  ShieldCheck,
   Users,
 } from "lucide-react";
-import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
+import { MetricCard } from "@/components/ui/metric-card";
 import { sanitizeDisplayNote } from "@/lib/display-note";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatStudentIdDisplay } from "@/lib/student-id";
@@ -51,14 +51,6 @@ export function DashboardView({
   onNavigate,
 }: DashboardViewProps) {
   const waveLabel = screeningMeta?.openWaveLabel;
-  const alertTitle = screeningMeta?.hasOpenSurveyWave
-    ? waveLabel
-      ? `รอบคัดกรองเปิดอยู่: ${waveLabel}`
-      : "รอบคัดกรองเปิดอยู่"
-    : "ยังไม่มีรอบคัดกรองที่เปิดอยู่";
-  const alertDescription = screeningMeta?.hasOpenSurveyWave
-    ? "ตรวจสอบนักศึกษาที่ค้างประเมินและส่งแจ้งเตือนให้ครบก่อนปิดรอบ"
-    : "เมื่อเปิดรอบแบบประเมิน รายชื่อนักศึกษาที่ยังไม่ทำจะขึ้นที่นี่";
 
   const highRiskCount =
     wellnessActivities.find((item) => item.status === "กลุ่มเสี่ยงสูง")?.registered ??
@@ -78,47 +70,6 @@ export function DashboardView({
   // แสดงเฉพาะเคสที่ยังเปิดอยู่ในหัวข้อ "ที่ต้องติดตาม"
   const openWelfareTasks = welfareTasks.filter((task) => task.referralStatus !== "CLOSED");
 
-  const queueItems = [
-    {
-      id: "pending",
-      label: "ค้างประเมิน",
-      count: screeningStats.pending,
-      hint: screeningStats.pending > 0 ? "ไปติดตามและส่งแจ้งเตือน" : "ไม่มีรายการค้าง",
-      icon: ClipboardCheck,
-      tone: screeningStats.pending > 0 ? "amber" : "slate",
-      onClick: () => onNavigate("tracking"),
-    },
-    {
-      id: "high-risk",
-      label: "กลุ่มเสี่ยงสูง",
-      count: highRiskCount,
-      hint: highRiskCount > 0 ? "ดูสรุปเพื่อวางการติดตาม" : "ยังไม่มีในผลล่าสุด",
-      icon: ShieldAlert,
-      tone: highRiskCount > 0 ? "rose" : "slate",
-      onClick: () => onNavigate("wellness"),
-    },
-    {
-      id: "welfare",
-      label: "เคสรอรับ",
-      count: waitingWelfareCount,
-      hint:
-        waitingWelfareCount > 0
-          ? `เปิดอยู่ทั้งหมด ${openWelfareCount} เคส`
-          : openWelfareCount > 0
-            ? `กำลังประสาน ${openWelfareCount} เคส`
-            : "ไม่มีเคสที่รอรับ",
-      icon: ArrowRightLeft,
-      tone: waitingWelfareCount > 0 ? "blue" : "slate",
-      onClick: () => onNavigate("welfare"),
-    },
-  ] as const;
-
-  const toneClass = {
-    amber: "bg-amber-50 text-amber-800",
-    rose: "bg-rose-50 text-rose-800",
-    blue: "bg-blue-50 text-blue-800",
-    slate: "bg-slate-50 text-slate-600",
-  } as const;
 
   return (
     <div className="space-y-6">
@@ -129,8 +80,38 @@ export function DashboardView({
           รายชื่อนักศึกษา
         </button>
       </div>
-      <CareOverviewPanel />
-      <DashboardAlert tone="rose" icon={ShieldCheck} title={alertTitle} description={alertDescription} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <MetricCard
+          tone="blue"
+          icon={ArrowRightLeft}
+          label="เคสรอรับ"
+          value={waitingWelfareCount}
+          emphasized={waitingWelfareCount > 0}
+          onClick={() => onNavigate("welfare")}
+        />
+        <MetricCard
+          tone="emerald"
+          icon={HeartHandshake}
+          label="กำลังดูแล"
+          value={openWelfareCount - waitingWelfareCount}
+          onClick={() => onNavigate("welfare")}
+        />
+        <MetricCard
+          tone="rose"
+          icon={ShieldAlert}
+          label="กลุ่มเสี่ยงสูง"
+          value={highRiskCount}
+          onClick={() => onNavigate("wellness")}
+        />
+        <MetricCard
+          tone="amber"
+          icon={ClipboardCheck}
+          label="ค้างประเมิน"
+          value={screeningMeta?.hasOpenSurveyWave ? screeningStats.pending : "—"}
+          subtitle={screeningMeta?.hasOpenSurveyWave ? undefined : "ไม่มีรอบที่เปิดอยู่"}
+          onClick={screeningMeta?.hasOpenSurveyWave ? () => onNavigate("tracking") : undefined}
+        />
+      </div>
 
       {alerts.length > 0 ? (
         <DashboardPanel
@@ -174,9 +155,10 @@ export function DashboardView({
         </DashboardPanel>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1.35fr_0.9fr]">
-        <DashboardPanel title="ความคืบหน้าการคัดกรอง" icon={ClipboardCheck}>
-          {screeningMeta?.hasOpenSurveyWave ? (
+      {/* แสดงความคืบหน้าและรายชื่อค้างประเมินเฉพาะตอนมีรอบเปิด ไม่ให้กล่องว่างซ้ำกันหลายกล่อง */}
+      {screeningMeta?.hasOpenSurveyWave ? (
+        <div className="grid gap-6 xl:grid-cols-2">
+        <DashboardPanel title={waveLabel ? `ความคืบหน้า · ${waveLabel}` : "ความคืบหน้าการคัดกรอง"} icon={ClipboardCheck}>
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -222,45 +204,7 @@ export function DashboardView({
                 <p className="text-sm text-emerald-700">ครบทุกรายการในรอบนี้แล้ว</p>
               ) : null}
             </div>
-          ) : (
-            <p className="text-sm text-slate-600">ยังไม่มีรอบแบบประเมินที่เปิดอยู่</p>
-          )}
         </DashboardPanel>
-
-        <DashboardPanel title="คิวงานที่ต้องทำ" description="กดเพื่อไปทำงานต่อ">
-          <ul className="space-y-2">
-            {queueItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    onClick={item.onClick}
-                    className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40"
-                  >
-                    <span
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${toneClass[item.tone]}`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="text-sm font-semibold text-slate-900">{item.label}</span>
-                        <span className="text-lg font-semibold tabular-nums tracking-tight text-slate-950">
-                          {item.count}
-                        </span>
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-slate-500">{item.hint}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </DashboardPanel>
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
         <DashboardPanel
           flush
           title="นักศึกษาที่ต้องติดตาม"
@@ -307,7 +251,10 @@ export function DashboardView({
             />
           )}
         </DashboardPanel>
+        </div>
+      ) : null}
 
+      <div>
         <DashboardPanel
           title="สรุปกลุ่มเสี่ยง"
           description={`จากผลคัดกรองล่าสุด · ยังไม่ประเมิน ${screeningStats.unscreenedRiskCount.toLocaleString("th-TH")} คน`}
@@ -397,6 +344,8 @@ export function DashboardView({
           />
         )}
       </DashboardPanel>
+
+      <CareOverviewPanel />
     </div>
   );
 }

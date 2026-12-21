@@ -89,7 +89,7 @@ import {
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
-import { formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
+import { compareRiskPriority, formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
 
 type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 type ActiveView =
@@ -492,16 +492,18 @@ function AdvisorDashboardContent() {
     [selectedStudentId, students]
   );
 
+  // เรียงคนที่เสี่ยงสูงไว้บนสุด ให้อาจารย์เห็นคนที่ต้องดูก่อน
   const filteredStudents = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase();
-    if (!normalized) {
-      return students;
-    }
-
-    return students.filter((student) => {
-      const fullText = [student.name, formatStudentIdDisplay(student.studentId), student.year].join(" ").toLowerCase();
-      return fullText.includes(normalized);
-    });
+    const matched = normalized
+      ? students.filter((student) => {
+          const fullText = [student.name, formatStudentIdDisplay(student.studentId), student.year].join(" ").toLowerCase();
+          return fullText.includes(normalized);
+        })
+      : students;
+    return [...matched].sort(
+      (left, right) => compareRiskPriority(left.riskLevel, right.riskLevel) || left.name.localeCompare(right.name, "th"),
+    );
   }, [searchQuery, students]);
 
   const latestReferralByStudent = useMemo(() => {
@@ -1673,45 +1675,51 @@ function AdvisorDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">นักศึกษาเล่า</label>
+                <label htmlFor="care-subjective" className="text-xs font-bold text-slate-700">สรุปการพูดคุย</label>
                 <textarea
+                  id="care-subjective"
                   name="subjective"
-                  rows={3}
+                  rows={4}
                   required
-                  placeholder="เช่น รู้สึกเครียด นอนไม่หลับ กังวลเรื่องการเรียน..."
+                  placeholder="เช่น โทรถามอาการ นักศึกษาบอกว่านอนไม่ค่อยหลับช่วงสอบ..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">สิ่งที่สังเกต</label>
-                <textarea
-                  name="objective"
-                  rows={3}
-                  required
-                  placeholder="เช่น สีหน้ากังวล ขาดเรียนบ่อย พูดน้อยกว่าปกติ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">ประเมินเบื้องต้น</label>
-                <textarea
-                  name="assessment"
-                  rows={3}
-                  required
-                  placeholder="สรุปประเด็นหลัก ระดับความเสี่ยง และสิ่งที่ควรติดตามต่อ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">แผนการดูแล</label>
-                <textarea
-                  name="plan"
-                  rows={3}
-                  required
-                  placeholder="เช่น นัดติดตามอีกครั้ง ประสานผู้ปกครอง หรือวางแผนส่งต่อ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+              {/* ช่องรายละเอียดไม่บังคับ ให้บันทึกสั้นได้หลังคุยกับนักศึกษาไม่กี่นาที */}
+              <details className="group rounded-xl border border-slate-200 px-3 py-2">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-700 marker:text-slate-400">
+                  เพิ่มรายละเอียด (ไม่บังคับ)
+                </summary>
+                <div className="mt-2 space-y-4 pb-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">สิ่งที่สังเกต</label>
+                  <textarea
+                    name="objective"
+                    rows={2}
+                    placeholder="เช่น สีหน้ากังวล ขาดเรียนบ่อย พูดน้อยกว่าปกติ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">ประเมินเบื้องต้น</label>
+                  <textarea
+                    name="assessment"
+                    rows={2}
+                    placeholder="สรุปประเด็นหลัก ระดับความเสี่ยง และสิ่งที่ควรติดตามต่อ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">แผนการดูแล</label>
+                  <textarea
+                    name="plan"
+                    rows={2}
+                    placeholder="เช่น นัดติดตามอีกครั้ง ประสานผู้ปกครอง หรือวางแผนส่งต่อ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                </div>
+              </details>
             </div>
 
             <div className="flex flex-col-reverse justify-center gap-2 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">

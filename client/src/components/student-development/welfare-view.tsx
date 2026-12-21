@@ -408,7 +408,7 @@ export function WelfareView({
                         onClick={() => setPendingAction({ mode: "close", taskId: selectedTask.id })}
                         className={UI_ACTION_SECONDARY_COMPACT}
                       >
-                        ปิดเคส
+                        {selectedTask.referralStatus === "PENDING" ? "ปิดโดยไม่รับเคส" : "ปิดเคส"}
                       </button>
                     )
                   ) : null}

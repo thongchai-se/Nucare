@@ -31,3 +31,27 @@ export function formatLastAssessed(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return "ยังไม่เคยประเมิน";
   return `ประเมินเมื่อ ${ASSESSED_DATE_FORMAT.format(date)}`;
 }
+
+/** ลำดับความเร่งด่วนของระดับความเสี่ยง: เสี่ยงสูง → ปานกลาง → ยังไม่ประเมิน → ปกติ */
+const RISK_PRIORITY: Record<RiskLevelKey, number> = { high: 0, medium: 1, none: 2, normal: 3 };
+
+/** เทียบระดับความเสี่ยงเพื่อเรียงคนที่ต้องดูก่อนไว้บนสุด ค่าที่ไม่รู้จักถือเป็นปกติ */
+export function compareRiskPriority(left: string | null | undefined, right: string | null | undefined): number {
+  const rank = (value: string | null | undefined) => RISK_PRIORITY[(value ?? "normal") as RiskLevelKey] ?? RISK_PRIORITY.normal;
+  return rank(left) - rank(right);
+}
+
+/**
+ * เรียงคิวเคส: ด่วนก่อน → ความเสี่ยงสูงก่อน → รอนานที่สุดก่อน
+ * ใช้กับคิวรอรับเคสของทีมสุขภาพจิต
+ */
+export function compareCaseQueue(
+  left: { isUrgent: boolean; riskLevel?: string | null; createdAt: string },
+  right: { isUrgent: boolean; riskLevel?: string | null; createdAt: string },
+): number {
+  return (
+    Number(right.isUrgent) - Number(left.isUrgent) ||
+    compareRiskPriority(left.riskLevel, right.riskLevel) ||
+    new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()
+  );
+}

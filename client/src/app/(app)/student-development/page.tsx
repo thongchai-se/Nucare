@@ -307,7 +307,8 @@ function StudentDevelopmentDashboardContent() {
               : "ปิดเคสแล้ว",
         updatedAt: `อัปเดต ${formatThaiDateTime(caseItem.updatedAt)}`,
         updatedAtRaw: caseItem.updatedAt,
-        note: caseItem.reason,
+        // เคสที่ยังไม่ได้รับ เซิร์ฟเวอร์ส่งป้ายแทนเหตุผล ไม่ต้องแสดงซ้ำทุกแถว
+        note: caseItem.detailRedacted ? "" : caseItem.reason,
         studentUserId: caseItem.student.id,
         isUrgent: caseItem.isUrgent,
         acceptedByUserId: caseItem.acceptedByUserId ?? null,

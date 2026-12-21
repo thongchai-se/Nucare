@@ -45,11 +45,19 @@ export function formatSoapNotePayload(input: {
   objective: string;
   assessment: string;
   plan: string;
-}): { topic: string; action: string; outcome: string } {
+}): { topic: string; action: string; outcome?: string } {
+  // ช่องเพิ่มเติมไม่บังคับ: ข้ามหัวข้อที่ว่าง แต่ action ต้องไม่ว่างตามที่เซิร์ฟเวอร์กำหนด
+  const objective = input.objective.trim();
+  const assessment = input.assessment.trim();
+  const plan = input.plan.trim();
+  const actionLines = [
+    objective ? `สิ่งที่สังเกต: ${objective}` : "",
+    assessment ? `ประเมิน: ${assessment}` : "",
+  ].filter(Boolean);
   return {
     topic: `นักศึกษาเล่า: ${input.subjective.trim()}`,
-    action: `สิ่งที่สังเกต: ${input.objective.trim()}\nประเมิน: ${input.assessment.trim()}`,
-    outcome: `แผนการดูแล: ${input.plan.trim()}`,
+    action: actionLines.length > 0 ? actionLines.join("\n") : "พูดคุยติดตาม",
+    ...(plan ? { outcome: `แผนการดูแล: ${plan}` } : {}),
   };
 }
 

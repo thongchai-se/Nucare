@@ -51,7 +51,7 @@ import type { HospitalFollowUp, TeamCase } from "@/components/mental-health/type
 import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type StudentRequestChannel } from "@/lib/student-dashboard";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
-import { RISK_LABELS, RISK_BADGE_CLASS } from "@/lib/risk-labels";
+import { compareCaseQueue, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
 
 type CareSession = {
   id: string;
@@ -384,7 +384,11 @@ function MentalHealthDashboardContent() {
   }, [appointmentDay, loadDashboard, loading, profileView, user]);
 
   const pendingReferrals = useMemo(
-    () => referrals.filter((item) => item.status === "PENDING"),
+    // ด่วนก่อน → เสี่ยงสูงก่อน → รอนานที่สุดก่อน
+    () =>
+      referrals
+        .filter((item) => item.status === "PENDING")
+        .sort((left, right) => compareCaseQueue({ ...left, riskLevel: left.student.riskLevel }, { ...right, riskLevel: right.student.riskLevel })),
     [referrals]
   );
 
@@ -421,9 +425,11 @@ function MentalHealthDashboardContent() {
   /** คิวส่งต่อที่ยังไม่รับเข้าดูแล */
   const queueCases = useMemo<ActiveCase[]>(
     () =>
-      sortWorkspaceCases(
-        referrals.filter((item) => item.status === "PENDING").map(mapReferralToCase)
-      ),
+      // คิวรอรับ: ด่วนก่อน → เสี่ยงสูงก่อน → รอนานที่สุดก่อน
+      referrals
+        .filter((item) => item.status === "PENDING")
+        .map(mapReferralToCase)
+        .sort(compareCaseQueue),
     [mapReferralToCase, referrals]
   );
 

@@ -505,7 +505,7 @@ function ExecutiveDashboardContent() {
             <ExecutiveStatCard
               label="นักศึกษา"
               value={activeBucket.totalStudents.toLocaleString()}
-              description={`นักศึกษา (${activeBucket.label})`}
+              description="นักศึกษาทั้งหมดในกลุ่มที่เลือก"
               icon={<Users size={18} />}
               badge={
                 <span
@@ -526,15 +526,14 @@ function ExecutiveDashboardContent() {
                   ? "—"
                   : `${activeOperations.caseClosureRate}%`
               }
-              description={`อัตราปิดเคส (${activeBucket.label})`}
-              footnote="ส่งต่อ/ปรึกษา/ฉุกเฉินในช่วงที่เลือก — ใช้แทนอัตราการดีขึ้นหลังรับการดูแล"
+              description="เคสส่งต่อ ปรึกษา และขอความช่วยเหลือด่วนที่ปิดแล้ว"
               icon={<Target size={18} />}
               iconClassName="bg-slate-100 text-slate-600"
             />
             <ExecutiveStatCard
               label="เวลาตอบรับ"
               value={formatHours(activeOperations.avgConsultationResponseHours)}
-              description={`เวลาตอบรับปรึกษาเฉลี่ย (${activeBucket.label})`}
+              description="เฉลี่ยตั้งแต่นักศึกษาขอปรึกษาจนอาจารย์ตอบรับ"
               footnote={
                 activeOperations.avgConsultationResponseHours === null ||
                 activeOperations.avgConsultationResponseHours <= 0
@@ -547,7 +546,7 @@ function ExecutiveDashboardContent() {
             <ExecutiveStatCard
               label="ความเสี่ยงสูง"
               value={`${activeBucket.highRiskPercent}%`}
-              description="สัดส่วนกลุ่มเสี่ยงสูง"
+              description="ของนักศึกษาทั้งหมดในกลุ่มที่เลือก"
               icon={<Activity size={18} />}
               iconClassName="bg-red-50 text-red-800"
               valueClassName={activeBucket.highRiskPercent > 0 ? "text-red-700" : "text-slate-950"}

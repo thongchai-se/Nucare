@@ -24,6 +24,11 @@ describe("clinical-note-display", () => {
     assert.match(soap.topic, /^นักศึกษาเล่า:/);
     assert.doesNotMatch(soap.action, /\b[SOAP]:/);
 
+    const quick = formatSoapNotePayload({ subjective: "โทรถามอาการ", objective: " ", assessment: "", plan: "" });
+    assert.equal(quick.topic, "นักศึกษาเล่า: โทรถามอาการ");
+    assert.equal(quick.action, "พูดคุยติดตาม");
+    assert.equal(quick.outcome, undefined);
+
     const mh = formatMhCareNotePayload({
       subjective: "กังวลฝึกงาน",
       objective: "พูดช้า",
