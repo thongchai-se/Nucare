@@ -24,7 +24,7 @@ import {
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CLOSE } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import {
   MAX_STUDY_YEAR,
   normalizeStudyYear,
@@ -531,8 +531,8 @@ export default function ManageStudentsPage() {
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h2 className="text-2xl font-bold text-slate-800">จัดการนักศึกษา</h2>
-            <p className="mt-1 text-sm text-slate-500">ดูแลบัญชีนักศึกษาโดยเฉพาะ แยกออกจากบุคลากรเพื่อให้ค้นหา แก้ไข และตรวจสอบได้ง่ายขึ้น</p>
+            <h1 className={UI_PAGE_TITLE}>จัดการนักศึกษา</h1>
+            <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีนักศึกษาโดยเฉพาะ แยกออกจากบุคลากรเพื่อให้ค้นหา แก้ไข และตรวจสอบได้ง่ายขึ้น</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <button

@@ -5,7 +5,7 @@ import { AlertCircle, BookOpen, Calendar, ChevronRight, Users, X } from "lucide-
 import { ObservationRoadmap } from "@/components/advisor/observation-roadmap";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
+import { UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import {
   RosterSearchInput,
   RosterSelectFilter,
@@ -57,8 +57,8 @@ export function HistoryView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">ประวัติการแจ้งข้อสังเกต</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>ประวัติการแจ้งข้อสังเกต</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             ติดตามได้ว่าที่ปรึกษารับเรื่อง ปิดพร้อมรายละเอียด หรือส่งต่อแล้ว — กดรายการเพื่อดูเส้นทาง
           </p>
         </div>

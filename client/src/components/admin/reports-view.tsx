@@ -4,6 +4,7 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 export type AdminReportsSummary = {
   generatedAt: string;
@@ -47,8 +48,8 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">สถิติและรายงาน</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>สถิติและรายงาน</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             สรุปภาพรวมแบบไม่ระบุตัวตน เชื่อมกับ audit export และหน้าแบบประเมิน
           </p>
         </div>

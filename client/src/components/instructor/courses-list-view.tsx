@@ -2,6 +2,7 @@
 
 import { ArrowRight, BookOpen, MoreVertical } from "lucide-react";
 import type { StudentGroup } from "./types";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 type CoursesListViewProps = {
   studentGroups: StudentGroup[];
@@ -14,8 +15,8 @@ export function CoursesListView({ studentGroups, onOpenGroup }: CoursesListViewP
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">กลุ่มที่รับผิดชอบ</h2>
-          <p className="mt-1 text-sm text-slate-500">ใช้เป็นมุมมองติดตามนักศึกษาตามสถานะการเฝ้าระวังจากข้อมูลจริงในระบบ</p>
+          <h1 className={UI_PAGE_TITLE}>กลุ่มที่รับผิดชอบ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>ใช้เป็นมุมมองติดตามนักศึกษาตามสถานะการเฝ้าระวังจากข้อมูลจริงในระบบ</p>
         </div>
       </div>
   

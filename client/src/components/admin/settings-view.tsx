@@ -24,13 +24,7 @@ import {
   chatHoursSettingsSchema,
   type ChatHoursSettings,
 } from "@/lib/open-consultation";
-import {
-  UI_BUTTON_PRIMARY,
-  UI_BUTTON_SECONDARY,
-  UI_DIALOG_CANCEL,
-  UI_DIALOG_DANGER,
-  UI_FILTER_CHIP,
-} from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_FILTER_CHIP, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import api from "@/lib/axios";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 
@@ -367,8 +361,8 @@ export function SettingsView() {
       ) : null}
 
       <div>
-        <h2 className="text-2xl font-bold text-slate-800">ตั้งค่าระบบ</h2>
-        <p className="mt-1 text-sm text-slate-500">
+        <h1 className={UI_PAGE_TITLE}>ตั้งค่าระบบ</h1>
+        <p className={UI_PAGE_DESCRIPTION}>
           สถานะระบบ โหมดปิดปรับปรุง และข้อมูลติดต่อคณะ
         </p>
       </div>

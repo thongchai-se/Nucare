@@ -45,7 +45,11 @@ export const UI_CANVAS = "bg-slate-50";
 
 export const UI_SELECTED_RECORD = "bg-blue-200 [&_.text-slate-500]:text-blue-900";
 
+/** ชื่อหน้าทำงาน ใช้ทุกบทบาทเพื่อให้หน้าตาและตำแหน่งชื่อหน้าตรงกัน */
 export const UI_PAGE_TITLE = "font-display text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl";
+
+/** คำอธิบายสั้นใต้ชื่อหน้า */
+export const UI_PAGE_DESCRIPTION = "mt-1 text-sm leading-6 text-slate-500";
 
 export const UI_SECTION_LABEL = "text-xs font-medium text-slate-500";
 

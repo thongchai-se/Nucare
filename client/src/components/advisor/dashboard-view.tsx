@@ -1,13 +1,15 @@
 "use client";
 
-import { AlertCircle, ShieldCheck, Users } from "lucide-react";
+import { AlertCircle, CalendarDays, ClipboardList, Flag, Send, ShieldCheck, Users } from "lucide-react";
 import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
+import { MetricCard } from "@/components/ui/metric-card";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { ReferralUpdates } from "@/components/referral-updates";
 import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_CARD, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { UpcomingCalendarAppointment } from "./upcoming-week-calendar";
 import { UpcomingWeekTimeline } from "./upcoming-week-timeline";
 import type { AdvisorStudent, RiskMeta, StudentRiskLevel } from "./types";
@@ -40,22 +42,7 @@ type DashboardViewProps = {
   onOpenSoap: (student: AdvisorStudent) => void;
 };
 
-type WorkItem = {
-  key: string;
-  label: string;
-  detail: string;
-  count: number;
-  /** สีตัวเลขเมื่อมีงานค้าง: เรื่องที่ควรตอบเร็วใช้สีอำพัน */
-  tone: "primary" | "attention";
-  onClick: () => void;
-};
-
-const WORK_COUNT_CLASS: Record<WorkItem["tone"], string> = {
-  primary: "text-[#0057A8]",
-  attention: "text-amber-700",
-};
-
-/** หน้าหลักที่ปรึกษา: งานที่รอ → นักศึกษาที่ควรดูก่อน + ตารางนัด → แจ้งเตือนและผลคัดกรอง แต่ละตัวเลขแสดงครั้งเดียว */
+/** หน้าหลักที่ปรึกษา โครงเดียวกับหน้าหลักบทบาทอื่น: ชื่อหน้า → MetricCard → DashboardPanel แต่ละตัวเลขแสดงครั้งเดียว */
 export function DashboardView(props: DashboardViewProps) {
   const {
     studentsCount,
@@ -86,43 +73,13 @@ export function DashboardView(props: DashboardViewProps) {
     .filter(Boolean)
     .join(" · ");
 
-  const workItems: WorkItem[] = [
-    {
-      key: "consultations",
-      label: "คำขอปรึกษา",
-      detail: consultationDetail || "ไม่มีคำขอค้าง",
-      count: actionableConsultationCount,
-      tone: "primary",
-      onClick: () => onNavigate("consultations"),
-    },
-    {
-      key: "signals",
-      label: "สัญญาณเข้า",
-      detail: pendingSignalsCount > 0 ? "ข้อสังเกตและคำขอให้ติดตาม" : "ไม่มีเรื่องใหม่",
-      count: pendingSignalsCount,
-      tone: "attention",
-      onClick: () => onNavigate("academic"),
-    },
-    {
-      key: "referrals",
-      label: "ส่งต่อรอรับเคส",
-      detail: pendingReferralsCount > 0 ? "ทีมปลายทางยังไม่รับ" : "ทุกเคสมีผู้รับแล้ว",
-      count: pendingReferralsCount,
-      tone: "attention",
-      onClick: () => onNavigate("referrals"),
-    },
-    {
-      key: "upcoming",
-      label: "นัดใน 7 วัน",
-      detail: upcomingAppointmentCount > 0 ? "ยืนยันแล้ว" : "ยังไม่มีนัด",
-      count: upcomingAppointmentCount,
-      tone: "primary",
-      onClick: () => onNavigate("consultations", { tab: "scheduled" }),
-    },
-  ];
-
   return (
     <div className="space-y-6">
+      <WorkspaceHeading
+        title="งานวันนี้"
+        description={`นักศึกษาในที่ปรึกษา ${studentsCount.toLocaleString("th-TH")} คน`}
+      />
+
       {crisisStudents.length > 0 ? (
         <DashboardAlert
           tone="red"
@@ -137,38 +94,38 @@ export function DashboardView(props: DashboardViewProps) {
         />
       ) : null}
 
-      <section className={UI_CARD} aria-labelledby="advisor-work-heading">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 pt-5 sm:px-6">
-          <h2 id="advisor-work-heading" className="text-lg font-semibold text-slate-900">
-            งานที่รอคุณ
-          </h2>
-          <p className="text-sm text-slate-500">นักศึกษาในที่ปรึกษา {studentsCount.toLocaleString("th-TH")} คน</p>
-        </div>
-        <div className="mt-4 grid grid-cols-2 border-t border-slate-100 lg:grid-cols-4">
-          {workItems.map((item, index) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={item.onClick}
-              className={`flex min-h-[7.5rem] flex-col items-start px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-800 sm:px-6 ${
-                index % 2 === 1 ? "border-l border-slate-100" : ""
-              } ${index >= 2 ? "border-t border-slate-100 lg:border-t-0" : ""} ${
-                index === 2 ? "lg:border-l" : ""
-              }`}
-            >
-              <span className="text-sm font-medium text-slate-600">{item.label}</span>
-              <span
-                className={`mt-2 text-3xl font-semibold tabular-nums tracking-tight ${
-                  item.count > 0 ? WORK_COUNT_CLASS[item.tone] : "text-slate-300"
-                }`}
-              >
-                {item.count.toLocaleString("th-TH")}
-              </span>
-              <span className="mt-1 text-xs leading-5 text-slate-500">{item.detail}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+        <MetricCard
+          tone="blue"
+          icon={ClipboardList}
+          label="คำขอปรึกษา"
+          value={actionableConsultationCount}
+          subtitle={consultationDetail || "ไม่มีคำขอค้าง"}
+          onClick={() => onNavigate("consultations")}
+        />
+        <MetricCard
+          tone="amber"
+          icon={Flag}
+          label="สัญญาณเข้า"
+          value={pendingSignalsCount}
+          emphasized={pendingSignalsCount > 0}
+          onClick={() => onNavigate("academic")}
+        />
+        <MetricCard
+          tone="rose"
+          icon={Send}
+          label="ส่งต่อรอรับเคส"
+          value={pendingReferralsCount}
+          onClick={() => onNavigate("referrals")}
+        />
+        <MetricCard
+          tone="emerald"
+          icon={CalendarDays}
+          label="นัดใน 7 วัน"
+          value={upcomingAppointmentCount}
+          onClick={() => onNavigate("consultations", { tab: "scheduled" })}
+        />
+      </div>
 
       <div className="grid items-start gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">

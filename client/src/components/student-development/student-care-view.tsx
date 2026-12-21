@@ -20,10 +20,7 @@ import api from "@/lib/axios";
 import { CARE_STATUS, type StudentCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDate } from "@/lib/student-dashboard";
-import {
-  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
-  UI_STATUS_ACTIVE, UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
 
 const CARE_PATH = "/api/student-development/care-students";
 const MESSAGE_LIMIT = 500;
@@ -237,8 +234,8 @@ export function StudentCareView() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-semibold text-slate-950">รายชื่อนักศึกษา</h1>
-        <p className="mt-1 text-sm text-slate-600">ดูผลคัดกรองล่าสุด ขอให้อาจารย์ที่ปรึกษาช่วยติดตาม และตรวจสถานะการรับเรื่อง</p>
+        <h1 ref={headingRef} tabIndex={-1} className={UI_PAGE_TITLE}>รายชื่อนักศึกษา</h1>
+        <p className={UI_PAGE_DESCRIPTION}>ดูผลคัดกรองล่าสุด ขอให้อาจารย์ที่ปรึกษาช่วยติดตาม และตรวจสถานะการรับเรื่อง</p>
       </div>
       <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
         {careFilters.map((status) => {

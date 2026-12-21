@@ -37,7 +37,6 @@ import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useSiteSettings } from "@/context/site-settings.context";
-import { PageHeader } from "@/components/ui/page-header";
 import api from "@/lib/axios";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
 import { EXECUTIVE_STAT_LABEL_CLASS } from "@/lib/executive-ui";
@@ -486,18 +485,9 @@ function ExecutiveDashboardContent() {
     renderDataState(
       dashboard && activeBucket ? (
         <div className="space-y-6">
-          <PageHeader
-            title="สรุปสำหรับผู้บริหาร"
-            description={
-              dashboard.activeSurvey
-                ? `แบบประเมินหลัก: ${dashboard.activeSurvey.title} • อัปเดต ${formatGeneratedAt(dashboard.generatedAt)} — สถิติภาพรวมไม่ระบุชื่อ`
-                : `ยังไม่มีแบบสอบถามที่เปิดใช้งาน • อัปเดต ${formatGeneratedAt(dashboard.generatedAt)} — สถิติภาพรวมไม่ระบุชื่อ`
-            }
-          />
-
           <ExecutivePageToolbar
-            title="ตัวกรองชั้นปี"
-            subtitle="เลือกทั้งคณะหรือแยกรายชั้นปี"
+            title="สรุปสำหรับผู้บริหาร"
+            subtitle={`${dashboard.activeSurvey ? `แบบประเมินหลัก: ${dashboard.activeSurvey.title}` : "ยังไม่มีแบบประเมินที่เปิดอยู่"} · อัปเดต ${formatGeneratedAt(dashboard.generatedAt)}`}
             bucketLabel={activeBucket.label}
             yearFilter={yearFilter}
             onYearFilterChange={setYearFilter}

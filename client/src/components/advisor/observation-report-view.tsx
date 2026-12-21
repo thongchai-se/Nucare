@@ -18,15 +18,7 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
-import {
-  UI_BUTTON_PRIMARY,
-  UI_PANEL_NEUTRAL,
-  UI_SEVERITY_HIGH,
-  UI_SEVERITY_LOW,
-  UI_SEVERITY_MEDIUM,
-  UI_STATUS_SCHEDULED,
-  UI_DIALOG_CLOSE,
-} from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_PANEL_NEUTRAL, UI_SEVERITY_HIGH, UI_SEVERITY_LOW, UI_SEVERITY_MEDIUM, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
 import { ObservationRoadmap, type ObservationRoadmapStep } from "./observation-roadmap";
 
 export type ObservationSeverity = "LOW" | "MEDIUM" | "HIGH";
@@ -161,8 +153,8 @@ export function ObservationReportView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">ข้อสังเกตที่แจ้ง</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>ข้อสังเกตที่แจ้ง</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             ใช้แจ้งที่ปรึกษาของนักศึกษาท่านอื่นเท่านั้น
           </p>
         </div>

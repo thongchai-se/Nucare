@@ -19,11 +19,7 @@ import {
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SCHEDULE_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SCHEDULE_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import {
   CANCELLED_CASE_LABEL,
   CANCEL_REQUESTED_LABEL,
@@ -137,8 +133,8 @@ export function ConsultationRequestsView({
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">คำขอปรึกษา</h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className={UI_PAGE_TITLE}>คำขอปรึกษา</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             นักศึกษาขอคุยกับคุณโดยตรง
           </p>
         </div>

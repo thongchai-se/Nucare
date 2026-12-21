@@ -24,7 +24,7 @@ import { stripSeedMarkers } from "@/lib/history-display";
 import { caseCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import { UI_DIALOG_CLOSE, UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_PANEL_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { ObservationRoadmap } from "./observation-roadmap";
 import type { AdvisorReferralItem, ReferralStatus, ReferralTarget } from "./types";
 
@@ -139,8 +139,8 @@ export function ReferralHistoryView({
     <div className="space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">ติดตามการส่งต่อ</h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className={UI_PAGE_TITLE}>ติดตามการส่งต่อ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             กดสถานะเพื่อกรอง กดรายชื่อเพื่อดูความคืบหน้า
           </p>
         </div>

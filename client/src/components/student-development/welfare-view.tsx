@@ -21,13 +21,7 @@ import {
   URGENT_BADGE_CLASS,
 } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_DIALOG_CANCEL,
-  UI_DIALOG_CLOSE,
-  UI_DIALOG_DANGER,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_CLOSE, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 /** ป้ายเจ้าของเคส — พื้นทึบ+ตัวอักษรขาว ให้คอนทราสต์ชัด ไม่กลืนพื้นหลัง */
 const OWNERSHIP_BADGE_CLASS = "bg-teal-700 text-white";
@@ -196,8 +190,8 @@ export function WelfareView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">เคสส่งต่อ</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <h1 className={UI_PAGE_TITLE}>เคสส่งต่อ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             รับเคสที่ส่งมาและบันทึกผลการประสานดูแลนักศึกษา
           </p>
         </div>

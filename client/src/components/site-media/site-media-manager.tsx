@@ -15,7 +15,7 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { getYoutubeEmbedId } from "@/lib/home-media";
 import { listEditableMediaCategories } from "@/lib/media-category";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_FILTER_CHIP, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
+import { UI_FILTER_CHIP, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
 import { invalidatePublicSiteMediaCache } from "@/hooks/use-public-site-media";
 import {
   readSiteMediaArticle,
@@ -397,8 +397,8 @@ export function SiteMediaManager({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">{heading}</h2>
-          <p className="mt-1 text-sm text-slate-500">{groupedHint}</p>
+          <h1 className={UI_PAGE_TITLE}>{heading}</h1>
+          <p className={UI_PAGE_DESCRIPTION}>{groupedHint}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button

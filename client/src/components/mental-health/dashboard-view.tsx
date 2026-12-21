@@ -9,14 +9,7 @@ import { MetricCard } from "@/components/ui/metric-card";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_STATUS_ACTIVE,
-  UI_STATUS_NEUTRAL,
-  UI_STATUS_PENDING,
-  UI_TEXT_LINK,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING, UI_TEXT_LINK } from "@/lib/ui-classes";
 import { getUnlistedAlerts } from "./case-appointments";
 import { AppointmentRow } from "./cases-view";
 import type {
@@ -115,7 +108,7 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-slate-900">งานของคุณ</h2>
+      <h1 className={UI_PAGE_TITLE}>งานของคุณ</h1>
 
       {crisisSignals.length > 0 ? (
         <DashboardPanel

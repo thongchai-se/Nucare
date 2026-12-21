@@ -17,7 +17,7 @@ import {
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
-import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import { OverdueWorkPanel } from "./overdue-work-panel";
 import type { PendingStudent } from "./types";
 
@@ -49,8 +49,8 @@ export function TrackingView({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-slate-950">ติดตามการทำแบบประเมิน</h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>ติดตามการทำแบบประเมิน</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             จัดการรายชื่อนักศึกษาที่ค้างประเมินและส่งแจ้งเตือนแบบเฉพาะรายหรือทั้งกลุ่ม
           </p>
         </div>

@@ -29,7 +29,7 @@ import { stripSeedMarkers } from "@/lib/history-display";
 import { getNameInitials } from "@/lib/name-prefix";
 import { resolvePreferredChannelLabel } from "@/lib/student-dashboard";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_PENDING, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
+import { UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { formatAppointmentWhen, getAvailableOutcomes } from "./case-appointments";
 import type { MentalHealthAppointment, MentalHealthAppointmentOutcome, MentalHealthCase, RiskClasses } from "./types";
 
@@ -355,8 +355,8 @@ export function CasesView({
     <div ref={workspaceRef} className="scroll-mt-20 space-y-6">
       <div className={`${showDetail ? "hidden xl:flex" : "flex"} flex-col gap-4 sm:flex-row sm:items-end sm:justify-between`}>
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">{copy.title}</h2>
-          <p className="mt-1 text-sm text-slate-600">{copy.subtitle}</p>
+          <h1 className={UI_PAGE_TITLE}>{copy.title}</h1>
+          <p className={UI_PAGE_DESCRIPTION}>{copy.subtitle}</p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
           {action}

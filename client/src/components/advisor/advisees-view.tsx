@@ -19,11 +19,7 @@ import {
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_STATUS_PENDING,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { hasActiveReferral } from "./referral-active";
 import type {
   AdvisorReferralItem,
@@ -165,8 +161,8 @@ export function AdviseesView(props: AdviseesViewProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-800">นักศึกษาในที่ปรึกษา</h2>
-        <p className="mt-1 text-sm text-slate-500">กดชื่อเพื่อดูประวัติประเมินและบันทึกดูแล</p>
+        <h1 className={UI_PAGE_TITLE}>นักศึกษาในที่ปรึกษา</h1>
+        <p className={UI_PAGE_DESCRIPTION}>กดชื่อเพื่อดูประวัติประเมินและบันทึกดูแล</p>
       </div>
 
       <RosterTableCard

@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { RiskDonutChart } from "./risk-donut-chart";
 import { RiskSummaryCards } from "./risk-summary-cards";
 import type { RiskInsightCard } from "./types";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 type WellnessViewProps = {
   wellnessActivities: RiskInsightCard[];
@@ -18,8 +19,8 @@ export function WellnessView({ wellnessActivities, unscreenedCount }: WellnessVi
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">สรุปกลุ่มเสี่ยง</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <h1 className={UI_PAGE_TITLE}>สรุปกลุ่มเสี่ยง</h1>
+        <p className={UI_PAGE_DESCRIPTION}>
           จากผลคัดกรองล่าสุด · ประเมินแล้ว {totalAssessed.toLocaleString("th-TH")} คน · ยังไม่คัดกรอง{" "}
           {unscreenedCount.toLocaleString("th-TH")} คน
         </p>

@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { MentalHealthCase, MentalHealthReferral, RiskClasses } from "./types";
 
 type ReferralsViewProps = {
@@ -125,8 +125,8 @@ export function ReferralsView({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">รายการส่งต่อ</h2>
-        <p className="mt-1 text-sm text-slate-600">
+        <h1 className={UI_PAGE_TITLE}>รายการส่งต่อ</h1>
+        <p className={UI_PAGE_DESCRIPTION}>
           ดูประวัติที่คิวรอรับเคสก่อนกดรับ นักศึกษามีเคสเปิดได้ทีละ 1
         </p>
       </div>

@@ -24,13 +24,7 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { downloadCsv } from "@/lib/csv-export";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import {
-  UI_BUTTON_PRIMARY,
-  UI_BUTTON_SECONDARY,
-  UI_STATUS_ACTIVE,
-  UI_STATUS_DONE,
-  UI_STATUS_PENDING,
-} from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DONE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { useAuth } from "@/context/auth.context";
 import { AdminShell } from "@/components/admin-shell";
 import { ExcelSheetPreview } from "@/components/admin/excel-sheet-preview";
@@ -1234,8 +1228,8 @@ export default function DataImportPage() {
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 className="text-2xl font-bold text-slate-800">นำเข้าข้อมูล</h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <h1 className={UI_PAGE_TITLE}>นำเข้าข้อมูล</h1>
+            <p className={UI_PAGE_DESCRIPTION}>
               นำเข้าทีละขั้น: อาจารย์ → นักศึกษา → จับคู่ที่ปรึกษา ข้ามขั้นที่มีข้อมูลในระบบแล้วได้
             </p>
           </div>

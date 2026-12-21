@@ -17,12 +17,7 @@ import { sanitizeDisplayNote } from "@/lib/display-note";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import { referralStatusBadgeClass, STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_BUTTON_PRIMARY,
-  UI_INLINE_ACTION,
-  UI_TEXT_LINK,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_INLINE_ACTION, UI_PAGE_TITLE, UI_TEXT_LINK } from "@/lib/ui-classes";
 import { RiskSummaryCards } from "./risk-summary-cards";
 import { CareOverviewPanel } from "./care-overview-panel";
 import type {
@@ -125,7 +120,7 @@ export function DashboardView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-semibold text-slate-950">งานพัฒนานักศึกษา</h1>
+        <h1 className={UI_PAGE_TITLE}>งานพัฒนานักศึกษา</h1>
         <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => onNavigate("care")}>
           <Users className="size-4" aria-hidden />
           รายชื่อนักศึกษา

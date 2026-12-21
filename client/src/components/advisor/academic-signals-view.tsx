@@ -14,12 +14,7 @@ import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_STATUS_ACTIVE,
-  UI_STATUS_PENDING,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { isCrisisSignal, type AdvisorAlertItem, type StudentRiskLevel } from "./types";
 
 export type AcademicAdviseeSignal = {
@@ -66,8 +61,8 @@ export function AcademicSignalsView({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">สัญญาณเข้า</h2>
-        <p className="mt-1 text-sm text-slate-600">
+        <h1 className={UI_PAGE_TITLE}>สัญญาณเข้า</h1>
+        <p className={UI_PAGE_DESCRIPTION}>
           ข้อสังเกตและคำขอให้ติดตามนักศึกษาในความดูแลของคุณ
         </p>
       </div>

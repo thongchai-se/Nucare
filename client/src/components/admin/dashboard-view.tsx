@@ -18,6 +18,7 @@ import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
@@ -103,6 +104,7 @@ export function DashboardView(props: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
+      <WorkspaceHeading title="แดชบอร์ดภาพรวม" description="สถานะระบบ บัญชีผู้ใช้ และความปลอดภัย" />
       {systemHealth.backup && !systemHealth.backup.ok ? (
         <DashboardAlert
           tone="red"
@@ -112,7 +114,6 @@ export function DashboardView(props: DashboardViewProps) {
         />
       ) : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-        <h1 className="sr-only">แดชบอร์ดผู้ดูแลระบบ</h1>
         {quickStats.map((stat) => (
           <MetricCard key={stat.title} icon={stat.icon} label={stat.title} value={stat.value} tone={stat.tone} />
         ))}

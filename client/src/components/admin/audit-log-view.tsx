@@ -21,6 +21,7 @@ import {
 } from "@/lib/audit-status";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog } from "./types";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 type AuditLogViewProps = {
   filteredAuditLogs: AdminAuditLog[];
@@ -106,8 +107,8 @@ export function AuditLogView(props: AuditLogViewProps) {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-2xl font-semibold text-slate-950">บันทึกระบบ</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>บันทึกระบบ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             ประวัติการใช้งานและการเข้าถึงข้อมูลเพื่อตรวจสอบย้อนหลัง
           </p>
         </div>
