@@ -135,7 +135,7 @@ export function AssessmentTimelineList({ entries, formatThaiDate, answerAccess, 
       ) : error ? (
         <p className="text-sm text-rose-700">{error}</p>
       ) : visible.length === 0 ? (
-        <p className="text-sm text-slate-600">{answerAccess ? "ยังไม่มีคำตอบที่เปิดดูได้" : "ยังไม่มีรอบประเมิน"}</p>
+        <p className="text-sm text-slate-600">{answerAccess ? "ยังไม่มีคำตอบที่เปิดดูได้" : "ยังไม่ได้ทำแบบประเมินตามรอบ"}</p>
       ) : (
         <ul className="space-y-2">
           {visible.map((row) => (

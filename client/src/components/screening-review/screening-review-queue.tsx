@@ -213,7 +213,7 @@ export function ScreeningReviewQueue({
   return (
     <DashboardPanel
       icon={ShieldAlert}
-      title="ผลคัดกรองที่ควรทบทวน"
+      title="ผลรอบประเมินที่ควรทบทวน"
       description="ติดต่อนักศึกษาแล้วบันทึกการติดตาม หรือสร้างส่งต่อ"
       flush
     >
@@ -262,7 +262,7 @@ export function ScreeningReviewQueue({
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          title="ไม่มีผลที่ต้องทบทวน"
+          title="ไม่มีผลรอบประเมินที่ต้องทบทวน"
           description="เมื่อมีผลคัดกรองระดับปานกลางหรือสูงจากรอบล่าสุด จะแสดงที่นี่"
         />
       ) : (

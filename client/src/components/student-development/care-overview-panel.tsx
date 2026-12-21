@@ -115,8 +115,9 @@ export function CareOverviewPanel() {
               subtitle={result.surveys.length === 0 ? "ไม่มีเคสในช่วงนี้" : undefined}
               details={result.surveys.length > 0 ? <MetricDetails items={result.surveys.map(({ id, title, count }) => ({ id, label: title, count }))} /> : undefined}
             />
-            <MetricCard icon={ArrowRightLeft} tone="slate" label="ส่งต่อโดยอาจารย์"
+            <MetricCard icon={ArrowRightLeft} tone="slate" label="อาจารย์ส่งต่อ (ทุกหน่วย)"
               value={numbers.format(result.senders.advisor + result.senders.instructor + result.senders.unknown)}
+              subtitle="รวมที่ส่งไปทีมสุขภาพจิต"
               details={<MetricDetails items={[
                 { label: "อาจารย์ที่ปรึกษา", count: result.senders.advisor },
                 { label: "อาจารย์ผู้สอน", count: result.senders.instructor },

@@ -65,10 +65,7 @@ import {
   resolveActionToastPresentation,
 } from "@/lib/expandable-toast";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  isScheduleAtOnOrAfterNow,
-  scheduleDatetimeInputMin,
-} from "@/lib/schedule-datetime";
+import { isScheduleAtOnOrAfterNow, localDateInputValue, scheduleDatetimeInputMin } from "@/lib/schedule-datetime";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { scheduleLocationPlaceholder } from "@/lib/student-dashboard";
 import {
@@ -92,7 +89,7 @@ import {
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
-import { RISK_LABELS } from "@/lib/risk-labels";
+import { formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
 
 type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 type ActiveView =
@@ -312,14 +309,6 @@ const riskMeta: Record<
   },
 };
 
-const assessmentLabelMap: Record<string, string> = {
-  Q2: "2Q",
-  ST5: "ST-5",
-  Q9: "9Q",
-  Q8: "8Q",
-  "GHQ-28": "GHQ-28",
-};
-
 const referralStatusMap: Record<
   ReferralStatus,
   {
@@ -429,15 +418,7 @@ const formatThaiDateTime = (value: string | null): string => {
 const getErrorMessage = (error: unknown): string =>
   getApiErrorMessage(error, "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง");
 
-const formatAssessmentSummary = (student: AdvisorStudent): string => {
-  if (!student.latestInstrument) {
-    return "ยังไม่มีผลประเมินล่าสุด";
-  }
-
-  const scoreText = student.latestScore !== null ? `คะแนน ${student.latestScore}` : "รอคะแนน";
-  const instrumentLabel = assessmentLabelMap[student.latestInstrument] ?? student.latestInstrument;
-  return `${instrumentLabel} • ${scoreText}`;
-};
+const formatAssessmentSummary = (student: AdvisorStudent): string => formatLastAssessed(student.lastAssessment);
 
 
 function AdvisorDashboardContent() {
@@ -484,7 +465,7 @@ function AdvisorDashboardContent() {
   const [observationCategory, setObservationCategory] = useState("");
   const [observationDetails, setObservationDetails] = useState("");
   const [observationSeverity, setObservationSeverity] = useState<ObservationSeverity>("MEDIUM");
-  const [observationObservedAt, setObservationObservedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [observationObservedAt, setObservationObservedAt] = useState(() => localDateInputValue());
   const [submittingObservation, setSubmittingObservation] = useState(false);
   const [observationError, setObservationError] = useState("");
   const [loadingObservationStudents, setLoadingObservationStudents] = useState(false);
@@ -973,7 +954,7 @@ function AdvisorDashboardContent() {
     setObservationCategory("");
     setObservationDetails("");
     setObservationSeverity("MEDIUM");
-    setObservationObservedAt(new Date().toISOString().slice(0, 10));
+    setObservationObservedAt(localDateInputValue());
     setObservationStudentQuery("");
     setShowObservationModal(true);
   };
@@ -1672,7 +1653,7 @@ function AdvisorDashboardContent() {
                     name="careDate"
                     type="date"
                     required
-                    defaultValue={new Date().toISOString().slice(0, 10)}
+                    defaultValue={localDateInputValue()}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                   />
                 </div>

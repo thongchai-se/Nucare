@@ -18,6 +18,7 @@ import type {
   ScreeningRoundInfo,
 } from "@/types/executive";
 import type { ScreeningOverviewInstrumentOption } from "@/types/executive-screening-overview";
+import { localDateInputValue } from "@/lib/schedule-datetime";
 
 type ExecutiveScreeningComparisonProps = {
   yearFilter: ExecutiveYearFilter;
@@ -51,7 +52,7 @@ const exportComparisonCsv = (
   rows.push(["Metadata"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", localDateInputValue()],
     ["อัปเดตข้อมูล", data.generatedAt.slice(0, 10)],
     ["เครื่องมือ", data.instrumentLabel],
     ["ชั้นปีที่กรอง", formatYearFilterLabel(yearFilter)],
@@ -94,7 +95,7 @@ const exportComparisonCsv = (
   );
 
   downloadCsv(
-    `executive-screening-comparison-${yearFilter.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`,
+    `executive-screening-comparison-${yearFilter.toLowerCase()}-${localDateInputValue()}.csv`,
     rows
   );
 };

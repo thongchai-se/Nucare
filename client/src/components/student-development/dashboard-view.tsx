@@ -75,6 +75,9 @@ export function DashboardView({
     }
   }
 
+  // แสดงเฉพาะเคสที่ยังเปิดอยู่ในหัวข้อ "ที่ต้องติดตาม"
+  const openWelfareTasks = welfareTasks.filter((task) => task.referralStatus !== "CLOSED");
+
   const queueItems = [
     {
       id: "pending",
@@ -335,9 +338,9 @@ export function DashboardView({
           </button>
         }
       >
-        {welfareTasks.length > 0 ? (
+        {openWelfareTasks.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {welfareTasks.slice(0, 6).map((task) => {
+            {openWelfareTasks.slice(0, 6).map((task) => {
               const note = sanitizeDisplayNote(task.note);
               return (
                 <button
@@ -357,7 +360,8 @@ export function DashboardView({
                             {task.studentName}
                           </p>
                           <p className="mt-0.5 text-xs text-slate-500">
-                            {formatStudentIdDisplay(task.studentCode)} · ปี {task.year}
+                            {formatStudentIdDisplay(task.studentCode)}
+                            {task.year && task.year !== "-" ? ` · ปี ${task.year}` : ""}
                           </p>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -388,7 +392,7 @@ export function DashboardView({
         ) : (
           <EmptyState
             icon={ClipboardCheck}
-            title="ยังไม่มีเคสส่งต่อ"
+            title="ไม่มีเคสที่ต้องติดตาม"
             description="เมื่ออาจารย์ส่งต่อมายังงานพัฒนานักศึกษา จะแสดงที่นี่"
           />
         )}

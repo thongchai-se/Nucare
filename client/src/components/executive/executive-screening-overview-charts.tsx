@@ -37,7 +37,8 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
   const [refreshing, setRefreshing] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [instrumentCode, setInstrumentCode] = useState("GHQ28");
+  // ว่างไว้ให้เซิร์ฟเวอร์เลือกเครื่องมือของรอบล่าสุด
+  const [instrumentCode, setInstrumentCode] = useState("");
   const [metric, setMetric] = useState<OverviewMetric>("avgScore");
   const [overlayMode, setOverlayMode] = useState<OverlayMode>("byYear");
 
@@ -53,7 +54,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
         const response = await api.get<ScreeningOverviewResponse>("/api/executive/screening-overview", {
           params: {
             studyYear: yearFilter,
-            instrumentCode: nextInstrument,
+            instrumentCode: nextInstrument || undefined,
           },
           signal: request.signal,
         });
@@ -161,7 +162,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
     <ExecutiveSectionShell
       icon={<LineChart className="text-blue-700" size={20} />}
       title="กราฟภาพรวมรายรอบประเมิน"
-      subtitle={`${data?.instrumentLabel ?? "เครื่องมือคัดกรอง"} — เส้นเชื่อมคะแนน/อัตราทำแบบ/เสี่ยงสูง ซ้อนเทียบคนละสี`}
+      subtitle={`${data?.instrumentLabel ?? "แบบประเมิน"} · เทียบผลแต่ละรอบประเมิน`}
       action={
         <button
           type="button"
@@ -267,7 +268,11 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             series={chartSeries}
             height={400}
             yLabel={overlayMode === "metrics" ? "เมตริกภาพรวม" : metricLabel}
-            emptyMessage="ยังไม่มีรอบประเมินของเครื่องมือนี้ — เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
+            emptyMessage={
+              (data?.rounds.length ?? 0) > 0
+                ? `แบบประเมินนี้ไม่มีข้อมูล${metricLabel} ลองเลือกตัวชี้วัดอื่น`
+                : "ยังไม่มีรอบประเมินของแบบนี้ เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
+            }
           />
           <p className="mt-3 text-xs text-slate-500">
             รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนักศึกษา

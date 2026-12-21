@@ -41,7 +41,7 @@ import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-dashboard";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
-import { RISK_LABELS, RISK_BADGE_CLASS } from "@/lib/risk-labels";
+import { formatLastAssessed, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
 
 type WellnessSignalItem = {
   code: string;
@@ -378,13 +378,13 @@ export function ExecutiveStudentLookup({
                     </div>
                     <RosterWideFallback>
                       <p className="truncate text-slate-500">
-                        {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
+                        {formatLastAssessed(student.lastAssessment)}
                       </p>
                     </RosterWideFallback>
                   </RosterTd>
                   <RosterTd wideOnly>
                     <p className="truncate text-slate-500">
-                      {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
+                      {formatLastAssessed(student.lastAssessment)}
                     </p>
                   </RosterTd>
                   <RosterTd align="center">
@@ -432,7 +432,7 @@ export function ExecutiveStudentLookup({
                     ) : null}
                   </div>
                   <p className="mt-3 text-sm text-slate-500">
-                    {student.lastAssessment ? `ประเมินเมื่อ ${formatShortDate(student.lastAssessment)}` : "ยังไม่เคยประเมิน"}
+                    {formatLastAssessed(student.lastAssessment)}
                   </p>
                   <div className="mt-4">
                     <button
@@ -711,7 +711,9 @@ function ExecutiveStudentDetail({
                         {formatShortDate(note.sessionDate)} · {note.providerName}
                       </p>
                       <p className="mt-1 text-sm leading-6 text-slate-800">{note.summary}</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">แผน: {note.interventionPlan}</p>
+                      {note.interventionPlan?.trim() ? (
+                        <p className="mt-1 text-xs leading-5 text-slate-600">แผน: {note.interventionPlan}</p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -756,7 +758,7 @@ function ExecutiveStudentDetail({
             </Panel>
 
             <p className="text-[11px] text-slate-400">
-              บันทึกดูแล {detail.careRecordCount} · ข้อสังเกตพฤติกรรม {detail.behaviorRecordCount}
+              บันทึกของอาจารย์ {detail.careRecordCount} · ข้อสังเกตพฤติกรรม {detail.behaviorRecordCount}
               {detail.lastAssessment ? ` · ประเมินล่าสุด ${formatShortDate(detail.lastAssessment)}` : ""}
               {loading ? " · กำลังอัปเดต..." : ""}
             </p>

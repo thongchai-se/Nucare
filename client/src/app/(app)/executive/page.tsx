@@ -57,6 +57,7 @@ import type {
   StudyYearBucket,
 } from "@/types/executive";
 import { RISK_LABELS } from "@/lib/risk-labels";
+import { localDateInputValue } from "@/lib/schedule-datetime";
 
 /** ระดับความเสี่ยงชุดเดียวกับตัวเลข "เสี่ยงสูง %" และหน้ารายงานแอดมิน */
 const RISK_SUMMARY_LEVELS = [
@@ -169,7 +170,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
   rows.push(["Summary"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", localDateInputValue()],
     ["อัปเดตล่าสุด", formatGeneratedAt(dashboard.generatedAt)],
     ["แบบประเมินหลัก", dashboard.activeSurvey?.title ?? "ไม่มี"],
     ["ช่วงข้อมูล", bucket.label],
@@ -265,7 +266,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     );
   }
 
-  downloadCsv(`executive-summary-${yearFilter.toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  downloadCsv(`executive-summary-${yearFilter.toLowerCase()}-${localDateInputValue()}.csv`, rows);
 };
 
 function ExecutiveDashboardContent() {
@@ -374,6 +375,7 @@ function ExecutiveDashboardContent() {
   );
 
   const highestWatchIndex = useMemo(() => getHighestWatchRowIndex(heatmapRows), [heatmapRows]);
+  const hasGhq28Results = heatmapRows.some(({ distressCounts: c }) => c.NORMAL + c.MILD + c.MODERATE + c.SEVERE > 0);
   const activeOperations = activeBucket?.operations ?? dashboard?.operations ?? EMPTY_OPERATIONS;
   const departmentSections = activeBucket?.sections ?? [];
 
@@ -630,12 +632,15 @@ function ExecutiveDashboardContent() {
 
           <ExecutiveScreeningOverviewCharts yearFilter={yearFilter} />
 
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <ExecutiveDistressHeatmap
-              rows={heatmapRows}
-              yearFilter={yearFilter}
-              highestWatchIndex={highestWatchIndex}
-            />
+          <div className={`grid grid-cols-1 gap-6 ${hasGhq28Results ? "xl:grid-cols-2" : ""}`}>
+            {/* ซ่อนเมื่อยังไม่มีใครทำ GHQ-28 เพื่อไม่ให้ 0% ทุกระดับขัดกับตัวเลขเสี่ยงสูงด้านบน */}
+            {hasGhq28Results ? (
+              <ExecutiveDistressHeatmap
+                rows={heatmapRows}
+                yearFilter={yearFilter}
+                highestWatchIndex={highestWatchIndex}
+              />
+            ) : null}
             <ExecutiveCommonIssues issues={activeBucket.commonIssues} bucketLabel={activeBucket.label} />
           </div>
 

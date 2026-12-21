@@ -5,6 +5,7 @@ import {
   buildScreeningOverviewRoundPoint,
   buildScreeningOverviewSeries,
   numberOrNullAvg,
+  pickDefaultInstrumentCode,
 } from "./executive-screening-overview";
 
 describe("executive screening overview", () => {
@@ -80,5 +81,21 @@ describe("executive screening overview", () => {
     assert.deepEqual(series.highRiskByYear["1"], [0, 1]);
     assert.equal(series.completionOverall[0], 100);
     assert.equal(series.completionOverall[1], 50);
+  });
+
+  it("defaults the chart to the latest round's instrument", () => {
+    const wave = (surveyId: string, instrumentCode: SurveyInstrumentCode, title: string) => ({
+      surveyId,
+      survey: { instrumentCode, title },
+    });
+    assert.equal(pickDefaultInstrumentCode([]), SurveyInstrumentCode.GHQ28);
+    assert.equal(
+      pickDefaultInstrumentCode([wave("s1", SurveyInstrumentCode.GHQ28, "GHQ-28"), wave("s2", SurveyInstrumentCode.CUSTOM, "แบบสอบถามใหม่")]),
+      "CUSTOM:s2",
+    );
+    assert.equal(
+      pickDefaultInstrumentCode([wave("s2", SurveyInstrumentCode.CUSTOM, "แบบสอบถามใหม่"), wave("s1", SurveyInstrumentCode.GHQ28, "GHQ-28")]),
+      SurveyInstrumentCode.GHQ28,
+    );
   });
 });

@@ -42,6 +42,7 @@ import type {
   SurveyWaveSummary,
 } from "@/types/survey";
 import type { SurveyFormState } from "@/components/admin/survey-editor-view";
+import { localDateInputValue } from "@/lib/schedule-datetime";
 
 type SurveyQuestionForm = Omit<SurveyQuestion, "id" | "order"> & {
   clientId: string;
@@ -1419,7 +1420,7 @@ export function SurveyManagementView() {
     rows.push(["Metadata"]);
     rows.push(["รายการ", "ค่า"]);
     pushKeyValueRows(rows, [
-      ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
+      ["วันที่ส่งออก", localDateInputValue()],
       ["ชื่อแบบสอบถาม", selectedSurvey.title],
       ["จำนวน response", responses.length],
       ["ส่งแบบเร็วที่สุด", earliestSubmittedAt],

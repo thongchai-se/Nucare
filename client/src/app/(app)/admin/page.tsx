@@ -44,6 +44,7 @@ import { SettingsView } from "@/components/admin/settings-view";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import type { Role } from "@/types/auth";
+import { localDateInputValue } from "@/lib/schedule-datetime";
 
 type AdminRootView = "dashboard" | "audit" | "reports" | "settings";
 
@@ -321,7 +322,7 @@ const exportAuditLogsCsv = (logs: AuditLogItem[]): void => {
   rows.push(["Metadata"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", localDateInputValue()],
     ["จำนวนรายการ", logs.length],
   ]);
 
@@ -356,7 +357,7 @@ const exportAuditLogsCsv = (logs: AuditLogItem[]): void => {
     ])
   );
 
-  downloadCsv(`audit-logs-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  downloadCsv(`audit-logs-${localDateInputValue()}.csv`, rows);
 };
 
 function AdminDashboardContent() {

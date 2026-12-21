@@ -18,3 +18,16 @@ export const RISK_BADGE_CLASS = {
 } as const;
 
 export type RiskLevelKey = keyof typeof RISK_LABELS;
+
+const ASSESSED_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+
+/**
+ * ข้อความสรุปการประเมินล่าสุดในรายชื่อ แสดงแค่วันที่ ไม่แสดงรหัสแบบประเมินหรือคะแนน
+ * (ชื่อแบบประเมินและคะแนนดูได้ในหน้ารายละเอียดนักศึกษา)
+ */
+export function formatLastAssessed(value: string | null | undefined): string {
+  if (!value) return "ยังไม่เคยประเมิน";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "ยังไม่เคยประเมิน";
+  return `ประเมินเมื่อ ${ASSESSED_DATE_FORMAT.format(date)}`;
+}
