@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/roster-table";
 import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
+import { hasRole } from "@/lib/roles";
 
 type UserStatus = "active" | "inactive";
 type StaffRole = Exclude<Role, "STUDENT">;
@@ -182,7 +183,7 @@ export default function ManageStaffPage() {
     return () => window.removeEventListener("resize", updateRowsPerPage);
   }, []);
 
-  const isAdmin = useMemo(() => user?.role === "ADMIN", [user]);
+  const isAdmin = useMemo(() => hasRole(user, "ADMIN"), [user]);
 
   const {
     users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,

@@ -26,7 +26,7 @@ import {
   resolveAuditDisplayStatus,
 } from "@/lib/audit-status";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
-import { getRoleHomePath } from "@/lib/roles";
+import { getRoleHomePath, hasRole } from "@/lib/roles";
 import {
   SECURITY_CRITICAL_ACK_STORAGE_KEY,
   shouldShowCriticalSecurityPopup,
@@ -395,6 +395,8 @@ function AdminDashboardContent() {
     return value && adminOnlyViewSet.has(value as AdminRootView) ? (value as AdminRootView) : "dashboard";
   }, [searchParams]);
 
+  const isAdmin = hasRole(user, "ADMIN");
+
   useEffect(() => {
     if (!loading && !isAuthenticated) {
       router.replace(UNAUTHENTICATED_PATH);
@@ -406,7 +408,7 @@ function AdminDashboardContent() {
       return;
     }
 
-    if (user.role !== "ADMIN") {
+    if (!hasRole(user, "ADMIN")) {
       router.replace(getRoleHomePath(user.role));
     }
   }, [loading, router, user]);
@@ -418,7 +420,7 @@ function AdminDashboardContent() {
   }, [router]);
 
   useEffect(() => {
-    if (loading || user?.role !== "ADMIN") {
+    if (loading || !isAdmin) {
       return;
     }
 
@@ -450,7 +452,7 @@ function AdminDashboardContent() {
     };
 
     void loadDashboard();
-  }, [loading, user?.role]);
+  }, [isAdmin, loading]);
 
   const loadReportsSummary = async () => {
     setReportsLoading(true);
@@ -466,11 +468,11 @@ function AdminDashboardContent() {
   };
 
   useEffect(() => {
-    if (loading || user?.role !== "ADMIN" || activeView !== "reports") {
+    if (loading || !isAdmin || activeView !== "reports") {
       return;
     }
     void loadReportsSummary();
-  }, [activeView, loading, user?.role]);
+  }, [activeView, isAdmin, loading]);
 
   /** โหลดบันทึกตามช่วงวันที่ที่ยืนยันและยกเลิกคำขอเดิมเมื่อออกจากหน้า */
   const loadAuditLogs = async () => {
@@ -503,14 +505,14 @@ function AdminDashboardContent() {
   };
 
   useEffect(() => {
-    if (loading || user?.role !== "ADMIN" || activeView !== "audit") {
+    if (loading || !isAdmin || activeView !== "audit") {
       return;
     }
     void loadAuditLogs();
     return () => auditRequest.current?.abort();
     // โหลดเมื่อเข้าหน้า audit ครั้งแรกของชุดตัวกรองวัน — กดปุ่มเพื่อรีโหลดหลังเปลี่ยนวัน
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeView, loading, user?.role]);
+  }, [activeView, isAdmin, loading]);
 
   const handleLogout = async () => {
     await logout();
@@ -537,7 +539,7 @@ function AdminDashboardContent() {
   });
 
   const { users: staffPreview, error: staffPreviewError, refresh: refreshStaffPreview } =
-    useAdminRoster<StaffUser>(!loading && user?.role === "ADMIN" && activeView === "dashboard", {
+    useAdminRoster<StaffUser>(!loading && isAdmin && activeView === "dashboard", {
       directory: "staff", search: "", status: "ALL",
     }, 1, 4);
 
@@ -620,7 +622,7 @@ function AdminDashboardContent() {
     return <PageLoader />;
   }
 
-  if (!user || user.role !== "ADMIN") {
+  if (!user || !hasRole(user, "ADMIN")) {
     return null;
   }
 

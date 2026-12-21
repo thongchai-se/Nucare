@@ -162,6 +162,7 @@ export const localTestAccounts: SeedAccount[] = [
       Role.STUDENT_DEVELOPMENT,
       Role.MENTAL_HEALTH,
       Role.ADVISOR,
+      Role.ADMIN,
     ],
   },
 

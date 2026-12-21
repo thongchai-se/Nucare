@@ -32,6 +32,7 @@ import {
 } from "@/lib/study-year";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import { formatStudentIdInput, STUDENT_ID_FORMAT_MESSAGE, STUDENT_ID_PATTERN } from "@/lib/student-id";
+import { hasRole } from "@/lib/roles";
 
 type UserStatus = "active" | "inactive";
 type StatusFilter = "ALL" | UserStatus | "expiring";
@@ -192,7 +193,7 @@ export default function ManageStudentsPage() {
     return () => window.removeEventListener("resize", updateRowsPerPage);
   }, []);
 
-  const isAdmin = useMemo(() => user?.role === "ADMIN", [user]);
+  const isAdmin = useMemo(() => hasRole(user, "ADMIN"), [user]);
 
   const {
     users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,

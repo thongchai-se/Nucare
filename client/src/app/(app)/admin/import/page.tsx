@@ -62,6 +62,7 @@ import {
   type StaffImportRow,
   type StudentImportRow,
 } from "@/lib/data-import/validate";
+import { hasRole } from "@/lib/roles";
 
 /* ---------- ชนิดข้อมูลจาก API ---------- */
 
@@ -1165,7 +1166,7 @@ export default function DataImportPage() {
   if (loading) return <PageLoader />;
   if (!user) return null;
 
-  if (user.role !== "ADMIN") {
+  if (!hasRole(user, "ADMIN")) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6">
         <div className="w-full max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-900">

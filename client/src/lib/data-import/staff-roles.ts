@@ -13,7 +13,7 @@ const ROLE_ORDER: ImportStaffRole[] = [
 export const STAFF_ROLE_LABEL: Record<ImportStaffRole, string> = {
   ADMIN: "ผู้ดูแลระบบ",
   EXECUTIVE: "ผู้บริหาร",
-  STUDENT_DEVELOPMENT: "ฝ่ายพัฒนานักศึกษา",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
   MENTAL_HEALTH: "ทีมสุขภาพจิต / ผู้เชี่ยวชาญ",
   ADVISOR: "อาจารย์ที่ปรึกษา",
 };
