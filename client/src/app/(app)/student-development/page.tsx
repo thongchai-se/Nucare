@@ -150,6 +150,7 @@ const emptyScreeningStats: ScreeningStats = {
   normalRiskCount: 0,
   mediumRiskCount: 0,
   highRiskCount: 0,
+  unscreenedRiskCount: 0,
 };
 
 const emptyPendingStudent: PendingStudent = {
@@ -432,9 +433,9 @@ function StudentDevelopmentDashboardContent() {
     referralId: string,
     status: WelfareReferralStatus,
     extras?: { staffNote?: string; closedReason?: string }
-  ) => {
+  ): Promise<boolean> => {
     if (isUpdatingWelfare) {
-      return;
+      return false;
     }
 
     setIsUpdatingWelfare(true);
@@ -451,12 +452,13 @@ function StudentDevelopmentDashboardContent() {
         show: true,
         message:
           status === "ACCEPTED"
-            ? "รับประสานเคสแล้ว"
+            ? "รับเคสแล้ว"
             : status === "CLOSED"
               ? "ปิดเคสแล้ว"
               : "บันทึกสถานะเคสแล้ว",
         tone: "success",
       });
+      return true;
     } catch (error) {
       const message = getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะเคสได้");
       setServerError(message);
@@ -465,12 +467,13 @@ function StudentDevelopmentDashboardContent() {
         message,
         tone: "error",
       });
+      return false;
     } finally {
       setIsUpdatingWelfare(false);
     }
   };
 
-  /** รับช่วงเคสประสานการดูแลจากเพื่อนร่วมทีม */
+  /** รับช่วงเคสส่งต่อจากเพื่อนร่วมทีม */
   const handleClaimWelfare = async (referralId: string) => {
     if (isUpdatingWelfare) {
       return;
@@ -518,13 +521,13 @@ function StudentDevelopmentDashboardContent() {
         <StaffSidebarNavButton
           active={activeView === "care"}
           icon={<BellPlus size={20} />}
-          label="ประสานการดูแลนิสิต"
+          label="รายชื่อนักศึกษา"
           onClick={() => navigateTo("care")}
         />
         <StaffSidebarNavButton
           active={activeView === "tracking"}
           icon={<Users size={20} />}
-          label="ติดตามการคัดกรอง"
+          label="ติดตามการทำแบบประเมิน"
           onClick={() => navigateTo("tracking")}
         />
       </StaffSidebarSection>
@@ -539,7 +542,7 @@ function StudentDevelopmentDashboardContent() {
         <StaffSidebarNavButton
           active={activeView === "welfare"}
           icon={<ArrowRightLeft size={20} />}
-          label="เคสประสานการดูแล"
+          label="เคสส่งต่อ"
           onClick={() => navigateTo("welfare")}
         />
         <StaffSidebarNavButton active={evaluationView} icon={<ClipboardList size={20} />}
@@ -625,7 +628,7 @@ function StudentDevelopmentDashboardContent() {
                 onYearFilterChange={setYearFilter}
               />
             )}
-            {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} />}
+            {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} unscreenedCount={screeningStats.unscreenedRiskCount} />}
             {initialDashboardReady && activeView === "welfare" && (
               <WelfareView
                 currentUserId={user.id}
@@ -659,6 +662,7 @@ function StudentDevelopmentDashboardContent() {
       {showReminderModal ? (
         <StaffModalOverlay
           panelClassName="max-w-xl"
+          labelledBy="reminder-title"
           onEscape={() => setShowReminderModal(false)}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-sky-50 to-white" />
@@ -679,11 +683,11 @@ function StudentDevelopmentDashboardContent() {
               >
                 <Megaphone className="h-5 w-5" strokeWidth={2.25} />
               </div>
-              <h2 className="mt-4 text-lg font-bold text-slate-900 sm:text-xl">ส่งแจ้งเตือนนิสิต</h2>
+              <h2 id="reminder-title" className="mt-4 text-lg font-bold text-slate-900 sm:text-xl">ส่งแจ้งเตือนนักศึกษา</h2>
               <p className="mt-2 text-sm text-slate-600">
                 {selectedReminderTarget.id
                   ? `ผู้รับ: ${selectedReminderTarget.name}`
-                  : "ผู้รับ: นิสิตที่ค้างประเมินทั้งหมด"}
+                  : "ผู้รับ: นักศึกษาที่ค้างประเมินทั้งหมด"}
               </p>
             </div>
           </div>

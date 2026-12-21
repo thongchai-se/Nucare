@@ -15,7 +15,7 @@ test("public settings serialize text-only or image-only notices and omit disable
   assert.equal(toPublicAnnouncementDto(draft), null);
   assert.equal(toPublicAnnouncementDto({ ...draft, enabled: true, title: "ประกาศใหม่" })?.title, "ประกาศใหม่");
   const image = toPublicAnnouncementDto({
-    ...draft, enabled: true, imagePath: "stamp-0123456789.webp", imageAlt: "กิจกรรมสำหรับนิสิต",
+    ...draft, enabled: true, imagePath: "stamp-0123456789.webp", imageAlt: "กิจกรรมสำหรับนักศึกษา",
   });
   assert.equal(image?.imageUrl, "/api/uploads/site-media/stamp-0123456789.webp");
   assert.equal(image && "imagePath" in image, false);

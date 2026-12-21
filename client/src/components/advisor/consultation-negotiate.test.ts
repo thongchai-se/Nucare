@@ -14,7 +14,7 @@ function baseRequest(
 ): AdvisorConsultationRequestItem {
   return {
     studentId: "s1",
-    studentName: "นิสิต",
+    studentName: "นักศึกษา",
     studentCode: "681100001-1",
     year: "2",
     topic: "การเรียนและผลการเรียน",
@@ -49,7 +49,7 @@ describe("consultation-negotiate", () => {
             status: "PENDING",
             createdAt: "2026-11-01T00:00:00.000Z",
             proposedById: "st",
-            proposedByName: "นิสิต",
+            proposedByName: "นักศึกษา",
             proposedByRole: "STUDENT",
             waitingOn: "ADVISOR",
           },

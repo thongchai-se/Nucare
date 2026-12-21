@@ -3,7 +3,7 @@ import { escalationHours, HOUR_MS } from "./escalation-config";
 import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
-import { SELECTED_SPECIALIST_REQUEST_LABEL, STUDENT_COUNSELING_SOURCE } from "./student-counseling-request";
+import { SELECTED_SPECIALIST_REQUEST_LABELS, STUDENT_COUNSELING_SOURCE } from "./student-counseling-request";
 import { studentUpdateEmail } from "./student-notification";
 
 export const specialistRoleWhere = activeRecipientWhere(Role.MENTAL_HEALTH);
@@ -26,7 +26,7 @@ export function dueSpecialistRequests(now: Date): Prisma.CaseReferralWhereInput 
       { requestedSpecialist: { is: { NOT: specialistRoleWhere } } },
       {
         requestedSpecialistId: null,
-        OR: [{ sourceType: STUDENT_COUNSELING_SOURCE }, { reason: SELECTED_SPECIALIST_REQUEST_LABEL }],
+        OR: [{ sourceType: STUDENT_COUNSELING_SOURCE }, { reason: { in: SELECTED_SPECIALIST_REQUEST_LABELS } }],
       },
     ],
   };

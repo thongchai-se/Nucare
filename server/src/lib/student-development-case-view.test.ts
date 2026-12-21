@@ -31,7 +31,7 @@ const makeRow = (overrides: Partial<WelfareCaseRow> = {}): WelfareCaseRow => ({
     email: "stu@example.test",
     phone: "0811111111",
     guardianPhone: "0899999999",
-    name: "นิสิต ตัวอย่าง",
+    name: "นักศึกษา ตัวอย่าง",
     studentAssessments: [
       {
         riskLevel: RiskLevel.HIGH,
@@ -64,9 +64,9 @@ describe("student development case view", () => {
     for (const secret of ["ขาดแคลนทุน", "โน้ตลับเจ้าหน้าที่", "เหตุผลปิดลับ", "0899999999", "0811111111", "stu@example.test", "PHQ-9"]) {
       assert.equal(json.includes(secret), false, `ต้องไม่รั่ว ${secret}`);
     }
-    assert.equal(view.student.name, "นิสิต ตัวอย่าง");
+    assert.equal(view.student.name, "นักศึกษา ตัวอย่าง");
     assert.equal(view.student.studentCode, "681100001-1");
-    assert.equal(view.reason, "เคสประสานการดูแล");
+    assert.equal(view.reason, "ส่งต่อถึงงานพัฒนานักศึกษา");
     assert.equal(view.createdAt.toISOString(), "2026-03-01T00:00:00.000Z");
     // ยังบอกเจ้าของเคสเพื่อให้ UI แสดงปุ่มรับช่วงได้
     assert.equal(view.acceptedByName, "เจ้าหน้าที่ 1");
@@ -78,7 +78,7 @@ describe("student development case view", () => {
       "sd-1"
     );
     assert.equal(view.detailRedacted, true);
-    assert.equal(view.reason, "เคสประสานการดูแล");
+    assert.equal(view.reason, "ส่งต่อถึงงานพัฒนานักศึกษา");
     assert.doesNotMatch(JSON.stringify(view), /ขาดแคลนทุน|0899999999/);
   });
 

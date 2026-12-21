@@ -478,7 +478,7 @@ export const listAdminSurveyWaveAssignments = async (
 
   const parsedQuery = assignmentStatusQuerySchema.safeParse(req.query);
   if (!parsedQuery.success) {
-    res.status(400).json({ message: "กรุณาตรวจตัวกรองรายชื่อนิสิต", errors: parsedQuery.error.flatten() });
+    res.status(400).json({ message: "กรุณาตรวจตัวกรองรายชื่อนักศึกษา", errors: parsedQuery.error.flatten() });
     return;
   }
   const statusFilter = parsedQuery.data.status;
@@ -584,7 +584,7 @@ export const listAdminSurveyWaveAssignments = async (
     }
     res.status(200).json(payload);
   } catch {
-    res.status(500).json({ message: "โหลดรายชื่อนิสิตที่ได้รับแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
+    res.status(500).json({ message: "โหลดรายชื่อนักศึกษาที่ได้รับแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 

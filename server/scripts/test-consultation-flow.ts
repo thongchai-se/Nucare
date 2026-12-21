@@ -69,7 +69,7 @@ async function login(identifier: string) {
 }
 
 async function main() {
-  console.log(`API ${API}\n--- คำขอปรึกษา (นิสิต ↔ ที่ปรึกษา) ---`);
+  console.log(`API ${API}\n--- คำขอปรึกษา (นักศึกษา ↔ ที่ปรึกษา) ---`);
 
   const student = await login("student.test@nucare.local");
   const student2 = await login("student2.test@nucare.local");
@@ -225,7 +225,7 @@ async function main() {
 
   const accept = await api(advisor.jar, "PATCH", `/api/advisor/consultation-requests/${createdIds["A-accept"]}`, {
     status: "ACCEPTED",
-    advisorNote: "รับเรื่องแล้ว ติดต่อนิสิตภายในวันนี้",
+    advisorNote: "รับเรื่องแล้ว ติดต่อนักศึกษาภายในวันนี้",
   });
   assert(accept.status === 200, "advisor accept request A", `status=${accept.status}`);
   assert(accept.json?.request?.status === "ACCEPTED", "A status ACCEPTED", `got=${accept.json?.request?.status}`);
@@ -246,7 +246,7 @@ async function main() {
 
   const close = await api(advisor.jar, "PATCH", `/api/advisor/consultation-requests/${createdIds["C-close"]}`, {
     status: "CLOSED",
-    advisorNote: "นิสิตติดต่อช่องทางอื่นแล้ว ปิดคำขอ",
+    advisorNote: "นักศึกษาติดต่อช่องทางอื่นแล้ว ปิดคำขอ",
   });
   assert(close.status === 200, "advisor close request C", `status=${close.status}`);
   assert(close.json?.request?.status === "CLOSED", "C status CLOSED", `got=${close.json?.request?.status}`);

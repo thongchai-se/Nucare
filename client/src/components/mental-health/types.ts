@@ -49,6 +49,16 @@ export type MentalHealthAlert = {
   createdAt: string;
 };
 
+/** นักศึกษาที่แชท AI พบข้อความอันตราย ต้องติดต่อโดยเร็ว */
+export type CrisisSignal = {
+  id: string;
+  createdAt: string;
+  student: { id: string; name: string; studentId: string | null; year: number | string | null; phone: string | null; guardianPhone: string | null };
+  hasOpenCase: boolean;
+  caseOwnerName: string | null;
+  acknowledgedBy: string[];
+};
+
 export type MentalHealthEmergencyCase = {
   id: string;
   summary: string | null;

@@ -444,10 +444,10 @@ function ScreeningReferralModal({
   };
 
   return (
-    <StaffModalOverlay panelClassName="max-w-xl">
+    <StaffModalOverlay panelClassName="max-w-xl" labelledBy="screening-referral-title" onEscape={submitting ? undefined : handleClose}>
       <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
         <div>
-          <h3 className="text-lg font-bold text-slate-800">สร้างส่งต่อ</h3>
+          <h3 id="screening-referral-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
           <p className="mt-0.5 text-xs text-slate-500">
             {item.studentName} • {item.studentCode || "-"}
           </p>

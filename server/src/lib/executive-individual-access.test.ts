@@ -97,11 +97,11 @@ describe("executive individual access", () => {
   });
 
   it("EXA-04 omitGuardianPhone ตัดเบอร์ผู้ปกครองแต่คงฟิลด์อื่น", () => {
-    const card = { id: "stu-1", name: "นิสิต", phone: "0811111111", guardianPhone: "0899999999" };
+    const card = { id: "stu-1", name: "นักศึกษา", phone: "0811111111", guardianPhone: "0899999999" };
     const redacted = omitGuardianPhone(card);
     assert.equal("guardianPhone" in redacted, false);
     assert.equal(JSON.stringify(redacted).includes("0899999999"), false);
-    assert.equal(redacted.name, "นิสิต");
+    assert.equal(redacted.name, "นักศึกษา");
   });
 
   it("EXA-05 executiveRouteOf รวม baseUrl กับ route pattern", () => {

@@ -59,7 +59,7 @@ function baseRequest(
 }
 
 describe("student-consultation-inbox", () => {
-  it("จับข้อเสนอที่รอให้นิสิตตอบ", () => {
+  it("จับข้อเสนอที่รอให้นักศึกษาตอบ", () => {
     assert.equal(
       isAwaitingStudentResponse(
         baseRequest({
@@ -94,7 +94,7 @@ describe("student-consultation-inbox", () => {
             status: "PENDING",
             createdAt: "2026-11-02T00:00:00.000Z",
             proposedById: "st",
-            proposedByName: "นิสิต",
+            proposedByName: "นักศึกษา",
             proposedByRole: "STUDENT",
             waitingOn: "ADVISOR",
           },

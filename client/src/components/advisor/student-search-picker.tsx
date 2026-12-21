@@ -28,8 +28,8 @@ type StudentSearchPickerProps = {
 
 /** ค้นหาและเลือกนิสิตแบบรายการคลิก — คงโฟกัสช่องค้นหาแม้ผลลัพธ์กำลังโหลด */
 export function StudentSearchPicker({
-  label = "ค้นหา / เลือกนิสิต",
-  hint = "พิมพ์ชื่อหรือรหัสนิสิต แล้วคลิกจากรายการ",
+  label = "ค้นหา / เลือกนักศึกษา",
+  hint = "พิมพ์ชื่อหรือรหัสนักศึกษา แล้วคลิกจากรายการ",
   query,
   onQueryChange,
   options,
@@ -37,7 +37,7 @@ export function StudentSearchPicker({
   selectedStudent = null,
   onSelect,
   isLoading = false,
-  emptyMessage = "ไม่พบนิสิตที่ตรงกับคำค้น",
+  emptyMessage = "ไม่พบนักศึกษาที่ตรงกับคำค้น",
 }: StudentSearchPickerProps) {
   const inputId = useId();
   const listId = useId();
@@ -76,7 +76,7 @@ export function StudentSearchPicker({
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-[#0057A8]">{selected.name}</p>
-            <p className="truncate text-xs text-slate-500">{selected.studentId || "ไม่มีรหัสนิสิต"}</p>
+            <p className="truncate text-xs text-slate-500">{selected.studentId || "ไม่มีรหัสนักศึกษา"}</p>
           </div>
           <button
             type="button"
@@ -130,7 +130,7 @@ export function StudentSearchPicker({
       <div
         id={listId}
         role="listbox"
-        aria-label="ผลการค้นหานิสิต"
+        aria-label="ผลการค้นหานักศึกษา"
         aria-busy={isLoading || undefined}
         className="max-h-52 overflow-y-auto rounded-2xl border border-slate-200 bg-white"
       >
@@ -175,7 +175,7 @@ export function StudentSearchPicker({
           </ul>
         ) : !isLoading ? <div className="px-4 py-6 text-center text-sm text-slate-500">{emptyMessage}</div> : null}
       </div>
-      {isLoading && <InlineLoader rows={2} label="กำลังค้นหานิสิต" />}
+      {isLoading && <InlineLoader rows={2} label="กำลังค้นหานักศึกษา" />}
     </div>
   );
 }

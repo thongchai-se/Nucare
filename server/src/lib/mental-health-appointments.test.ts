@@ -37,19 +37,19 @@ describe("mental-health appointments helpers", () => {
       studentId: "stu-1",
       scheduledAt,
       location: "ห้องให้คำปรึกษา 2",
-      note: "นำบัตรนิสิตมาด้วย",
+      note: "นำบัตรนักศึกษามาด้วย",
       status: "SCHEDULED",
       referralId: "ref-1",
-      student: { name: "นิสิต ทดสอบ" },
+      student: { name: "นักศึกษา ทดสอบ" },
       mentalHealthUser: { name: "นักจิตวิทยา ก" },
     });
 
     assert.equal(dto.id, "apt-1");
-    assert.equal(dto.studentName, "นิสิต ทดสอบ");
+    assert.equal(dto.studentName, "นักศึกษา ทดสอบ");
     assert.equal(dto.date, "2026-10-22");
     assert.equal(dto.time, "10:00");
     assert.equal(dto.location, "ห้องให้คำปรึกษา 2");
-    assert.equal(dto.note, "นำบัตรนิสิตมาด้วย");
+    assert.equal(dto.note, "นำบัตรนักศึกษามาด้วย");
     assert.equal(dto.providerName, "นักจิตวิทยา ก");
   });
 });

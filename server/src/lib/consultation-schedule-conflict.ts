@@ -88,7 +88,7 @@ export function buildAdvisorBusySlots(input: {
     if (!Number.isFinite(atMs)) {
       continue;
     }
-    const who = item.studentName?.trim() || "นิสิต";
+    const who = item.studentName?.trim() || "นักศึกษา";
     const topic = item.topic?.trim() || "นัดปรึกษา";
     slots.push({
       requestId: item.id,
@@ -109,7 +109,7 @@ export function buildAdvisorBusySlots(input: {
     if (!Number.isFinite(atMs)) {
       continue;
     }
-    const who = offer.studentName?.trim() || "นิสิต";
+    const who = offer.studentName?.trim() || "นักศึกษา";
     const topic = offer.topic?.trim() || "ข้อเสนอนัด";
     slots.push({
       requestId: offer.requestId,

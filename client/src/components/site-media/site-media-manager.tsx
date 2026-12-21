@@ -53,7 +53,7 @@ const mediaItemNames: Record<SiteMediaSlot, string> = {
   HOME_HERO: "แบนเนอร์",
   HOME_GALLERY: "กิจกรรม",
   HOME_VIDEO: "คลิป",
-  STUDENT_ACTIVITY: "กิจกรรมหน้านิสิต",
+  STUDENT_ACTIVITY: "กิจกรรมหน้านักศึกษา",
 };
 
 const emptyForm = (slot: SiteMediaSlot): FormState => ({
@@ -815,7 +815,7 @@ export function SiteMediaManager({
                     autoComplete="url"
                   />
                   <span className="mt-1 block text-xs text-slate-500">
-                    นิสิตกดภาพแล้วจะเปิดลิงก์นี้ — ว่างไว้ได้ถ้าไม่ต้องการให้กดได้
+                    นักศึกษากดภาพแล้วจะเปิดลิงก์นี้ — ว่างไว้ได้ถ้าไม่ต้องการให้กดได้
                   </span>
                 </label>
               ) : null}

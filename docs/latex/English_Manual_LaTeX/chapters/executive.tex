@@ -1,0 +1,47 @@
+\label{ch:exec}
+ผู้บริหารเห็นข้อมูลภาพรวมเป็นหลัก การดูข้อมูลรายบุคคลขึ้นกับสิทธิ์ที่คณะเปิดให้ และทุกครั้งที่เปิดดูจะถูกบันทึกเพื่อตรวจสอบย้อนหลัง
+
+\section{งานที่ทำบ่อย}
+\begin{table}[H]
+\caption{งานของผู้บริหารและเมนูที่ใช้}
+\centering
+\begin{tabularx}{\linewidth}{@{}Xl@{}}
+\toprule
+งาน & เมนู \\
+\midrule
+ดูตัวชี้วัดและแนวโน้มรายเดือน & \menu{ภาพรวม} \\
+ดูผลคัดกรองและเปรียบเทียบระหว่างรอบ & \menu{รายงานคัดกรอง} \\
+ติดตามสถานะเคสส่งต่อ & \menu{เคสส่งต่อ} \\
+ดูข้อมูลนักศึกษารายบุคคล (เมื่อได้รับสิทธิ์) & \menu{ค้นหานักศึกษา} \\
+ดูผลการประเมินบริการ & \menu{แบบประเมินความพึงพอใจ} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{ภาพรวมและรายงานคัดกรอง}
+\begin{screenshot}[width=0.86\linewidth]{images/executive/dashboard.png}{หน้าภาพรวมผู้บริหาร}{fig:ex-dashboard}
+\end{screenshot}
+\begin{steps}
+  \item เปิด \menu{ภาพรวม} แล้วเลือก \menu{ทุกชั้นปี} หรือชั้นปีที่ต้องการ
+  \item เปิด \menu{รายงานคัดกรอง} เลือก \menu{สรุปรวม} เพื่อดูจำนวนและสัดส่วน หรือ \menu{เทียบรอบ (รหัส)} เพื่อเทียบผลของนักศึกษาคนเดิมระหว่างรอบ
+  \item กด \btn{ดาวน์โหลด CSV} เพื่อนำข้อมูลสรุปไปใช้ในรายงาน
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/executive/reports.png}{หน้ารายงานคัดกรอง}{fig:ex-reports}
+\end{screenshot}
+
+\section{เคสส่งต่อ}
+เปิด \menu{เคสส่งต่อ} เพื่อดูยอดรวมตามสถานะและปลายทาง กดเคสเพื่อดูผู้รับเคสและลำดับเหตุการณ์ (เมื่อได้รับสิทธิ์)
+\begin{screenshot}[width=0.86\linewidth]{images/executive/referrals.png}{หน้าเคสส่งต่อ}{fig:ex-referrals}
+\end{screenshot}
+
+\section{ค้นหานักศึกษา}
+เมนูนี้แสดงเมื่อคณะเปิดสิทธิ์ดูข้อมูลรายบุคคล
+\begin{steps}
+  \item เปิด \menu{ค้นหานักศึกษา} ค้นหาด้วยชื่อหรือรหัส และกรองชั้นปี
+  \item ตรวจว่าเป็นบุคคลที่ต้องการ แล้วกด \btn{ดูรายละเอียด}
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/executive/lookup.png}{หน้าค้นหานักศึกษา}{fig:ex-lookup}
+\end{screenshot}
+\begin{important}
+เปิดดูข้อมูลรายบุคคลเฉพาะเมื่อจำเป็นต่องาน หากนำเสนอในที่ประชุม ให้ใช้ข้อมูลภาพรวมที่ไม่ระบุตัวบุคคล
+\end{important}

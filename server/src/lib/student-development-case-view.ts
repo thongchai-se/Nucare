@@ -3,7 +3,7 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { formatStudentIdForResponse, inferStudyYear, normalizeLatestRiskLevel } from "./user-format";
 
-export const WELFARE_REFERRAL_LABEL = "เคสประสานการดูแล";
+export const WELFARE_REFERRAL_LABEL = "ส่งต่อถึงงานพัฒนานักศึกษา";
 
 /** จำกัดเหตุผลการส่งต่อของเคสสวัสดิการให้เจ้าของเคสปัจจุบัน */
 export function visibleWelfareReferralReason(

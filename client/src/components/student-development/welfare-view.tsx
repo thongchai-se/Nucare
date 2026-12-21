@@ -47,7 +47,7 @@ type WelfareViewProps = {
     referralId: string,
     status: WelfareReferralStatus,
     extras?: { staffNote?: string; closedReason?: string }
-  ) => void | Promise<void>;
+  ) => Promise<boolean>;
   /** รับช่วงเคสที่เพื่อนร่วมทีมกำลังประสาน */
   onClaimOwnership?: (referralId: string) => void | Promise<void>;
   onFollowUpSaved?: () => void | Promise<void>;
@@ -59,7 +59,7 @@ type PendingAction =
   | { mode: "claim"; taskId: string };
 
 const FILTER_META: Array<{ id: WelfareFilter; label: string; empty: string }> = [
-  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อมายังงานพัฒนานิสิต" },
+  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อมายังงานพัฒนานักศึกษา" },
   { id: "PENDING", label: "รอประสานงาน", empty: "ไม่มีเคสรอประสาน" },
   { id: "ACCEPTED", label: "กำลังประสานงาน", empty: "ไม่มีเคสที่กำลังประสาน" },
   { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
@@ -157,7 +157,12 @@ export function WelfareView({
     }
     setBusyId(taskId);
     try {
-      await onUpdateStatus(taskId, status, extras);
+      // รับแล้วพาไปที่เคสนั้นต่อ ไม่ทิ้งไว้ที่รายการว่าง
+      if (await onUpdateStatus(taskId, status, extras) && status === "ACCEPTED") {
+        setActiveFilter("ACCEPTED");
+        setOwnershipScope("mine");
+        setSelectedId(taskId);
+      }
     } finally {
       setBusyId(null);
     }
@@ -191,14 +196,14 @@ export function WelfareView({
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">เคสประสานการดูแล</h1>
+          <h1 className="text-2xl font-bold text-slate-900">เคสส่งต่อ</h1>
           <p className="mt-1 text-sm text-slate-600">
-            รับเคสที่ส่งมาและบันทึกผลการประสานดูแลนิสิต
+            รับเคสที่ส่งมาและบันทึกผลการประสานดูแลนักศึกษา
           </p>
         </div>
         <div className="w-full sm:w-80">
           <label className="sr-only" htmlFor="sd-welfare-search">
-            ค้นหาเคสประสานการดูแล
+            ค้นหาเคสส่งต่อ
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -365,7 +370,7 @@ export function WelfareView({
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       ส่งต่อโดย {selectedTask.owner}
-                      {selectedTask.acceptedByName ? ` · ผู้ประสาน ${selectedTask.acceptedByName}` : ""}
+                      {selectedTask.acceptedByName ? ` · ผู้รับเคส ${selectedTask.acceptedByName}` : ""}
                     </p>
                     <p className="mt-1 text-xs text-slate-500">{selectedTask.updatedAt}</p>
                   </div>
@@ -379,14 +384,14 @@ export function WelfareView({
                       onClick={() => setPendingAction({ mode: "accept", taskId: selectedTask.id })}
                       className={UI_ACTION_PRIMARY_COMPACT}
                     >
-                      <ConfirmSubmitLabel busy={busyId === selectedTask.id}>รับประสาน</ConfirmSubmitLabel>
+                      <ConfirmSubmitLabel busy={busyId === selectedTask.id}>รับเคส</ConfirmSubmitLabel>
                     </button>
                   ) : null}
                   {onUpdateStatus && selectedTask.referralStatus !== "CLOSED" ? (
                     ownedByOther ? (
                       <div className="flex min-w-0 flex-col items-start gap-2">
                         <p className="text-xs text-slate-500">
-                          ผู้ประสานตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
+                          ผู้รับเคสตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
                           ปิดเคสได้เฉพาะผู้รับ
                         </p>
                         {onClaimOwnership ? (
@@ -425,6 +430,13 @@ export function WelfareView({
                 />
               ) : null}
 
+              {selectedTask.acceptedByUserId !== currentUserId ? (
+                <InlineAlert tone="info">
+                  {selectedTask.referralStatus === "PENDING"
+                    ? "เพื่อปกป้องข้อมูลนักศึกษา เหตุผลที่ส่งต่อและเบอร์ติดต่อจะแสดงหลังกดรับเคส"
+                    : "เพื่อปกป้องข้อมูลนักศึกษา เหตุผลที่ส่งต่อและเบอร์ติดต่อแสดงเฉพาะผู้รับเคส"}
+                </InlineAlert>
+              ) : (<>
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="text-[10px] font-bold tracking-wide text-slate-600">เหตุผลที่ส่งต่อ</p>
                 <p className="mt-1 text-sm leading-6 text-slate-800">{selectedTask.note || "—"}</p>
@@ -435,6 +447,7 @@ export function WelfareView({
                 phone={selectedTask.phone}
                 guardianPhone={selectedTask.guardianPhone}
               />
+              </>)}
 
               {selectedTask.staffNote ? (
                 <div className="rounded-xl border border-slate-200 px-4 py-3">
@@ -457,10 +470,10 @@ export function WelfareView({
       <PromptDialog
         open={pendingAction?.mode === "accept"}
         optional
-        title="รับประสานเคส"
-        description="บันทึกสั้น ๆ ตอนรับประสานได้ถ้าต้องการ แล้วกดยืนยันเพื่อรับเคสเข้าประสาน"
-        placeholder="เช่น ติดต่อนิสิตภายในวันนี้..."
-        confirmLabel="รับประสาน"
+        title="รับเคส"
+        description="บันทึกสั้น ๆ ได้ถ้าต้องการ แล้วกดยืนยันเพื่อรับเคส"
+        placeholder="เช่น ติดต่อนักศึกษาภายในวันนี้..."
+        confirmLabel="รับเคส"
         cancelLabel="ยกเลิก"
         onCancel={closePending}
         onConfirm={(value) => {
@@ -481,8 +494,8 @@ export function WelfareView({
         title="รับช่วงเคส"
         description={
           selectedTask?.acceptedByName
-            ? `รับช่วงจาก ${selectedTask.acceptedByName} — คุณจะเป็นผู้ประสานและปิดเคสได้`
-            : "รับช่วงจากเพื่อนร่วมทีม — คุณจะเป็นผู้ประสานและปิดเคสได้"
+            ? `รับช่วงจาก ${selectedTask.acceptedByName} — คุณจะเป็นผู้รับเคสและปิดเคสได้`
+            : "รับช่วงจากเพื่อนร่วมทีม — คุณจะเป็นผู้รับเคสและปิดเคสได้"
         }
         placeholder="บันทึกสั้น ๆ ตอนรับช่วง (ไม่บังคับ)"
         confirmLabel="ยืนยันรับช่วง"

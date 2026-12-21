@@ -16,6 +16,7 @@ export type AdminReportsSummary = {
       MILD: number;
       MODERATE: number;
       SEVERE: number;
+      otherTool: number;
       unscreened: number;
     };
     riskCounts: {
@@ -63,9 +64,9 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
       {summary ? (
         <>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="นิสิตทั้งหมด" value={summary.overall.totalStudents} />
+            <MetricCard label="นักศึกษาทั้งหมด" value={summary.overall.totalStudents} />
             <MetricCard label="คัดกรองแล้ว" value={summary.overall.screenedCount} />
-            <MetricCard label="referral เปิดอยู่" value={summary.operations.openReferrals} />
+            <MetricCard label="เคสส่งต่อที่เปิดอยู่" value={summary.operations.openReferrals} />
             <MetricCard label="SOS เปิดอยู่" value={summary.operations.openSos} />
           </div>
 

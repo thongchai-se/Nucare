@@ -19,7 +19,7 @@ describe("behavior observation limits", () => {
 });
 
 describe("observation own-advisee rule", () => {
-  it("BO-01 ห้ามแจ้งข้อสังเกตนิสิตในสังกัดตัวเอง", () => {
+  it("BO-01 ห้ามแจ้งข้อสังเกตนักศึกษาในสังกัดตัวเอง", () => {
     assert.equal(canReportObservationAboutStudent(true), false);
     assert.equal(canReportObservationAboutStudent(false), true);
   });

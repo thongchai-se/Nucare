@@ -68,7 +68,7 @@ describe("severe observations nobody has taken", () => {
 });
 
 it("tells the reporter who really received the observation", () => {
-  assert.match(observationSavedMessage({ notifiedAdvisorCount: 1, notifiedStaffCount: 0 }), /ที่ปรึกษาของนิสิตแล้ว/);
-  assert.match(observationSavedMessage({ notifiedAdvisorCount: 0, notifiedStaffCount: 2 }), /งานพัฒนานิสิตดูแล/);
+  assert.match(observationSavedMessage({ notifiedAdvisorCount: 1, notifiedStaffCount: 0 }), /ที่ปรึกษาของนักศึกษาแล้ว/);
+  assert.match(observationSavedMessage({ notifiedAdvisorCount: 0, notifiedStaffCount: 2 }), /งานพัฒนานักศึกษาดูแล/);
   assert.match(observationSavedMessage({ notifiedAdvisorCount: 0, notifiedStaffCount: 0 }), /ยังไม่มีผู้รับเรื่อง/);
 });

@@ -33,7 +33,7 @@ export function getSiteMediaSlotIssue(
   data: { title?: string; articleContent?: unknown },
 ) {
   if (slot === SiteMediaSlot.STUDENT_ACTIVITY && data.title === "") {
-    return { path: ["title"], message: "กรุณาระบุชื่อภาพกิจกรรมนิสิต" };
+    return { path: ["title"], message: "กรุณาระบุชื่อภาพกิจกรรมนักศึกษา" };
   }
   if (slot !== SiteMediaSlot.HOME_GALLERY && data.articleContent != null) {
     return { path: ["articleContent"], message: "เพิ่มบทความได้เฉพาะภาพในแกลเลอรีหน้าแรก" };

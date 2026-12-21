@@ -6,7 +6,7 @@ import { ReferralTarget, RiskLevel, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
-test("ฝ่ายพัฒนานิสิตแจ้งผู้รับผิดชอบปัจจุบันและติดตามผลการรับเรื่องผ่าน API", async (t) => {
+test("ฝ่ายพัฒนานักศึกษาแจ้งผู้รับผิดชอบปัจจุบันและติดตามผลการรับเรื่องผ่าน API", async (t) => {
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";

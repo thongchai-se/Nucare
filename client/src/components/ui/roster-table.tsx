@@ -131,7 +131,8 @@ export function RosterTable({
   className = "",
   emptyMessage,
   scrollLabel,
-  minWidthClass = "min-w-[720px]",
+  minWidthClass = "min-w-[640px]",
+  cardsBelowXl = false,
 }: {
   columns: RosterColumn[];
   children: ReactNode;
@@ -140,6 +141,8 @@ export function RosterTable({
   scrollLabel?: string;
   /** ความกว้างขั้นต่ำตอน scroll แนวนอน */
   minWidthClass?: string;
+  /** ตารางที่กว้างเกินจอ 1024px ให้แสดงเป็นรายการจนถึงขนาด xl ใช้คู่กับ RosterMobileList */
+  cardsBelowXl?: boolean;
 }) {
   const rowCount = Children.count(children);
   const showEmpty = Boolean(emptyMessage) && rowCount === 0;
@@ -149,7 +152,7 @@ export function RosterTable({
       role={scrollLabel ? "region" : undefined}
       aria-label={scrollLabel}
       tabIndex={scrollLabel ? 0 : undefined}
-      className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${className}`}
+      className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 ${cardsBelowXl ? "xl:block" : "md:block"} ${className}`}
     >
       <table className={`w-full ${minWidthClass} table-fixed text-left text-sm`}>
         <colgroup>
@@ -287,15 +290,18 @@ export function RosterPersonCell({
 export function RosterMobileList({
   children,
   emptyMessage,
+  cardsBelowXl = false,
 }: {
   children: ReactNode;
   emptyMessage?: ReactNode;
+  cardsBelowXl?: boolean;
 }) {
   const rowCount = Children.count(children);
+  const hiddenClass = cardsBelowXl ? "xl:hidden" : "md:hidden";
   if (rowCount === 0 && emptyMessage) {
-    return <div className="px-5 py-10 text-center text-sm text-slate-500 md:hidden">{emptyMessage}</div>;
+    return <div className={`px-5 py-10 text-center text-sm text-slate-500 ${hiddenClass}`}>{emptyMessage}</div>;
   }
-  return <div className="divide-y divide-slate-100 md:hidden">{children}</div>;
+  return <div className={`divide-y divide-slate-100 ${hiddenClass}`}>{children}</div>;
 }
 
 export function RosterMobileCard({ children, selected = false }: { children: ReactNode; selected?: boolean }) {

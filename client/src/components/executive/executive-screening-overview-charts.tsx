@@ -270,7 +270,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             emptyMessage="ยังไม่มีรอบประเมินของเครื่องมือนี้ — เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
           />
           <p className="mt-3 text-xs text-slate-500">
-            รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนิสิต
+            รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนักศึกษา
             {overlayMode === "metrics"
               ? " · โหมดซ้อนทุกเมตริกใช้สเกลร่วมกันเพื่อเทียบทิศทาง"
               : ` · แสดง${metricLabel}แยกชั้นปีคนละสี`}

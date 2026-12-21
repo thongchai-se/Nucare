@@ -312,8 +312,8 @@ export function ExecutiveStudentLookup({
             <RosterSearchInput
               value={search}
               onChange={setSearch}
-              placeholder="ค้นหาชื่อหรือรหัสนิสิต..."
-              aria-label="ค้นหานิสิต"
+              placeholder="ค้นหาชื่อหรือรหัสนักศึกษา..."
+              aria-label="ค้นหานักศึกษา"
             />
             <RosterToolbarEnd>
               <RosterSelectFilter
@@ -332,19 +332,19 @@ export function ExecutiveStudentLookup({
         }
       >
         {loading && !showRosterPreview && <LoadingStatus />}
-        {showRosterPreview ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนิสิต" /> : listError ? (
+        {showRosterPreview ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนักศึกษา" /> : listError ? (
           <InlineAlert className="m-4">
-            โหลดรายชื่อนิสิตไม่สำเร็จ{" "}
+            โหลดรายชื่อนักศึกษาไม่สำเร็จ{" "}
             <button type="button" className="font-semibold underline" onClick={() => setReload((value) => value + 1)}>
               ลองใหม่
             </button>
           </InlineAlert>
         ) : (
           <>
-            <RosterTable
-              scrollLabel="ตารางรายชื่อนิสิต"
+            <RosterTable cardsBelowXl
+              scrollLabel="ตารางรายชื่อนักศึกษา"
               columns={[
-                { key: "student", label: "นิสิต", width: "28%" },
+                { key: "student", label: "นักศึกษา", width: "28%" },
                 { key: "year", label: "ชั้นปี", width: "8%" },
                 { key: "risk", label: "ความเสี่ยง", width: "16%" },
                 { key: "summary", label: "สรุป", width: "28%" },
@@ -352,12 +352,12 @@ export function ExecutiveStudentLookup({
               ]}
               emptyMessage={
                 search.trim() || riskFilter !== "all" || yearFilter !== "ALL" ? (
-                  "ไม่พบนิสิตตามเงื่อนไข"
+                  "ไม่พบนักศึกษาตามเงื่อนไข"
                 ) : (
                   <EmptyState
                     icon={Users}
-                    title="ยังไม่มีรายชื่อนิสิต"
-                    description="เมื่อมีข้อมูลนิสิตในระบบ รายชื่อจะแสดงที่นี่"
+                    title="ยังไม่มีรายชื่อนักศึกษา"
+                    description="เมื่อมีข้อมูลนักศึกษาในระบบ รายชื่อจะแสดงที่นี่"
                   />
                 )
               }
@@ -411,11 +411,11 @@ export function ExecutiveStudentLookup({
               ))}
             </RosterTable>
 
-            <RosterMobileList
+            <RosterMobileList cardsBelowXl
               emptyMessage={
                 search.trim() || riskFilter !== "all" || yearFilter !== "ALL"
-                  ? "ไม่พบนิสิตตามเงื่อนไข"
-                  : "ยังไม่มีรายชื่อนิสิต"
+                  ? "ไม่พบนักศึกษาตามเงื่อนไข"
+                  : "ยังไม่มีรายชื่อนักศึกษา"
               }
             >
               {roster?.students.map((student) => (
@@ -504,10 +504,10 @@ function ExecutiveStudentDetail({
       {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
 
       {loading && !dossier ? (
-        <InlineLoader variant="form" label="กำลังโหลดรายละเอียดนิสิต" />
+        <InlineLoader variant="form" label="กำลังโหลดรายละเอียดนักศึกษา" />
       ) : !detail || !dossier ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500 shadow-sm">
-          ไม่พบรายละเอียดนิสิต
+          ไม่พบรายละเอียดนักศึกษา
         </div>
       ) : (
         <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">

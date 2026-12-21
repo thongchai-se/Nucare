@@ -1573,7 +1573,7 @@ export const createObservationRecord = async (req: Request, res: Response): Prom
     if (error instanceof Error && error.message === "OWN_ADVISEE_NOT_ALLOWED") {
       res.status(400).json({
         message:
-          "ไม่สามารถแจ้งข้อสังเกตนิสิตในสังกัดตัวเองได้ — ใช้เมนูนี้สำหรับแจ้งนิสิตของอาจารย์ท่านอื่น",
+          "ไม่สามารถแจ้งข้อสังเกตนักศึกษาในสังกัดตัวเองได้ — ใช้เมนูนี้สำหรับแจ้งนักศึกษาของอาจารย์ท่านอื่น",
         code: "OWN_ADVISEE_NOT_ALLOWED",
       });
       return;

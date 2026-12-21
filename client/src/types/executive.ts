@@ -5,6 +5,8 @@ export type DistressCounts = {
   MILD: number;
   MODERATE: number;
   SEVERE: number;
+  /** คัดกรองแล้วด้วยแบบอื่นที่ไม่ใช่ GHQ-28 */
+  otherTool: number;
   unscreened: number;
 };
 

@@ -15,12 +15,14 @@ import {
   Users,
 } from "lucide-react";
 import { CaseIntakeDialog } from "@/components/case-intake-dialog";
+import { CloseCaseDialog } from "@/components/mental-health/close-case-dialog";
 import { useAuth } from "@/context/auth.context";
 import { formatAppointmentWhen, getAppointmentsByReferral } from "@/components/mental-health/case-appointments";
 import { AppointmentRow, CasesView } from "@/components/mental-health/cases-view";
 import { DashboardView } from "@/components/mental-health/dashboard-view";
 import { OpenConsultationWorkspace } from "@/components/open-consultation-workspace";
 import type {
+  CrisisSignal,
   MentalHealthAlert,
   MentalHealthAppointment,
   MentalHealthAppointmentOutcome,
@@ -249,7 +251,10 @@ function MentalHealthDashboardContent() {
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
   const mainContentRef = useRef<HTMLElement | null>(null);
+  const [closingReferralId, setClosingReferralId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
+  const [intakeStudent, setIntakeStudent] = useState<CrisisSignal["student"] | null>(null);
+  const [crisisSignals, setCrisisSignals] = useState<CrisisSignal[]>([]);
   const exitGuard = useRef<PageExitRequest | null>(null);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -334,6 +339,7 @@ function MentalHealthDashboardContent() {
         appointments?: MentalHealthAppointment[];
         teamCases?: TeamCase[];
         hospitalFollowUps?: HospitalFollowUp[];
+        crisisSignals?: CrisisSignal[];
       }>("/api/mental-health/dashboard", { signal: background });
       if (request !== dashboardRequest.current || background?.aborted) return true;
 
@@ -342,6 +348,7 @@ function MentalHealthDashboardContent() {
       setEmergencyCases(response.data.emergencyCases ?? []);
       setTeamCases(response.data.teamCases ?? []);
       setHospitalFollowUps(response.data.hospitalFollowUps ?? []);
+      setCrisisSignals(response.data.crisisSignals ?? []);
       setAppointments((response.data.appointments ?? []).map((item) => ({
         ...item,
         status: item.status ?? "SCHEDULED",
@@ -605,6 +612,7 @@ function MentalHealthDashboardContent() {
     referralId: string,
     status: DashboardReferral["status"],
     hospital = false,
+    closedReason?: string,
   ) => {
     if (busyReferralId) {
       return;
@@ -618,7 +626,7 @@ function MentalHealthDashboardContent() {
         message?: string;
         declineOnly?: boolean;
         returnedToQueue?: boolean;
-      }>(`/api/mental-health/referrals/${referralId}/status`, { status });
+      }>(`/api/mental-health/referrals/${referralId}/status`, { status, ...(closedReason ? { closedReason } : {}) });
       await loadDashboard();
       if (hospital) {
         const message = "ส่งต่อโรงพยาบาลแล้ว";
@@ -642,7 +650,7 @@ function MentalHealthDashboardContent() {
             : status === "CLOSED"
               ? declineOnly
                 ? "นำออกจากคิวของคุณแล้ว"
-                : "ไม่รับเคสนี้แล้ว"
+                : "ปิดเคสแล้ว"
               : "บันทึกแล้ว",
         description:
           status === "ACCEPTED"
@@ -658,7 +666,7 @@ function MentalHealthDashboardContent() {
             : status === "CLOSED"
               ? declineOnly
                 ? "นำออกจากคิวของคุณแล้ว"
-                : "ไม่รับเคสนี้แล้ว"
+                : "ปิดเคสแล้ว"
               : "บันทึกแล้ว",
       });
       if (status === "ACCEPTED") {
@@ -673,6 +681,7 @@ function MentalHealthDashboardContent() {
     } finally {
       setBusyReferralId(null);
       setPendingConfirm(null);
+      setClosingReferralId(null);
     }
   };
 
@@ -701,15 +710,16 @@ function MentalHealthDashboardContent() {
 
     if (status === "CLOSED") {
       const current = referrals.find((item) => item.id === referralId);
-      const isQueueReject = current?.status === "PENDING";
+      if (current?.status !== "PENDING") {
+        setClosingReferralId(referralId);
+        return;
+      }
       setPendingConfirm({
         kind: "referral-close",
         referralId,
-        title: isQueueReject ? "ไม่รับเคสนี้" : "ปิดเคส",
-        description: isQueueReject
-          ? "ผู้เชี่ยวชาญคนอื่นในทีมยังรับได้ ถ้าไม่มีใครรับ เคสจะกลับเข้าคิวและแจ้งทีมให้ช่วยประสาน"
-          : "ใช้เมื่อดูแลเสร็จแล้ว เคสจะออกจากรายการที่ดูแลและเปิดกลับไม่ได้",
-        confirmLabel: isQueueReject ? "ไม่รับเคสนี้" : "ปิดเคส",
+        title: "ไม่รับเคสนี้",
+        description: "ผู้เชี่ยวชาญคนอื่นในทีมยังรับได้ ถ้าไม่มีใครรับ เคสจะกลับเข้าคิวและแจ้งทีมให้ช่วยประสาน",
+        confirmLabel: "ไม่รับเคสนี้",
       });
       return;
     }
@@ -764,6 +774,11 @@ function MentalHealthDashboardContent() {
       confirmLabel: resolving ? "ปิดเรื่อง" : "รับเรื่อง",
       tone: resolving ? "danger" : "primary",
     });
+  };
+
+  const closeIntake = () => {
+    setIntakeOpen(false);
+    setIntakeStudent(null);
   };
 
   const handleAcknowledgeAlert = async (alertId: string) => {
@@ -1081,6 +1096,8 @@ function MentalHealthDashboardContent() {
                   unattendedCaseCount={teamCases.filter(({ ownerAvailable }) => !ownerAvailable).length}
                   hospitalFollowUpCount={hospitalFollowUps.length}
                   alerts={alerts}
+                  crisisSignals={crisisSignals}
+                  onOpenCrisisCase={setIntakeStudent}
                   busyEmergencyCaseId={busyEmergencyCaseId}
                   emergencyCases={emergencyCases}
                   formatThaiDateTime={formatThaiDateTime}
@@ -1135,7 +1152,7 @@ function MentalHealthDashboardContent() {
                   getRiskClasses={getRiskClasses}
                   initialReferralId={focusReferralId}
                   mode="cases"
-                  action={<button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setIntakeOpen(true)}>เปิดเคส</button>}
+                  action={<button type="button" className={`${UI_BUTTON_PRIMARY} shrink-0 whitespace-nowrap`} onClick={() => setIntakeOpen(true)}>เปิดเคส</button>}
                   footer={
                     <TeamCases
                       items={teamCases}
@@ -1207,12 +1224,23 @@ function MentalHealthDashboardContent() {
         </div>
       </div>
 
-      {intakeOpen ? (
+      {closingReferralId ? (
+        <CloseCaseDialog
+          studentName={referrals.find(({ id }) => id === closingReferralId)?.student.name}
+          careLevel={referrals.find(({ id }) => id === closingReferralId)?.careLevel}
+          busy={busyReferralId === closingReferralId}
+          onClose={() => setClosingReferralId(null)}
+          onConfirm={(reason) => void executeReferralStatusUpdate(closingReferralId, "CLOSED", false, reason)}
+        />
+      ) : null}
+
+      {intakeOpen || intakeStudent ? (
         <CaseIntakeDialog
-          source={{ kind: "specialist" }}
-          onClose={() => setIntakeOpen(false)}
+          source={{ kind: "specialist", studentId: intakeStudent?.id }}
+          studentName={intakeStudent?.name}
+          onClose={closeIntake}
           onCreated={({ referralId }) => {
-            setIntakeOpen(false);
+            closeIntake();
             void loadDashboard().then((ok) => {
               if (!ok) return;
               navigateTo("cases", referralId);

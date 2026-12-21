@@ -159,6 +159,13 @@ describe("extractStudentStep (ขั้นที่ 2)", () => {
     assert.deepEqual(result.students[2].source, { sheet: "ปี2", row: 4 });
   });
 
+  it("รับไฟล์ที่ยังใช้หัวคอลัมน์ รหัสนิสิต", () => {
+    const result = extractStudentStep([
+      { name: "s", rows: [["รหัสนิสิต", "ชื่อนิสิต", "ชั้นปี", "กลุ่ม"], ["691100011-1", "ก", "1", "A"]] },
+    ]);
+    assert.equal(result.students.length, 1);
+  });
+
   it("แจ้งคอลัมน์ที่ขาด", () => {
     const result = extractStudentStep([
       {

@@ -130,10 +130,10 @@ async function main() {
     ] });
     await prisma.caseReferral.createMany({ data: [
       { studentId: student.id, requestedSpecialistId: replacement.id, target: "COUNSELING_CENTER",
-        reason: "นิสิตขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "My specialist note", staffNote: "Private specialist note" },
+        reason: "นักศึกษาขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "My specialist note", staffNote: "Private specialist note" },
       { studentId: student.id, advisorId: advisor.id, target: "COUNSELING_CENTER", reason: "Staff-initiated referral" },
       { studentId: other.id, requestedSpecialistId: replacement.id, target: "COUNSELING_CENTER",
-        reason: "นิสิตขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "Someone else's specialist note" },
+        reason: "นักศึกษาขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "Someone else's specialist note" },
     ] });
     const room = await prisma.openConsultationRoom.create({ data: {
       studentId: student.id, specialistId: replacement.id, mode: "ANONYMOUS", expiresAt: new Date(Date.now() + 60_000),

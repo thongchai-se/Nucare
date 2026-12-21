@@ -37,7 +37,7 @@ const ENGLISH_API_MESSAGE_TH: Record<string, string> = {
   "request entity too large": FRIENDLY_PAYLOAD_TOO_LARGE,
   "payload too large": FRIENDLY_PAYLOAD_TOO_LARGE,
   "entity too large": FRIENDLY_PAYLOAD_TOO_LARGE,
-  "failed to fetch student dashboard": "โหลดหน้าหลักนิสิตไม่สำเร็จ",
+  "failed to fetch student dashboard": "โหลดหน้าหลักนักศึกษาไม่สำเร็จ",
   "failed to list consultation requests": "โหลดคำขอปรึกษาไม่สำเร็จ",
   "failed to create consultation request": "ส่งคำขอปรึกษาไม่สำเร็จ",
   "failed to cancel consultation request": "ยกเลิกคำขอไม่สำเร็จ",

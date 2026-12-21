@@ -31,6 +31,7 @@ import { AdviseeDetailView } from "@/components/advisor/advisee-detail-view";
 import { AdviseesView } from "@/components/advisor/advisees-view";
 import { ConsultationRequestsView } from "@/components/advisor/consultation-requests-view";
 import { DashboardView } from "@/components/advisor/dashboard-view";
+import { isCrisisSignal } from "@/components/advisor/types";
 import {
   ObservationReportView,
   type ObservationRecord,
@@ -618,6 +619,7 @@ function AdvisorDashboardContent() {
         (alert) =>
           alert.type === "BEHAVIOR_REPORTED" ||
           alert.sourceType === "BehaviorRecord" ||
+          isCrisisSignal(alert) ||
           alert.sourceType === "StudentCareCoordination"
       ),
     [advisorAlerts]
@@ -625,6 +627,10 @@ function AdvisorDashboardContent() {
 
   const pendingSignalsCount = useMemo(
     () => incomingAlerts.filter((alert) => alert.status === "OPEN").length,
+    [incomingAlerts]
+  );
+  const openCrisisStudentIds = useMemo(
+    () => [...new Set(incomingAlerts.flatMap((alert) => alert.status === "OPEN" && isCrisisSignal(alert) && alert.studentId ? [alert.studentId] : []))],
     [incomingAlerts]
   );
   const hasAdvisees = students.length > 0;
@@ -741,10 +747,7 @@ function AdvisorDashboardContent() {
 
     try {
       const response = await api.get<AdvisorAlertsResponse>("/api/alerts/me");
-      // สัญญาณแชท AI ไม่โชว์ในกล่องแจ้งเตือน — ดูได้ที่หน้ารายละเอียดนักศึกษาเท่านั้น
-      setAdvisorAlerts(
-        response.data.alerts.filter((alert) => alert.sourceType !== "StudentWellnessTrend")
-      );
+      setAdvisorAlerts(response.data.alerts);
     } catch (error) {
       setServerError(getErrorMessage(error));
     } finally {
@@ -976,7 +979,7 @@ function AdvisorDashboardContent() {
 
   const handleSubmitObservation = async () => {
     if (!observationStudentId) {
-      setObservationError("กรุณาเลือกนิสิตที่ต้องการแจ้ง");
+      setObservationError("กรุณาเลือกนักศึกษาที่ต้องการแจ้ง");
       return;
     }
     if (!observationCategory.trim()) {
@@ -1028,8 +1031,8 @@ function AdvisorDashboardContent() {
     if (latestReferral?.status === "PENDING" || latestReferral?.status === "ACCEPTED") {
       showToast(
         latestReferral.status === "ACCEPTED"
-          ? "นิสิตคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้"
-          : "นิสิตคนนี้มีเคสส่งต่อที่รอรับเคสอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้",
+          ? "นักศึกษาคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้"
+          : "นักศึกษาคนนี้มีเคสส่งต่อที่รอรับเคสอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้",
         "error"
       );
       return;
@@ -1444,7 +1447,7 @@ function AdvisorDashboardContent() {
         loading={closingAlert}
         title="บันทึกและปิดเคส"
         description="สรุปสิ่งที่พูดคุยหรือผลติดตามสั้น ๆ — ผู้แจ้งจะเห็นในเส้นทางติดตาม"
-        placeholder="เช่น พูดคุยแล้ว นิสิตรู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
+        placeholder="เช่น พูดคุยแล้ว นักศึกษารู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
         confirmLabel="บันทึกและปิดเคส"
         cancelLabel="ยกเลิก"
         onCancel={() => {
@@ -1482,9 +1485,11 @@ function AdvisorDashboardContent() {
                   <DashboardView
                     formatAssessmentSummary={formatAssessmentSummary}
                     highRiskStudents={highRiskStudents}
+                    crisisStudents={students.filter(({ id }) => openCrisisStudentIds.includes(id))}
                     latestUpdatedStudents={latestUpdatedStudents}
                     awaitingAppointmentCount={acceptedConsultationCount}
                     pendingConsultationCount={pendingConsultationCount}
+                    actionableConsultationCount={actionableConsultationCount}
                     pendingSignalsCount={pendingSignalsCount}
                     pendingReferralsCount={pendingReferralsCount}
                     riskMeta={riskMeta}
@@ -1541,7 +1546,7 @@ function AdvisorDashboardContent() {
                   />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && loadingStudents && !selectedStudent && (
-                  <InlineLoader variant="form" label="กำลังโหลดข้อมูลนิสิต" />
+                  <InlineLoader variant="form" label="กำลังโหลดข้อมูลนักศึกษา" />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && !selectedStudent && !loadingStudents && (
                   <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
@@ -1642,10 +1647,10 @@ function AdvisorDashboardContent() {
       </div>
 
       {showSoapModal && selectedStudent && (
-        <StaffModalOverlay>
+        <StaffModalOverlay labelledBy="care-note-title" onEscape={() => setShowSoapModal(false)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">บันทึกดูแลเบื้องต้น</h3>
+              <h3 id="care-note-title" className="text-lg font-bold text-slate-800">บันทึกดูแลเบื้องต้น</h3>
               <p className="mt-1 text-xs text-slate-500">นักศึกษา: {selectedStudent.name}</p>
             </div>
             <button
@@ -1687,7 +1692,7 @@ function AdvisorDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">นิสิตเล่า</label>
+                <label className="text-xs font-bold text-slate-700">นักศึกษาเล่า</label>
                 <textarea
                   name="subjective"
                   rows={3}
@@ -1741,14 +1746,14 @@ function AdvisorDashboardContent() {
       )}
 
       {showReferralModal && selectedStudent && (
-        <StaffModalOverlay>
+        <StaffModalOverlay labelledBy="referral-form-title" onEscape={() => setShowReferralModal(false)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div className="flex items-center gap-2">
               <Send className="h-5 w-5 text-blue-600" />
               <div>
-                <h3 className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
+                <h3 id="referral-form-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเคสวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนิสิต
+                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเคสวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนักศึกษา
                 </p>
               </div>
             </div>
@@ -1827,7 +1832,7 @@ function AdvisorDashboardContent() {
                       {REFERRAL_TARGET_LABEL.STUDENT_DEVELOPMENT}
                     </p>
                     <p className="mt-1 text-xs leading-5 text-slate-500">
-                      ช่วยติดตามการปรับตัวของนิสิตและประสานการดูแลกับผู้เกี่ยวข้อง
+                      ช่วยติดตามการปรับตัวของนักศึกษาและประสานการดูแลกับผู้เกี่ยวข้อง
                     </p>
                   </div>
                 </label>
@@ -1845,13 +1850,13 @@ function AdvisorDashboardContent() {
                   placeholder="สั้น ๆ ก็ได้ เช่น สังเกตอะไร / พูดคุยแล้วพบอะไร / ต้องการความช่วยเหลือด้านใด"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                 />
-                <p className="text-[11px] text-slate-500">ใช้เป็นบริบทให้ทีมรับเคสก่อนติดต่อนิสิต</p>
+                <p className="text-[11px] text-slate-500">ใช้เป็นบริบทให้ทีมรับเคสก่อนติดต่อนักศึกษา</p>
               </div>
 
               <div className={`flex items-start gap-2 ${UI_CALLOUT_INFO}`}>
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
                 <p className="text-[11px] font-medium leading-5 text-slate-700">
-                  ส่งต่อได้ทุกกรณีที่ต้องการความช่วยเหลือเพิ่ม ทีมรับช่วงจะอ่านข้อความนี้ก่อนติดต่อนิสิต
+                  ส่งต่อได้ทุกกรณีที่ต้องการความช่วยเหลือเพิ่ม ทีมรับช่วงจะอ่านข้อความนี้ก่อนติดต่อนักศึกษา
                 </p>
               </div>
             </div>
@@ -1869,10 +1874,10 @@ function AdvisorDashboardContent() {
       )}
 
       {consultationAction && (
-        <StaffModalOverlay>
+        <StaffModalOverlay labelledBy="consultation-action-title" onEscape={isUpdatingConsultation ? undefined : closeConsultationActionModal}>
           <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">
+              <h3 id="consultation-action-title" className="text-lg font-bold text-slate-800">
                 {consultationAction.status === "SCHEDULE"
                   ? "นัดหมาย"
                   : consultationAction.status === "CANCELLED"
@@ -1900,7 +1905,7 @@ function AdvisorDashboardContent() {
                 <>
                   {consultationAction.preferredChannelLabel || consultationAction.preferredChannel ? (
                     <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                      นิสิตสะดวกแบบ:{" "}
+                      นักศึกษาสะดวกแบบ:{" "}
                       <span className="font-semibold text-slate-800">
                         {consultationAction.preferredChannel === "IN_PERSON"
                           ? "ออนไซต์"
@@ -1969,7 +1974,7 @@ function AdvisorDashboardContent() {
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="consultation-schedule-note" className="text-xs font-bold text-slate-700">
-                      หมายเหตุถึงนิสิต (ถ้ามี)
+                      หมายเหตุถึงนักศึกษา (ถ้ามี)
                     </label>
                     <textarea
                       id="consultation-schedule-note"
@@ -1984,7 +1989,7 @@ function AdvisorDashboardContent() {
               ) : consultationAction.status === "CANCELLED" ? (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">
-                    นิสิตจะเห็นเหตุผลที่เลือกเมื่อยกเลิกแล้ว
+                    นักศึกษาจะเห็นเหตุผลที่เลือกเมื่อยกเลิกแล้ว
                   </p>
                   <div className="space-y-1">
                     <label htmlFor="consultation-cancel-reason" className="text-xs font-bold text-slate-700">
@@ -2073,12 +2078,12 @@ function AdvisorDashboardContent() {
       )}
 
       {showObservationModal ? (
-        <StaffModalOverlay>
+        <StaffModalOverlay labelledBy="observation-form-title" onEscape={submittingObservation ? undefined : () => setShowObservationModal(false)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">แจ้งข้อสังเกตแนวโน้ม</h3>
+              <h3 id="observation-form-title" className="text-lg font-bold text-slate-800">แจ้งข้อสังเกตแนวโน้ม</h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                เลือกนิสิตของอาจารย์ท่านอื่น — สัญญาณเข้าที่ปรึกษาของนิสิต (ค้นหาไม่รวมนิสิตในสังกัดคุณ)
+                สำหรับนักศึกษาที่คุณไม่ได้เป็นที่ปรึกษา ระบบจะแจ้งอาจารย์ที่ปรึกษาของนักศึกษา
               </p>
             </div>
             <button
@@ -2108,8 +2113,8 @@ function AdvisorDashboardContent() {
               isLoading={loadingObservationStudents}
               emptyMessage={
                 observationStudentQuery.trim()
-                  ? "ไม่พบนิสิตที่ตรงคำค้น — รายชื่อในสังกัดคุณจะไม่โผล่ที่นี่"
-                  : "ยังไม่มีรายชื่อนิสิตของอาจารย์ท่านอื่น"
+                  ? "ไม่พบนักศึกษาที่ค้นหา ถ้าเป็นนักศึกษาในความดูแลของคุณให้บันทึกจากหน้านักศึกษา"
+                  : "พิมพ์ชื่อหรือรหัสนักศึกษาเพื่อค้นหา"
               }
             />
             <div className="space-y-1.5">
@@ -2203,7 +2208,7 @@ function AdvisorDashboardContent() {
               }}
               className={UI_BUTTON_PRIMARY}
             >
-              {submittingObservation ? "กำลังส่ง..." : "ส่งถึงที่ปรึกษาของนิสิต"}
+              {submittingObservation ? "กำลังส่ง..." : "ส่งถึงที่ปรึกษาของนักศึกษา"}
             </button>
           </div>
         </StaffModalOverlay>

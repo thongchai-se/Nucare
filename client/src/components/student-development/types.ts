@@ -76,6 +76,8 @@ export type ScreeningStats = {
   normalRiskCount: number;
   mediumRiskCount: number;
   highRiskCount: number;
+  /** นักศึกษาที่ยังไม่มีผลคัดกรอง นับแบบเดียวกับหน้าผู้บริหารและแอดมิน */
+  unscreenedRiskCount: number;
 };
 
 export type ScreeningMeta = {

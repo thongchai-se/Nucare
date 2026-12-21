@@ -65,6 +65,7 @@ set +a
 ENV_FILE="$env_file" bash scripts/check-faculty-deploy.sh
 "${compose[@]}" up --build --detach --wait --wait-timeout 180
 "${compose[@]}" exec -T server npm run prisma:seed
+"${compose[@]}" exec -T server npm run ghq28:seed
 "${compose[@]}" exec -T server node <<'JS'
 const { applyFileBackedEnvironmentVariables } = require('./dist/lib/env.js');
 applyFileBackedEnvironmentVariables();
@@ -197,7 +198,7 @@ assert.equal((await readReferralAlert()).status, "OPEN");
 const statusPath = `/api/mental-health/referrals/${referralId}/status`;
 await request(statusPath, 403, { cookie: student, body: { status: "ACCEPTED" }, method: "PATCH" });
 for (const status of ["ACCEPTED", "CLOSED"]) {
-  const updated = await (await request(statusPath, 200, { cookie: recipient, body: { status }, method: "PATCH" })).json();
+  const updated = await (await request(statusPath, 200, { cookie: recipient, body: { status, ...(status === "CLOSED" ? { closedReason: "Synthetic closure" } : {}) }, method: "PATCH" })).json();
   assert.equal(updated.referral.status, status);
   assert.equal((await readReferralAlert()).status, "CLOSED");
 }

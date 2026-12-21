@@ -70,7 +70,7 @@ export function CareOverviewPanel() {
     <section aria-labelledby="care-overview-heading" className="space-y-4">
       <header className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
         <div className="min-w-0">
-          <h2 id="care-overview-heading" className="text-lg font-semibold text-slate-950">ภาพรวมการดูแลนิสิต</h2>
+          <h2 id="care-overview-heading" className="text-lg font-semibold text-slate-950">ภาพรวมการดูแลนักศึกษา</h2>
           {result && !loading && !error ? (
             <p className="mt-1 text-sm text-slate-600" role="status">{formattedPeriod}</p>
           ) : null}
@@ -133,7 +133,7 @@ export function CareOverviewPanel() {
               value={numbers.format(result.specialist.referral + result.specialist.direct + result.specialist.identifiedChat)}
               details={<MetricDetails items={[
                 { label: "เคสส่งต่อ", count: result.specialist.referral },
-                { label: "นิสิตขอโดยตรง", count: result.specialist.direct },
+                { label: "นักศึกษาขอโดยตรง", count: result.specialist.direct },
                 { label: "แชทระบุตัวตนที่รับแล้ว", count: result.specialist.identifiedChat },
               ]} />}
             />

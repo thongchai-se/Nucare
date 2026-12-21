@@ -1021,7 +1021,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       return;
     }
 
-    const noticeTitle = cancelAppointment ? "นิสิตยกเลิกนัดหมาย" : "นิสิตยกเลิกคำขอปรึกษา";
+    const noticeTitle = cancelAppointment ? "นักศึกษายกเลิกนัดหมาย" : "นักศึกษายกเลิกคำขอปรึกษา";
     const updated = await prisma.$transaction(async (tx) => {
       const claimed = await tx.consultationRequest.updateMany({
         where: { id: existing.id, studentId: userId, status: existing.status, scheduledAt: existing.scheduledAt },
@@ -1115,7 +1115,7 @@ export const cancelConsultationRequest = async (req: Request, res: Response): Pr
       channels: { inApp: false, email: Boolean(existing.teacher.email) },
       email: {
         subject: `NuCare: ${noticeTitle}`,
-        text: `เรียน ${existing.teacher.name}\n\nนิสิต ${existing.student.name} ${cancelAppointment ? "ยกเลิกนัดหมาย" : "ยกเลิกคำขอปรึกษา"} เรื่อง "${existing.topic}"\nเหตุผล: ${parsedBody.data.reason}\n\nดูประวัติได้ใน NuCare`,
+        text: `เรียน ${existing.teacher.name}\n\nนักศึกษา ${existing.student.name} ${cancelAppointment ? "ยกเลิกนัดหมาย" : "ยกเลิกคำขอปรึกษา"} เรื่อง "${existing.topic}"\nเหตุผล: ${parsedBody.data.reason}\n\nดูประวัติได้ใน NuCare`,
       },
     }).catch(() => {
       logger.warn("[consultation] cancellation email failed");
@@ -1168,7 +1168,7 @@ export const cancelStudentMentalHealthAppointment = async (req: Request, res: Re
       });
       const send = await recordFollowUp(tx, [appointment.mentalHealthUser], {
         actorUserId: studentId, studentId, type: AlertType.ADVISOR_FOLLOW_UP,
-        title: "นิสิตยกเลิกนัดหมาย", message: `${appointment.student.name} ยกเลิกนัด ${when} เคสยังเปิดอยู่ นัดใหม่ได้จากเคส`,
+        title: "นักศึกษายกเลิกนัดหมาย", message: `${appointment.student.name} ยกเลิกนัด ${when} เคสยังเปิดอยู่ นัดใหม่ได้จากเคส`,
         sourceType: "MentalHealthAppointment", sourceId: appointment.id,
       }, { subject: "[NUCare] มีการยกเลิกนัดหมาย", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด" });
       await writeAuditLog({ actorUserId: studentId, action: "student.mental-health-appointment.cancel", entityType: "MentalHealthAppointment",
@@ -1212,7 +1212,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
           status: { in: ACTIVE_REFERRAL_STATUSES },
           OR: [{ advisorId: null }, { sourceType: STUDENT_COUNSELING_SOURCE }],
         },
-        data: { status: ReferralStatus.CLOSED, closedReason: "นิสิตยกเลิกคำขอปรึกษา" },
+        data: { status: ReferralStatus.CLOSED, closedReason: "นักศึกษายกเลิกคำขอปรึกษา" },
         select: { acceptedByUserId: true, requestedSpecialistId: true, openedToTeamAt: true },
       });
       if (!referral) return false;
@@ -1241,7 +1241,7 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
             actorUserId: studentId,
             studentId,
             type: AlertType.ADVISOR_FOLLOW_UP,
-            title: "นิสิตยกเลิกเคสปรึกษา",
+            title: "นักศึกษายกเลิกเคสปรึกษา",
             message: "เคสปรึกษาถูกปิดและนัดหมายของเคสนี้ถูกยกเลิกแล้ว",
             sourceType: "CaseReferral",
             sourceId: referralId,
@@ -1335,7 +1335,7 @@ async function requestSelectedSpecialist(
 
   if (result.kind === "missing" || result.kind === "unavailable") {
     res.status(404).json({
-      message: result.kind === "missing" ? "ไม่พบข้อมูลนิสิต" : "ผู้เชี่ยวชาญที่เลือกไม่พร้อมรับคำขอแล้ว",
+      message: result.kind === "missing" ? "ไม่พบข้อมูลนักศึกษา" : "ผู้เชี่ยวชาญที่เลือกไม่พร้อมรับคำขอแล้ว",
     });
     return;
   }
@@ -1453,7 +1453,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
         studentId: userId,
         type: AlertType.REFERRAL_RECEIVED,
         priority: AlertPriority.HIGH,
-        title: "นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต",
+        title: "นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิต",
         message: plan.reason,
         sourceType: "CaseReferral",
         sourceId: referral.id,

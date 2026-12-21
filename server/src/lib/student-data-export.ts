@@ -3,8 +3,14 @@ import { displayAccountImage } from "./account-profile-storage";
 import { retainedAnswerSelect, serializeRetainedSurveyAnswers } from "./survey-answer-retention";
 import { buildStudentFacingSurveyResult, readSurveyResultLabel } from "./survey-scoring";
 import {
-  SELECTED_SPECIALIST_REQUEST_LABEL, STUDENT_COUNSELING_NOTE_PREFIX, STUDENT_COUNSELING_SOURCE,
+  SELECTED_SPECIALIST_REQUEST_LABELS, STUDENT_COUNSELING_NOTE_PREFIXES, STUDENT_COUNSELING_SOURCE,
 } from "./student-counseling-request";
+
+/** ดึงข้อความที่นักศึกษากรอกออกจาก reason แบบเดิม รองรับป้ายทั้งสองคำเรียก */
+function legacyRequestNote(reason: string): string | null {
+  const prefix = STUDENT_COUNSELING_NOTE_PREFIXES.find((item) => reason.startsWith(item));
+  return prefix ? reason.slice(prefix.length) : null;
+}
 
 /** เลือกเฉพาะข้อมูลที่เจ้าของบัญชีเข้าถึงได้และข้อความที่ส่งด้วยตนเอง */
 export function studentExportSelect(studentId: string, now: Date) {
@@ -39,7 +45,7 @@ export function studentExportSelect(studentId: string, now: Date) {
         // คำขอแบบเลือกผู้เชี่ยวชาญรุ่นเดิมไม่มี sourceType และ FK อาจถูกล้างแล้ว
         OR: [
           { sourceType: STUDENT_COUNSELING_SOURCE },
-          { advisorId: null, reason: SELECTED_SPECIALIST_REQUEST_LABEL },
+          { advisorId: null, reason: { in: SELECTED_SPECIALIST_REQUEST_LABELS } },
         ],
       },
       orderBy: { createdAt: "asc" },
@@ -99,9 +105,7 @@ export function serializeStudentDataExport(row: ExportRow, userId: string, expor
       ...request,
       // คำขอแบบเดิมเก็บข้อความที่นิสิตกรอกต่อท้ายป้ายใน reason
       studentRequestNote: studentRequestNote ?? (
-        sourceType === STUDENT_COUNSELING_SOURCE && reason.startsWith(STUDENT_COUNSELING_NOTE_PREFIX)
-          ? reason.slice(STUDENT_COUNSELING_NOTE_PREFIX.length)
-          : null
+        sourceType === STUDENT_COUNSELING_SOURCE ? legacyRequestNote(reason) : null
       ),
     })),
     openConsultationRequest: row.openConsultationAsStudent && row.openConsultationAsStudent.expiresAt > exportedAt

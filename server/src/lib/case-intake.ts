@@ -8,6 +8,7 @@ import { recordFollowUp } from "./follow-up-notification";
 import { OBSERVATION_SOURCE } from "./observation-notify";
 import { prisma } from "./prisma";
 import { notifyReferralReceived } from "./referral-reminder";
+import { closeCrisisSignals } from "./student-chat/notify-advisors-of-wellness";
 import { studentUpdateEmail } from "./student-notification";
 
 /** เคสที่บุคลากรเปิดเองเมื่อนิสิตติดต่อมานอกระบบหรือจากห้องสนทนา */
@@ -94,10 +95,11 @@ export async function createIntakeCase(tx: Prisma.TransactionClient, input: Inta
     select: { id: true, studentId: true, target: true, reason: true, isUrgent: true, status: true },
   });
   await closeObservations(tx, input.actorUserId, student.id, now);
+  await closeCrisisSignals(tx, student.id, now);
   const sendStudent = await recordFollowUp(tx, input.acceptSelf ? [student] : [], {
     actorUserId: input.actorUserId, studentId: student.id, type: AlertType.ADVISOR_FOLLOW_UP,
     sourceType: "CaseReferral", sourceId: referral.id,
-    title: input.target === ReferralTarget.COUNSELING_CENTER ? "ผู้เชี่ยวชาญรับดูแลคุณแล้ว" : "งานพัฒนานิสิตรับดูแลคุณแล้ว",
+    title: input.target === ReferralTarget.COUNSELING_CENTER ? "ผู้เชี่ยวชาญรับดูแลคุณแล้ว" : "งานพัฒนานักศึกษารับดูแลคุณแล้ว",
     message: "เปิดเรื่องไว้ในระบบแล้ว เพื่อให้ติดตามและนัดหมายต่อได้",
   }, studentUpdateEmail());
   await writeAuditLog({

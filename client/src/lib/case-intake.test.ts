@@ -15,6 +15,8 @@ test("sends each kind of case to its own endpoint with only its own fields", () 
   assert.deepEqual(buildIntakeRequest({ kind: "specialist" }, form), {
     url: "/api/mental-health/case-intakes", body: { studentId: "s1", channel: "โทรศัพท์", reason: "เรื่องสมมติ" },
   });
+  const chosen = buildIntakeRequest({ kind: "specialist", studentId: "s9" }, { ...form, studentId: undefined });
+  assert.equal("body" in chosen ? chosen.body.studentId : null, "s9");
   assert.deepEqual(buildIntakeRequest({ kind: "room", roomId: "r" }, { ...form, channel: null }), {
     url: "/api/mental-health/consultation-room/case", body: { roomId: "r", reason: "เรื่องสมมติ" },
   });

@@ -4,6 +4,7 @@ import { InlineLoader } from "@/components/ui/page-loader";
 import type { Dispatch, SetStateAction } from "react";
 import {
   Archive,
+  CalendarPlus,
   ClipboardList,
   Copy,
   Loader2,
@@ -42,6 +43,8 @@ type SurveyListViewProps = {
   handleRequestDeleteSurvey: (survey: Survey) => void | Promise<void>;
   handleRestoreSurvey: (survey: Survey) => void | Promise<void>;
   handleDuplicateSurvey: (survey: Survey) => void | Promise<void>;
+  /** เปิดหน้าต่างสร้างรอบใหม่จากรายการโดยไม่ต้องเข้าหน้าแก้ไข */
+  handleRequestCreateWave?: (survey: Survey) => void;
   setViewMode: Dispatch<SetStateAction<"active" | "archived">>;
   setOpenMenuSurveyId: Dispatch<SetStateAction<string | null>>;
   setServerError: Dispatch<SetStateAction<string>>;
@@ -71,6 +74,7 @@ export function SurveyListView({
   handleRequestDeleteSurvey,
   handleRestoreSurvey,
   handleDuplicateSurvey,
+  handleRequestCreateWave,
   setViewMode,
   setOpenMenuSurveyId,
   setServerError,
@@ -145,7 +149,7 @@ export function SurveyListView({
               <h2 className="text-base font-black text-slate-900">รายการแบบสอบถาม</h2>
               <p className="mt-1 text-sm text-slate-500">
                 {viewMode === "active"
-                  ? "กดชื่อแบบสอบถามเพื่อเข้าไปแก้ไข เปิด/ปิดได้จาก switch ในรายการ"
+                  ? "กดชื่อแบบสอบถามเพื่อเข้าไปแก้ไข เปิดหรือปิดได้จากสวิตช์ในรายการ"
                   : "แบบสอบถามที่เก็บถาวรแล้ว กด ดึงกลับ เพื่อนำกลับมาใช้งาน"}
               </p>
             </div>
@@ -351,6 +355,20 @@ export function SurveyListView({
                       ดึงกลับ
                     </button>
                   ) : (
+                    <div className="flex shrink-0 items-center gap-3">
+                    {handleRequestCreateWave ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleRequestCreateWave(survey);
+                        }}
+                        className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                      >
+                        <CalendarPlus className="size-3.5 shrink-0" aria-hidden />
+                        เปิดรอบ
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       disabled={isToggling}
@@ -370,6 +388,7 @@ export function SurveyListView({
                         }`}
                       />
                     </button>
+                    </div>
                   )}
                 </div>
               </article>
@@ -397,7 +416,7 @@ export function SurveyListView({
               <col className="w-[4.5rem] xl:w-[5.5rem]" />
               <col className="w-[4.5rem] xl:w-[5.5rem]" />
               <col className="w-32 xl:w-40" />
-              <col className={viewMode === "archived" ? "w-32" : "w-20"} />
+              <col className={viewMode === "archived" || !handleRequestCreateWave ? (viewMode === "archived" ? "w-32" : "w-20") : "w-44"} />
             </colgroup>
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500">
               <tr>
@@ -482,7 +501,20 @@ export function SurveyListView({
                           ดึงกลับ
                         </button>
                       ) : (
-                        <div className="relative inline-flex">
+                        <div className="relative inline-flex items-center gap-2">
+                          {handleRequestCreateWave ? (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleRequestCreateWave(survey);
+                              }}
+                              className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                            >
+                              <CalendarPlus className="size-3.5 shrink-0" aria-hidden />
+                              เปิดรอบ
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={(event) => {

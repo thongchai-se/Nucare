@@ -13,14 +13,14 @@ import {
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
+import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import {
   UI_ACTION_PRIMARY_COMPACT,
   UI_ACTION_SECONDARY_COMPACT,
   UI_STATUS_ACTIVE,
   UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
-import type { AdvisorAlertItem, StudentRiskLevel } from "./types";
+import { isCrisisSignal, type AdvisorAlertItem, type StudentRiskLevel } from "./types";
 
 export type AcademicAdviseeSignal = {
   id: string;
@@ -59,7 +59,8 @@ export function AcademicSignalsView({
     .sort((left, right) => right.behaviorRecordCount - left.behaviorRecordCount);
   const pagination = useListPagination(flaggedStudents, "academic-signals", { fixedRowsPerPage: 10 });
 
-  const openOrAckAlerts = incomingAlerts.filter((alert) => alert.status !== "CLOSED");
+  const openOrAckAlerts = incomingAlerts.filter((alert) => alert.status !== "CLOSED")
+    .sort((left, right) => Number(isCrisisSignal(right)) - Number(isCrisisSignal(left)));
   const studentNameById = new Map(students.map((student) => [student.id, student.name]));
 
   return (
@@ -67,7 +68,7 @@ export function AcademicSignalsView({
       <div>
         <h2 className="text-2xl font-bold text-slate-900">สัญญาณเข้า</h2>
         <p className="mt-1 text-sm text-slate-600">
-          ข้อสังเกตและคำขอให้ติดตามนิสิตในความดูแลของคุณ
+          ข้อสังเกตและคำขอให้ติดตามนักศึกษาในความดูแลของคุณ
         </p>
       </div>
 
@@ -87,6 +88,7 @@ export function AcademicSignalsView({
               const linkedStudentId = alert.studentId;
               const studentName = linkedStudentId ? studentNameById.get(linkedStudentId) : null;
               const fromDevelopment = alert.sourceType === "StudentCareCoordination";
+              const crisis = isCrisisSignal(alert);
               const hasOpenReferral = Boolean(
                 linkedStudentId && studentsWithActiveReferral.has(linkedStudentId)
               );
@@ -101,7 +103,7 @@ export function AcademicSignalsView({
                 : titleHasStudentName
                   ? rawTitle
                   : rawTitle || "ข้อสังเกตจากอาจารย์";
-              const subLabel = fromDevelopment ? "ขอให้ติดตามจากงานพัฒนานิสิต" :
+              const subLabel = fromDevelopment ? "ขอให้ติดตามจากงานพัฒนานักศึกษา" :
                 studentName && !titleHasStudentName && rawTitle && rawTitle !== studentName
                   ? rawTitle
                   : studentName
@@ -120,7 +122,8 @@ export function AcademicSignalsView({
                         >
                           {alert.status === "OPEN" ? "รอรับเรื่อง" : "รับเรื่องแล้ว"}
                         </span>
-                        {subLabel ? (
+                        {crisis ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}
+                        {subLabel && !crisis ? (
                           <p className="text-[11px] font-semibold text-slate-500">{subLabel}</p>
                         ) : null}
                       </div>
@@ -131,9 +134,9 @@ export function AcademicSignalsView({
                       <p className="mt-2 text-[11px] text-slate-400">{formatThaiDateTime(alert.createdAt)}</p>
                     </div>
                     <div className="flex flex-wrap gap-2 sm:justify-end">
-                      {fromDevelopment && studentName && linkedStudentId ? (
+                      {(fromDevelopment || crisis) && studentName && linkedStudentId ? (
                         <button type="button" onClick={() => onOpenAdvisee(linkedStudentId)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
-                          ดูข้อมูลนิสิต
+                          ดูข้อมูลนักศึกษา
                         </button>
                       ) : null}
                       {alert.status === "OPEN" ? (
@@ -185,7 +188,7 @@ export function AcademicSignalsView({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold text-slate-500">นิสิตที่มีบันทึกจากผู้สอน</p>
+          <p className="text-xs font-semibold text-slate-500">นักศึกษาที่มีบันทึกจากผู้สอน</p>
           <p className="mt-3 text-3xl font-bold text-slate-900">{flaggedStudents.length}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -200,7 +203,7 @@ export function AcademicSignalsView({
         <div className="border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-6">
           <h3 className="text-base font-semibold text-slate-900">รายชื่อที่มีบันทึกจากผู้สอน</h3>
         </div>
-        <RosterTable
+        <RosterTable cardsBelowXl
           scrollLabel="รายชื่อที่มีบันทึกจากผู้สอน"
           columns={[
             { key: "student", label: "ชื่อ-นามสกุล", width: "36%" },
@@ -251,7 +254,7 @@ export function AcademicSignalsView({
             </RosterRow>
           ))}
         </RosterTable>
-        <RosterMobileList
+        <RosterMobileList cardsBelowXl
           emptyMessage={
             <span className="inline-flex flex-col items-center gap-2">
               <Flag className="h-5 w-5 text-slate-300" />

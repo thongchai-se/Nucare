@@ -132,7 +132,7 @@ export function CaseIntakeDialog({ source, studentName, onClose, onCreated }: {
       <AppDialogHeader titleId={`${id}-title`} title="เปิดเคส" subtitle={studentName} onClose={onClose} busy={saving} />
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
-          {source.kind === "specialist" ? <StudentPicker selected={student} onSelect={setStudent} /> : null}
+          {source.kind === "specialist" && !source.studentId ? <StudentPicker selected={student} onSelect={setStudent} /> : null}
           {source.kind !== "room" ? (
             <fieldset>
               <legend className={`mb-2 ${labelClass}`}>ติดต่อมาทางใด</legend>

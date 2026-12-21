@@ -51,7 +51,7 @@ const exportComparisonCsv = (
   rows.push(["Metadata"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ export", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
     ["อัปเดตข้อมูล", data.generatedAt.slice(0, 10)],
     ["เครื่องมือ", data.instrumentLabel],
     ["ชั้นปีที่กรอง", formatYearFilterLabel(yearFilter)],

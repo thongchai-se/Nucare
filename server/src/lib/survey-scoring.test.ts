@@ -164,7 +164,7 @@ describe("GHQ-28 Likert scoring", () => {
 });
 
 describe("buildStudentFacingSurveyResult", () => {
-  it("ส่งคะแนนและป้ายผลให้นิสิตหลังทำแบบ", () => {
+  it("ส่งคะแนนและป้ายผลให้นักศึกษาหลังทำแบบ", () => {
     const result = buildStudentFacingSurveyResult({
       id: "resp-1",
       submittedAt: new Date("2026-11-05T03:00:00.000Z"),
@@ -179,7 +179,7 @@ describe("buildStudentFacingSurveyResult", () => {
     assert.match(String(result.distressLabel), /น้อย|Mild/);
   });
 
-  it("CUSTOM แสดงคะแนนและป้ายระดับจาก riskLevel ให้นิสิต", () => {
+  it("CUSTOM แสดงคะแนนและป้ายระดับจาก riskLevel ให้นักศึกษา", () => {
     const result = buildStudentFacingSurveyResult({
       id: "resp-2",
       submittedAt: "2026-11-12T08:00:00.000Z",

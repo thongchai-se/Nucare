@@ -67,7 +67,7 @@ npm run test:integration
 
 ```bash
 bash scripts/setup-faculty-server.sh https://โดเมนจริง   # ครั้งแรก: สร้าง .env.faculty และ secrets
-bash scripts/deploy-faculty.sh --seed-admin            # ครั้งแรก: เปิดระบบและสร้าง Admin
+bash scripts/deploy-faculty.sh --seed-admin            # ครั้งแรก: เปิดระบบ สร้าง Admin และแบบประเมิน GHQ-28
 bash scripts/deploy-faculty.sh                         # อัปเดต: สำรองก่อนแล้วเปิดรุ่นใหม่
 ```
 

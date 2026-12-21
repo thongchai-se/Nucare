@@ -168,7 +168,7 @@ export function AdviseeDetailView({
         </div>
 
         <div className="border-b border-slate-100 p-4 sm:p-6">
-          <h3 className="text-sm font-bold text-slate-800">คิวของนิสิตคนนี้</h3>
+          <h3 className="text-sm font-bold text-slate-800">คิวของนักศึกษาคนนี้</h3>
           <p className="mt-1 text-xs text-slate-500">สรุปงานค้างที่เกี่ยวข้อง — กดเพื่อไปจัดการต่อ</p>
           {hasQueue ? (
             <ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">

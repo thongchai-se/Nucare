@@ -232,8 +232,7 @@ function StudentChatContent() {
       ]);
     } catch (sendError) {
       if (request.signal.aborted) return;
-      promptForHealthConsent(sendError);
-      setError(getApiErrorMessage(sendError, "ส่งข้อความไม่สำเร็จ กรุณาลองใหม่"));
+      if (!promptForHealthConsent(sendError)) setError(getApiErrorMessage(sendError, "ส่งข้อความไม่สำเร็จ กรุณาลองใหม่"));
       setMessages((current) => current.filter((item) => item.id !== userMessage.id));
       setDraft(content);
     } finally {

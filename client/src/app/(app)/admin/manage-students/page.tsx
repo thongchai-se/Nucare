@@ -178,7 +178,7 @@ export default function ManageStudentsPage() {
   useEffect(() => {
     const updateRowsPerPage = () => {
       const viewportHeight = window.innerHeight;
-      const isMobileViewport = window.innerWidth < 768;
+      const isMobileViewport = window.innerWidth < 1280;
       const reservedHeight = isMobileViewport ? 520 : 340;
       const estimatedRowHeight = isMobileViewport ? 152 : 56;
       const minRows = isMobileViewport ? 3 : 8;
@@ -602,7 +602,7 @@ export default function ManageStudentsPage() {
             ) : !rosterError && paginatedUsers.length === 0 ? (
               <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบนักศึกษา</p>
             ) : null}
-            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
+            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 xl:hidden ${showRosterPreview ? "invisible" : ""}`}>
               {paginatedUsers.map((managedUser, index) => {
                 return (
                   <div key={managedUser.id} className="min-h-[152px] space-y-3 px-4 py-4">
@@ -658,39 +658,39 @@ export default function ManageStudentsPage() {
               })}
             </div>}
 
-            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนนักศึกษา" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${showRosterPreview ? "invisible" : ""}`}>
-              <table className="w-full min-w-[920px] table-fixed text-left text-sm">
+            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนนักศึกษา" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 xl:block ${showRosterPreview ? "invisible" : ""}`}>
+              <table className="w-full min-w-[880px] table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-20" />
-                  <col className="w-[22%]" />
+                  <col className="w-16" />
+                  <col className="w-[23%]" />
                   <col className="w-[12%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[12%]" />
+                  <col className="w-[6%]" />
+                  <col className="w-[7%]" />
                   <col className="w-[20%]" />
-                  <col className="w-[14%]" />
                   <col className="w-[12%]" />
+                  <col className="w-28" />
                 </colgroup>
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-6 py-4 text-center font-medium">ลำดับ</th>
-                    <th className="px-6 py-4 font-medium">ชื่อ-นามสกุล</th>
+                    <th className="px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="px-4 py-4 font-medium">ชื่อ-นามสกุล</th>
                     <th className="px-3 py-4 font-medium">รหัสนักศึกษา</th>
                     <th className="px-3 py-4 text-center font-medium">ชั้นปี</th>
                     <th className="px-3 py-4 text-center font-medium">เซค</th>
-                    <th className="px-6 py-4 font-medium">อีเมล</th>
+                    <th className="px-4 py-4 font-medium">อีเมล</th>
                     <th className="px-3 py-4 text-center font-medium">สถานะ</th>
-                    <th className="px-6 py-4 text-right font-medium">จัดการ</th>
+                    <th className="px-4 py-4 text-right font-medium">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="px-6 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
-                        <td className="px-6 py-4 font-medium text-slate-900">
+                        <td className="px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
                           <p className="mt-1 truncate text-xs font-normal text-slate-500">
-                            Advisor: {managedUser.advisorName || "Unassigned"}
+                            ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}
                             {managedUser.instructorNames?.length ? ` · ผู้สอน: ${managedUser.instructorNames.join(", ")}` : ""}
                           </p>
                         </td>
@@ -699,7 +699,7 @@ export default function ManageStudentsPage() {
                         <td className="px-3 py-4 text-center text-slate-500">
                           <p className="truncate">{managedUser.section || "-"}</p>
                         </td>
-                        <td className="px-6 py-4 text-slate-500">
+                        <td className="px-4 py-4 text-slate-500">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
                         <td className="px-3 py-4 text-center">
@@ -709,7 +709,7 @@ export default function ManageStudentsPage() {
                           </span>
                           <DeletionDate value={managedUser.deletionDate} />
                         </td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="whitespace-nowrap px-4 py-4 text-right">
                           <button type="button" onClick={() => openEditModal(managedUser)} className={UI_ACTION_PRIMARY_COMPACT}>
                             <Pencil className="h-3.5 w-3.5" />
                             แก้ไข
@@ -746,12 +746,16 @@ export default function ManageStudentsPage() {
       />
       <div className="pointer-events-none fixed inset-0 z-[230] flex items-center justify-center overflow-hidden p-4 sm:p-6">
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="student-form-title"
+          aria-hidden={!modalOpen}
           className={`flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] transition-all duration-200 ${
-            modalOpen ? "pointer-events-auto scale-100 opacity-100" : "scale-95 opacity-0"
+            modalOpen ? "pointer-events-auto scale-100 opacity-100" : "invisible scale-95 opacity-0"
           }`}
         >
           <div className="relative shrink-0 border-b border-slate-100 bg-white px-6 py-4 pr-16">
-            <h3 className="text-lg font-bold tracking-tight text-slate-900">{modalMode === "add" ? "เพิ่มบัญชีนักศึกษาใหม่" : "แก้ไขข้อมูลนักศึกษา"}</h3>
+            <h3 id="student-form-title" className="text-lg font-bold tracking-tight text-slate-900">{modalMode === "add" ? "เพิ่มบัญชีนักศึกษาใหม่" : "แก้ไขข้อมูลนักศึกษา"}</h3>
             <button type="button" onClick={closeModal} className={UI_DIALOG_CLOSE} aria-label="ปิด">
               <X className="size-4" aria-hidden />
             </button>

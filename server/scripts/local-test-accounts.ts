@@ -106,14 +106,14 @@ export const localTestAccounts: SeedAccount[] = [
 
   // --- งานพัฒนานิสิต ---
   {
-    name: "งานพัฒนานิสิต ตัวอย่าง1",
+    name: "งานพัฒนานักศึกษา ตัวอย่าง1",
     email: "sd1.example@nucare.local",
     employeeId: "SD-EX-001",
     role: Role.STUDENT_DEVELOPMENT,
     additionalRoles: [],
   },
   {
-    name: "งานพัฒนานิสิต ตัวอย่าง2",
+    name: "งานพัฒนานักศึกษา ตัวอย่าง2",
     email: "sd2.example@nucare.local",
     employeeId: "SD-EX-002",
     role: Role.STUDENT_DEVELOPMENT,

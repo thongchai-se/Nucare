@@ -2,7 +2,7 @@ export const INTAKE_CHANNELS = ["เดินมาพบ", "โทรศัพ�
 
 export type IntakeDestination = "SELF" | "COUNSELING";
 export type IntakeSource =
-  | { kind: "specialist" }
+  | { kind: "specialist"; studentId?: string }
   | { kind: "staff"; studentId: string }
   | { kind: "room"; roomId: string };
 
@@ -20,7 +20,8 @@ export function buildIntakeRequest(
   form: IntakeForm,
 ): { url: string; body: Record<string, string | boolean> } | { error: string } {
   const reason = form.reason.trim();
-  if (source.kind === "specialist" && !form.studentId) return { error: "กรุณาเลือกนักศึกษา" };
+  const studentId = source.kind === "specialist" ? source.studentId ?? form.studentId : undefined;
+  if (source.kind === "specialist" && !studentId) return { error: "กรุณาเลือกนักศึกษา" };
   if (source.kind !== "room" && !form.channel) return { error: "กรุณาเลือกช่องทางที่ติดต่อมา" };
   if (!reason) return { error: "กรุณาระบุเรื่องที่ต้องดูแล" };
   if (source.kind === "room") {
@@ -28,7 +29,7 @@ export function buildIntakeRequest(
   }
   const channel = form.channel!;
   if (source.kind === "specialist") {
-    return { url: "/api/mental-health/case-intakes", body: { studentId: form.studentId!, channel, reason } };
+    return { url: "/api/mental-health/case-intakes", body: { studentId: studentId!, channel, reason } };
   }
   return {
     url: "/api/student-development/case-intakes",

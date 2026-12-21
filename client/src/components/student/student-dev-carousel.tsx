@@ -131,7 +131,7 @@ export function StudentDevCarousel() {
         }
       }}
     >
-      <h2 id="student-news" className="mb-3 font-display text-lg font-medium text-slate-950">ข่าวจากงานพัฒนานิสิต</h2>
+      <h2 id="student-news" className="mb-3 font-display text-lg font-medium text-slate-950">ข่าวจากงานพัฒนานักศึกษา</h2>
       <div data-backward={previous?.backward} className={`${styles.stage} relative aspect-video overflow-hidden rounded-2xl lg:aspect-[21/9]`}>
         <div className={`absolute inset-0 ${previous ? styles.entering : ""}`}>
           {link ? (

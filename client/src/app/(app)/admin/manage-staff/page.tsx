@@ -173,7 +173,7 @@ export default function ManageStaffPage() {
   useEffect(() => {
     const updateRowsPerPage = () => {
       const viewportHeight = window.innerHeight;
-      const isMobileViewport = window.innerWidth < 768;
+      const isMobileViewport = window.innerWidth < 1280;
       const reservedHeight = isMobileViewport ? 520 : 340;
       const estimatedRowHeight = isMobileViewport ? 152 : 56;
       const minRows = isMobileViewport ? 3 : 8;
@@ -621,7 +621,7 @@ export default function ManageStaffPage() {
             ) : !rosterError && paginatedUsers.length === 0 ? (
               <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบบุคลากร</p>
             ) : null}
-            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
+            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 xl:hidden ${showRosterPreview ? "invisible" : ""}`}>
               {paginatedUsers.map((managedUser, index) => {
                 return (
                   <div key={managedUser.id} className="min-h-[152px] space-y-3 px-4 py-4">
@@ -669,37 +669,37 @@ export default function ManageStaffPage() {
               })}
             </div>}
 
-            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนบุคลากร" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${showRosterPreview ? "invisible" : ""}`}>
-              <table className="w-full min-w-[1040px] table-fixed text-left text-sm">
+            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนบุคลากร" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 xl:block ${showRosterPreview ? "invisible" : ""}`}>
+              <table className="w-full min-w-[880px] table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-20" />
-                  <col className="w-[20%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-44" />
+                  <col className="w-16" />
+                  <col className="w-[21%]" />
+                  <col className="w-[15%]" />
+                  <col className="w-[14%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-28" />
                 </colgroup>
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-6 py-4 text-center font-medium">ลำดับ</th>
-                    <th className="px-6 py-4 font-medium">ชื่อ-นามสกุล</th>
-                    <th className="px-6 py-4 font-medium">บทบาท</th>
-                    <th className="px-6 py-4 font-medium">รหัสพนักงาน</th>
-                    <th className="px-6 py-4 font-medium">อีเมล</th>
-                    <th className="px-6 py-4 text-center font-medium">สถานะ</th>
-                    <th className="px-6 py-4 text-right font-medium">จัดการ</th>
+                    <th className="px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="px-4 py-4 font-medium">ชื่อ-นามสกุล</th>
+                    <th className="px-4 py-4 font-medium">บทบาท</th>
+                    <th className="px-4 py-4 font-medium">รหัสพนักงาน</th>
+                    <th className="px-4 py-4 font-medium">อีเมล</th>
+                    <th className="px-4 py-4 text-center font-medium">สถานะ</th>
+                    <th className="px-4 py-4 text-right font-medium">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="px-6 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
-                        <td className="px-6 py-4 font-medium text-slate-900">
+                        <td className="px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
                         </td>
-                        <td className="px-6 py-4">
+                        <td className="px-4 py-4">
                           <div className="flex flex-wrap gap-1">
                             {managedUser.roles.map((role) => (
                               <span key={role} className={`inline-flex max-w-full truncate rounded-md px-2.5 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
@@ -708,17 +708,17 @@ export default function ManageStaffPage() {
                             ))}
                           </div>
                         </td>
-                        <td className="px-6 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.employeeId || "-"}</td>
-                        <td className="px-6 py-4 text-slate-500">
+                        <td className="truncate px-4 py-4 font-mono text-sm text-slate-700" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
+                        <td className="px-4 py-4 text-slate-500">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
-                        <td className="px-6 py-4 text-center">
+                        <td className="px-4 py-4 text-center">
                           <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
                             <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                             {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="whitespace-nowrap px-4 py-4 text-right">
                           <button
                             type="button"
                             onClick={() => openEditModal(managedUser)}

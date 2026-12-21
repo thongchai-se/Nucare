@@ -10,9 +10,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CrisisContacts } from "@/components/crisis-contacts";
 import { StudentTaskHeader } from "@/components/student/student-task-header";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { useAuth } from "@/context/auth.context";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { usePageExitGuard, type PageExitAction, type PageExitGuardRef } from "@/hooks/use-page-exit-guard";
 import api from "@/lib/axios";
+import { readSurveyDraft, saveSurveyDraft } from "@/lib/student-survey-draft";
 import { studentAppointmentPath, studentConsultationPath } from "@/lib/open-consultation";
 import { promptForHealthConsent } from "@/lib/student-privacy";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
@@ -128,8 +130,12 @@ function SurveyQuestionInput({ question, answer, onChange, labelledBy, described
 export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { survey: StudentSurveyItem; backLabel: string; exitGuardRef: PageExitGuardRef }) {
   const router = useRouter();
   const { pushToast } = useDashboardToast();
-  const [answers, setAnswers] = useState<StudentSurveyAnswers>({});
-  const [index, setIndex] = useState(0);
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  const [draft] = useState(() => typeof window === "undefined" ? null : readSurveyDraft(window.sessionStorage, userId, survey));
+  const [answers, setAnswers] = useState<StudentSurveyAnswers>(draft?.answers ?? {});
+  const [index, setIndex] = useState(draft?.index ?? 0);
+  const [draftSaved, setDraftSaved] = useState(Boolean(draft));
   const [issue, setIssue] = useState<{ index: number | null; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [supportRecommended, setSupportRecommended] = useState(false);
@@ -149,6 +155,11 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
   const hasDraft = answeredCount > 0;
   const isLast = index === total - 1;
   const showIssue = issue && (issue.index === null || issue.index === index);
+
+  useEffect(() => {
+    if (!userId) return;
+    setDraftSaved(saveSurveyDraft(window.sessionStorage, userId, survey, answers, index));
+  }, [answers, index, survey, userId]);
 
   useEffect(() => {
     questionHeading.current?.focus({ preventScroll: true });
@@ -211,8 +222,9 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
       );
       showSupportOptions = response.data?.supportRecommended === true;
     } catch (error) {
-      promptForHealthConsent(error);
-      setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
+      if (!promptForHealthConsent(error)) {
+        setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
+      }
       setSubmitting(false);
       return;
     }
@@ -290,6 +302,8 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
             <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-6 text-slate-600 lg:mt-3">{survey.description}</p>
           ) : null}
 
+          {draft && hasDraft ? <p role="status" className="mt-3 text-sm font-semibold text-slate-800">เปิดคำตอบที่ทำค้างไว้แล้ว ทำต่อได้เลย</p> : null}
+
           {question ? (
             <nav aria-label="เลขข้อแบบสอบถาม" className="mt-3.5 sm:mt-5 lg:mt-6 lg:border-t lg:border-slate-200 lg:pt-4">
               <div className="flex min-h-8 items-center justify-between gap-2">
@@ -342,7 +356,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
               <div id={descriptionId} className="mt-2 space-y-1 text-sm leading-6 text-slate-600">
                 {question.description ? <p className="whitespace-pre-line break-words">{question.description}</p> : null}
                 <p>{question.isRequired ? "ต้องตอบข้อนี้" : "ข้อนี้ข้ามได้"}</p>
-                {question.retainAnswer ? <p>งานพัฒนานิสิตจะเห็นคำตอบข้อนี้พร้อมชื่อของคุณและดาวน์โหลดได้</p> : null}
+                {question.retainAnswer ? <p>งานพัฒนานักศึกษาจะเห็นคำตอบข้อนี้พร้อมชื่อของคุณและดาวน์โหลดได้</p> : null}
               </div>
 
               <fieldset disabled={submitting} className="m-0 mt-4 min-w-0 border-0 p-0 sm:mt-7">
@@ -380,13 +394,26 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
       </div>
 
       <ConfirmDialog open={Boolean(pendingExit)} title="ออกจากแบบสอบถาม?"
-        description={`คุณตอบไปแล้ว ${answeredCount} ข้อ หากออกตอนนี้คำตอบจะไม่ถูกบันทึก`}
-        cancelLabel="ทำแบบสอบถามต่อ" confirmLabel="ทิ้งคำตอบและออก"
+        description={draftSaved
+          ? `ตอบไปแล้ว ${answeredCount} ข้อ กลับมาทำต่อได้ในหน้าต่างนี้ คำตอบจะหายเมื่อปิดหน้าต่างหรือออกจากระบบ`
+          : `คุณตอบไปแล้ว ${answeredCount} ข้อ หากออกตอนนี้คำตอบจะไม่ถูกบันทึก`}
+        tone={draftSaved ? "primary" : "danger"}
+        cancelLabel="ทำแบบสอบถามต่อ" confirmLabel={draftSaved ? "เก็บคำตอบและออก" : "ทิ้งคำตอบและออก"}
         onCancel={() => setPendingExit(null)} onConfirm={() => {
           setPendingExit(null);
-          setAnswers({});
           void pendingExit?.();
-        }} />
+        }}>
+        {draftSaved ? (
+          <div className="flex justify-center">
+            <button type="button" className={UI_BUTTON_GHOST} onClick={() => {
+              setPendingExit(null);
+              saveSurveyDraft(window.sessionStorage, userId, survey, {}, 0);
+              setAnswers({});
+              void pendingExit?.();
+            }}>ลบคำตอบและออก</button>
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

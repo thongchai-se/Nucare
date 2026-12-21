@@ -29,8 +29,12 @@ type UpcomingAppointmentPreview = UpcomingCalendarAppointment;
 type DashboardViewProps = {
   studentsCount: number;
   highRiskStudents: AdvisorStudent[];
+  /** แชท AI พบข้อความอันตรายและยังไม่ได้รับเรื่อง */
+  crisisStudents: AdvisorStudent[];
   pendingReferralsCount: number;
   pendingConsultationCount: number;
+  /** จำนวนเดียวกับป้ายเมนูคำขอปรึกษา: รอรับ + รอนัด + รอบันทึกผล */
+  actionableConsultationCount: number;
   awaitingAppointmentCount: number;
   upcomingAppointmentCount: number;
   upcomingAppointments: UpcomingAppointmentPreview[];
@@ -62,8 +66,10 @@ export function DashboardView(props: DashboardViewProps) {
   const {
     studentsCount,
     highRiskStudents,
+    crisisStudents,
     pendingReferralsCount,
     pendingConsultationCount,
+    actionableConsultationCount,
     awaitingAppointmentCount,
     upcomingAppointmentCount,
     upcomingAppointments,
@@ -107,7 +113,7 @@ export function DashboardView(props: DashboardViewProps) {
     {
       key: "signals",
       title: "สัญญาณเข้า",
-      detail: "รับเรื่องจากผู้สอนและงานพัฒนานิสิต",
+      detail: "ข้อสังเกต คำขอให้ติดตาม และแชท AI",
       count: pendingSignalsCount,
       icon: Flag,
       onClick: () => onNavigate("academic"),
@@ -129,6 +135,20 @@ export function DashboardView(props: DashboardViewProps) {
         เปิดการคุ้มครองข้อมูลส่วนบุคคล (PDPA)
       </div>
 
+      {crisisStudents.length > 0 ? (
+        <DashboardAlert
+          tone="red"
+          icon={AlertCircle}
+          title={`ติดต่อโดยเร็ว: ${crisisStudents.map(({ name }) => name).join(", ")}`}
+          description="แชทเพื่อน AI พบข้อความที่อาจหมายถึงการทำร้ายตนเอง"
+          action={
+            <button type="button" onClick={() => onNavigate("academic")} className={UI_ACTION_PRIMARY_COMPACT}>
+              ดูและรับเรื่อง
+            </button>
+          }
+        />
+      ) : null}
+
       {highRiskStudents.length > 0 ? (
         <DashboardAlert
           tone="amber"
@@ -147,10 +167,10 @@ export function DashboardView(props: DashboardViewProps) {
         <MetricCard
           tone="blue"
           icon={ClipboardList}
-          subtitle="ยังไม่ได้กดรับ"
-          label="คำขอรอรับ"
-          value={pendingConsultationCount}
-          onClick={() => onNavigate("consultations", { tab: "pending" })}
+          subtitle={`รอรับ ${pendingConsultationCount} · รอนัด ${awaitingAppointmentCount}`}
+          label="คำขอที่ต้องทำ"
+          value={actionableConsultationCount}
+          onClick={() => onNavigate("consultations")}
         />
         <MetricCard
           tone="slate"
@@ -163,7 +183,7 @@ export function DashboardView(props: DashboardViewProps) {
         <MetricCard
           tone="amber"
           icon={Flag}
-          subtitle="จากผู้สอนและงานพัฒนานิสิต"
+          subtitle="เรื่องที่ต้องติดตาม"
           label="สัญญาณเข้า"
           value={pendingSignalsCount}
           emphasized={pendingSignalsCount > 0}

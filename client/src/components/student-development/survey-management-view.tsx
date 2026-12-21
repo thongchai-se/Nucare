@@ -1024,7 +1024,7 @@ export function SurveyManagementView() {
     try {
       await api.post(`/api/student-development/surveys/${form.id}/waves/${waveId}/open`);
       await Promise.all([loadWaves(form.id), fetchSurveys()]);
-      showToast("เปิดรับคำตอบแล้ว", "นิสิตในกลุ่มเป้าหมายจะเห็นแบบสอบถามรอบนี้");
+      showToast("เปิดรับคำตอบแล้ว", "นักศึกษาในกลุ่มเป้าหมายจะเห็นแบบสอบถามรอบนี้");
     } catch (error) {
       setServerError(getErrorMessage(error, "เปิดรอบแบบสอบถามไม่สำเร็จ"));
     } finally {
@@ -1419,7 +1419,7 @@ export function SurveyManagementView() {
     rows.push(["Metadata"]);
     rows.push(["รายการ", "ค่า"]);
     pushKeyValueRows(rows, [
-      ["วันที่ export", new Date().toISOString().slice(0, 10)],
+      ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
       ["ชื่อแบบสอบถาม", selectedSurvey.title],
       ["จำนวน response", responses.length],
       ["ส่งแบบเร็วที่สุด", earliestSubmittedAt],
@@ -1503,6 +1503,7 @@ export function SurveyManagementView() {
           handleCreateNew={handleCreateNew}
           handleRequestDeleteSurvey={handleRequestDeleteSurvey}
           handleDuplicateSurvey={handleDuplicateSurvey}
+          handleRequestCreateWave={setWaveTarget}
           handleRestoreSurvey={handleRestoreSurvey}
           handleSelectSurvey={handleSelectSurvey}
           handleToggleSurveyActive={handleToggleSurveyActive}

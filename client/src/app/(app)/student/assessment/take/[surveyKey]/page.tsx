@@ -36,7 +36,10 @@ function StudentSurveyContent({ surveyKey, exitGuardRef }: { surveyKey: string; 
         if (!controller.signal.aborted) setState({ status: "loaded", survey: resolvePendingStudentSurvey(data, surveyKey) });
       } catch (error) {
         if (!controller.signal.aborted) {
-          promptForHealthConsent(error);
+          promptForHealthConsent(error, () => {
+            setState({ status: "loading" });
+            setAttempt((current) => current + 1);
+          });
           setState({ status: "error", message: getApiErrorMessage(error, "ไม่สามารถโหลดแบบสอบถามได้") });
         }
       }

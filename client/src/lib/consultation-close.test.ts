@@ -32,7 +32,7 @@ describe("consultation-close (client)", () => {
     assert.equal(isMidQueueCloseNote(MID_QUEUE_CLOSE_MARKER), true);
   });
 
-  it("CC-C02 ตัด marker ตอนแสดงให้นิสิต", () => {
+  it("CC-C02 ตัด marker ตอนแสดงให้นักศึกษา", () => {
     assert.equal(
       presentCloseNoteForStudent(`${MID_QUEUE_CLOSE_PREFIX}ส่งคำขอผิดพลาด หรือยังไม่พร้อมคุย`),
       "ส่งคำขอผิดพลาด หรือยังไม่พร้อมคุย"

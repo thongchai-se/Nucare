@@ -240,7 +240,7 @@ export function DashboardView(props: DashboardViewProps) {
             />
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            นิสิตใช้งาน {activeStudentsCount.toLocaleString()} · บุคลากร {staffCount.toLocaleString()}
+            นักศึกษาใช้งาน {activeStudentsCount.toLocaleString()} · บุคลากร {staffCount.toLocaleString()}
           </p>
         </DashboardPanel>
       </div>

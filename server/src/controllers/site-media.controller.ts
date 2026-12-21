@@ -431,5 +431,5 @@ export const SITE_MEDIA_SLOT_LABELS: Record<SiteMediaSlot, string> = {
   HOME_HERO: "แบนเนอร์หน้าแรก",
   HOME_GALLERY: "แกลเลอรีหน้าแรก",
   HOME_VIDEO: "คลิปหน้าแรก",
-  STUDENT_ACTIVITY: "กิจกรรมหน้านิสิต",
+  STUDENT_ACTIVITY: "กิจกรรมหน้านักศึกษา",
 };

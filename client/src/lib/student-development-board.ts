@@ -25,14 +25,14 @@ export type StudentDevBoardConfig = {
 };
 
 export const studentDevelopmentBoard: StudentDevBoardConfig = {
-  title: "จากงานพัฒนานิสิต",
-  description: "ภาพประชาสัมพันธ์ที่งานพัฒนานิสิตอัปโหลด — กดตามลิงก์ที่ตั้งไว้",
+  title: "จากงานพัฒนานักศึกษา",
+  description: "ภาพประชาสัมพันธ์ที่งานพัฒนานักศึกษาอัปโหลด — กดตามลิงก์ที่ตั้งไว้",
   featured: {
     id: "featured-wellness",
     title: "พื้นที่ดูแลใจและกิจกรรมคณะ",
-    summary: "ติดตามกิจกรรม สวัสดิการ และช่องทางขอคำปรึกษาจากงานพัฒนานิสิตได้ที่นี่",
+    summary: "ติดตามกิจกรรม สวัสดิการ และช่องทางขอคำปรึกษาจากงานพัฒนานักศึกษาได้ที่นี่",
     imageSrc: "",
-    imageAlt: "ภาพประชาสัมพันธ์งานพัฒนานิสิต",
+    imageAlt: "ภาพประชาสัมพันธ์งานพัฒนานักศึกษา",
     href: "/student/advisor",
   },
   items: [
@@ -54,7 +54,7 @@ export const studentDevelopmentBoard: StudentDevBoardConfig = {
     },
     {
       id: "invite-feedback",
-      title: "ข้อเสนอแนะถึงงานพัฒนานิสิต",
+      title: "ข้อเสนอแนะถึงงานพัฒนานักศึกษา",
       summary: "มีกิจกรรมหรือสวัสดิการที่อยากเห็น บอกทีมดูแลผ่านช่องทางปรึกษาได้",
       imageSrc: "",
       imageAlt: "ภาพรับข้อเสนอแนะ",

@@ -14,7 +14,7 @@ test("queries scope both consultation modes to the student's own messages and om
     target: "COUNSELING_CENTER",
     OR: [
       { sourceType: "StudentCounselingRequest" },
-      { advisorId: null, reason: "นิสิตขอปรึกษาผู้เชี่ยวชาญ" },
+      { advisorId: null, reason: { in: ["นักศึกษาขอปรึกษาผู้เชี่ยวชาญ", "นิสิตขอปรึกษาผู้เชี่ยวชาญ"] } },
     ],
   });
   assert.ok(!("staffNote" in select.studentReferrals.select));
@@ -44,7 +44,7 @@ test("export serializes visible survey totals and retained answers while excludi
       status: "AWAITING_OUTCOME", createdAt: now,
     }],
     studentReferrals: [
-      { id: "selected", sourceType: null, reason: "นิสิตขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "My specialist note",
+      { id: "selected", sourceType: null, reason: "นักศึกษาขอปรึกษาผู้เชี่ยวชาญ", studentRequestNote: "My specialist note",
         studentRequestChannel: "IN_PERSON", status: ReferralStatus.PENDING, createdAt: now },
       { id: "legacy", sourceType: "StudentCounselingRequest", reason: "นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต: My legacy note",
         studentRequestNote: null, studentRequestChannel: null, status: ReferralStatus.CLOSED, createdAt: now },
@@ -70,5 +70,5 @@ test("export serializes visible survey totals and retained answers while excludi
   assert.equal(exported.openConsultationRequest?.id, "room");
   assert.equal(exported.chatHistory.consultationMessages[0].body, "My advisor message");
   assert.equal(exported.chatHistory.openConsultationMessages[0].body, "My open-consultation message");
-  assert.doesNotMatch(JSON.stringify(exported), /scoringSnapshot|riskLevel|hiddenNumber|CARE_TEAM|invalid legacy answer|sourceType|นิสิตขอปรึกษา/);
+  assert.doesNotMatch(JSON.stringify(exported), /scoringSnapshot|riskLevel|hiddenNumber|CARE_TEAM|invalid legacy answer|sourceType|นักศึกษาขอปรึกษา/);
 });

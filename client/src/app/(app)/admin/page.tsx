@@ -321,7 +321,7 @@ const exportAuditLogsCsv = (logs: AuditLogItem[]): void => {
   rows.push(["Metadata"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ export", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
     ["จำนวนรายการ", logs.length],
   ]);
 

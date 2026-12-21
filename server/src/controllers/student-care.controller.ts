@@ -112,7 +112,7 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
       }),
     });
   } catch {
-    res.status(500).json({ message: "โหลดรายชื่อนิสิตไม่สำเร็จ กรุณาลองใหม่" });
+    res.status(500).json({ message: "โหลดรายชื่อนักศึกษาไม่สำเร็จ กรุณาลองใหม่" });
   }
 }
 
@@ -156,7 +156,7 @@ export async function sendCareAdvisorReminder(req: Request, res: Response): Prom
           channels: { inApp: true },
           alert: {
             actorUserId, studentId, type: AlertType.ADVISOR_FOLLOW_UP,
-            title: "ขอให้ติดตามนิสิต",
+            title: "ขอให้ติดตามนักศึกษา",
             message, sourceType: STUDENT_CARE_ALERT_SOURCE, sourceId: studentId,
           },
           tx,
@@ -166,7 +166,7 @@ export async function sendCareAdvisorReminder(req: Request, res: Response): Prom
           action: "student-care.reminder.send",
           entityType: "Alert",
           entityId: alertId,
-          description: "ส่งแจ้งเตือนติดตามนิสิตถึงอาจารย์ที่ปรึกษา",
+          description: "ส่งแจ้งเตือนติดตามนักศึกษาถึงอาจารย์ที่ปรึกษา",
           ipAddress: getRequestIpAddress(req),
         }, tx);
         return "sent";
@@ -174,13 +174,13 @@ export async function sendCareAdvisorReminder(req: Request, res: Response): Prom
 
       switch (result) {
         case "missing":
-          res.status(404).json({ message: "ไม่พบนิสิตที่เปิดใช้งาน" });
+          res.status(404).json({ message: "ไม่พบนักศึกษาที่เปิดใช้งาน" });
           return;
         case "reassigned":
           res.status(409).json({ message: "ข้อมูลอาจารย์ที่ปรึกษาเปลี่ยนแล้ว กรุณาเปิดรายการใหม่" });
           return;
         case "pending":
-          res.status(409).json({ message: "อาจารย์ยังมีรายการติดตามนิสิตคนนี้อยู่" });
+          res.status(409).json({ message: "อาจารย์ยังมีรายการติดตามนักศึกษาคนนี้อยู่" });
           return;
         case "sent":
           res.status(201).json({ message: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว" });

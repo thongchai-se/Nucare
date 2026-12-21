@@ -46,7 +46,7 @@ export function buildObservationRoadmap(input: {
       label: "แจ้งข้อสังเกต",
       at: input.createdAt.toISOString(),
       kind: "reported",
-      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนิสิตแล้ว",
+      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
     },
   ];
 

@@ -24,6 +24,7 @@ import type {
   MentalHealthAppointment,
   MentalHealthAppointmentOutcome,
   MentalHealthCase,
+  CrisisSignal,
   MentalHealthEmergencyCase,
   MentalHealthReferral,
   RiskClasses,
@@ -39,6 +40,8 @@ type DashboardViewProps = {
   awaitingAppointments: MentalHealthAppointment[];
   emergencyCases: MentalHealthEmergencyCase[];
   alerts: MentalHealthAlert[];
+  crisisSignals: CrisisSignal[];
+  onOpenCrisisCase: (student: CrisisSignal["student"]) => void;
   today: string;
   busyEmergencyCaseId?: string | null;
   updatingAppointment: boolean;
@@ -63,6 +66,24 @@ const alertPriority: Record<MentalHealthAlert["priority"], { label: string; clas
   LOW: { label: "ทั่วไป", className: UI_STATUS_NEUTRAL },
 };
 
+function ContactLinks({ phone, guardianPhone }: { phone?: string | null; guardianPhone?: string | null }) {
+  const phones = [
+    { label: "โทรหานักศึกษา", value: phone },
+    { label: "โทรหาผู้ปกครอง", value: guardianPhone },
+  ].filter((entry) => phoneTelHref(entry.value));
+  if (!phones.length) return <p className="mt-2 text-sm text-slate-600">ไม่มีเบอร์ติดต่อในระบบ</p>;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {phones.map((entry) => (
+        <a key={entry.label} href={phoneTelHref(entry.value) ?? undefined} className={UI_ACTION_SECONDARY_COMPACT}>
+          <Phone className="size-3.5" aria-hidden="true" />
+          {entry.label} {formatThaiPhoneDisplay(entry.value)}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 /** หน้าหลักของผู้เชี่ยวชาญ เรียงงานตามความเร่งด่วน: คำขอด่วน ผลนัดที่ค้าง คิวและนัดวันนี้ แล้วจึงเคสที่ดูแล */
 export function DashboardView({
   unattendedCaseCount,
@@ -73,6 +94,8 @@ export function DashboardView({
   awaitingAppointments,
   emergencyCases,
   alerts,
+  crisisSignals,
+  onOpenCrisisCase,
   today,
   busyEmergencyCaseId = null,
   updatingAppointment,
@@ -93,6 +116,46 @@ export function DashboardView({
   return (
     <div className="space-y-6">
       <h2 className="text-2xl font-bold text-slate-900">งานของคุณ</h2>
+
+      {crisisSignals.length > 0 ? (
+        <DashboardPanel
+          title={`ติดต่อโดยเร็ว (${crisisSignals.length})`}
+          description="แชทเพื่อน AI พบข้อความที่อาจหมายถึงการทำร้ายตนเอง ระบบไม่เก็บข้อความแชท"
+          icon={AlertTriangle}
+        >
+          <ul className="divide-y divide-slate-100">
+            {crisisSignals.map((item) => (
+              <li key={item.id} className="flex flex-wrap items-start gap-3 py-4 first:pt-0 last:pb-0">
+                <div className="min-w-0 flex-[1_1_14rem]">
+                  <p className="break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year ?? "-"} · {formatThaiDateTime(item.createdAt)}
+                  </p>
+                  {item.hasOpenCase ? (
+                    <p className="mt-2 text-sm text-slate-700">
+                      {item.caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${item.caseOwnerName}` : "มีเคสอยู่ในคิวรอรับ"}
+                    </p>
+                  ) : null}
+                  {item.acknowledgedBy.length > 0 ? (
+                    <p className="mt-2 text-sm text-slate-700">{item.acknowledgedBy.join(", ")} รับทราบแล้ว</p>
+                  ) : null}
+                  <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {item.hasOpenCase ? null : (
+                    <button type="button" onClick={() => onOpenCrisisCase(item.student)} className={UI_ACTION_PRIMARY_COMPACT}>
+                      เปิดเคส
+                    </button>
+                  )}
+                  <button type="button" onClick={() => void handleAcknowledgeAlert(item.id)} className={UI_ACTION_SECONDARY_COMPACT}>
+                    รับทราบ
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </DashboardPanel>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
         <MetricCard
@@ -136,10 +199,6 @@ export function DashboardView({
             <div className="divide-y divide-slate-100">
               {emergencyCases.map((item) => {
                 const owned = !item.detailRestricted;
-                const phones = [
-                  { label: "โทรหานักศึกษา", value: item.contact?.phone },
-                  { label: "โทรหาผู้ปกครอง", value: item.contact?.guardianPhone },
-                ].filter((entry) => phoneTelHref(entry.value));
                 return (
                   <div key={item.id} className="flex flex-wrap items-start gap-3 py-4 first:pt-0 last:pb-0">
                     <div className="min-w-0 flex-[1_1_14rem]">
@@ -155,20 +214,7 @@ export function DashboardView({
                       {item.summary ? (
                         <p className="mt-2 text-sm text-slate-700">{stripSeedMarkers(item.summary) || item.summary}</p>
                       ) : null}
-                      {owned ? (
-                        phones.length > 0 ? (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {phones.map((entry) => (
-                              <a key={entry.label} href={phoneTelHref(entry.value) ?? undefined} className={UI_ACTION_SECONDARY_COMPACT}>
-                                <Phone className="size-3.5" aria-hidden="true" />
-                                {entry.label} {formatThaiPhoneDisplay(entry.value)}
-                              </a>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-sm text-slate-600">ไม่มีเบอร์ติดต่อในระบบ</p>
-                        )
-                      ) : null}
+                      {owned ? <ContactLinks phone={item.contact?.phone} guardianPhone={item.contact?.guardianPhone} /> : null}
                     </div>
                     <button
                       type="button"

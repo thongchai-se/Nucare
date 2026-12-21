@@ -86,7 +86,7 @@ async function main() {
     studentId: ownAdvisee.id,
     observedAt: new Date().toISOString().slice(0, 10),
     category: "ทดสอบ",
-    details: "ไม่ควรแจ้งนิสิตในสังกัดตัวเองได้",
+    details: "ไม่ควรแจ้งนักศึกษาในสังกัดตัวเองได้",
     severity: "LOW",
   });
   assert(

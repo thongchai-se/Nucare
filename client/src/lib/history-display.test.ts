@@ -9,7 +9,7 @@ describe("client history-display", () => {
       stripSeedMarkers("[MH-DEMO] [WALKTHROUGH] ส่งต่อเร่งด่วนจากที่ปรึกษา (peer) — นอนไม่หลับ"),
       "ส่งต่อเร่งด่วนจากที่ปรึกษา — นอนไม่หลับ"
     );
-    assert.equal(stripSeedMarkers("[FULL-SEED] คำขอจากนิสิต"), "คำขอจากนิสิต");
+    assert.equal(stripSeedMarkers("[FULL-SEED] คำขอจากนักศึกษา"), "คำขอจากนักศึกษา");
     assert.equal(
       presentHistoryText("สถานะ: SCHEDULED\nนัดหมาย: 2026-11-12T09:09:21.835Z", (iso) =>
         iso.startsWith("2026-11-12") ? "12 พ.ย. 2569 16:09" : iso

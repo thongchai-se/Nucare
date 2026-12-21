@@ -44,11 +44,11 @@ describe("expandable toast helpers", () => {
     assert.equal(bare.expandByDefault, false);
 
     const kept = resolveExpandableToastContent({
-      title: "SOS จากนิสิตในดูแล",
-      description: "มีคำขอช่วยเหลือด่วนจากนิสิตทดสอบ",
+      title: "SOS จากนักศึกษาในดูแล",
+      description: "มีคำขอช่วยเหลือด่วนจากนักศึกษาทดสอบ",
       tone: "warning",
     });
-    assert.equal(kept.description, "มีคำขอช่วยเหลือด่วนจากนิสิตทดสอบ");
+    assert.equal(kept.description, "มีคำขอช่วยเหลือด่วนจากนักศึกษาทดสอบ");
     assert.equal(kept.hasDetail, true);
     assert.equal(kept.expandByDefault, false);
 

@@ -13,7 +13,7 @@ import {
 } from "./consultation-channels";
 
 describe("consultation-channels", () => {
-  it("จำกัดช่องทางที่นิสิตเลือกได้แค่ออนไลน์และออนไซต์", () => {
+  it("จำกัดช่องทางที่นักศึกษาเลือกได้แค่ออนไลน์และออนไซต์", () => {
     assert.deepEqual(Object.keys(studentRequestChannelOptions()).sort(), [
       "IN_PERSON",
       "ONLINE",
@@ -39,7 +39,7 @@ describe("consultation-channels", () => {
     );
   });
 
-  it("นิสิตขอยกเลิกได้เฉพาะก่อนยืนยันนัด และอาจารย์ยกเลิก/ปิดตามสถานะ", () => {
+  it("นักศึกษาขอยกเลิกได้เฉพาะก่อนยืนยันนัด และอาจารย์ยกเลิก/ปิดตามสถานะ", () => {
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.PENDING), true);
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.ACCEPTED), true);
     assert.equal(canStudentCancelConsultation(ConsultationRequestStatus.SCHEDULED), false);

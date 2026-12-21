@@ -95,12 +95,12 @@ test("เปิดเคสให้นักศึกษา ส่งข้อ�
     assert.equal(await prisma.auditLog.count({ where: { action: "case-intake.create", entityId: referral.id } }), 1);
   });
 
-  await t.test("ข้อสังเกตรุนแรงของนิสิตที่ไม่มีที่ปรึกษาถึงเจ้าหน้าที่ แล้วปิดเมื่อเปิดเคส", async () => {
+  await t.test("ข้อสังเกตรุนแรงของนักศึกษาที่ไม่มีที่ปรึกษาถึงเจ้าหน้าที่ แล้วปิดเมื่อเปิดเคส", async () => {
     const response = await request("/api/advisor/observation-records", teacherCookie, "POST", {
       studentId: phoned.id, observedAt: new Date(now).toISOString(), category: "การเรียน", details: "Synthetic observation", severity: BehaviorSeverity.HIGH,
     });
     assert.equal(response.status, 201, await response.clone().text());
-    assert.match((await response.json() as { message: string }).message, /งานพัฒนานิสิต/);
+    assert.match((await response.json() as { message: string }).message, /งานพัฒนานักศึกษา/);
     const where = { studentId: phoned.id, recipientUserId: staff.id, sourceType: "BehaviorRecord" };
     assert.equal((await prisma.alert.findFirstOrThrow({ where })).priority, "HIGH");
 

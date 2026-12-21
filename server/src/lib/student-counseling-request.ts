@@ -47,7 +47,7 @@ export function planStudentCounselingRequest(input: {
     return {
       action: "reject",
       reason: "no_assigned_advisor",
-      message: "ยังไม่มีอาจารย์ที่ปรึกษาในระบบ กรุณาติดต่องานพัฒนานิสิตก่อนขอนัดผู้เชี่ยวชาญ",
+      message: "ยังไม่มีอาจารย์ที่ปรึกษาในระบบ กรุณาติดต่องานพัฒนานักศึกษาก่อนขอนัดผู้เชี่ยวชาญ",
     };
   }
 
@@ -57,7 +57,7 @@ export function planStudentCounselingRequest(input: {
     advisorId: input.assignedAdvisorId,
     reason: note
       ? `${STUDENT_COUNSELING_NOTE_PREFIX}${note}`
-      : "นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิตผ่านระบบ",
+      : "นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิตผ่านระบบ",
     isUrgent: false,
   };
 }
@@ -65,8 +65,11 @@ export function planStudentCounselingRequest(input: {
 export { ACTIVE_REFERRAL_STATUSES };
 
 export const STUDENT_COUNSELING_SOURCE = "StudentCounselingRequest";
-export const STUDENT_COUNSELING_NOTE_PREFIX = "นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต: ";
-export const SELECTED_SPECIALIST_REQUEST_LABEL = "นิสิตขอปรึกษาผู้เชี่ยวชาญ";
+export const STUDENT_COUNSELING_NOTE_PREFIX = "นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิต: ";
+export const SELECTED_SPECIALIST_REQUEST_LABEL = "นักศึกษาขอปรึกษาผู้เชี่ยวชาญ";
+/** ข้อความที่บันทึกไว้ก่อนเปลี่ยนคำเรียก ยังต้องอ่านคำขอเดิมได้ */
+export const STUDENT_COUNSELING_NOTE_PREFIXES = [STUDENT_COUNSELING_NOTE_PREFIX, "นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต: "];
+export const SELECTED_SPECIALIST_REQUEST_LABELS = [SELECTED_SPECIALIST_REQUEST_LABEL, "นิสิตขอปรึกษาผู้เชี่ยวชาญ"];
 
 /** หาเคสอาจารย์ที่ยังเปิดอยู่โดยไม่ขึ้นกับจำนวนรายการในประวัติ */
 export function findOpenAdvisorConsultation(

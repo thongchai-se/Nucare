@@ -11,6 +11,7 @@ import {
   buildOperationsStats,
   buildSectionStats,
   buildStudyYearBucket,
+  countProfileRiskLevels,
   buildStudyYearBuckets,
   buildTrendItems,
   createEmptyDistressCounts,
@@ -121,6 +122,45 @@ describe("executive analytics", () => {
     assert.equal(bucket.highRiskPercent, 50);
     assert.equal(bucket.operations.openReferrals, 0);
     assert.equal(bucket.operations.openSos, 0);
+  });
+
+  it("EA-05a students screened with a non-GHQ tool are not counted as unscreened", () => {
+    const bucket = buildStudyYearBucket({
+      studyYear: null,
+      filterStudyYear: "ALL",
+      profiles: [
+        mergeStudentScreeningProfile({
+          id: "nine-q",
+          studyYear: 1,
+          section: "A",
+          latestAssessment: { riskLevel: RiskLevel.MEDIUM, assessedAt: new Date("2026-06-01") },
+        }),
+        mergeStudentScreeningProfile({ id: "none", studyYear: 1, section: "A" }),
+      ],
+      consultations: [],
+      referrals: [],
+      emergencies: [],
+      screeningEvents: [],
+    });
+
+    assert.equal(bucket.distressCounts.otherTool, 1);
+    assert.equal(bucket.distressCounts.unscreened, 1);
+    assert.equal(bucket.riskCounts.MEDIUM, 1);
+    assert.equal(bucket.riskCounts.unscreened, 1);
+  });
+
+  it("EA-05c countProfileRiskLevels matches the shared admin/SD risk summary", () => {
+    const counts = countProfileRiskLevels([
+      mergeStudentScreeningProfile({
+        id: "high",
+        studyYear: 1,
+        section: "A",
+        latestAssessment: { riskLevel: RiskLevel.HIGH, assessedAt: new Date("2026-06-01") },
+      }),
+      mergeStudentScreeningProfile({ id: "none", studyYear: 2, section: "B" }),
+    ]);
+
+    assert.deepEqual(counts, { NORMAL: 0, MEDIUM: 0, HIGH: 1, unscreened: 1 });
   });
 
   it("EA-05b buildOperationsStats and year-scoped bucket ops", () => {

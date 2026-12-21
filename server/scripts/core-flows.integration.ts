@@ -221,7 +221,14 @@ async function main() {
       assert.equal(urgent.status, 200);
       assert.equal((await urgent.json()).reply.crisisSuggested, true);
       assert.equal(await prisma.emergencyCase.count({ where: { studentId: student.id } }), 0);
-      assert.equal(await prisma.alert.count({ where: { studentId: student.id, sourceType: "StudentWellnessTrend" } }), 0);
+      // ข้อความวิกฤตต้องมีบุคลากรรับเรื่อง และส่งซ้ำไม่สร้างแจ้งเตือนซ้อน
+      const crisisWhere = { studentId: student.id, sourceType: "StudentWellnessTrend" };
+      const crisisAlerts = await prisma.alert.findMany({ where: crisisWhere, include: { recipient: { select: { role: true, isActive: true } } } });
+      assert.ok(crisisAlerts.length > 0);
+      assert.ok(crisisAlerts.every(({ recipient }) => recipient.isActive && recipient.role !== "STUDENT"));
+      assert.ok(crisisAlerts.every(({ message }) => !message.includes(urgentContent)));
+      assert.equal((await request(chatPath, active.cookies, { ...chatInput, content: urgentContent })).status, 200);
+      assert.equal(await prisma.alert.count({ where: crisisWhere }), crisisAlerts.length);
       process.env.AI_API_KEY = "test-only";
       process.env.KKU_GEN_BASE_URL = "https://fixture.invalid/api/v1";
       globalThis.fetch = async (url, init) => {
@@ -238,7 +245,7 @@ async function main() {
         role: "assistant", content: "เรื่องนี้ฟังดูหนักมากครับ", blockedReason: null,
         crisisSuggested: false, professionalSupportSuggested: true,
       });
-      assert.equal(await prisma.alert.count({ where: { studentId: student.id, sourceType: "StudentWellnessTrend" } }), 0);
+      assert.equal(await prisma.alert.count({ where: crisisWhere }), crisisAlerts.length);
     } finally {
       globalThis.fetch = originalFetch;
       for (const key of chatEnvironmentKeys) {
@@ -255,6 +262,7 @@ async function main() {
       { signalCode: "ANXIETY_THEME", source: "STUDENT_CHAT" },
       { signalCode: "ANXIETY_THEME", source: "STUDENT_CHAT" },
       { signalCode: "LONELINESS_ISOLATION", source: "STUDENT_CHAT" },
+      { signalCode: "SELF_HARM_CRISIS", source: "STUDENT_CHAT" },
       { signalCode: "SELF_HARM_CRISIS", source: "STUDENT_CHAT" },
     ]);
     assert.equal(await prisma.studentChatMemory.count({ where: { studentId: student.id } }), 0);
@@ -539,7 +547,7 @@ async function main() {
     assert.deepEqual(Object.fromEntries(trendCounts.map(({ code, occurrenceCount }) => [code, occurrenceCount])), {
       ANXIETY_THEME: 2,
       LONELINESS_ISOLATION: 1,
-      SELF_HARM_CRISIS: 1,
+      SELF_HARM_CRISIS: 2,
     });
     assert.ok(!JSON.stringify(advisorStudentHistory).includes("Fixture:"));
     const unassignedAdvisorSession = await login(unassignedAdvisor.email, temporary);
@@ -562,7 +570,7 @@ async function main() {
       assert.ok(closed.closedAt);
       assert.equal(await prisma.alert.count({ where: { id: current.alertId, recipientUserId: advisor.id, status: "CLOSED" } }), 1);
       assert.equal(await prisma.alert.count({
-        where: { sourceId: current.id, recipientUserId: advisor.id, title: "นิสิตยกเลิกคำขอปรึกษา" },
+        where: { sourceId: current.id, recipientUserId: advisor.id, title: "นักศึกษายกเลิกคำขอปรึกษา" },
       }), 1);
     }
     const specialistAfterCancel = await request(specialistRequestPath, active.cookies, { specialistId: recipient.id });
@@ -1173,7 +1181,8 @@ async function main() {
     assert.equal(clinicalOverview.referrals.open, triageOverview.referrals.open);
     assert.ok(clinicalOverview.activity.length <= 40);
     assert.equal((await request(specialistAnswersPath, healthSession.cookies)).status, 404);
-    assert.equal((await request(referralPath, healthSession.cookies, { status: "CLOSED" }, "PATCH")).status, 200);
+    assert.equal((await request(referralPath, healthSession.cookies, { status: "CLOSED", closedReason: " " }, "PATCH")).status, 400);
+    assert.equal((await request(referralPath, healthSession.cookies, { status: "CLOSED", closedReason: "Synthetic closure" }, "PATCH")).status, 200);
     assert.equal((await prisma.caseReferral.findUnique({ where: { id: referral.id } }))?.status, "CLOSED");
 
     assert.equal((await request("/api/admin/system/settings", owner.cookies, {

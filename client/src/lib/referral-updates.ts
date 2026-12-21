@@ -22,6 +22,7 @@ export function selectReferralUpdates(
     if (item.status !== "OPEN") return false;
     if (item.type === "ADVISOR_FOLLOW_UP" && item.sourceType === "CaseReferral") return true;
     if (item.sourceType === "OverdueWork") return viewer === "advisor";
-    return viewer === "staff" && (item.sourceType === "ConsultationFollowUp" || isObservation(item));
+    return viewer === "staff"
+      && (item.sourceType === "ConsultationFollowUp" || item.sourceType === "StudentWellnessTrend" || isObservation(item));
   });
 }

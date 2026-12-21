@@ -12,7 +12,7 @@ const scheduled: MentalHealthAppointment = {
   id: "appointment",
   referralId: "case-a",
   studentId: "student-a",
-  studentName: "นิสิตตัวอย่าง",
+  studentName: "นักศึกษาตัวอย่าง",
   date: "2026-12-03",
   time: "13:00",
   location: "ห้องให้คำปรึกษา",

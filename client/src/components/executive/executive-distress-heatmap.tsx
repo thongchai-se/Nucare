@@ -20,7 +20,7 @@ export function ExecutiveDistressHeatmap({
     <ExecutiveSectionShell
       icon={<BarChart3 className="text-blue-600" size={20} />}
       title="ภาพรวมสุขภาวะ (GHQ-28)"
-      subtitle="สถิติระดับความเครียด/สุขภาพจิต 4 ระดับ แยกตามชั้นปี"
+      subtitle="ระดับความทุกข์ 4 ระดับจาก GHQ-28 แยกตามชั้นปี"
     >
       {rows.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-6 py-10 text-center">
@@ -36,6 +36,7 @@ export function ExecutiveDistressHeatmap({
               row.distressCounts.MILD +
               row.distressCounts.MODERATE +
               row.distressCounts.SEVERE +
+              row.distressCounts.otherTool +
               row.distressCounts.unscreened;
             const denominator = total > 0 ? total : 1;
 
@@ -65,6 +66,10 @@ export function ExecutiveDistressHeatmap({
                     />
                   ))}
                   <div
+                    style={{ width: `${(row.distressCounts.otherTool / denominator) * 100}%` }}
+                    className="h-full bg-slate-400"
+                  />
+                  <div
                     style={{ width: `${(row.distressCounts.unscreened / denominator) * 100}%` }}
                     className="h-full bg-slate-300"
                   />
@@ -80,6 +85,12 @@ export function ExecutiveDistressHeatmap({
                       {Math.round((row.distressCounts[level] / denominator) * 100)}% {ghq28DistressMeta[level].label}
                     </span>
                   ))}
+                  {row.distressCounts.otherTool > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                      <span className="h-2 w-2 rounded-full bg-slate-400" />
+                      {Math.round((row.distressCounts.otherTool / denominator) * 100)}% ประเมินด้วยแบบอื่น
+                    </span>
+                  ) : null}
                   {row.distressCounts.unscreened > 0 ? (
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                       <span className="h-2 w-2 rounded-full bg-slate-300" />

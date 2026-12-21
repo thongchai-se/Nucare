@@ -62,7 +62,7 @@ export function ConsultationReferralAction({ requestId, studentName, onSent }: {
               <span>หน่วยงานที่รับเคส</span>
               <select name="target" className="block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3">
                 <option value="COUNSELING_CENTER">ผู้เชี่ยวชาญด้านสุขภาพจิต</option>
-                <option value="STUDENT_DEVELOPMENT">ฝ่ายพัฒนานิสิต</option>
+                <option value="STUDENT_DEVELOPMENT">ฝ่ายพัฒนานักศึกษา</option>
               </select>
             </label>
             <label className="block space-y-1 text-sm font-semibold text-slate-700">

@@ -54,7 +54,7 @@ describe("getNameInitials", () => {
 });
 
 describe("resolveRosterAvatarMark", () => {
-  it("ไม่ใช้ท้ายรหัสนิสิตเป็นอวตาร์", () => {
+  it("ไม่ใช้ท้ายรหัสนักศึกษาเป็นอวตาร์", () => {
     assert.equal(resolveRosterAvatarMark("นางสาว จิราพร ใจดี", "681100180-0"), "จจ");
     assert.equal(looksLikeStudentCodeMark("681100180-0"), true);
     assert.equal(looksLikeStudentCodeMark("จจ"), false);

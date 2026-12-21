@@ -134,6 +134,10 @@ export type AdvisorAlertItem = {
   createdAt: string;
 };
 
+/** แชท AI พบข้อความอันตรายของนักศึกษาในความดูแล */
+export const isCrisisSignal = (alert: Pick<AdvisorAlertItem, "type" | "sourceType" | "priority">): boolean =>
+  alert.type === "ADVISOR_FOLLOW_UP" && alert.sourceType === "StudentWellnessTrend" && alert.priority === "CRITICAL";
+
 export type AdvisorHistoryItem = {
   id: string;
   kind: "CARE" | "REFERRAL" | "BEHAVIOR" | "CONSULTATION";

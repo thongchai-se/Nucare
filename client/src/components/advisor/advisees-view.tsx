@@ -168,7 +168,7 @@ export function AdviseesView(props: AdviseesViewProps) {
       <div>
         <h2 className="text-2xl font-bold text-slate-800">นักศึกษาในที่ปรึกษา</h2>
         <p className="mt-1 text-sm text-slate-500">
-          กด «ดูรายละเอียด» หรือชื่อนิสิตเพื่อเปิดประวัติประเมิน สัญญาณจาก AI และบันทึกดูแล
+          กด «ดูรายละเอียด» หรือชื่อนักศึกษาเพื่อเปิดประวัติประเมิน สัญญาณจาก AI และบันทึกดูแล
         </p>
       </div>
 
@@ -198,7 +198,7 @@ export function AdviseesView(props: AdviseesViewProps) {
           </>
         }
       >
-        <RosterTable
+        <RosterTable cardsBelowXl
           columns={[
             { key: "student", label: "นักศึกษา", width: "24%" },
             { key: "year", label: "ชั้นปี", width: "8%" },
@@ -255,7 +255,7 @@ export function AdviseesView(props: AdviseesViewProps) {
           })}
         </RosterTable>
 
-        <RosterMobileList
+        <RosterMobileList cardsBelowXl
           emptyMessage={
             searchTerm.trim() ? (
               "ไม่พบนักศึกษาที่ตรงกับคำค้น"

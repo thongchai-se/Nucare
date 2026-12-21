@@ -51,7 +51,7 @@ bash scripts/deploy-faculty.sh --seed-admin
 ```
 
 1. สคริปต์แรกสร้าง `.env.faculty` และรหัสลับแบบสุ่มใน `secrets/faculty/` ไม่เขียนทับไฟล์เดิม
-2. สคริปต์ที่สองตรวจค่า build เปิดระบบ และสร้างบัญชี Admin
+2. สคริปต์ที่สองตรวจค่า build เปิดระบบ และสร้างบัญชี Admin กับแบบประเมิน GHQ-28
 3. ตั้ง HTTPS reverse proxy จาก [ตัวอย่าง Nginx](../deploy/nginx/nucare.conf.example) แล้วเปิด `https://โดเมนจริง/api/health`
 4. สำรอง `secrets/faculty/field_encryption_keys.txt` ไว้นอกเครื่อง ถ้าไฟล์นี้หายจะอ่านข้อความสุขภาพที่เข้ารหัสไม่ได้
 
@@ -232,6 +232,17 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
 - อย่ารัน Seed ซ้ำโดยไม่จำเป็นบน production DB
 - Seed อ่าน `DATABASE_URL_FILE` + `ADMIN_SEED_PASSWORD_FILE` เอง ไม่ต้อง `export` ด้วยมือ
 - ไม่ต้องใช้ `npx` / `tsx` ใน production image
+
+### เพิ่มแบบประเมิน GHQ-28
+
+`deploy-faculty.sh --seed-admin` เพิ่มให้แล้ว ระบบที่ติดตั้งก่อนหน้านี้และยังไม่มีแบบประเมินให้รัน:
+
+```bash
+docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
+  exec server npm run ghq28:seed
+```
+
+รันซ้ำได้ ถ้ามีแบบเดิมอยู่แล้วจะไม่เปลี่ยนแปลง นักศึกษาจะเห็นแบบประเมินหลังจากเจ้าหน้าที่เปิดรอบ
 
 ## 6) ตรวจสุขภาพ / logs / restart
 

@@ -65,7 +65,7 @@ export async function assertObservationReportTarget(
   });
 
   if (!student) {
-    return { ok: false, status: 404, message: "ไม่พบนิสิตที่ระบุ" };
+    return { ok: false, status: 404, message: "ไม่พบนักศึกษาที่ระบุ" };
   }
 
   const ownAdvisee = await isActiveAdvisorOfStudent(reporterUserId, studentId);
@@ -75,7 +75,7 @@ export async function assertObservationReportTarget(
       status: 400,
       code: "OWN_ADVISEE_NOT_ALLOWED",
       message:
-        "ไม่สามารถแจ้งข้อสังเกตนิสิตในสังกัดตัวเองได้ — ใช้เมนูนี้สำหรับแจ้งนิสิตของอาจารย์ท่านอื่น และสัญญาณจะเข้าที่ปรึกษาของนิสิตคนนั้น",
+        "ไม่สามารถแจ้งข้อสังเกตนักศึกษาในสังกัดตัวเองได้ — ใช้เมนูนี้สำหรับแจ้งนักศึกษาของอาจารย์ท่านอื่น และสัญญาณจะเข้าที่ปรึกษาของนักศึกษาคนนั้น",
     };
   }
 
@@ -99,7 +99,7 @@ export async function assertActiveStudentTarget(studentId: string): Promise<
   });
 
   if (!student) {
-    return { ok: false, status: 404, message: "ไม่พบนิสิตที่ระบุ" };
+    return { ok: false, status: 404, message: "ไม่พบนักศึกษาที่ระบุ" };
   }
 
   return { ok: true };

@@ -20,7 +20,7 @@ import {
 } from "./consultation-close";
 
 describe("consultation-close", () => {
-  it("CC-01 เหตุผลนิสิตครบและกันค่าแปลก", () => {
+  it("CC-01 เหตุผลนักศึกษาครบและกันค่าแปลก", () => {
     assert.ok(STUDENT_CANCEL_REASONS.length >= 6);
     assert.equal(isStudentCancelReason(STUDENT_CANCEL_REASONS[0]), true);
     assert.equal(isStudentCancelReason("ปิดเพราะขี้เกียจ"), false);
@@ -53,10 +53,10 @@ describe("consultation-close", () => {
 
   it("CC-04 อาจารย์ยกเลิกเองต้องมีเหตุผล และอื่นๆ ต้องกรอกเพิ่ม", () => {
     assert.ok(ADVISOR_CANCEL_REASONS.includes(ADVISOR_CANCEL_REASON_OTHER));
-    assert.equal(isAdvisorCancelReason("นิสิตติดต่อไม่ได้ / ไม่ตอบกลับ"), true);
+    assert.equal(isAdvisorCancelReason("นักศึกษาติดต่อไม่ได้ / ไม่ตอบกลับ"), true);
     assert.equal(isAdvisorCancelReason("ไม่มีในรายการ"), false);
     assert.equal(validateAdvisorCancelReasonInput(undefined), "กรุณาเลือกเหตุผลการยกเลิก");
-    assert.equal(validateAdvisorCancelReasonInput("นิสิตติดต่อไม่ได้ / ไม่ตอบกลับ"), null);
+    assert.equal(validateAdvisorCancelReasonInput("นักศึกษาติดต่อไม่ได้ / ไม่ตอบกลับ"), null);
     assert.match(
       validateAdvisorCancelReasonInput(ADVISOR_CANCEL_REASON_OTHER, "") || "",
       /รายละเอียด/
@@ -66,7 +66,7 @@ describe("consultation-close", () => {
       null
     );
     assert.match(
-      formatAdvisorDirectCancelNote("นิสิตติดต่อไม่ได้ / ไม่ตอบกลับ"),
+      formatAdvisorDirectCancelNote("นักศึกษาติดต่อไม่ได้ / ไม่ตอบกลับ"),
       /อาจารย์ยกเลิก/
     );
     assert.match(

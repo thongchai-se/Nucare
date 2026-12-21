@@ -75,7 +75,7 @@ it("ยกเลิกคำขอทันที ปิดแจ้งเตื
       },
       create: async ({ data }: { data: { title: string; recipientUserId: string } }) => {
         assert.equal(data.recipientUserId, teacher.id);
-        assert.equal(data.title, "นิสิตยกเลิกคำขอปรึกษา");
+        assert.equal(data.title, "นักศึกษายกเลิกคำขอปรึกษา");
         writes.push("notice");
         return { id: "notice" };
       },

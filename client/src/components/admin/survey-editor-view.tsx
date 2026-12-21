@@ -361,7 +361,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                  {form.id ? "Edit survey" : "New survey"}
+                  {form.id ? "แก้ไขแบบสอบถาม" : "แบบสอบถามใหม่"}
                 </p>
                 <p className="truncate text-sm font-black text-slate-900">
                   {form.questions.length.toLocaleString()} คำถาม
@@ -750,7 +750,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         placeholder="1,2,3,4"
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
-                      <p className="mt-1.5 text-xs text-slate-500">ตรงกับชั้นปีในโปรไฟล์นิสิต</p>
+                      <p className="mt-1.5 text-xs text-slate-500">ตรงกับชั้นปีในโปรไฟล์นักศึกษา</p>
                     </div>
                     <div>
                       <label className="mb-2 block text-sm font-bold text-slate-700" htmlFor="rule-sections">
@@ -776,7 +776,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
                       <p className="mt-1.5 text-xs text-slate-500">
-                        คือเซค (section) ของนิสิตในระบบ เช่น A, B — ไม่ใช่ช่วงเวลาเรียน
+                        คือเซค (section) ของนักศึกษาในระบบ เช่น A, B — ไม่ใช่ช่วงเวลาเรียน
                       </p>
                     </div>
                   </div>

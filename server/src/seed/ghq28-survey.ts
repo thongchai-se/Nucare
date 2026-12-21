@@ -1,11 +1,10 @@
-import "../src/lib/env";
-import { PrismaClient, SurveyQuestionType, SurveyStatus } from "@prisma/client";
+import { Prisma, PrismaClient, SurveyInstrumentCode, SurveyQuestionType, SurveyStatus } from "@prisma/client";
+import { applyFileBackedEnvironmentVariables } from "../lib/env";
 
-const prisma = new PrismaClient();
-
-const GHQ28_SURVEY_TITLE = "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28";
-const GHQ28_SURVEY_DESCRIPTION =
-  "แบบสอบถามสภาวะสุขภาพในระยะสองถึงสามสัปดาห์ที่ผ่านมา ระบบตัดคำถามข้อมูลทั่วไปออกเพราะมีข้อมูลนักศึกษาอยู่แล้ว ใช้การให้คะแนน Likert 0-1-2-3 (คะแนนรวม 0-84) คะแนนตั้งแต่ 24 ขึ้นไปถือว่าเริ่มมีภาวะความเครียดหรือความผิดปกติ 0-14=ปกติ 15-28=ระดับน้อย 29-42=ระดับปานกลาง 43-84=ระดับรุนแรง";
+export const GHQ28_SURVEY_TITLE = "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28";
+/** นักศึกษาเห็นข้อความนี้ก่อนเริ่มทำ จึงต้องไม่มีวิธีคิดคะแนนหรือเกณฑ์แปลผล */
+export const GHQ28_SURVEY_DESCRIPTION =
+  "นึกถึงช่วงสองถึงสามสัปดาห์ที่ผ่านมา แล้วเลือกคำตอบที่ตรงกับคุณที่สุด ไม่มีคำตอบถูกหรือผิด";
 
 type Ghq28Question = {
   type: SurveyQuestionType;
@@ -41,7 +40,7 @@ const createGhq28ChoiceQuestion = (
   maxValue: null,
 });
 
-const ghq28Questions: Ghq28Question[] = [
+export const ghq28Questions: Ghq28Question[] = [
   createGhq28ChoiceQuestion(1, "รู้สึกสบายและมีสุขภาพดี", [
     "ดีกว่าปกติ",
     "เหมือนปกติ",
@@ -221,121 +220,57 @@ const ghq28Questions: Ghq28Question[] = [
   },
 ];
 
-const findExistingGhq28Survey = async () => {
-  const configuredSurveyId = process.env.GHQ28_SURVEY_ID?.trim();
-  if (configuredSurveyId) {
-    return prisma.survey.findUnique({
-      where: { id: configuredSurveyId },
-      include: { _count: { select: { responses: true } } },
+/**
+ * เพิ่มแบบประเมิน GHQ-28 เมื่อยังไม่มีในระบบ รันซ้ำได้โดยไม่แก้แบบเดิมหรือสร้างซ้ำ
+ * แบบที่เพิ่มยังไม่ถึงนักศึกษาจนกว่าเจ้าหน้าที่จะเปิดรอบ
+ */
+export async function ensureGhq28Survey(prisma: PrismaClient): Promise<{ id: string; created: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    // กันสองคำสั่งที่รันพร้อมกันสร้างแบบซ้ำ
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('nucare:seed:ghq28'))::text`;
+    const existing = await tx.survey.findFirst({
+      where: { OR: [{ instrumentCode: SurveyInstrumentCode.GHQ28 }, { title: { contains: "GHQ-28" } }, { title: { contains: "แบบทดสอบสุขภาพทั่วไป" } }] },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
     });
-  }
-
-  return prisma.survey.findFirst({
-    where: {
-      OR: [
-        { title: GHQ28_SURVEY_TITLE },
-        { title: { contains: "GHQ-28" } },
-        { title: { contains: "แบบทดสอบสุขภาพทั่วไป" } },
-      ],
-    },
-    orderBy: { updatedAt: "desc" },
-    include: { _count: { select: { responses: true } } },
-  });
-};
-
-const main = async (): Promise<void> => {
-  const existingSurvey = await findExistingGhq28Survey();
-
-  const survey = await prisma.$transaction(async (tx) => {
-    const canRewriteExisting = existingSurvey && existingSurvey._count.responses === 0;
-    const savedSurvey = canRewriteExisting
-      ? await tx.survey.update({
-          where: { id: existingSurvey.id },
-          data: {
-            title: GHQ28_SURVEY_TITLE,
-            description: GHQ28_SURVEY_DESCRIPTION,
-            status: SurveyStatus.PUBLISHED,
-            isActive: true,
-            startsAt: null,
-            endsAt: null,
-          },
-        })
-      : await tx.survey.create({
-          data: {
-            title: GHQ28_SURVEY_TITLE,
-            description: GHQ28_SURVEY_DESCRIPTION,
-            status: SurveyStatus.PUBLISHED,
-            isActive: true,
-          },
-        });
-
-    if (canRewriteExisting) {
-      await tx.surveyQuestion.deleteMany({
-        where: { surveyId: savedSurvey.id },
-      });
-    }
-
-    await tx.surveyQuestion.createMany({
-      data: ghq28Questions.map((question) => ({
-        surveyId: savedSurvey.id,
-        type: question.type,
-        prompt: question.prompt,
-        description: question.description,
-        isRequired: question.isRequired,
-        order: question.order,
-        options: question.options,
-        minValue: question.minValue,
-        maxValue: question.maxValue,
-      })),
-    });
-
-    await tx.survey.updateMany({
-      where: {
-        id: { not: savedSurvey.id },
+    if (existing) return { id: existing.id, created: false };
+    const survey = await tx.survey.create({
+      data: {
+        title: GHQ28_SURVEY_TITLE,
+        description: GHQ28_SURVEY_DESCRIPTION,
+        instrumentCode: SurveyInstrumentCode.GHQ28,
         status: SurveyStatus.PUBLISHED,
         isActive: true,
-      },
-      data: { isActive: false },
-    });
-
-    return tx.survey.findUniqueOrThrow({
-      where: { id: savedSurvey.id },
-      include: {
-        _count: {
-          select: {
-            questions: true,
-            responses: true,
-          },
+        questions: {
+          create: ghq28Questions.map(({ options, ...question }) => ({
+            ...question, ...(options ? { options: options as Prisma.InputJsonValue } : {}),
+          })),
         },
       },
+      select: { id: true },
     });
+    return { id: survey.id, created: true };
   });
+}
 
-  console.log(
-    JSON.stringify(
-      {
-        ok: true,
-        survey: {
-          id: survey.id,
-          title: survey.title,
-          status: survey.status,
-          isActive: survey.isActive,
-          questionCount: survey._count.questions,
-          responseCount: survey._count.responses,
-        },
-        preservedExistingResponses: Boolean(existingSurvey && existingSurvey._count.responses > 0),
-      },
-      null,
-      2
-    )
-  );
-};
-
-main()
-  .catch((error) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
+/** เรียกจากคำสั่ง npm ใน Docker image และเครื่องพัฒนา */
+export async function runGhq28Seed() {
+  applyFileBackedEnvironmentVariables(process.env);
+  if (!process.env.DATABASE_URL?.trim()) throw new Error("DATABASE_URL (หรือ DATABASE_URL_FILE) must be set for GHQ-28 seed");
+  const prisma = new PrismaClient();
+  try {
+    return await ensureGhq28Survey(prisma);
+  } finally {
     await prisma.$disconnect();
-  });
+  }
+}
+
+const entry = process.argv[1]?.replace(/\\/g, "/");
+if (entry?.endsWith("/seed/ghq28-survey.js") || entry?.endsWith("/seed/ghq28-survey.ts")) {
+  runGhq28Seed()
+    .then(({ created }) => console.log(created ? "[seed] เพิ่มแบบประเมิน GHQ-28 แล้ว" : "[seed] มีแบบประเมิน GHQ-28 อยู่แล้ว ไม่ได้เปลี่ยนแปลง"))
+    .catch((error) => {
+      console.error("[seed] Failed to add GHQ-28", error);
+      process.exitCode = 1;
+    });
+}

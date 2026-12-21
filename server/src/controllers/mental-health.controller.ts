@@ -57,6 +57,8 @@ import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-re
 import { OVERDUE_WORK_SOURCE } from "../lib/overdue-work";
 import { advanceFollowUpAfterSession } from "../lib/case-follow-up";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
+import { shouldRequireClosedReason } from "../lib/student-development-welfare-note";
+import { listCrisisSignals } from "../lib/student-chat/notify-advisors-of-wellness";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
 import { notifyUser } from "../lib/notify-user";
 import { notifyStudent } from "../lib/student-notification";
@@ -78,6 +80,7 @@ const studentParamSchema = z.object({
 export const updateReferralStatusSchema = z
   .object({
     status: z.nativeEnum(ReferralStatus),
+    closedReason: z.string().trim().max(2000).optional(),
   })
   .strict();
 
@@ -219,7 +222,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       },
     };
 
-    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments, teamCases, hospitalFollowUps] = await Promise.all([
+    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments, teamCases, hospitalFollowUps, crisisSignals] = await Promise.all([
       // คิว PENDING ที่ยังไม่ปฏิเสธ + เคส ACCEPTED ที่ตนรับเท่านั้น (กันโชว์เคสคนอื่นแล้วประวัติ 403)
       prisma.caseReferral.findMany({
         where: {
@@ -323,6 +326,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       }),
       listTeamCases(userId),
       listHospitalFollowUps(userId),
+      listCrisisSignals(userId),
     ]);
 
     // บัญชีหลายบทบาทอาจได้รับแจ้งเคสสวัสดิการ — แดชบอร์ดทีมปรึกษาโชว์เฉพาะเคสศูนย์
@@ -421,6 +425,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       appointments: appointments.map(serializeMentalHealthAppointment),
       teamCases,
       hospitalFollowUps,
+      crisisSignals,
     });
   } catch (error) {
     logger.error("Get mental health dashboard error:", error);
@@ -1032,6 +1037,13 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       return;
     }
 
+    const closingOwnedCase = existingReferral.status === ReferralStatus.ACCEPTED && nextStatus === ReferralStatus.CLOSED;
+    const closedReason = parsedBody.data.closedReason;
+    if (closingOwnedCase && shouldRequireClosedReason(nextStatus, closedReason)) {
+      res.status(400).json({ message: "กรุณาระบุเหตุผลที่ปิดเคส" });
+      return;
+    }
+
     if (nextStatus === ReferralStatus.ACCEPTED) {
       const otherAccepted = await prisma.caseReferral.findFirst({
         where: {
@@ -1044,7 +1056,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       });
       if (otherAccepted) {
         res.status(409).json({
-          message: "นิสิตคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถรับซ้ำได้",
+          message: "นักศึกษาคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถรับซ้ำได้",
         });
         return;
       }
@@ -1185,6 +1197,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         data: {
           status: nextStatus,
           ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
+          ...(closingOwnedCase ? { closedReason } : {}),
         },
       });
     });

@@ -30,22 +30,22 @@ const labelClass = "block space-y-1 text-sm font-medium text-slate-700";
 const editorClass = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6";
 const editorTitleClass = "text-lg font-semibold text-slate-950 sm:text-xl";
 const footerClass = "flex flex-wrap gap-2 border-t border-slate-200 pt-4";
-const settingsTabs = ["หน้าเว็บ", "หน้านิสิต", "แบบสอบถาม"] as const;
+const settingsTabs = ["หน้าเว็บ", "หน้านักศึกษา", "แบบสอบถาม"] as const;
 const surveyReminderOptions = [
   {
     value: "legacy",
-    label: "เตือนตามการแจ้งเตือนของนิสิต",
-    hint: "แสดงแบบสอบถามที่ค้างทำเมื่อนิสิตมีแจ้งเตือนที่ยังไม่ได้รับทราบ",
+    label: "เตือนตามการแจ้งเตือนของนักศึกษา",
+    hint: "แสดงแบบสอบถามที่ค้างทำเมื่อนักศึกษามีแจ้งเตือนที่ยังไม่ได้รับทราบ",
   },
   {
     value: "selected",
     label: "เลือกแบบสอบถามที่จะเตือน",
-    hint: "แสดงแบบที่เลือกและยังเปิดรับคำตอบ เฉพาะนิสิตที่มีสิทธิ์ทำและยังไม่ได้ส่ง",
+    hint: "แสดงแบบที่เลือกและยังเปิดรับคำตอบ เฉพาะนักศึกษาที่มีสิทธิ์ทำและยังไม่ได้ส่ง",
   },
   {
     value: "off",
     label: "ปิดการเตือน",
-    hint: "นิสิตยังเปิดทำแบบสอบถามได้จากหน้าแบบประเมิน",
+    hint: "นักศึกษายังเปิดทำแบบสอบถามได้จากหน้าแบบประเมิน",
   },
 ] as const;
 type SurveyOption = { id: string; title: string; status: SurveyStatus };
@@ -239,23 +239,23 @@ function StudentAnnouncementEditor({ initial, saving, onSave }: StudentEditorPro
     setError("");
     try {
       setValue(await onSave({ audience: "student", ...fields.data }));
-      pushToast({ tone: "success", title: "บันทึกประกาศหน้านิสิตแล้ว" });
+      pushToast({ tone: "success", title: "บันทึกประกาศหน้านักศึกษาแล้ว" });
     } catch (err) {
-      setError(getApiErrorMessage(err, "บันทึกประกาศหน้านิสิตไม่สำเร็จ"));
+      setError(getApiErrorMessage(err, "บันทึกประกาศหน้านักศึกษาไม่สำเร็จ"));
     }
   };
 
   return (
     <form onSubmit={save} onChange={() => setError("")} aria-labelledby="student-announcement-heading" className={editorClass}>
       <div className="mb-5">
-        <h2 id="student-announcement-heading" className={editorTitleClass}>ประกาศหน้านิสิต</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">แสดงข้อความบนหน้าแรกของนิสิตหลังเข้าสู่ระบบ</p>
+        <h2 id="student-announcement-heading" className={editorTitleClass}>ประกาศหน้านักศึกษา</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">แสดงข้อความบนหน้าแรกของนักศึกษาหลังเข้าสู่ระบบ</p>
       </div>
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         <legend className="sr-only">ข้อความประกาศและจำนวนวันที่ซ่อน</legend>
         <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-800">
           <AnimatedCheckbox checked={value.enabled} onChange={(event) => setValue({ ...value, enabled: event.target.checked })} />
-          แสดงประกาศให้นิสิต
+          แสดงประกาศให้นักศึกษา
         </label>
         <div className="max-w-2xl space-y-4">
           <AnnouncementTextFields value={value} onChange={setValue} />
@@ -266,7 +266,7 @@ function StudentAnnouncementEditor({ initial, saving, onSave }: StudentEditorPro
         </div>
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
         <div className={footerClass}>
-          <button type="submit" className={UI_BUTTON_PRIMARY}>{saving ? "กำลังบันทึก…" : "บันทึกประกาศหน้านิสิต"}</button>
+          <button type="submit" className={UI_BUTTON_PRIMARY}>{saving ? "กำลังบันทึก…" : "บันทึกประกาศหน้านักศึกษา"}</button>
         </div>
       </fieldset>
     </form>
@@ -314,7 +314,7 @@ function SurveyReminderEditor({ initial, surveys, saving, onSave }: StudentEdito
     <form onSubmit={save} onChange={() => setError("")} aria-labelledby="survey-reminder-heading" className={editorClass}>
       <div className="mb-5">
         <h2 id="survey-reminder-heading" className={editorTitleClass}>เตือนทำแบบสอบถาม</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">ตั้งวิธีแจ้งเตือนนิสิตที่ยังไม่ได้ทำแบบสอบถาม</p>
+        <p className="mt-1 text-sm leading-6 text-slate-600">ตั้งวิธีแจ้งเตือนนักศึกษาที่ยังไม่ได้ทำแบบสอบถาม</p>
       </div>
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         <legend className="sr-only">วิธีเตือนและจำนวนวันที่ซ่อน</legend>

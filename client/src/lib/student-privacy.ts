@@ -9,11 +9,13 @@ export type HealthConsentState = {
   latest: { version: string; granted: boolean; createdAt: string } | null;
 };
 
-/** เปิดกล่องความยินยอมเมื่อเซิร์ฟเวอร์ปฏิเสธคำขอเพราะประกาศฉบับล่าสุด */
-export function promptForHealthConsent(error: unknown) {
+export type HealthConsentRequest = { version: string; onGranted?: () => void };
+
+/** เปิดกล่องความยินยอมเมื่อเซิร์ฟเวอร์ปฏิเสธคำขอเพราะประกาศฉบับล่าสุด แล้วทำคำขอเดิมต่อด้วย onGranted เมื่อยินยอม */
+export function promptForHealthConsent(error: unknown, onGranted?: () => void) {
   if (!isAxiosError<{ code?: string; version?: string }>(error) || error.response?.status !== 403) return false;
   const { code, version } = error.response.data ?? {};
   if (code !== "HEALTH_DATA_CONSENT_REQUIRED" || typeof version !== "string") return false;
-  window.dispatchEvent(new CustomEvent(HEALTH_CONSENT_REQUIRED_EVENT, { detail: version }));
+  window.dispatchEvent(new CustomEvent<HealthConsentRequest>(HEALTH_CONSENT_REQUIRED_EVENT, { detail: { version, onGranted } }));
   return true;
 }

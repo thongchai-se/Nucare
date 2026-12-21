@@ -35,7 +35,7 @@ describe("referral-alert-portal-filter", () => {
     assert.equal(keep, true);
   });
 
-  it("RAPF-03 เคสสวัสดิการโชว์บนพอร์ทัลพัฒนานิสิตเท่านั้น", () => {
+  it("RAPF-03 เคสสวัสดิการโชว์บนพอร์ทัลพัฒนานักศึกษาเท่านั้น", () => {
     assert.equal(
       keepAlertForReferralPortal(
         {
@@ -91,6 +91,6 @@ it("redacts historic welfare notification text even after its referral was delet
     { ...base, sourceId: null }, { ...base, sourceId: "counseling", message: "Counseling alert" },
   ], db);
   assert.deepEqual(alerts.map(({ message }) => message), [
-    "เคสประสานการดูแล", "เคสประสานการดูแล", "เคสประสานการดูแล", "Counseling alert",
+    "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "Counseling alert",
   ]);
 });

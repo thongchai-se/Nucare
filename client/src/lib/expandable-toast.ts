@@ -168,7 +168,7 @@ export function consultationStatusToastMessage(status: string): string {
     case "CANCELLED":
       return "ยกเลิกคำขอปรึกษาแล้ว";
     case "CANCEL_REQUESTED":
-      return "รับคำขอยกเลิกจากนิสิตแล้ว";
+      return "รับคำขอยกเลิกจากนักศึกษาแล้ว";
     case "PENDING":
       return "ส่งคำขอปรึกษาแล้ว";
     default:

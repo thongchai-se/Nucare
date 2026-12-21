@@ -111,7 +111,7 @@ export async function patchAdminAnnouncement(req: Request, res: Response, next: 
             entityType: "SiteSettings",
             entityId: SITE_SETTINGS_ID,
             description: input.audience === "public" ? "อัปเดตประกาศหน้าเว็บสาธารณะ"
-              : input.audience === "surveyReminder" ? "อัปเดตการเตือนทำแบบสอบถาม" : "อัปเดตประกาศหน้านิสิต",
+              : input.audience === "surveyReminder" ? "อัปเดตการเตือนทำแบบสอบถาม" : "อัปเดตประกาศหน้านักศึกษา",
             ipAddress: getRequestIpAddress(req),
           }, tx);
         }

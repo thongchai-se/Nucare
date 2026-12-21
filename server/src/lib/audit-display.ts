@@ -187,7 +187,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "instructor.behavior-record.create": "สร้างรายการบันทึกพฤติกรรมใหม่",
   "consultation.schedule-offer.create": "เสนอช่วงเวลานัดหมายให้ฝ่ายที่เกี่ยวข้องยืนยัน",
   "consultation.schedule-offer.accept": "ยืนยันช่วงเวลานัดหมายที่เสนอไว้",
-  "mental-health.schedule-offer.create": "เสนอช่วงเวลานัดให้ทีมสุขภาพจิตหรือนิสิตยืนยัน",
+  "mental-health.schedule-offer.create": "เสนอช่วงเวลานัดให้ทีมสุขภาพจิตหรือนักศึกษายืนยัน",
   "mental-health.schedule-offer.accept": "ยืนยันช่วงเวลานัดสุขภาพจิตที่เสนอไว้",
   "mental-health.schedule-offer.cancel": "ยกเลิกข้อเสนอนัดสุขภาพจิตที่ยังรอคำตอบ",
   "alerts.acknowledge": "ผู้ใช้งานรับทราบเหตุแจ้งเตือนแล้ว",

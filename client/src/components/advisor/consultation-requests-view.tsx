@@ -139,7 +139,7 @@ export function ConsultationRequestsView({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">คำขอปรึกษา</h2>
           <p className="mt-1 text-sm text-slate-600">
-            นิสิตขอคุยกับคุณโดยตรง
+            นักศึกษาขอคุยกับคุณโดยตรง
           </p>
         </div>
         {loadingConsultationRequests && consultationRequests.length > 0 && <LoadingStatus />}
@@ -166,6 +166,7 @@ export function ConsultationRequestsView({
         ) : (
           <>
             <RosterTable
+              cardsBelowXl
               columns={activeTab === "scheduled" ? scheduledColumns : defaultColumns}
               emptyMessage={emptyLabel}
               minWidthClass={activeTab === "scheduled" ? "min-w-[980px]" : "min-w-[920px]"}
@@ -200,7 +201,7 @@ export function ConsultationRequestsView({
               )}
             </RosterTable>
 
-            <RosterMobileList emptyMessage={emptyLabel}>
+            <RosterMobileList cardsBelowXl emptyMessage={emptyLabel}>
               {pageItems.map((request) => (
                 <ConsultationMobileCard
                   key={request.id}

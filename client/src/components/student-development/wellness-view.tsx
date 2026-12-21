@@ -8,10 +8,11 @@ import type { RiskInsightCard } from "./types";
 
 type WellnessViewProps = {
   wellnessActivities: RiskInsightCard[];
+  unscreenedCount: number;
 };
 
 /** แสดงสรุปกลุ่มเสี่ยงจากการคัดกรอง พร้อมกราฟสัดส่วน */
-export function WellnessView({ wellnessActivities }: WellnessViewProps) {
+export function WellnessView({ wellnessActivities, unscreenedCount }: WellnessViewProps) {
   const totalAssessed = wellnessActivities.reduce((sum, item) => sum + item.registered, 0);
 
   return (
@@ -19,7 +20,8 @@ export function WellnessView({ wellnessActivities }: WellnessViewProps) {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">สรุปกลุ่มเสี่ยง</h1>
         <p className="mt-1 text-sm text-slate-500">
-          จากผลคัดกรองล่าสุด · ประเมินแล้ว {totalAssessed.toLocaleString("th-TH")} คน
+          จากผลคัดกรองล่าสุด · ประเมินแล้ว {totalAssessed.toLocaleString("th-TH")} คน · ยังไม่คัดกรอง{" "}
+          {unscreenedCount.toLocaleString("th-TH")} คน
         </p>
       </div>
 

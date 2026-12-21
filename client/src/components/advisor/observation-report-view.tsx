@@ -79,7 +79,7 @@ function resolveRoadmap(record: ObservationRecord): ObservationRoadmapStep[] {
       label: "แจ้งข้อสังเกต",
       at: record.createdAt,
       kind: "reported" as const,
-      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนิสิตแล้ว",
+      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
     },
   ];
 }
@@ -163,7 +163,7 @@ export function ObservationReportView({
         <div>
           <h2 className="text-2xl font-bold text-slate-800">ข้อสังเกตที่แจ้ง</h2>
           <p className="mt-1 text-sm text-slate-500">
-            ใช้แจ้งที่ปรึกษาของนิสิตท่านอื่นเท่านั้น
+            ใช้แจ้งที่ปรึกษาของนักศึกษาท่านอื่นเท่านั้น
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -303,7 +303,7 @@ export function ObservationReportView({
       </RosterTableCard>
 
       {selectedRecord ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedRecordId(null)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
@@ -323,7 +323,7 @@ export function ObservationReportView({
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-xs font-semibold text-slate-600">สถานะที่ผู้แจ้งเห็นได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">

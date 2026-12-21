@@ -164,7 +164,7 @@ async function main() {
     assert.equal((await request(directPath + "/take-over", otherSpecialist.cookie, { currentOwnerId: specialist.id })).status, 200);
     assert.equal((await request(directPath + "/history", otherSpecialist.cookie)).status, 200);
     assert.equal((await request(directPath + "/status", specialist.cookie, { status: "CLOSED" }, "PATCH")).status, 404);
-    assert.equal((await request(directPath + "/status", otherSpecialist.cookie, { status: "CLOSED" }, "PATCH")).status, 200);
+    assert.equal((await request(directPath + "/status", otherSpecialist.cookie, { status: "CLOSED", closedReason: "Synthetic closure" }, "PATCH")).status, 200);
 
     const hospital = await request(casePath + "/hospital-referral", specialist.cookie, {});
     assert.equal(hospital.status, 200);

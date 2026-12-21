@@ -216,7 +216,7 @@ describe("toScreeningReviewItem", () => {
     wave: { label: "ภาคเรียนที่ 1/2569" },
     student: {
       id: "u1",
-      name: "นิสิต ทดสอบ",
+      name: "นักศึกษา ทดสอบ",
       studentId: "6512345678",
       studyYear: 2,
       section: null,

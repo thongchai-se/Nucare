@@ -445,7 +445,7 @@ function StudentAdvisorContent() {
       setConsultationDialog(null);
       setToast({ open: true, tone: "success", title: "ส่งคำขอปรึกษาแล้ว", description: selectedProvider.name });
     } catch (error) {
-      promptForHealthConsent(error);
+      if (promptForHealthConsent(error)) return;
       setConsultationError(getApiErrorMessage(error, "ส่งคำขอปรึกษาไม่สำเร็จ"));
       if (isAxiosError(error) && error.response?.status === 409) void loadAdvisorPage(false);
     } finally {

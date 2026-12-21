@@ -12,6 +12,7 @@ import {
 import type { AxiosError } from "axios";
 import type { User } from "@/types/auth";
 import api from "@/lib/axios";
+import { clearSurveyDrafts } from "@/lib/student-survey-draft";
 import { setVisibleInterval } from "@/lib/visible-interval";
 
 const AUTH_EXPIRED_EVENT = "nucare:auth-expired";
@@ -150,6 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.post("/api/auth/logout");
     } finally {
+      clearSurveyDrafts(window.sessionStorage);
       setUser(null);
     }
   }, []);

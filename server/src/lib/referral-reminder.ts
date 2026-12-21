@@ -54,7 +54,7 @@ export async function notifyReferralReceived(referral: NewReferral, actorUserId:
       studentId: referral.studentId,
       type: AlertType.REFERRAL_RECEIVED,
       priority: referral.isUrgent ? AlertPriority.HIGH : AlertPriority.MEDIUM,
-      title: welfare ? "เคสประสานการดูแลใหม่" : "มีเคสส่งต่อใหม่",
+      title: welfare ? "เคสส่งต่อใหม่ถึงงานพัฒนานักศึกษา" : "มีเคสส่งต่อใหม่",
       message: welfare ? WELFARE_REFERRAL_LABEL : referral.reason,
       sourceType: "CaseReferral",
       sourceId: referral.id,

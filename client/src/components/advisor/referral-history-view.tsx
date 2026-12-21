@@ -59,7 +59,7 @@ function statusHint({ status, hospitalOpen }: AdvisorReferralItem): string {
     return "ผู้เชี่ยวชาญกำลังติดตามผลจากโรงพยาบาล";
   }
   if (status === "PENDING") {
-    return "รอทีมปลายทางรับเคส — คุณสามารถติดตามจากหมุดด้านล่างได้";
+    return "รอทีมปลายทางรับเคส";
   }
   if (status === "ACCEPTED") {
     return "ทีมปลายทางรับเคสแล้ว และกำลังดูแลต่อ";
@@ -78,7 +78,7 @@ export function ReferralHistoryView({
 }: ReferralHistoryViewProps) {
   const detailTitleId = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<ReferralFilter>("PENDING");
+  const [activeFilter, setActiveFilter] = useState<ReferralFilter>("ALL");
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
 
@@ -141,7 +141,7 @@ export function ReferralHistoryView({
         <div>
           <h2 className="text-2xl font-bold text-slate-900">ติดตามการส่งต่อ</h2>
           <p className="mt-1 text-sm text-slate-600">
-            กดการ์ดสถานะเพื่อกรองรายการ — กดแถวเพื่อดูรายละเอียดและหมุดเส้นทาง
+            กดสถานะเพื่อกรอง กดรายชื่อเพื่อดูความคืบหน้า
           </p>
         </div>
         {loadingReferrals && referrals.length > 0 && <LoadingStatus />}
@@ -275,7 +275,7 @@ export function ReferralHistoryView({
       </RosterTableCard>
 
       {selected ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedId(null)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
@@ -295,7 +295,7 @@ export function ReferralHistoryView({
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-xs font-semibold text-slate-600">สถานะที่ติดตามได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">

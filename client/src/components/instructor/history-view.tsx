@@ -163,7 +163,7 @@ export function HistoryView({
       </RosterTableCard>
 
       {selectedRecord ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedRecordId(null)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
@@ -182,7 +182,7 @@ export function HistoryView({
               <X className="size-4" aria-hidden />
             </button>
           </div>
-          <div className="space-y-4 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="space-y-4 overflow-y-auto p-5">
             <p className="whitespace-pre-wrap text-sm text-slate-800">{selectedRecord.details}</p>
             <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
               <p className="text-[11px] font-bold text-slate-500">เส้นทางติดตาม</p>
@@ -199,7 +199,7 @@ export function HistoryView({
                           label: "แจ้งข้อสังเกต",
                           at: selectedRecord.createdAt,
                           kind: "reported",
-                          detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนิสิตแล้ว",
+                          detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
                         },
                       ]
                 }

@@ -49,7 +49,6 @@ import {
   type ExecutiveActiveView,
   type ExecutiveReportsPanel,
 } from "@/lib/executive-year-filter";
-import { ghq28DistressMeta, ghq28DistressOrder } from "@/lib/ghq28-distress";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import type {
@@ -58,6 +57,14 @@ import type {
   ExecutiveYearFilter,
   StudyYearBucket,
 } from "@/types/executive";
+
+/** ระดับความเสี่ยงชุดเดียวกับตัวเลข "เสี่ยงสูง %" และหน้ารายงานแอดมิน */
+const RISK_SUMMARY_LEVELS = [
+  { key: "NORMAL", label: "ปกติ", textClassName: "text-emerald-700" },
+  { key: "MEDIUM", label: "เสี่ยงปานกลาง", textClassName: "text-amber-700" },
+  { key: "HIGH", label: "เสี่ยงสูง", textClassName: "text-red-700" },
+  { key: "unscreened", label: "ยังไม่คัดกรอง", textClassName: "text-slate-500" },
+] as const;
 
 const EMPTY_OPERATIONS: ExecutiveOperationsStats = {
   avgConsultationResponseHours: null,
@@ -72,7 +79,7 @@ const createEmptyBucket = (studyYear: number | null, label: string): StudyYearBu
   totalStudents: 0,
   screenedCount: 0,
   screenedPercent: 0,
-  distressCounts: { NORMAL: 0, MILD: 0, MODERATE: 0, SEVERE: 0, unscreened: 0 },
+  distressCounts: { NORMAL: 0, MILD: 0, MODERATE: 0, SEVERE: 0, otherTool: 0, unscreened: 0 },
   riskCounts: { NORMAL: 0, MEDIUM: 0, HIGH: 0, unscreened: 0 },
   highRiskPercent: 0,
   avgGhq28Score: null,
@@ -157,7 +164,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
   rows.push(["Summary"]);
   rows.push(["รายการ", "ค่า"]);
   pushKeyValueRows(rows, [
-    ["วันที่ export", new Date().toISOString().slice(0, 10)],
+    ["วันที่ส่งออก", new Date().toISOString().slice(0, 10)],
     ["อัปเดตล่าสุด", formatGeneratedAt(dashboard.generatedAt)],
     ["แบบประเมินหลัก", dashboard.activeSurvey?.title ?? "ไม่มี"],
     ["ช่วงข้อมูล", bucket.label],
@@ -170,13 +177,14 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     ["ความทุกข์: ระดับน้อย", bucket.distressCounts.MILD],
     ["ความทุกข์: ระดับปานกลาง", bucket.distressCounts.MODERATE],
     ["ความทุกข์: ระดับรุนแรง", bucket.distressCounts.SEVERE],
+    ["ความทุกข์: ประเมินด้วยแบบอื่น", bucket.distressCounts.otherTool],
     ["ความทุกข์: ยังไม่ประเมิน", bucket.distressCounts.unscreened],
     ["ความเสี่ยง: ปกติ", bucket.riskCounts.NORMAL],
     ["ความเสี่ยง: ปานกลาง", bucket.riskCounts.MEDIUM],
     ["ความเสี่ยง: สูง", bucket.riskCounts.HIGH],
     ["ความเสี่ยง: ยังไม่ประเมิน", bucket.riskCounts.unscreened],
-    ["Referral ค้าง (ตามช่วง)", operations.openReferrals],
-    ["SOS ค้าง (ตามช่วง)", operations.openSos],
+    ["เคสส่งต่อค้าง (ตามช่วง)", operations.openReferrals],
+    ["SOS ที่ยังไม่ปิด (ตามช่วง)", operations.openSos],
     ["อัตราปิดเคส (%)", operations.caseClosureRate === null ? "-" : operations.caseClosureRate],
     ["เวลาตอบปรึกษาเฉลี่ย", formatHours(operations.avgConsultationResponseHours)],
   ]);
@@ -200,6 +208,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
         "น้อย",
         "ปานกลาง",
         "รุนแรง",
+        "ประเมินด้วยแบบอื่น",
         "ยังไม่ประเมิน",
       ],
       dashboard.byStudyYear
@@ -215,6 +224,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
           row.distressCounts.MILD,
           row.distressCounts.MODERATE,
           row.distressCounts.SEVERE,
+          row.distressCounts.otherTool,
           row.distressCounts.unscreened,
         ])
     );
@@ -419,7 +429,7 @@ function ExecutiveDashboardContent() {
           <StaffSidebarNavButton
             active={activeView === "students"}
             icon={<Users size={20} />}
-            label="ค้นหานิสิต"
+            label="ค้นหานักศึกษา"
             onClick={() => navigateTo("students")}
           />
         </StaffSidebarSection>
@@ -608,7 +618,7 @@ function ExecutiveDashboardContent() {
                   <AlertTriangle size={16} className="text-amber-500" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
                 </h4>
                 <p className="text-sm leading-relaxed text-slate-600">
-                  เปิด Referral ค้าง {activeOperations.openReferrals.toLocaleString()} รายการ • SOS ค้าง{" "}
+                  เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ • SOS ที่ยังไม่ปิด{" "}
                   {activeOperations.openSos.toLocaleString()} รายการ
                 </p>
               </div>
@@ -734,13 +744,11 @@ function ExecutiveDashboardContent() {
               action={<ExecutiveQuietExport disabled={!dashboard} onClick={runSummaryExport} />}
             >
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-                {ghq28DistressOrder.map((level) => (
-                  <div key={level} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-                    <p className={`text-xs font-bold ${ghq28DistressMeta[level].textClassName}`}>
-                      {ghq28DistressMeta[level].label}
-                    </p>
+                {RISK_SUMMARY_LEVELS.map((level) => (
+                  <div key={level.key} className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+                    <p className={`text-xs font-bold ${level.textClassName}`}>{level.label}</p>
                     <p className="mt-2 text-2xl font-bold text-slate-800">
-                      {activeBucket.distressCounts[level].toLocaleString()}
+                      {activeBucket.riskCounts[level.key].toLocaleString()}
                     </p>
                   </div>
                 ))}
@@ -759,7 +767,7 @@ function ExecutiveDashboardContent() {
         <div className="space-y-6">
           {selectedStudentId ? null : (
             <ExecutivePageToolbar
-              title="ค้นหานิสิต"
+              title="ค้นหานักศึกษา"
               subtitle="รายชื่อทั้งคณะแบบตาราง · กดดูรายละเอียด · กรองชั้นปีด้านบนได้"
               bucketLabel={activeBucket.label}
               yearFilter={yearFilter}

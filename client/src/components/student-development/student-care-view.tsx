@@ -134,7 +134,7 @@ function CareReminderDialog({
         <div className="space-y-4 px-5 py-5 sm:px-6">
           <dl className="space-y-2 rounded-xl bg-slate-50 px-4 py-3 text-sm [overflow-wrap:anywhere]">
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
-              <dt className="text-slate-600">นิสิต</dt>
+              <dt className="text-slate-600">นักศึกษา</dt>
               <dd className="font-semibold text-slate-900">{student.name}</dd>
             </div>
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
@@ -212,7 +212,7 @@ export function StudentCareView() {
         });
         if (!request.signal.aborted) setRoster(response.data);
       } catch (requestError) {
-        if (!request.signal.aborted) setError(getApiErrorMessage(requestError, "โหลดรายชื่อนิสิตไม่สำเร็จ"));
+        if (!request.signal.aborted) setError(getApiErrorMessage(requestError, "โหลดรายชื่อนักศึกษาไม่สำเร็จ"));
       } finally {
         if (!request.signal.aborted) setPending(false);
       }
@@ -230,14 +230,14 @@ export function StudentCareView() {
     pushToast({ title: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว", tone: "success" });
     refresh();
   };
-  const emptyMessage = careFilter ? "ไม่พบนิสิตในสีนี้" : "ไม่พบนิสิตที่ตรงกับคำค้น";
+  const emptyMessage = careFilter ? "ไม่พบนักศึกษาในสีนี้" : "ไม่พบนักศึกษาที่ตรงกับคำค้น";
   const noScreening = { text: "ยังไม่มีผล", style: UI_STATUS_NEUTRAL };
   const noReminder = { text: "ยังไม่เคยแจ้ง", style: UI_STATUS_NEUTRAL };
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-semibold text-slate-950">ประสานการดูแลนิสิต</h1>
+        <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-semibold text-slate-950">รายชื่อนักศึกษา</h1>
         <p className="mt-1 text-sm text-slate-600">ดูผลคัดกรองล่าสุด ขอให้อาจารย์ที่ปรึกษาช่วยติดตาม และตรวจสถานะการรับเรื่อง</p>
       </div>
       <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
@@ -271,8 +271,8 @@ export function StudentCareView() {
               setSearch(value.slice(0, 100));
               setPage(1);
             }}
-            aria-label="ค้นหาชื่อหรือรหัสนิสิต"
-            placeholder="ค้นหาชื่อหรือรหัสนิสิต"
+            aria-label="ค้นหาชื่อหรือรหัสนักศึกษา"
+            placeholder="ค้นหาชื่อหรือรหัสนักศึกษา"
           />
           <RosterToolbarEnd>
             <button type="button" className={UI_BUTTON_SECONDARY} disabled={pending} onClick={refresh}>
@@ -284,18 +284,19 @@ export function StudentCareView() {
         <div aria-busy={pending}>
           {pending && roster ? <LoadingStatus /> : null}
           {error ? <InlineAlert className="m-4">{error}</InlineAlert> : null}
-          {!roster && pending ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนิสิต" /> : null}
+          {!roster && pending ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนักศึกษา" /> : null}
           {roster ? (
             <>
               <RosterTable
+                cardsBelowXl
                 columns={[
-                  { key: "student", label: "นิสิต" },
+                  { key: "student", label: "นักศึกษา" },
                   { key: "advisor", label: "อาจารย์ที่ปรึกษา" },
                   { key: "screening", label: "ผลคัดกรองล่าสุด" },
                   { key: "care", label: "สีการติดตาม" },
                   { key: "action", label: "จัดการ", align: "right" },
                 ]}
-                emptyMessage={pending ? "กำลังค้นหารายชื่อนิสิต" : emptyMessage}
+                emptyMessage={pending ? "กำลังค้นหารายชื่อนักศึกษา" : emptyMessage}
               >
                 {roster.students.map((student) => (
                   <RosterRow key={student.id}>
@@ -319,7 +320,7 @@ export function StudentCareView() {
                   </RosterRow>
                 ))}
               </RosterTable>
-              <RosterMobileList emptyMessage={pending ? "กำลังค้นหารายชื่อนิสิต" : emptyMessage}>
+              <RosterMobileList cardsBelowXl emptyMessage={pending ? "กำลังค้นหารายชื่อนักศึกษา" : emptyMessage}>
                 {roster.students.map((student) => (
                   <RosterMobileCard key={student.id}>
                     <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />
@@ -362,7 +363,7 @@ export function StudentCareView() {
             setIntake(null);
             headingRef.current?.focus({ preventScroll: true });
             pushToast({
-              title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่งานประสานการดูแล" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
+              title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่เมนูเคสส่งต่อ" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
               tone: "success",
             });
           }}

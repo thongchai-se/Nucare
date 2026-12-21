@@ -42,7 +42,7 @@ describe("buildReferralRoadmap", () => {
       createdAt: new Date("2026-11-01T10:00:00.000Z"),
       status: "CLOSED",
       advisorName: "อ.ทดสอบ",
-      targetLabel: "พัฒนานิสิต",
+      targetLabel: "พัฒนานักศึกษา",
       reason: "ทุน",
       isUrgent: false,
       acceptedAt: new Date("2026-11-01T11:00:00.000Z"),

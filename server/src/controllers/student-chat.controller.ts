@@ -14,6 +14,7 @@ import {
   listStudentChatPersonasPublic,
   STUDENT_CHAT_PERSONA_IDS,
 } from "../lib/student-chat/personas";
+import { notifyAdvisorsOfWellnessSignals } from "../lib/student-chat/notify-advisors-of-wellness";
 import { getStudentChatProvider } from "../lib/student-chat/provider";
 import { recordWellnessTrendsFromChatMessage } from "../lib/student-chat/record-wellness-trends";
 import { ChatProviderUnavailableError, STUDENT_CHAT_INTENTS } from "../lib/student-chat/types";
@@ -97,10 +98,12 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
     const reply = await provider.reply(parsed.data);
 
     // ตรวจซ้ำหลังผู้ให้บริการตอบ เพราะนิสิตอาจถอนความยินยอมระหว่างรอ
-    await prisma.$transaction(async (tx) => {
+    const sendCrisisEmails = await prisma.$transaction(async (tx) => {
       await requireHealthDataConsentForWrite(tx, userId);
+      let send: (() => Promise<void>) | null = null;
       if (!reply.blockedReason) {
-        await recordWellnessTrendsFromChatMessage(tx, userId, parsed.data.content, reply.wellnessSignals);
+        const { recordedCodes } = await recordWellnessTrendsFromChatMessage(tx, userId, parsed.data.content, reply.wellnessSignals);
+        send = await notifyAdvisorsOfWellnessSignals(tx, userId, recordedCodes);
       }
       await writeAuditLog({
         actorUserId: userId,
@@ -113,7 +116,9 @@ export const postStudentChatMessage = async (req: Request, res: Response): Promi
             : `outcome=replied persona=${parsed.data.personaId}`,
         ipAddress: getRequestIpAddress(req),
       }, tx);
+      return send;
     });
+    void sendCrisisEmails?.().catch(() => logger.error("crisis_signal.email_failed"));
 
     res.status(200).json({
       reply: {

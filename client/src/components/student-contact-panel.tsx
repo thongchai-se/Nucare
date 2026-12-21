@@ -93,7 +93,7 @@ export function StudentContactPanel({
     <div className={`${panelClassName} ${className}`.trim()}>
       {!listLayout ? <p className="text-xs font-bold text-slate-700">ช่องทางติดต่อ</p> : null}
       <div className={contactsClassName}>
-        <ContactLine icon={Phone} label="เบอร์นิสิต" value={phoneLabel} href={phoneTelHref(phone)} input={phoneInputs?.phone} />
+        <ContactLine icon={Phone} label="เบอร์นักศึกษา" value={phoneLabel} href={phoneTelHref(phone)} input={phoneInputs?.phone} />
         <ContactLine
           icon={Phone}
           label="เบอร์ผู้ปกครอง"

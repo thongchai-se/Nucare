@@ -1,0 +1,99 @@
+\label{ch:student}
+\section{งานที่ทำบ่อย}
+\begin{table}[H]
+\caption{งานของนักศึกษาและเมนูที่ใช้}
+\centering
+\begin{tabularx}{\linewidth}{@{}Xl@{}}
+\toprule
+งาน & เมนู \\
+\midrule
+ทำแบบประเมินที่คณะเปิด & \menu{ประเมิน} \\
+ขอนัดอาจารย์หรือผู้เชี่ยวชาญ แชทกับผู้เชี่ยวชาญหรือผู้ช่วย AI & \menu{ที่ปรึกษา} \\
+ดูนัดหมายและงานที่ต้องทำ & \menu{หน้าหลัก} \\
+แก้เบอร์โทร จัดการความยินยอม ดาวน์โหลดข้อมูลของตน & \menu{โปรไฟล์} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{หน้าหลัก}
+\menu{หน้าหลัก} แสดงแบบประเมินที่ต้องทำ นัดหมายที่กำลังจะถึง และประกาศของคณะ บนโทรศัพท์ เมนูหลักอยู่ด้านล่างของหน้าจอ
+\begin{screenshot}[width=0.86\linewidth]{images/student/dashboard.png}{หน้าหลักนักศึกษา}{fig:st-dashboard}
+\end{screenshot}
+\begin{screenshot}[width=0.32\linewidth]{images/student/mobile.png}{หน้าหลักนักศึกษาบนโทรศัพท์}{fig:st-mobile}
+\end{screenshot}
+
+\section{ให้ความยินยอมใช้ข้อมูลสุขภาพ}
+ก่อนทำแบบประเมิน ขอคำปรึกษา หรือใช้แชท AI ครั้งแรก ระบบขอความยินยอมใช้ข้อมูลสุขภาพ
+\begin{steps}
+  \item กด \btn{อ่านและให้ความยินยอม} เมื่อระบบแสดงปุ่มนี้
+  \item อ่านรายละเอียด แล้วเลือก \btn{ยินยอม} ระบบจะทำรายการที่ค้างอยู่ต่อให้ หากเลือก \btn{ไม่ยินยอม} จะยังใช้งานส่วนนั้นไม่ได้
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/student/consent.png}{หน้าต่างความยินยอมใช้ข้อมูลสุขภาพ}{fig:st-consent}
+\end{screenshot}
+
+\section{ทำแบบประเมิน}
+\begin{screenshot}[width=0.86\linewidth]{images/student/assessment.png}{รายการแบบประเมิน}{fig:st-assessment}
+\end{screenshot}
+\begin{steps}
+  \item เปิด \menu{ประเมิน} แล้วตรวจกำหนดปิดรับของแบบประเมิน
+  \item กด \btn{ทำแบบประเมิน} เลือกคำตอบ แล้วกด \btn{ข้อต่อไป} ข้อที่ตอบแล้วจะเป็นสีเขียว กดหมายเลขข้อเพื่อกลับไปแก้คำตอบได้
+  \item ตอบครบทุกข้อแล้วส่งคำตอบ จากนั้นอ่านคำแนะนำที่ระบบแสดง
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/student/take.png}{หน้าตอบแบบประเมิน}{fig:st-take}
+\end{screenshot}
+หากต้องหยุดกลางคัน ให้กด \btn{กลับไปรายการแบบประเมิน} แล้วเลือก \btn{เก็บคำตอบและออก} คำตอบจะเก็บไว้จนกว่าจะปิดหน้าต่างหรือออกจากระบบ
+\begin{screenshot}[width=0.86\linewidth]{images/student/draft.png}{ตัวเลือกเมื่อออกจากแบบประเมินที่ยังไม่เสร็จ}{fig:st-draft}
+\end{screenshot}
+
+\section{ขอคำปรึกษา}
+เมนู \menu{ที่ปรึกษา} มีสามช่องทาง
+\begin{screenshot}[width=0.86\linewidth]{images/student/advisor.png}{หน้าขอคำปรึกษา}{fig:st-advisor}
+  \callout{0.06}{0.29}{1}
+  \callout{0.38}{0.29}{2}
+  \callout{0.70}{0.29}{3}
+\end{screenshot}
+\begin{calloutlist}
+  \item สนทนากับผู้ช่วย AI
+  \item แชทกับผู้เชี่ยวชาญในเวลาทำการ
+  \item ขอนัดพบหรือนัดออนไลน์
+\end{calloutlist}
+
+\subsection{ขอนัดหมาย}
+\begin{steps}
+  \item กด \btn{ขอนัดหมาย} แล้วเลือก \btn{อาจารย์ที่ปรึกษา}, \btn{ผู้เชี่ยวชาญ} หรือ \btn{ขอนัดอาจารย์ผู้สอน}
+  \item เลือกผู้ให้คำปรึกษา หัวข้อ และรูปแบบนัด แล้วกด \btn{ส่งคำขอนัด}
+  \item เมื่อผู้ให้คำปรึกษากำหนดนัดแล้ว วัน เวลา และสถานที่หรือลิงก์จะแสดงใน \menu{นัดหมายของฉัน} ระบบเตือนหนึ่งวันก่อนวันนัด
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/student/booking.png}{แบบฟอร์มขอนัดหมาย}{fig:st-booking}
+\end{screenshot}
+\textbf{ยกเลิกคำขอหรือนัด:} สำหรับนัดกับอาจารย์ ให้เลือกรายการใน \menu{ประวัติการปรึกษา} ระบุเหตุผล แล้วกด \btn{ยืนยันยกเลิกคำขอ} หรือ \btn{ยืนยันยกเลิกนัด} สำหรับนัดกับผู้เชี่ยวชาญ ให้เลือกวันนัดใน \menu{นัดหมายของฉัน} แล้วกด \btn{ยกเลิกนัด} ก่อนถึงเวลานัด
+
+\subsection{แชทกับผู้เชี่ยวชาญ}
+\begin{steps}
+  \item กด \btn{แชทข้อความกับผู้เชี่ยวชาญ} แล้วเลือกแบบระบุตัวตนหรือไม่ระบุตัวตน
+  \item กด \btn{ยืนยันเข้าห้อง} เพื่อเข้าคิว เมื่อผู้เชี่ยวชาญรับห้องแล้วจึงเริ่มพิมพ์ได้ หากต้องการออกระหว่างรอ ให้กด \btn{ยกเลิกคิว}
+  \item หากเลือกไม่ระบุตัวตนและต้องการบอกชื่อภายหลัง ให้กด \btn{เปิดเผยตัวตนกับผู้เชี่ยวชาญ} (เปลี่ยนกลับไม่ได้)
+  \item เมื่อเสร็จ กด \btn{ออกจากห้อง} ระบบจะลบข้อความในห้องทั้งหมด
+\end{steps}
+\begin{screenshot}[width=0.86\linewidth]{images/student/room.png}{ห้องสนทนากับผู้เชี่ยวชาญแบบไม่ระบุตัวตน}{fig:st-room}
+\end{screenshot}
+
+\subsection{สนทนากับผู้ช่วย AI}
+กด \btn{แชทข้อความกับ AI} แล้วเลือกผู้ช่วยที่ระบบแสดง ผู้ช่วย AI ให้ข้อมูลเบื้องต้นเท่านั้น หากต้องการคุยกับบุคลากร ให้กลับไปที่ \menu{ที่ปรึกษา}
+\begin{screenshot}[width=0.86\linewidth]{images/student/ai-chat.png}{ห้องสนทนากับผู้ช่วย AI}{fig:st-ai}
+\end{screenshot}
+\begin{important}
+หากแชทพบข้อความที่อาจหมายถึงการทำร้ายตนเอง ระบบแจ้งชื่อและเบอร์ติดต่อของนักศึกษาให้อาจารย์ที่ปรึกษาและทีมสุขภาพจิตทราบ โดยไม่แสดงข้อความแชท หากตกอยู่ในอันตราย ให้โทร 1669 หรือ 1323 ทันที
+\end{important}
+
+\section{โปรไฟล์และข้อมูลส่วนบุคคล}
+\begin{screenshot}[width=0.86\linewidth]{images/student/profile.png}{หน้าโปรไฟล์}{fig:st-profile}
+\end{screenshot}
+\begin{itemize}
+  \item \textbf{เบอร์โทร:} กด \btn{แก้ไขเบอร์โทร} เพื่อเพิ่มเบอร์ของตนเองและผู้ปกครอง คณะใช้เบอร์นี้ติดต่อเมื่อต้องช่วยเหลือ
+  \item \textbf{ถอนความยินยอม:} ในส่วน \menu{การใช้ข้อมูลสุขภาพ} กด \btn{ถอนความยินยอม} แล้วยืนยัน หลังถอน ระบบงดการทำแบบประเมิน แชท AI และคำขอปรึกษาใหม่ ข้อมูลเดิมเก็บตามนโยบายคณะ
+  \item \textbf{ดาวน์โหลดข้อมูล:} กด \btn{ดาวน์โหลดข้อมูลของฉัน (JSON)} และเก็บไฟล์ไว้ในที่ส่วนตัว
+  \item \textbf{ระยะเวลาเก็บข้อมูล:} บัญชีที่ถูกระงับครบ 2 ปีจะถูกลบพร้อมประวัติสุขภาพโดยอัตโนมัติ
+\end{itemize}
+\begin{screenshot}[width=0.86\linewidth]{images/student/privacy.png}{ส่วนข้อมูลส่วนบุคคลและความยินยอม}{fig:st-privacy}
+\end{screenshot}

@@ -96,9 +96,9 @@ export async function recordObservation(input: {
 
 /** ข้อความตอบผู้แจ้งตามผู้ที่ได้รับเรื่องจริง */
 export function observationSavedMessage(saved: { notifiedAdvisorCount: number; notifiedStaffCount: number }): string {
-  if (saved.notifiedAdvisorCount) return "บันทึกข้อสังเกตแล้ว — ส่งสัญญาณถึงที่ปรึกษาของนิสิตแล้ว";
-  if (saved.notifiedStaffCount) return "บันทึกข้อสังเกตแล้ว นิสิตคนนี้ยังไม่มีที่ปรึกษา จึงส่งให้งานพัฒนานิสิตดูแล";
-  return "บันทึกข้อสังเกตแล้ว แต่ยังไม่มีผู้รับเรื่อง กรุณาโทรแจ้งงานพัฒนานิสิต";
+  if (saved.notifiedAdvisorCount) return "บันทึกข้อสังเกตแล้ว — ส่งสัญญาณถึงที่ปรึกษาของนักศึกษาแล้ว";
+  if (saved.notifiedStaffCount) return "บันทึกข้อสังเกตแล้ว นักศึกษาคนนี้ยังไม่มีที่ปรึกษา จึงส่งให้งานพัฒนานักศึกษาดูแล";
+  return "บันทึกข้อสังเกตแล้ว แต่ยังไม่มีผู้รับเรื่อง กรุณาโทรแจ้งงานพัฒนานักศึกษา";
 }
 
 /** เตือนข้อสังเกตรุนแรงที่ยังไม่มีใครรับเรื่อง และเพิ่มเจ้าหน้าที่เมื่อที่ปรึกษาไม่ตอบหรือไม่อยู่แล้ว */

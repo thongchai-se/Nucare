@@ -355,6 +355,7 @@ export async function getMentalHealthStudentHistory(
         target: true,
         status: true,
         isUrgent: true,
+        closedReason: true,
         createdAt: true,
         advisor: { select: { name: true } },
       },
@@ -526,6 +527,11 @@ export async function getMentalHealthStudentHistory(
     limit: 30,
   });
 
+  // ผู้รับช่วงดูแลต้องรู้ว่าเคสก่อนปิดเพราะอะไร คิวที่ยังไม่รับไม่เห็น
+  const closedReasonById = new Map<string, string>(includesClinicalCareContent(accessLevel)
+    ? referrals.flatMap((row) => row.target === ReferralTarget.COUNSELING_CENTER && row.closedReason
+      ? [[`referral:${row.id}`, row.closedReason] as const] : [])
+    : []);
   const emergencyHistory = buildMentalHealthEmergencyHistory(emergencies, baseActivity, actorUserId);
   return {
     student: triageStudent,
@@ -543,7 +549,10 @@ export async function getMentalHealthStudentHistory(
     })),
     assessmentTimeline: includesScreeningHistory(accessLevel) ? assessmentTimeline : [],
     activity: mergeMentalHealthHistoryActivity({
-      baseActivity: emergencyHistory.activity,
+      baseActivity: emergencyHistory.activity.map((item) => {
+        const reason = closedReasonById.get(item.id);
+        return reason ? { ...item, topic: `${item.topic} · เหตุผลที่ปิด: ${reason}` } : item;
+      }),
       careSessions,
       appointments: appointmentItems,
     }),

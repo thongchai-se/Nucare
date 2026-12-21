@@ -60,10 +60,10 @@ export function DashboardView({
     ? waveLabel
       ? `รอบคัดกรองเปิดอยู่: ${waveLabel}`
       : "รอบคัดกรองเปิดอยู่"
-    : "ยังไม่มีคลื่นแบบประเมินที่เปิดอยู่";
+    : "ยังไม่มีรอบคัดกรองที่เปิดอยู่";
   const alertDescription = screeningMeta?.hasOpenSurveyWave
-    ? "ตรวจสอบนิสิตที่ค้างประเมินและส่งแจ้งเตือนให้ครบก่อนปิดรอบ"
-    : "เมื่อแอดมินเปิดคลื่นแบบประเมิน รายชื่อค้างประเมินจะอัปเดตตาม assignment";
+    ? "ตรวจสอบนักศึกษาที่ค้างประเมินและส่งแจ้งเตือนให้ครบก่อนปิดรอบ"
+    : "เมื่อเปิดรอบแบบประเมิน รายชื่อนักศึกษาที่ยังไม่ทำจะขึ้นที่นี่";
 
   const highRiskCount =
     wellnessActivities.find((item) => item.status === "กลุ่มเสี่ยงสูง")?.registered ??
@@ -125,10 +125,10 @@ export function DashboardView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-semibold text-slate-950">งานพัฒนานิสิต</h1>
+        <h1 className="font-display text-2xl font-semibold text-slate-950">งานพัฒนานักศึกษา</h1>
         <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => onNavigate("care")}>
           <Users className="size-4" aria-hidden />
-          ประสานการดูแลนิสิต
+          รายชื่อนักศึกษา
         </button>
       </div>
       <CareOverviewPanel />
@@ -137,7 +137,7 @@ export function DashboardView({
       {alerts.length > 0 ? (
         <DashboardPanel
           title="เคสส่งต่อใหม่"
-          description="มีรายการส่งมายังงานพัฒนานิสิต"
+          description="มีรายการส่งมายังงานพัฒนานักศึกษา"
           icon={Bell}
           action={
             <button
@@ -162,7 +162,7 @@ export function DashboardView({
                     <ArrowRightLeft className="h-4 w-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-900">เคสประสานการดูแล</p>
+                    <p className="text-sm font-semibold text-slate-900">เคสส่งต่อ</p>
                     {note ? (
                       <p className="mt-0.5 line-clamp-2 text-sm leading-5 text-slate-600">{note}</p>
                     ) : (
@@ -265,8 +265,8 @@ export function DashboardView({
       <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
         <DashboardPanel
           flush
-          title="นิสิตที่ต้องติดตาม"
-          description="กลุ่มที่ค้างประเมินหรือมี assignment คลื่นเปิดค้างอยู่"
+          title="นักศึกษาที่ต้องติดตาม"
+          description="นักศึกษาที่ยังไม่ทำแบบประเมินในรอบที่เปิดอยู่"
           action={
             <button type="button" onClick={() => onNavigate("tracking")} className={UI_TEXT_LINK}>
               ดูทั้งหมด
@@ -304,7 +304,7 @@ export function DashboardView({
           ) : (
             <EmptyState
               icon={ClipboardCheck}
-              title="ไม่มีนิสิตค้างติดตาม"
+              title="ไม่มีนักศึกษาค้างติดตาม"
               description="เมื่อมีผู้ค้างประเมิน รายชื่อจะแสดงที่นี่"
             />
           )}
@@ -312,7 +312,7 @@ export function DashboardView({
 
         <DashboardPanel
           title="สรุปกลุ่มเสี่ยง"
-          description="จากผลคัดกรองล่าสุด"
+          description={`จากผลคัดกรองล่าสุด · ยังไม่คัดกรอง ${screeningStats.unscreenedRiskCount.toLocaleString("th-TH")} คน`}
           action={
             <button type="button" onClick={() => onNavigate("wellness")} className={UI_TEXT_LINK}>
               ดูรายละเอียด
@@ -332,7 +332,7 @@ export function DashboardView({
       </div>
 
       <DashboardPanel
-        title="เคสประสานการดูแล"
+        title="เคสส่งต่อ"
         description="ที่ต้องติดตาม"
         action={
           <button type="button" onClick={() => onNavigate("welfare")} className={UI_TEXT_LINK}>
@@ -381,7 +381,7 @@ export function DashboardView({
                       ) : null}
                       <p className="mt-3 truncate text-[11px] text-slate-500">
                         {task.acceptedByName
-                          ? `ผู้ประสาน ${task.acceptedByName}`
+                          ? `ผู้รับเคส ${task.acceptedByName}`
                           : `ส่งโดย ${task.owner}`}
                       </p>
                     </div>
@@ -394,7 +394,7 @@ export function DashboardView({
           <EmptyState
             icon={ClipboardCheck}
             title="ยังไม่มีเคสส่งต่อ"
-            description="เมื่ออาจารย์ส่งต่อมายังงานพัฒนานิสิต จะแสดงที่นี่"
+            description="เมื่ออาจารย์ส่งต่อมายังงานพัฒนานักศึกษา จะแสดงที่นี่"
           />
         )}
       </DashboardPanel>

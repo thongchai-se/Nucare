@@ -24,6 +24,8 @@ export type DistressCounts = {
   MILD: number;
   MODERATE: number;
   SEVERE: number;
+  /** คัดกรองแล้วด้วยแบบอื่นที่ไม่ใช่ GHQ-28 จึงไม่มีระดับความทุกข์ แต่ไม่นับว่ายังไม่ประเมิน */
+  otherTool: number;
   unscreened: number;
 };
 
@@ -170,6 +172,7 @@ export const createEmptyDistressCounts = (): DistressCounts => ({
   MILD: 0,
   MODERATE: 0,
   SEVERE: 0,
+  otherTool: 0,
   unscreened: 0,
 });
 
@@ -392,7 +395,7 @@ export const buildStudyYearBucket = (input: {
     if (profile.distressLevel) {
       distressCounts[profile.distressLevel] += 1;
     } else {
-      distressCounts.unscreened += 1;
+      distressCounts.otherTool += 1;
     }
 
     if (profile.riskLevel) {
@@ -554,12 +557,14 @@ export const buildOperationsStats = (input: {
 /** ขอบเขตย้อนหลังสำหรับเคส/นัดบนแดชบอร์ดผู้บริหาร — ลด payload บนเซิร์ฟเวอร์จำกัด */
 const EXECUTIVE_CASE_LOOKBACK_MS = 730 * 24 * 60 * 60 * 1000;
 
-export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboardPayload> => {
-  const now = new Date();
+/**
+ * โหลดผลคัดกรองล่าสุดของนักศึกษาที่ใช้งานอยู่ทุกคน เป็นแหล่งเดียวของตัวเลขกลุ่มเสี่ยง
+ * ที่ผู้บริหาร แอดมิน และงานพัฒนานักศึกษาใช้ร่วมกัน เพื่อให้ทุกหน้าตรงกัน
+ */
+export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
   const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
 
-  const [students, activeSurvey, consultations, referrals, emergencies, assessments] =
-    await Promise.all([
+  const [students, activeSurvey, assessments] = await Promise.all([
       prisma.user.findMany({
         where: {
           role: Role.STUDENT,
@@ -586,47 +591,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
       }),
-      prisma.consultationRequest.findMany({
-        where: { createdAt: { gte: caseSince } },
-        select: {
-          topic: true,
-          createdAt: true,
-          acceptedAt: true,
-          status: true,
-          student: {
-            select: {
-              studyYear: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.caseReferral.findMany({
-        where: { createdAt: { gte: caseSince } },
-        select: {
-          createdAt: true,
-          status: true,
-          student: {
-            select: {
-              studyYear: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.emergencyCase.findMany({
-        where: { openedAt: { gte: caseSince } },
-        select: {
-          openedAt: true,
-          status: true,
-          student: {
-            select: {
-              studyYear: true,
-            },
-          },
-        },
-        orderBy: { openedAt: "desc" },
-      }),
       prisma.studentAssessment.findMany({
         where: { assessedAt: { gte: caseSince } },
         orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
@@ -636,7 +600,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           assessedAt: true,
         },
       }),
-    ]);
+  ]);
 
   const latestAssessmentByStudentId = new Map<
     string,
@@ -729,6 +693,72 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
       latestAssessment: latestAssessmentByStudentId.get(student.id) ?? null,
     })
   );
+
+  return { students, activeSurvey, assessments, surveyResponseByStudentId, profiles };
+};
+
+/** นับระดับความเสี่ยงจากโปรไฟล์คัดกรอง (คนที่ยังไม่คัดกรองนับแยก) */
+export const countProfileRiskLevels = (profiles: StudentScreeningProfile[]): RiskCounts => {
+  const counts = createEmptyRiskCounts();
+  for (const profile of profiles) {
+    if (profile.isScreened && profile.riskLevel) {
+      counts[profile.riskLevel] += 1;
+    } else {
+      counts.unscreened += 1;
+    }
+  }
+  return counts;
+};
+
+export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboardPayload> => {
+  const now = new Date();
+  const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
+
+  const [screening, consultations, referrals, emergencies] = await Promise.all([
+    loadStudentScreeningProfiles(now),
+      prisma.consultationRequest.findMany({
+        where: { createdAt: { gte: caseSince } },
+        select: {
+          topic: true,
+          createdAt: true,
+          acceptedAt: true,
+          status: true,
+          student: {
+            select: {
+              studyYear: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.caseReferral.findMany({
+        where: { createdAt: { gte: caseSince } },
+        select: {
+          createdAt: true,
+          status: true,
+          student: {
+            select: {
+              studyYear: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.emergencyCase.findMany({
+        where: { openedAt: { gte: caseSince } },
+        select: {
+          openedAt: true,
+          status: true,
+          student: {
+            select: {
+              studyYear: true,
+            },
+          },
+        },
+        orderBy: { openedAt: "desc" },
+      }),
+  ]);
+  const { students, activeSurvey, assessments, surveyResponseByStudentId, profiles } = screening;
 
   const studentStudyYearById = new Map(
     students.map((student) => [student.id, normalizeStudyYearKey(student.studyYear)])

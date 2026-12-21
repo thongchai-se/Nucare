@@ -212,7 +212,7 @@ export async function revealOpenConsultationIdentity(
   } = {},
 ): Promise<void> {
   if (actor.author !== "STUDENT") {
-    throw new OpenConsultationError(403, "เฉพาะนิสิตเจ้าของห้องเท่านั้นที่เปิดเผยตัวตนได้");
+    throw new OpenConsultationError(403, "เฉพาะนักศึกษาเจ้าของห้องเท่านั้นที่เปิดเผยตัวตนได้");
   }
   const now = options.now ?? new Date();
   const db = options.db ?? prisma;

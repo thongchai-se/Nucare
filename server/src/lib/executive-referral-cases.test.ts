@@ -89,7 +89,7 @@ describe("mapExecutiveReferralListItem", () => {
         updatedAt: new Date("2026-02-02T00:00:00.000Z"),
         student: {
           id: "stu-1",
-          name: "นิสิต ตัวอย่าง",
+          name: "นักศึกษา ตัวอย่าง",
           studentId: "681100001-1",
           studyYear: 1,
         },
@@ -105,7 +105,7 @@ describe("mapExecutiveReferralListItem", () => {
     assert.equal(item.advisorName, "ที่ปรึกษา 1");
     assert.equal(item.acceptedByName, "SD 1");
     assert.equal(item.currentOwnerName, "SD 1");
-    assert.equal(item.targetLabel, "งานพัฒนานิสิต");
+    assert.equal(item.targetLabel, "งานพัฒนานักศึกษา");
     // ผู้บริหารต้องไม่เห็นบันทึกเจ้าหน้าที่/เหตุผลปิดเคส
     assert.equal(item.staffNote, null);
     assert.equal(item.closedReason, null);
@@ -126,7 +126,7 @@ describe("mapExecutiveReferralListItem redaction", () => {
         closedReason: "เหตุผลปิดลับ",
         createdAt: new Date("2026-02-01T00:00:00.000Z"),
         updatedAt: new Date("2026-02-05T00:00:00.000Z"),
-        student: { id: "stu-1", name: "นิสิต ตัวอย่าง", studentId: "681100001-1", studyYear: 1 },
+        student: { id: "stu-1", name: "นักศึกษา ตัวอย่าง", studentId: "681100001-1", studyYear: 1 },
         advisor: { name: "ที่ปรึกษา 1" },
         acceptedBy: { name: "SD 1" },
         specializedCareRecords: [],
@@ -138,7 +138,7 @@ describe("mapExecutiveReferralListItem redaction", () => {
 
     assert.equal(item.staffNote, null);
     assert.equal(item.closedReason, null);
-    assert.equal(item.reason, "เคสประสานการดูแล");
+    assert.equal(item.reason, "ส่งต่อถึงงานพัฒนานักศึกษา");
     assert.equal(JSON.stringify(item).includes("ส่งต่อสวัสดิการ"), false);
     assert.equal(JSON.stringify(item).includes("เหตุผลปิดลับ"), false);
     assert.equal(JSON.stringify(item).includes("โน้ตลับเจ้าหน้าที่"), false);

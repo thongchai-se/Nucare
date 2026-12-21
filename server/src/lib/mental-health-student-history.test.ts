@@ -23,7 +23,7 @@ describe("MH history access shaping", () => {
   it("MHH-03 การ์ด triage คงคะแนน/ความเสี่ยง แต่ตัดช่องทางติดต่อ", () => {
     const card = {
       id: "s1",
-      name: "นิสิต",
+      name: "นักศึกษา",
       studentId: "681100001-1",
       year: "1",
       email: "a@example.com",
@@ -78,7 +78,7 @@ describe("mergeMentalHealthHistoryActivity", () => {
         {
           id: "a1",
           studentId: "s1",
-          studentName: "นิสิต",
+          studentName: "นักศึกษา",
           date: "2026-02-15",
           time: "10:00",
           location: "ห้องปรึกษา",

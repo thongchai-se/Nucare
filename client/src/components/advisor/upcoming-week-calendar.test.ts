@@ -15,7 +15,7 @@ function appt(
   partial: Partial<UpcomingCalendarAppointment> & Pick<UpcomingCalendarAppointment, "id" | "scheduledAt">
 ): UpcomingCalendarAppointment {
   return {
-    studentName: partial.studentName ?? "นิสิต",
+    studentName: partial.studentName ?? "นักศึกษา",
     scheduledAtLabel: partial.scheduledAtLabel ?? "label",
     topic: partial.topic ?? "ปรึกษา",
     location: partial.location ?? "ออนไลน์",

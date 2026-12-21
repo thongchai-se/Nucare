@@ -14,12 +14,12 @@ export function buildStudentCounselingRequestEmail(input: {
   const who = input.studentIdLabel
     ? `${input.studentName} (${input.studentIdLabel})`
     : input.studentName;
-  const subject = `[NUCARE] นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต — ${input.studentName}`;
+  const subject = `[NUCARE] นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิต — ${input.studentName}`;
   const text = [
     `เรียน ทีมสุขภาพจิต`,
     ``,
-    `นิสิต ${who} ขอนัดพบผู้เชี่ยวชาญสุขภาพจิตผ่านระบบ`,
-    input.note ? `รายละเอียดจากนิสิต: ${input.note}` : null,
+    `นักศึกษา ${who} ขอนัดพบผู้เชี่ยวชาญสุขภาพจิตผ่านระบบ`,
+    input.note ? `รายละเอียดจากนักศึกษา: ${input.note}` : null,
     ``,
     `กรุณาเข้าสู่ระบบ NUCARE เพื่อรับคิวและนัดหมาย`,
     ``,
@@ -29,8 +29,8 @@ export function buildStudentCounselingRequestEmail(input: {
     .join("\n");
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937;">
-      <h2 style="margin-bottom: 8px;">นิสิตขอนัดผู้เชี่ยวชาญสุขภาพจิต</h2>
-      <p>นิสิต <strong>${escapeHtml(who)}</strong> ส่งคำขอพบผู้เชี่ยวชาญผ่านระบบ</p>
+      <h2 style="margin-bottom: 8px;">นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิต</h2>
+      <p>นักศึกษา <strong>${escapeHtml(who)}</strong> ส่งคำขอพบผู้เชี่ยวชาญผ่านระบบ</p>
       ${input.note ? `<p>รายละเอียด: ${escapeHtml(input.note)}</p>` : ""}
       <p>กรุณาเข้าสู่ระบบ NUCARE เพื่อรับคิวและนัดหมาย</p>
     </div>

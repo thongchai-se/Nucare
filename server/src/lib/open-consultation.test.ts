@@ -52,7 +52,7 @@ function createConsultationFixture(initialRoom: FakeRoom | null, hours = default
     user: {
       findUnique: async ({ where }: { where: { id: string } }) => {
         userLookupCalls += 1;
-        if (where.id === "student-1") return { name: "นิสิต ทดสอบ" };
+        if (where.id === "student-1") return { name: "นักศึกษา ทดสอบ" };
         if (where.id === "specialist-1") return { name: "อ.ผู้เชี่ยวชาญ" };
         return null;
       },
@@ -354,7 +354,7 @@ test("anonymous room exposes no identity before reveal, and only the owning stud
     { now, db: claimedFixture.db as never },
   );
   assert.equal(specialistAfter.room?.mode, "IDENTIFIED");
-  assert.equal(specialistAfter.room?.peerName, "นิสิต ทดสอบ");
+  assert.equal(specialistAfter.room?.peerName, "นักศึกษา ทดสอบ");
 
   // กดซ้ำอีกครั้งต้องไม่ซ้ำซ้อน (ทางเดียว race-safe)
   await assert.rejects(

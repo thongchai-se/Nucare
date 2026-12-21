@@ -10,7 +10,7 @@ const slots: SiteMediaSlotOption[] = [
     hint: "ลากจัดเรียงได้ กิจกรรมที่เปิดแสดง 6 รายการแรกจะแสดงบนหน้าแรก",
   },
   { value: "HOME_VIDEO", label: "คลังวิดีโอ", hint: "เพิ่มและจัดหมวดหมู่คลิป YouTube" },
-  { value: "STUDENT_ACTIVITY", label: "กิจกรรมหน้านิสิต", hint: "คารูเซลกิจกรรมหน้าแรกของนิสิต" },
+  { value: "STUDENT_ACTIVITY", label: "กิจกรรมหน้านักศึกษา", hint: "คารูเซลกิจกรรมหน้าแรกของนักศึกษา" },
 ];
 
 export function PublicityView() {
@@ -18,8 +18,8 @@ export function PublicityView() {
     <SiteMediaManager
       apiBasePath="/api/student-development/site-media"
       slots={slots}
-      heading="สื่อสาธารณะและกิจกรรมหน้านิสิต"
-      description="จัดการรูปและคลิป YouTube ที่แสดงบนหน้าหลักและหน้านิสิต"
+      heading="สื่อสาธารณะและกิจกรรมหน้านักศึกษา"
+      description="จัดการรูปและคลิป YouTube ที่แสดงบนหน้าหลักและหน้านักศึกษา"
     />
   );
 }

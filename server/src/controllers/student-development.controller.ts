@@ -5,7 +5,6 @@ import {
   Prisma,
   ReferralStatus,
   ReferralTarget,
-  RiskLevel,
   Role,
   SurveyWaveStatus,
 } from "@prisma/client";
@@ -25,6 +24,7 @@ import { notifyUser } from "../lib/notify-user";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { logger } from "../lib/logger";
 import { acceptingWaveWhere } from "../lib/survey-wave-open-notify";
+import { countProfileRiskLevels, loadStudentScreeningProfiles } from "../lib/executive-analytics";
 import { prisma } from "../lib/prisma";
 import { getPrimaryClientOrigin } from "../lib/request-origin";
 import { hasAssignedRole } from "../lib/roles";
@@ -42,7 +42,7 @@ import {
   WELFARE_REFERRAL_LABEL,
 } from "../lib/student-development-case-view";
 import { shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
-import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
+import { formatStudentIdForResponse, inferStudyYear } from "../lib/user-format";
 
 const createReminderSchema = z
   .object({
@@ -73,10 +73,6 @@ const STUDENT_DEVELOPMENT_REMINDER_LOG_MAX_RESULTS = 5000;
 const mapPendingStatus = (reminderAt: Date | null): string =>
   reminderAt ? "แจ้งเตือนแล้ว รอทำแบบประเมิน" : "ยังไม่พบผลประเมิน";
 
-const normalizeScore = (riskLevel: RiskLevel | undefined): "normal" | "medium" | "high" => {
-  return normalizeRiskLevel(riskLevel ?? RiskLevel.NORMAL);
-};
-
 /** เงื่อนไขนิสิตของหน้าหลัก ทุกตัวเลขใช้รอบที่เปิดรับคำตอบอยู่ ณ เวลาเดียวกัน */
 const screeningStudentWhere = (now: Date) => {
   const wave = acceptingWaveWhere(now);
@@ -88,12 +84,6 @@ const screeningStudentWhere = (now: Date) => {
     unfinished,
     assigned: { ...student, surveyAssignments: { some: { wave } } },
     pending: { ...student, surveyAssignments: { some: unfinished } },
-    /** ประเมินแล้วและไม่ค้าง ใช้สรุปกลุ่มเสี่ยง */
-    assessed: {
-      ...student,
-      surveyAssignments: { none: unfinished },
-      OR: [{ surveyResponses: { some: {} } }, { studentAssessments: { some: {} } }],
-    },
   };
 };
 
@@ -143,20 +133,6 @@ const pendingStudentSelect = (unfinished: Prisma.SurveyAssignmentWhereInput) => 
   },
 }) satisfies Prisma.UserSelect;
 
-const assessedRiskSelect = {
-  id: true,
-  surveyResponses: {
-    orderBy: { submittedAt: "desc" as const },
-    take: 1,
-    select: { riskLevel: true },
-  },
-  studentAssessments: {
-    orderBy: [{ assessedAt: "desc" as const }, { createdAt: "desc" as const }],
-    take: 1,
-    select: { riskLevel: true },
-  },
-};
-
 /** โหลดแดชบอร์ดพัฒนานิสิตพร้อมข้อมูลคัดกรองและเคสประสานการดูแล */
 export const getStudentDevelopmentDashboard = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
@@ -167,7 +143,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
 
   try {
     const where = screeningStudentWhere(new Date());
-    const [activeStudents, assignedCount, pendingCount, pendingRows, assessedRows, referrals, openWave, openAlerts] =
+    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWave, openAlerts] =
       await Promise.all([
         prisma.user.count({ where: where.active }),
         prisma.user.count({ where: where.assigned }),
@@ -178,11 +154,8 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           orderBy: [{ studyYear: "asc" }, { studentId: "asc" }, { createdAt: "asc" }],
           take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
         }),
-        prisma.user.findMany({
-          where: where.assessed,
-          select: assessedRiskSelect,
-          take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
-        }),
+        // ใช้ตัวนับเดียวกับผู้บริหารและแอดมิน ตัวเลขกลุ่มเสี่ยงจึงตรงกันทุกหน้า
+        loadStudentScreeningProfiles(),
         prisma.caseReferral.findMany({
           where: {
             target: ReferralTarget.STUDENT_DEVELOPMENT,
@@ -295,17 +268,10 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       }
     });
 
-    const riskOf = (student: (typeof assessedRows)[number]) =>
-      student.surveyResponses[0]?.riskLevel ?? student.studentAssessments[0]?.riskLevel;
-    const normalRiskCount = assessedRows.filter(
-      (student) => normalizeScore(riskOf(student)) === "normal"
-    ).length;
-    const mediumRiskCount = assessedRows.filter(
-      (student) => normalizeScore(riskOf(student)) === "medium"
-    ).length;
-    const highRiskCount = assessedRows.filter(
-      (student) => normalizeScore(riskOf(student)) === "high"
-    ).length;
+    const riskCounts = countProfileRiskLevels(screening.profiles);
+    const normalRiskCount = riskCounts.NORMAL;
+    const mediumRiskCount = riskCounts.MEDIUM;
+    const highRiskCount = riskCounts.HIGH;
 
     const pendingStudents = pendingRows
       .filter(isStudentDevelopmentPendingAssessment)
@@ -389,6 +355,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
         normalRiskCount,
         mediumRiskCount,
         highRiskCount,
+        unscreenedRiskCount: riskCounts.unscreened,
       },
       screeningMeta: {
         hasOpenSurveyWave: Boolean(openWave),
@@ -491,7 +458,7 @@ export const updateStudentDevelopmentReferralStatus = async (
       });
       if (otherAccepted) {
         res.status(409).json({
-          message: "นิสิตคนนี้มีเคสที่กำลังประสานการดูแลอยู่แล้ว",
+          message: "นักศึกษาคนนี้มีเคสที่กำลังประสานการดูแลอยู่แล้ว",
         });
         return;
       }
@@ -524,7 +491,7 @@ export const updateStudentDevelopmentReferralStatus = async (
         select: { status: true },
       });
       if (latest?.status === ReferralStatus.ACCEPTED && nextStatus === ReferralStatus.ACCEPTED) {
-        res.status(409).json({ message: "เคสนี้มีผู้รับประสานแล้ว กรุณารีเฟรชรายการ" });
+        res.status(409).json({ message: "เคสนี้มีผู้รับเคสแล้ว กรุณารีเฟรชรายการ" });
         return;
       }
       if (latest?.status === ReferralStatus.CLOSED) {
@@ -549,10 +516,10 @@ export const updateStudentDevelopmentReferralStatus = async (
       formatStudentIdForResponse(existingReferral.student.studentId) || existingReferral.student.name;
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
-        ? "งานพัฒนานิสิตรับประสานเคสแล้ว"
+        ? "งานพัฒนานักศึกษารับเคสแล้ว"
         : existingReferral.status === ReferralStatus.PENDING
-          ? "งานพัฒนานิสิตปิด/ปฏิเสธคิวส่งต่อ"
-          : "งานพัฒนานิสิตปิดเคสแล้ว";
+          ? "งานพัฒนานักศึกษาปิด/ปฏิเสธคิวส่งต่อ"
+          : "งานพัฒนานักศึกษาปิดเคสแล้ว";
 
     if (existingReferral.advisor && existingReferral.advisor.id !== userId) await notifyUser({
       recipientUserId: existingReferral.advisor.id,
@@ -788,7 +755,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
       const rejected = requestedIds.filter((id) => !pendingIdSet.has(id));
       if (rejected.length > 0) {
         res.status(400).json({
-          message: "ส่งได้เฉพาะนิสิตที่ค้างประเมินตามแดชบอร์ด",
+          message: "ส่งได้เฉพาะนักศึกษาที่ค้างประเมินตามแดชบอร์ด",
           rejectedCount: rejected.length,
         });
         return;
@@ -802,7 +769,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
     }));
 
     if (recipients.length === 0) {
-      res.status(404).json({ message: "ไม่พบนิสิตที่ค้างประเมิน" });
+      res.status(404).json({ message: "ไม่พบนักศึกษาที่ค้างประเมิน" });
       return;
     }
 

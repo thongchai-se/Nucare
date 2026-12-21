@@ -49,9 +49,9 @@ export function TrackingView({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-slate-950">ติดตามการคัดกรอง</h1>
+          <h1 className="font-display text-2xl font-semibold text-slate-950">ติดตามการทำแบบประเมิน</h1>
           <p className="mt-1 text-sm text-slate-500">
-            จัดการรายชื่อนิสิตที่ค้างประเมินและส่งแจ้งเตือนแบบเฉพาะรายหรือทั้งกลุ่ม
+            จัดการรายชื่อนักศึกษาที่ค้างประเมินและส่งแจ้งเตือนแบบเฉพาะรายหรือทั้งกลุ่ม
           </p>
         </div>
         <button
@@ -96,9 +96,9 @@ export function TrackingView({
           </>
         }
       >
-        <RosterTable
+        <RosterTable cardsBelowXl
           columns={[
-            { key: "student", label: "นิสิต", width: "28%" },
+            { key: "student", label: "นักศึกษา", width: "28%" },
             { key: "year", label: "ชั้นปี", width: "10%" },
             { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "22%" },
             { key: "status", label: "สถานะการประเมิน", width: "20%" },
@@ -138,7 +138,7 @@ export function TrackingView({
           ))}
         </RosterTable>
 
-        <RosterMobileList emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
+        <RosterMobileList cardsBelowXl emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
           {pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
               <div className="flex items-start justify-between gap-3">

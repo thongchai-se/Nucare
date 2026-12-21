@@ -127,7 +127,7 @@ export function ReferralsView({
       <div>
         <h2 className="text-2xl font-bold text-slate-900">รายการส่งต่อ</h2>
         <p className="mt-1 text-sm text-slate-600">
-          ดูประวัติที่คิวรอรับเคสก่อนกดรับ นิสิตมีเคสเปิดได้ทีละ 1
+          ดูประวัติที่คิวรอรับเคสก่อนกดรับ นักศึกษามีเคสเปิดได้ทีละ 1
         </p>
       </div>
 
@@ -137,7 +137,7 @@ export function ReferralsView({
             <RosterSearchInput
               value={searchQuery}
               onChange={setSearchQuery}
-              placeholder="ค้นหา referral, ผู้ส่งต่อ..."
+              placeholder="ค้นหาชื่อนักศึกษา หรือผู้ส่งต่อ"
               aria-label="ค้นหารายการส่งต่อ"
             />
             <RosterToolbarEnd>
@@ -155,7 +155,7 @@ export function ReferralsView({
           </>
         }
       >
-        <RosterTable
+        <RosterTable cardsBelowXl
           columns={[
             { key: "student", label: "นักศึกษา", width: "30%" },
             { key: "risk", label: "ความเสี่ยง", width: "14%" },
@@ -206,7 +206,7 @@ export function ReferralsView({
           })}
         </RosterTable>
 
-        <RosterMobileList emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา">
+        <RosterMobileList cardsBelowXl emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา">
           {pageItems.map((item) => {
             const risk = getRiskClasses(item.student.riskLevel);
             const statusLabel =

@@ -258,7 +258,7 @@ export function ExecutiveReferralCases({
     <div className="space-y-6">
       <ExecutivePageToolbar
         title="เคสส่งต่อ"
-        subtitle="ดูภาพรวมการส่งต่อ แล้วกดเจาะลึกว่าใครส่งไปไหน ใครรับ/ปิด และบันทึกว่าอย่างไร"
+        subtitle="กดเคสเพื่อดูว่าใครส่งต่อ ส่งไปที่ไหน และใครรับดูแล"
         bucketLabel={yearFilter === "ALL" ? "ทุกชั้นปี" : `ชั้นปีที่ ${yearFilter}`}
         yearFilter={yearFilter}
         onYearFilterChange={onYearFilterChange}
@@ -294,9 +294,9 @@ export function ExecutiveReferralCases({
             iconClassName="bg-slate-100 text-slate-700"
           />
           <ExecutiveStatCard
-            label="เร่งด่วนค้าง"
+            label="ส่งต่อด่วน"
             value={stats.urgentOpen.toLocaleString()}
-            description="ยังไม่ปิด"
+            description="ยังไม่ปิด (ไม่ใช่ SOS)"
             icon={<ShieldAlert size={18} />}
             iconClassName="bg-red-50 text-red-800"
             valueClassName={stats.urgentOpen > 0 ? "text-red-700" : undefined}
@@ -341,7 +341,7 @@ export function ExecutiveReferralCases({
                     applySearch();
                   }
                 }}
-                placeholder="ชื่อนิสิต รหัส ผู้ส่ง หรือเหตุผล (≥2 ตัวอักษร)"
+                placeholder="ชื่อนักศึกษา รหัส ผู้ส่ง หรือเหตุผล (≥2 ตัวอักษร)"
                 className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-800 outline-none focus:border-slate-400"
               />
             </div>
@@ -396,7 +396,7 @@ export function ExecutiveReferralCases({
             [
               { id: "ALL" as const, label: "ทุกปลายทาง" },
               { id: "COUNSELING_CENTER" as const, label: "ศูนย์ให้คำปรึกษา" },
-              { id: "STUDENT_DEVELOPMENT" as const, label: "งานพัฒนานิสิต" },
+              { id: "STUDENT_DEVELOPMENT" as const, label: "งานพัฒนานักศึกษา" },
             ] as const
           ).map((option) => {
             const selected = targetFilter === option.id;
@@ -574,7 +574,7 @@ export function ExecutiveReferralCases({
           {!selectedCaseId ? (
             <div className="flex min-h-[280px] flex-col items-center justify-center px-4 text-center">
               <ClipboardList className="mb-3 h-10 w-10 text-slate-300" />
-              <p className="text-sm font-bold text-slate-600">เลือกเคสจากรายการเพื่อเจาะลึก</p>
+              <p className="text-sm font-bold text-slate-600">เลือกเคสจากรายการเพื่อดูรายละเอียด</p>
               <p className="mt-1 text-sm text-slate-500">จะเห็นเส้นทางส่งต่อ ผู้รับเคส และบันทึกที่เกี่ยวข้อง</p>
             </div>
           ) : detailLoading && !detail ? (

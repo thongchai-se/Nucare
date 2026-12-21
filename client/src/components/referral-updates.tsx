@@ -21,7 +21,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
   onOpenReferrals?: () => void;
   onCaseOpened?: () => void;
 }) {
-  const heading = viewer === "staff" ? "เรื่องที่ต้องช่วยประสาน" : "เคสส่งต่อและเรื่องที่ค้าง";
+  const heading = viewer === "staff" ? "เรื่องใหม่ที่ส่งถึงทีม" : "แจ้งเตือนเรื่องส่งต่อ";
   const [intake, setIntake] = useState<ReferralUpdateAlert | null>(null);
   const [updates, setUpdates] = useState<ReferralUpdateAlert[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);

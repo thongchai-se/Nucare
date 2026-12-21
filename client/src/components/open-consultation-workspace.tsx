@@ -149,7 +149,8 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
     currentWrite.current?.abort();
   }, []);
 
-  const perform = async ({ path, ...payload }: Operation, reloadRoom = true): Promise<boolean> => {
+  const perform = async (operation: Operation, reloadRoom = true): Promise<boolean> => {
+    const { path, ...payload } = operation;
     if (currentWrite.current) return false;
     currentRead.current?.abort();
     const controller = new AbortController();
@@ -182,7 +183,8 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       return !controller.signal.aborted;
     } catch (error) {
       if (controller.signal.aborted) return false;
-      if (path === "start" || path === "reveal") promptForHealthConsent(error);
+      // ยินยอมแล้วทำรายการเดิมต่อเอง ไม่ต้องกดซ้ำ
+      if ((path === "start" || path === "reveal") && promptForHealthConsent(error, () => void perform(operation, reloadRoom))) return false;
       setActionError(getApiErrorMessage(error, "ดำเนินการไม่สำเร็จ กรุณาลองใหม่"));
       if (isAxiosError(error) && (error.response?.status === 404 || error.response?.status === 409)) await refresh();
       return false;
@@ -199,7 +201,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const roomId = room?.id;
   const closing = room?.closing;
   const closesAt = closing?.endsAt;
-  const peer = room?.mode === "ANONYMOUS" ? consultationModes.ANONYMOUS.title : room?.peerName || (student ? "ผู้เชี่ยวชาญ" : "นิสิต");
+  const peer = room?.mode === "ANONYMOUS" ? consultationModes.ANONYMOUS.title : room?.peerName || (student ? "ผู้เชี่ยวชาญ" : "นักศึกษา");
   const roomHeadingId = useId();
   const chatHours = snapshot?.hours ?? fallbackChatHours;
   const chatClosed = student && snapshot?.open === false;
@@ -280,7 +282,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       {!student ? (
         <div>
           <h1 ref={!room ? (element) => { stepFocusTarget.current = element; } : undefined} tabIndex={-1}
-            className="font-display text-xl font-medium text-slate-950 sm:text-2xl">ห้องสนทนากับนิสิต</h1>
+            className="font-display text-xl font-medium text-slate-950 sm:text-2xl">ห้องสนทนากับนักศึกษา</h1>
         </div>
       ) : null}
       {loadError ? <InlineAlert>{loadError} <button type="button" className="ml-2 underline" onClick={() => void refresh()}>ลองอีกครั้ง</button></InlineAlert> : null}
@@ -346,7 +348,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
         next ? (
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-semibold text-slate-950">มีนิสิตรอสนทนา</h2>
+              <h2 className="text-base font-semibold text-slate-950">มีนักศึกษารอสนทนา</h2>
               <p className="mt-1 text-sm text-slate-700">{consultationModes[next.mode].title}</p>
               <p className="mt-1 text-xs text-slate-600">เข้าคิว {formatThaiDateTime(next.createdAt)}</p>
             </div>
@@ -355,7 +357,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
               {busy ? "กำลังรับห้อง…" : "รับห้องสนทนา"}
             </button>
           </div>
-        ) : <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">ยังไม่มีนิสิตรอเข้าห้องสนทนา</p>
+        ) : <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">ยังไม่มีนักศึกษารอเข้าห้องสนทนา</p>
       ) : null}
 
       {snapshot && room ? (
@@ -428,14 +430,14 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
             /* แนวทางเบื้องต้นรอการอนุมัติจากคณะ (Guidance pending faculty approval — keep out of UI text) */
             <details className="group border-b border-slate-200 bg-slate-50/80 px-3 py-2 sm:px-6">
               <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-1 text-sm font-semibold text-slate-800 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 [&::-webkit-details-marker]:hidden">
-                <span>แนวทางเมื่อนิสิตอาจอยู่ในอันตราย</span>
+                <span>แนวทางเมื่อนักศึกษาอาจอยู่ในอันตราย</span>
                 <ChevronDown className="size-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
               <ul className="mt-2 list-disc space-y-1.5 pb-1 pl-5 text-sm leading-6 text-slate-700">
-                <li>ถามตรงไปตรงมาเรื่องความปลอดภัยและสถานที่ที่นิสิตอยู่ตอนนี้</li>
-                <li>อยู่พูดคุยต่อเนื่องในบทสนทนา ไม่ปล่อยให้นิสิตอยู่ลำพัง</li>
+                <li>ถามตรงไปตรงมาเรื่องความปลอดภัยและสถานที่ที่นักศึกษาอยู่ตอนนี้</li>
+                <li>อยู่พูดคุยต่อเนื่องในบทสนทนา ไม่ปล่อยให้นักศึกษาอยู่ลำพัง</li>
                 <li>แจ้งสายด่วนสุขภาพจิต 1323 (24 ชั่วโมง) หรือฉุกเฉิน 1669</li>
-                <li>ชวนให้นิสิตเลือก “เปิดเผยตัวตนกับผู้เชี่ยวชาญ” ในห้องแชทเพื่อให้ช่วยเหลือต่อได้</li>
+                <li>ชวนให้นักศึกษาเลือก “เปิดเผยตัวตนกับผู้เชี่ยวชาญ” ในห้องแชทเพื่อให้ช่วยเหลือต่อได้</li>
                 <li>แจ้งหัวหน้าทีมตามแนวทางของคณะ</li>
               </ul>
             </details>

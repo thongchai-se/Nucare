@@ -7,7 +7,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
-import { HEALTH_CONSENT_REQUIRED_EVENT, HEALTH_CONSENT_URL, type HealthConsentState } from "@/lib/student-privacy";
+import { HEALTH_CONSENT_REQUIRED_EVENT, HEALTH_CONSENT_URL, type HealthConsentRequest, type HealthConsentState } from "@/lib/student-privacy";
 import { UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 
 export function HealthConsentDialog({ version, onAccept, onDecline }: {
@@ -102,12 +102,18 @@ export function HealthConsentBoundary({ backHref, children }: { backHref: string
 }
 
 export function HealthConsentRequiredDialog() {
-  const [version, setVersion] = useState<string | null>(null);
+  const [request, setRequest] = useState<HealthConsentRequest | null>(null);
   useEffect(() => {
-    const open = (event: Event) => setVersion((event as CustomEvent<string>).detail);
+    const open = (event: Event) => setRequest((event as CustomEvent<HealthConsentRequest>).detail);
     window.addEventListener(HEALTH_CONSENT_REQUIRED_EVENT, open);
     return () => window.removeEventListener(HEALTH_CONSENT_REQUIRED_EVENT, open);
   }, []);
 
-  return version ? <HealthConsentDialog version={version} onAccept={() => setVersion(null)} onDecline={() => setVersion(null)} /> : null;
+  if (!request) return null;
+  return (
+    <HealthConsentDialog version={request.version} onDecline={() => setRequest(null)} onAccept={() => {
+      setRequest(null);
+      request.onGranted?.();
+    }} />
+  );
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ติดตั้งหรืออัปเดต NUCare บนเซิร์ฟเวอร์คณะ: ตรวจค่า → สำรองข้อมูลเดิม → build → เปิดระบบ → ตรวจสุขภาพ
 # ใช้: bash scripts/deploy-faculty.sh            (อัปเดตหรือเปิดระบบ)
-#      bash scripts/deploy-faculty.sh --seed-admin (ติดตั้งครั้งแรก สร้างบัญชี Admin ด้วย)
+#      bash scripts/deploy-faculty.sh --seed-admin (ติดตั้งครั้งแรก สร้างบัญชี Admin และแบบประเมิน GHQ-28 ด้วย)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -40,6 +40,7 @@ echo "-- start --"
 
 if [[ "$seed_admin" == true ]]; then
   "${compose[@]}" exec -T server npm run prisma:seed
+  "${compose[@]}" exec -T server npm run ghq28:seed
 fi
 
 "${compose[@]}" exec -T client node -e \

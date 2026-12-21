@@ -7,6 +7,7 @@ import { logger } from "./logger";
 import { remindUnansweredObservations } from "./observation-notify";
 import { prisma } from "./prisma";
 import { remindUnacceptedReferrals } from "./referral-reminder";
+import { remindUnansweredCrisisSignals } from "./student-chat/notify-advisors-of-wellness";
 import { openDueSpecialistRequests } from "./specialist-request-escalation";
 import { remindOverdueWork } from "./overdue-work";
 
@@ -55,6 +56,7 @@ export function scheduleEscalations() {
         remindUnacceptedReferrals(now).catch(() => logger.error("referral.scan_failed")),
         followUpConsultations(now).catch(() => logger.error("consultation.scan_failed")),
         remindUnansweredObservations(now).catch(() => logger.error("observation.scan_failed")),
+        remindUnansweredCrisisSignals(now).catch(() => logger.error("crisis_signal.scan_failed")),
         remindUpcomingAppointments(now).catch(() => logger.error("appointment.scan_failed")),
         remindOverdueWork(now).catch(() => logger.error("overdue_work.scan_failed")),
         remindFailedBackup(now).catch(() => logger.error("backup.check_failed")),

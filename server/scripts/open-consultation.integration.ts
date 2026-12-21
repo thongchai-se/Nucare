@@ -98,7 +98,7 @@ async function main() {
     assert.equal(waiting.nextRoom, null);
     assert.deepEqual(await read(queueStatusPath, specialist.cookie), { count: 1 });
     assert.equal((await read(studentPath + `?roomId=${roomId}&after=0`, other.cookie)).room, null);
-    const note = { roomId, body: "ข้อความทดสอบจากนิสิต", clientMessageId: nonce() };
+    const note = { roomId, body: "ข้อความทดสอบจากนักศึกษา", clientMessageId: nonce() };
     assert.equal((await request(studentPath + "/messages", student.cookie, note)).status, 404);
     assert.equal((await request(studentPath + "/messages", other.cookie, note)).status, 404);
     assert.equal((await request(studentPath + "/end", other.cookie, { roomId })).status, 404);

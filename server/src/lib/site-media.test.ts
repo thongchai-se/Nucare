@@ -65,7 +65,7 @@ describe("site-media article and title validation", () => {
     { tag: "ol", children: [{ tag: "li", children: ["ข้อแรก"] }] },
   ];
 
-  it("บันทึกภาพและคลิปหน้าแรกแบบไม่มีชื่อ และคงชื่อบังคับสำหรับกิจกรรมนิสิต", () => {
+  it("บันทึกภาพและคลิปหน้าแรกแบบไม่มีชื่อ และคงชื่อบังคับสำหรับกิจกรรมนักศึกษา", () => {
     for (const slot of ["HOME_HERO", "HOME_GALLERY"] as const) {
       assert.equal(createSiteMediaSchema.parse({ slot, imageDataUrl }).title, "");
     }

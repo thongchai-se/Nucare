@@ -20,10 +20,10 @@ export function activeReferralConflictMessage(
   const isWelfare = target === ReferralTarget.STUDENT_DEVELOPMENT;
   if (status === ReferralStatus.ACCEPTED) {
     const openLabel = isWelfare ? "กำลังประสานงาน" : "กำลังดูแล";
-    return `นิสิตคนนี้มีเคส${targetLabel}ที่${openLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
+    return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${openLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
   }
   const pendingLabel = isWelfare ? "รอประสานงาน" : "รอรับเคส";
-  return `นิสิตคนนี้มีเคส${targetLabel}ที่${pendingLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
+  return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${pendingLabel}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
 }
 
 /** อนุญาตให้มี referral คนละ target พร้อมกันได้ — ชนเฉพาะ target เดียวกัน */
