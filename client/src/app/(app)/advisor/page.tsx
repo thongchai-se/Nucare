@@ -300,7 +300,7 @@ const riskMeta: Record<
     dotClassName: "bg-amber-500",
   },
   normal: {
-    label: "ต่ำ",
+    label: "เสี่ยงต่ำ",
     badgeClassName: UI_STATUS_DONE,
     dotClassName: "bg-emerald-500",
   },

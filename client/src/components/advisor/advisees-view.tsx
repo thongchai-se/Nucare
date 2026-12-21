@@ -84,27 +84,26 @@ function RowActions({
   student,
   referralBlocked,
   latestReferral,
-  onOpenStudent,
+  fill = false,
   onOpenSoap,
   onOpenReferral,
 }: {
   student: AdvisorStudent;
   referralBlocked: boolean;
   latestReferral?: AdvisorReferralItem;
-  onOpenStudent: (studentId: string) => void;
+  /** บนมือถือให้ปุ่มแบ่งความกว้างเท่ากัน */
+  fill?: boolean;
   onOpenSoap: (student: AdvisorStudent) => void;
   onOpenReferral: (student: AdvisorStudent) => void;
 }) {
+  const sizeClass = fill ? "flex-1" : "";
   return (
-    <div className="flex flex-wrap justify-center gap-2">
+    <div className={`flex flex-nowrap gap-2 ${fill ? "" : "justify-end"}`}>
       <button
         type="button"
-        onClick={() => onOpenStudent(student.id)}
-        className={UI_ACTION_SECONDARY_COMPACT}
+        onClick={() => onOpenSoap(student)}
+        className={`${UI_ACTION_SECONDARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
-        ดูรายละเอียด
-      </button>
-      <button type="button" onClick={() => onOpenSoap(student)} className={UI_ACTION_SECONDARY_COMPACT}>
         บันทึกดูแล
       </button>
       <button
@@ -118,7 +117,7 @@ function RowActions({
               : "มีเคสส่งต่อที่รอรับเคสอยู่แล้ว"
             : "ส่งต่อเคส"
         }
-        className={UI_ACTION_PRIMARY_COMPACT}
+        className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
         ส่งต่อ
       </button>
@@ -167,9 +166,7 @@ export function AdviseesView(props: AdviseesViewProps) {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-bold text-slate-800">นักศึกษาในที่ปรึกษา</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          กด «ดูรายละเอียด» หรือชื่อนักศึกษาเพื่อเปิดประวัติประเมิน สัญญาณจาก AI และบันทึกดูแล
-        </p>
+        <p className="mt-1 text-sm text-slate-500">กดชื่อเพื่อดูประวัติประเมินและบันทึกดูแล</p>
       </div>
 
       <RosterTableCard
@@ -198,13 +195,11 @@ export function AdviseesView(props: AdviseesViewProps) {
           </>
         }
       >
-        <RosterTable cardsBelowXl
+        <RosterTable
           columns={[
-            { key: "student", label: "นักศึกษา", width: "24%" },
-            { key: "year", label: "ชั้นปี", width: "8%" },
-            { key: "status", label: "สถานะ", width: "18%" },
-            { key: "summary", label: "สรุปประเมิน", width: "18%" },
-            { key: "actions", label: "จัดการ", align: "center", width: "32%" },
+            { key: "student", label: "นักศึกษา", width: "36%" },
+            { key: "status", label: "สถานะ", width: "36%" },
+            { key: "actions", label: "จัดการ", align: "right", width: "28%" },
           ]}
           emptyMessage={
             searchTerm.trim() ? "ไม่พบนักศึกษาที่ตรงกับคำค้น" : "ยังไม่มีนักศึกษาในที่ปรึกษา"
@@ -223,12 +218,11 @@ export function AdviseesView(props: AdviseesViewProps) {
                 <RosterTd>
                   <RosterPersonCell
                     name={student.name}
-                    meta={code}
+                    meta={`${code} · ปี ${student.year || "-"}`}
                     avatarText={student.image || getNameInitials(student.name, "นศ")}
                     onClick={() => onOpenStudent(student.id)}
                   />
                 </RosterTd>
-                <RosterTd className="font-medium text-slate-600">{student.year || "-"}</RosterTd>
                 <RosterTd>
                   <StatusPills
                     student={student}
@@ -236,16 +230,15 @@ export function AdviseesView(props: AdviseesViewProps) {
                     referralBadge={referralBadge}
                     latestReferral={latestReferral}
                   />
+                  {student.latestInstrument ? (
+                    <p className="mt-1.5 truncate text-xs text-slate-500">{formatAssessmentSummary(student)}</p>
+                  ) : null}
                 </RosterTd>
-                <RosterTd>
-                  <p className="truncate text-slate-500">{formatAssessmentSummary(student)}</p>
-                </RosterTd>
-                <RosterTd align="center">
+                <RosterTd align="right" className="max-w-none">
                   <RowActions
                     student={student}
                     referralBlocked={referralBlocked}
                     latestReferral={latestReferral}
-                    onOpenStudent={onOpenStudent}
                     onOpenSoap={onOpenSoap}
                     onOpenReferral={onOpenReferral}
                   />
@@ -255,7 +248,7 @@ export function AdviseesView(props: AdviseesViewProps) {
           })}
         </RosterTable>
 
-        <RosterMobileList cardsBelowXl
+        <RosterMobileList
           emptyMessage={
             searchTerm.trim() ? (
               "ไม่พบนักศึกษาที่ตรงกับคำค้น"
@@ -278,32 +271,28 @@ export function AdviseesView(props: AdviseesViewProps) {
 
             return (
               <RosterMobileCard key={student.id}>
-                <button type="button" onClick={() => onOpenStudent(student.id)} className="w-full text-left">
-                  <RosterPersonCell
-                    name={student.name}
-                    meta={`${code} • ปี ${student.year || "-"}`}
-                    avatarText={student.image || getNameInitials(student.name, "นศ")}
-                  />
-                </button>
-                <div className="mt-3">
-                  <StatusPills
-                    student={student}
-                    meta={meta}
-                    referralBadge={referralBadge}
-                    latestReferral={latestReferral}
-                  />
-                </div>
-                <p className="mt-3 text-sm text-slate-500">{formatAssessmentSummary(student)}</p>
-                <div className="mt-4">
-                  <RowActions
-                    student={student}
-                    referralBlocked={referralBlocked}
-                    latestReferral={latestReferral}
-                    onOpenStudent={onOpenStudent}
-                    onOpenSoap={onOpenSoap}
-                    onOpenReferral={onOpenReferral}
-                  />
-                </div>
+                <RosterPersonCell
+                  name={student.name}
+                  meta={[`${code} · ปี ${student.year || "-"}`, student.latestInstrument ? formatAssessmentSummary(student) : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  avatarText={student.image || getNameInitials(student.name, "นศ")}
+                  onClick={() => onOpenStudent(student.id)}
+                />
+                <StatusPills
+                  student={student}
+                  meta={meta}
+                  referralBadge={referralBadge}
+                  latestReferral={latestReferral}
+                />
+                <RowActions
+                  student={student}
+                  referralBlocked={referralBlocked}
+                  latestReferral={latestReferral}
+                  fill
+                  onOpenSoap={onOpenSoap}
+                  onOpenReferral={onOpenReferral}
+                />
               </RosterMobileCard>
             );
           })}
