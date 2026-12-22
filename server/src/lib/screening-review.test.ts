@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { ReferralStatus, ReferralTarget, RiskLevel, Role } from "@prisma/client";
 import {
   allowedScreeningReferralTargets,
+  canSeeHelpRequests,
   compareScreeningReviews,
   deriveScreeningReviewStatus,
   findBlockingReferral,
@@ -15,6 +16,7 @@ import {
   studentSurveyKey,
   toScreeningReviewItem,
 } from "./screening-review";
+import { STUDENT_COUNSELING_SOURCE } from "./student-counseling-request";
 
 const at = (iso: string) => new Date(iso);
 
@@ -171,12 +173,27 @@ describe("matchesScreeningReviewStatus", () => {
 });
 
 describe("compareScreeningReviews", () => {
-  it("sorts HIGH first then newest", () => {
+  const row = (riskLevel: "high" | "medium" | "normal", day: string, urgent = false, followUp: "WAITING" | "FOLLOWED_UP" = "WAITING", helpRequest: string | null = null) =>
+    ({ riskLevel, submittedAt: at(`${day}T00:00:00Z`), urgent, followUp, helpRequest });
+
+  it("puts urgent results without follow-up first", () => {
     const rows = [
-      { riskLevel: "medium" as const, submittedAt: at("2026-11-10T00:00:00Z") },
-      { riskLevel: "high" as const, submittedAt: at("2026-11-01T00:00:00Z") },
-      { riskLevel: "high" as const, submittedAt: at("2026-11-05T00:00:00Z") },
-    ];
+      row("high", "2026-11-05"), row("high", "2026-11-02", true, "FOLLOWED_UP"), row("high", "2026-11-01", true),
+    ].sort(compareScreeningReviews);
+    assert.deepEqual(rows.map(({ submittedAt }) => submittedAt.toISOString().slice(0, 10)), ["2026-11-01", "2026-11-05", "2026-11-02"]);
+  });
+
+  it("puts a help request ahead of a high score until someone follows up", () => {
+    const rows = [
+      row("high", "2026-11-05"),
+      row("normal", "2026-11-01", false, "WAITING", "อยากคุยด้วย"),
+      row("normal", "2026-11-06", false, "FOLLOWED_UP", "อยากคุยด้วย"),
+    ].sort(compareScreeningReviews);
+    assert.deepEqual(rows.map(({ submittedAt }) => submittedAt.toISOString().slice(0, 10)), ["2026-11-01", "2026-11-05", "2026-11-06"]);
+  });
+
+  it("sorts HIGH first then newest", () => {
+    const rows = [row("medium", "2026-11-10"), row("high", "2026-11-01"), row("high", "2026-11-05")];
     rows.sort(compareScreeningReviews);
     assert.deepEqual(
       rows.map((row) => `${row.riskLevel}:${row.submittedAt.toISOString().slice(0, 10)}`),
@@ -216,32 +233,175 @@ describe("toScreeningReviewItem", () => {
     wave: { label: "ภาคเรียนที่ 1/2569" },
     student: {
       id: "u1",
-      name: "นิสิต ทดสอบ",
+      name: "นักศึกษา ทดสอบ",
       studentId: "6512345678",
       studyYear: 2,
       section: null,
+      phone: "0800000000",
+      guardianPhone: null,
       studentAssignments: [{ advisor: { name: "อาจารย์ ที่ปรึกษา" } }],
     },
   };
 
   it("maps privacy-safe fields only (no score or answers)", () => {
-    const item = toScreeningReviewItem({ response, activeReferrals: [], acknowledgedAt: null });
+    const item = toScreeningReviewItem({ response, activeReferrals: [], acknowledgedAt: null, followUp: "WAITING" });
     assert.equal(item.studentCode, "651234567-8");
     assert.equal(item.riskLevel, "high");
     assert.equal(item.section, "-");
     assert.equal(item.status, "PENDING");
     assert.equal(item.advisorName, "อาจารย์ ที่ปรึกษา");
+    assert.equal(item.phone, "0800000000");
+    assert.equal(item.guardianPhone, null);
     assert.ok(!("totalScore" in item));
     assert.ok(!("answers" in item));
   });
 
+  const referral = {
+    id: "c1", studentId: response.student.id, target: ReferralTarget.COUNSELING_CENTER as ReferralTarget,
+    status: ReferralStatus.PENDING, advisorId: "a1" as string | null, acceptedByUserId: null as string | null,
+    sourceType: null as string | null, sourceId: null as string | null,
+    createdAt: new Date(+response.submittedAt + 1),
+    specializedCareRecords: [] as { createdAt: Date }[],
+    mentalHealthAppointments: [] as { scheduledAt: Date }[],
+    followUps: [] as { createdAt: Date }[],
+  };
+  const before = new Date(+response.submittedAt - 86_400_000);
+  const after = new Date(+response.submittedAt + 86_400_000);
+  const oldAcceptedWithAppointment = {
+    ...referral,
+    status: ReferralStatus.ACCEPTED,
+    acceptedByUserId: "mh1",
+    createdAt: before,
+    mentalHealthAppointments: [{ scheduledAt: after }],
+  };
+  const selfRequestedAccepted = {
+    ...referral,
+    status: ReferralStatus.ACCEPTED,
+    acceptedByUserId: "mh1",
+    sourceType: STUDENT_COUNSELING_SOURCE,
+    createdAt: after,
+  };
+  const selfRequestedSelectedSpecialist = {
+    ...referral,
+    status: ReferralStatus.ACCEPTED,
+    acceptedByUserId: "mh1",
+    advisorId: null,
+    sourceType: STUDENT_COUNSELING_SOURCE,
+    createdAt: after,
+  };
+
   it("marks REFERRED when an active referral exists", () => {
     const item = toScreeningReviewItem({
       response,
-      activeReferrals: [{ id: "c1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING }],
+      activeReferrals: [referral],
       acknowledgedAt: at("2026-11-02T00:00:00Z"),
+      followUp: "FOLLOWED_UP",
     });
     assert.equal(item.status, "REFERRED");
+    assert.deepEqual(item.activeReferrals, [
+      { id: "c1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING },
+    ]);
+  });
+
+  it("keeps the row open when the active case is an unrelated welfare case", () => {
+    const item = toScreeningReviewItem({
+      response,
+      activeReferrals: [{ ...referral, target: ReferralTarget.STUDENT_DEVELOPMENT }],
+      acknowledgedAt: null,
+      followUp: "WAITING",
+    });
+    assert.equal(item.status, "PENDING");
     assert.equal(item.activeReferrals.length, 1);
+  });
+
+  it("keeps an unhandled help request visible in OPEN despite an older active referral", () => {
+    const item = toScreeningReviewItem({
+      response,
+      activeReferrals: [oldAcceptedWithAppointment],
+      acknowledgedAt: null,
+      followUp: "WAITING",
+      helpRequest: "อยากคุยกับเจ้าหน้าที่เรื่องความเครียด",
+    });
+    assert.equal(item.status, "PENDING");
+    assert.equal(matchesScreeningReviewStatus(item.status, "OPEN"), true);
+    assert.equal(item.activeReferrals.length, 1);
+  });
+
+  it("keeps an unhandled help request visible in OPEN despite a self-requested referral", () => {
+    for (const selfReferral of [selfRequestedAccepted, selfRequestedSelectedSpecialist]) {
+      const item = toScreeningReviewItem({
+        response,
+        activeReferrals: [selfReferral],
+        acknowledgedAt: null,
+        followUp: "WAITING",
+        helpRequest: "ขอความช่วยเหลือจากงานพัฒนานักศึกษา",
+      });
+      assert.equal(item.status, "PENDING");
+      assert.equal(matchesScreeningReviewStatus(item.status, "OPEN"), true);
+    }
+  });
+
+  it("hides a help request in OPEN once staff create a referral after submission", () => {
+    const item = toScreeningReviewItem({
+      response,
+      activeReferrals: [referral],
+      acknowledgedAt: null,
+      followUp: "WAITING",
+      helpRequest: "ขอความช่วยเหลือจากงานพัฒนานักศึกษา",
+    });
+    assert.equal(item.status, "REFERRED");
+    assert.equal(matchesScreeningReviewStatus(item.status, "OPEN"), false);
+  });
+
+  it("hides a help request with an existing referral once staff acknowledge or record follow-up", () => {
+    const acknowledged = toScreeningReviewItem({
+      response,
+      activeReferrals: [oldAcceptedWithAppointment],
+      acknowledgedAt: after,
+      followUp: "WAITING",
+      helpRequest: "ขอความช่วยเหลือ",
+    });
+    assert.equal(acknowledged.status, "REFERRED");
+    assert.equal(matchesScreeningReviewStatus(acknowledged.status, "OPEN"), false);
+
+    const followedUp = toScreeningReviewItem({
+      response,
+      activeReferrals: [selfRequestedAccepted],
+      acknowledgedAt: null,
+      followUp: "FOLLOWED_UP",
+      helpRequest: "ขอความช่วยเหลือ",
+    });
+    assert.equal(followedUp.status, "REFERRED");
+    assert.equal(matchesScreeningReviewStatus(followedUp.status, "OPEN"), false);
+  });
+
+  it("still hides rows without a help request when an active follow-up referral exists", () => {
+    for (const activeReferral of [oldAcceptedWithAppointment, selfRequestedAccepted, referral]) {
+      const item = toScreeningReviewItem({
+        response,
+        activeReferrals: [activeReferral],
+        acknowledgedAt: null,
+        followUp: "FOLLOWED_UP",
+      });
+      assert.equal(item.status, "REFERRED");
+      assert.equal(matchesScreeningReviewStatus(item.status, "OPEN"), false);
+    }
+  });
+
+  it("keeps advisor queue unchanged and never exposes help-request text to advisors", () => {
+    assert.equal(canSeeHelpRequests("advisees", [Role.ADVISOR]), false);
+    assert.equal(canSeeHelpRequests("advisees", [Role.ADVISOR, Role.STUDENT_DEVELOPMENT]), false);
+    assert.equal(canSeeHelpRequests("all", [Role.STUDENT_DEVELOPMENT]), true);
+    assert.equal(canSeeHelpRequests("all", [Role.ADMIN]), false);
+
+    const advisorItem = toScreeningReviewItem({
+      response,
+      activeReferrals: [oldAcceptedWithAppointment],
+      acknowledgedAt: null,
+      followUp: "FOLLOWED_UP",
+    });
+    assert.equal(advisorItem.helpRequest, null);
+    assert.equal(advisorItem.status, "REFERRED");
+    assert.equal(matchesScreeningReviewStatus(advisorItem.status, "OPEN"), false);
   });
 });

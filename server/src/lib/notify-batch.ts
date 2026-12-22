@@ -1,5 +1,6 @@
-import { AlertPriority, type Prisma } from "@prisma/client";
+import { type Prisma } from "@prisma/client";
 import { sendAppEmail } from "./email";
+import { logger } from "./logger";
 import {
   type NotifyUserAlertInput,
   type NotifyUserChannels,
@@ -12,6 +13,7 @@ const DEFAULT_EMAIL_CONCURRENCY = 5;
 export type NotifyRecipient = {
   userId: string;
   email?: string | null;
+  studentId?: string;
 };
 
 /** แบ่งรายการเป็นชุดย่อยขนาดคงที่ — O(n) */
@@ -54,17 +56,12 @@ export async function notifyManyUsers(input: {
 
   let alertCount = 0;
   if (wantInApp && input.alert) {
+    const alert = input.alert;
     const created = await db.alert.createMany({
       data: recipients.map((recipient) => ({
+        ...alert,
         recipientUserId: recipient.userId,
-        actorUserId: input.alert?.actorUserId ?? null,
-        studentId: input.alert?.studentId ?? null,
-        type: input.alert!.type,
-        priority: input.alert!.priority ?? AlertPriority.MEDIUM,
-        title: input.alert!.title,
-        message: input.alert!.message,
-        sourceType: input.alert?.sourceType ?? null,
-        sourceId: input.alert?.sourceId ?? null,
+        studentId: recipient.studentId ?? alert.studentId ?? null,
       })),
     });
     alertCount = created.count;
@@ -88,7 +85,7 @@ export async function notifyManyUsers(input: {
       for (const result of results) {
         if (result.status !== "fulfilled") {
           emailSkipped += 1;
-          console.error("[notifyManyUsers:email]", result.reason);
+          logger.error("notifyManyUsers.email_no_result");
           continue;
         }
         if (result.value.ok) {
@@ -96,7 +93,7 @@ export async function notifyManyUsers(input: {
         } else {
           emailSkipped += 1;
           if (!result.value.skipped) {
-            console.error("[notifyManyUsers:email]", result.value.error);
+            logger.error("notifyManyUsers.email_failed");
           }
         }
       }

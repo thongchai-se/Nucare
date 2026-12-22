@@ -1,6 +1,7 @@
 import type { Request } from "express";
 import { getRequestIpAddress, writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
+import { logger } from "./logger";
 import {
   SECURITY_AUDIT_THROTTLE_MS,
   isSensitiveAdminPath,
@@ -32,11 +33,11 @@ export async function writeRateLimitSecurityAudit(input: {
       ipAddress: ip === "unknown" ? null : ip,
     });
   } catch (error) {
-    console.error("[security-audit] rate-limit write failed", error);
+    logger.error("security-audit.rate_limit_write_failed", { err: error });
   }
 }
 
-/** บันทึก privilege-probe เมื่อบัญชีที่มีสิทธิ์ต่ำยิงโซนแอดมิน/ผู้บริหาร */
+/** บันทึกการเรียกเส้นทางสิทธิ์สูงโดยบัญชีที่ไม่มีสิทธิ์ */
 export async function writePrivilegeProbeSecurityAudit(input: {
   req: Request;
 }): Promise<void> {
@@ -65,6 +66,6 @@ export async function writePrivilegeProbeSecurityAudit(input: {
       ipAddress: getRequestIpAddress(input.req),
     });
   } catch (error) {
-    console.error("[security-audit] privilege-probe write failed", error);
+    logger.error("security-audit.privilege_probe_write_failed", { err: error });
   }
 }

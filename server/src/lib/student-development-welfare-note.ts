@@ -1,4 +1,4 @@
-import { ReferralStatus } from "@prisma/client";
+import { ReferralStatus, ReferralTarget, type Prisma } from "@prisma/client";
 
 /** ปิดเคสสวัสดิการควรมีเหตุผลสั้น ๆ เพื่อติดตามผล */
 export function shouldRequireClosedReason(
@@ -9,4 +9,16 @@ export function shouldRequireClosedReason(
     return false;
   }
   return !closedReason || closedReason.trim().length === 0;
+}
+
+/** ล็อกเงื่อนไขผู้รับปัจจุบันเมื่อปิดเคสที่มีเจ้าของแล้ว */
+export function welfareStatusUpdateWhere(
+  id: string, status: ReferralStatus, actorUserId: string,
+): Prisma.CaseReferralWhereInput {
+  return {
+    id,
+    target: ReferralTarget.STUDENT_DEVELOPMENT,
+    status,
+    acceptedByUserId: status === ReferralStatus.ACCEPTED ? actorUserId : null,
+  };
 }

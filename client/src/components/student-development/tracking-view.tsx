@@ -1,7 +1,6 @@
 "use client";
 
 import { Megaphone, Send } from "lucide-react";
-import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import {
   RosterMobileCard,
@@ -16,7 +15,7 @@ import {
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
-import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { PendingStudent } from "./types";
 
 type TrackingViewProps = {
@@ -43,29 +42,23 @@ export function TrackingView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-slate-950">ติดตามการคัดกรอง</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            จัดการรายชื่อนิสิตที่ค้างประเมินและส่งแจ้งเตือนแบบเฉพาะรายหรือทั้งกลุ่ม
+          <h1 className={UI_PAGE_TITLE}>ติดตามการทำแบบประเมิน</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
+            จัดการรายชื่อนักศึกษาที่ค้างประเมินและส่งแจ้งเตือนแบบเฉพาะรายหรือทั้งกลุ่ม
           </p>
         </div>
         <button
           type="button"
           onClick={() => onOpenReminder(null)}
           disabled={filteredPendingStudents.length === 0}
-          className={UI_BUTTON_PRIMARY}
+          className={`${UI_BUTTON_PRIMARY} whitespace-nowrap`}
         >
           <Megaphone className="h-4 w-4" />
           ส่งแจ้งเตือนทั้งหมด
         </button>
       </div>
-
-      <ScreeningReviewQueue
-        basePath="/api/student-development/screening-reviews"
-        viewer="staff"
-        showAdvisorName
-      />
 
       <RosterTableCard
         toolbar={
@@ -90,9 +83,8 @@ export function TrackingView({
       >
         <RosterTable
           columns={[
-            { key: "student", label: "นิสิต", width: "28%" },
-            { key: "year", label: "ชั้นปี", width: "10%" },
-            { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "22%" },
+            { key: "student", label: "นักศึกษา", width: "32%" },
+            { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "28%" },
             { key: "status", label: "สถานะการประเมิน", width: "20%" },
             { key: "actions", label: "จัดการ", align: "center", width: "20%" },
           ]}
@@ -103,11 +95,10 @@ export function TrackingView({
               <RosterTd>
                 <RosterPersonCell
                   name={student.name}
-                  meta={student.studentCode || student.id}
+                  meta={`${student.studentCode || student.id}${student.year && student.year !== "-" ? ` · ปี ${student.year}` : ""}`}
                   avatarText={student.studentCode || student.id}
                 />
               </RosterTd>
-              <RosterTd className="font-medium text-slate-600">{student.year}</RosterTd>
               <RosterTd>
                 <p className="truncate text-slate-500">{student.lastActive}</p>
               </RosterTd>
@@ -133,8 +124,8 @@ export function TrackingView({
         <RosterMobileList emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
           {pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-[1_1_13rem]">
                   <p className="text-sm font-bold text-slate-900">{student.name}</p>
                   <p className="mt-1 text-xs text-slate-500">
                     {student.studentCode || student.id} • ชั้นปี {student.year}

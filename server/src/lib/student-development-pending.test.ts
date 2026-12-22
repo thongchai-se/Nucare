@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import {
   escapeHtmlForEmail,
   isStudentDevelopmentPendingAssessment,
+  summarizeScreeningProgress,
 } from "./student-development-pending";
+import { normalizeLatestRiskLevel } from "./user-format";
 
 describe("student-development pending screening", () => {
   it("SDP-01 มี assignment คลื่นเปิดที่ยังไม่ทำ ถือว่าค้าง", () => {
@@ -37,6 +39,25 @@ describe("student-development pending screening", () => {
       }),
       false
     );
+  });
+
+  it("SDP-05 ไม่มีรอบเปิดต้องไม่ขึ้นว่าทำครบ", () => {
+    assert.deepEqual(summarizeScreeningProgress({ activeStudents: 10, assigned: 0, pending: 0, hasOpenWave: false }), {
+      totalTarget: 0, completed: 0, pending: 0, percentage: 0, notAssigned: 0,
+    });
+  });
+
+  it("SDP-06 นับเฉพาะคนที่ได้รับแบบประเมิน และไม่ปัดเป็น 100 ขณะยังมีคนค้าง", () => {
+    assert.deepEqual(summarizeScreeningProgress({ activeStudents: 10, assigned: 4, pending: 1, hasOpenWave: true }), {
+      totalTarget: 4, completed: 3, pending: 1, percentage: 75, notAssigned: 6,
+    });
+    assert.equal(summarizeScreeningProgress({ activeStudents: 1000, assigned: 1000, pending: 1, hasOpenWave: true }).percentage, 99);
+    assert.equal(summarizeScreeningProgress({ activeStudents: 4, assigned: 4, pending: 0, hasOpenWave: true }).percentage, 100);
+  });
+
+  it("SDP-07 คนที่ยังไม่เคยประเมินไม่ถือว่าปกติ", () => {
+    assert.equal(normalizeLatestRiskLevel(undefined), "none");
+    assert.equal(normalizeLatestRiskLevel("NORMAL"), "normal");
   });
 
   it("SDP-04 หนี HTML ในข้อความอีเมล", () => {

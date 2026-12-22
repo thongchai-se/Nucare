@@ -1,10 +1,17 @@
+import type { CareLevel } from "@/lib/care-level";
+
 export type ActiveView =
   | "dashboard"
   | "tracking"
+  | "reviews"
+  | "care"
   | "wellness"
   | "welfare"
   | "publicity"
-  | "messages";
+  | "announcements"
+  | "surveys"
+  | "evaluations"
+  | "profile";
 
 export type PendingStudent = {
   id: string;
@@ -29,10 +36,22 @@ export type RiskInsightCard = {
   focus: string;
 };
 
+/** กลุ่มผลคัดกรองที่ใช้กรองรายชื่อนักศึกษา */
+export const RISK_GROUPS = ["high", "medium", "normal", "none"] as const;
+export type RiskGroup = (typeof RISK_GROUPS)[number];
+
+export const RISK_GROUP_BY_STATUS: Record<RiskInsightCard["status"], RiskGroup> = {
+  กลุ่มเสี่ยงสูง: "high",
+  กลุ่มเสี่ยงปานกลาง: "medium",
+  กลุ่มปกติ: "normal",
+};
+
 /** @deprecated ใช้ RiskInsightCard — คงชื่อเดิมเพื่อไม่ให้ import เก่าพัง */
 export type WellnessActivity = RiskInsightCard;
 
 export type WelfareReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
+
+export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIRECT";
 
 export type WelfareTask = {
   id: string;
@@ -42,18 +61,21 @@ export type WelfareTask = {
   studentCode: string;
   year: string;
   owner: string;
-  status: "กำลังประสานงาน" | "รอประสานงาน" | "ปิดเคสแล้ว";
+  status: "กำลังดูแล" | "รอรับเคส" | "ปิดเคสแล้ว";
   referralStatus: WelfareReferralStatus;
   updatedAt: string;
   updatedAtRaw?: string;
+  createdAt: string;
+  origin: WelfareCaseOrigin;
   note: string;
-  /** รหัสผู้ใช้นิสิต — ใช้เปิดคุยสั้น */
-  studentUserId?: string | null;
   isUrgent?: boolean;
   acceptedByUserId?: string | null;
   acceptedByName?: string | null;
   staffNote?: string | null;
   closedReason?: string | null;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
   email?: string | null;
@@ -64,9 +86,13 @@ export type ScreeningStats = {
   completed: number;
   pending: number;
   percentage: number;
+  /** คนที่ไม่ได้รับแบบประเมินของรอบที่เปิดอยู่ */
+  notAssigned: number;
   normalRiskCount: number;
   mediumRiskCount: number;
   highRiskCount: number;
+  /** นักศึกษาที่ยังไม่มีผลคัดกรอง นับแบบเดียวกับหน้าผู้บริหารและแอดมิน */
+  unscreenedRiskCount: number;
 };
 
 export type ScreeningMeta = {
@@ -81,4 +107,5 @@ export type StudentDevelopmentAlert = {
   priority: string;
   createdAt: string;
   studentId: string | null;
+  studentName?: string | null;
 };

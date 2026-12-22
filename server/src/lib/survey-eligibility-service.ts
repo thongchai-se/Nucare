@@ -144,11 +144,12 @@ export async function previewEligibilityCount(input: {
   });
 }
 
-/** สร้าง/ซิงก์ SurveyAssignment ของคลื่นตาม audience — O(n) */
+/** สร้าง/ซิงก์ SurveyAssignment ของคลื่นตาม audience — O(n); addOnly เพิ่มคนที่เพิ่งเข้าเกณฑ์โดยไม่ลบงานค้างของใคร */
 export async function syncWaveAssignments(input: {
   waveId: string;
   audienceType: SurveyAudienceType;
   rule: EligibilityRuleInput | null;
+  addOnly?: boolean;
   db?: Tx;
 }): Promise<{ assignedCount: number }> {
   const db = input.db ?? prisma;
@@ -174,9 +175,9 @@ export async function syncWaveAssignments(input: {
 
   const existingByStudent = new Map(existing.map((row) => [row.studentId, row]));
   const toCreate = eligibleIds.filter((studentId) => !existingByStudent.has(studentId));
-  const toDelete = existing
-    .filter((row) => !eligibleSet.has(row.studentId) && !row.completedAt)
-    .map((row) => row.id);
+  const toDelete = input.addOnly
+    ? []
+    : existing.filter((row) => !eligibleSet.has(row.studentId) && !row.completedAt).map((row) => row.id);
 
   if (toDelete.length > 0) {
     await db.surveyAssignment.deleteMany({

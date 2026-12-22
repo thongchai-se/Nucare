@@ -64,7 +64,7 @@ const MONTH_FULL_TH = [
   "ธันวาคม",
 ] as const;
 
-export const WEEK_TIMELINE_HOUR_HEIGHT_PX = 56;
+export const WEEK_TIMELINE_HOUR_HEIGHT_PX = 72;
 export const WEEK_TIMELINE_DEFAULT_START_HOUR = 8;
 export const WEEK_TIMELINE_DEFAULT_END_HOUR = 18;
 export const WEEK_TIMELINE_SLOT_MINUTES = 60;

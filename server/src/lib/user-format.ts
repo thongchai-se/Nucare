@@ -48,3 +48,8 @@ export const normalizeRiskLevel = (riskLevel: RiskLevel): "high" | "medium" | "n
 
   return "normal";
 };
+
+/** ระดับความเสี่ยงจากผลล่าสุด คนที่ยังไม่เคยประเมินได้ none ห้ามนับเป็นปกติ */
+export const normalizeLatestRiskLevel = (
+  riskLevel: RiskLevel | null | undefined
+): ReturnType<typeof normalizeRiskLevel> | "none" => (riskLevel ? normalizeRiskLevel(riskLevel) : "none");

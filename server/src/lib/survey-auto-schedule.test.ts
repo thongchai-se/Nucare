@@ -5,6 +5,7 @@ import {
   buildWaveIdempotencyKey,
   collectExistingWaveKeys,
   isAutoSchedulable,
+  pickDueScheduledWaves,
   planNextAutoWave,
 } from "./survey-auto-schedule";
 
@@ -211,4 +212,18 @@ test("planNextAutoWave: เลยช่วงเปิดของรอบล�
   const now = new Date(2026, 0, 6, 20, 0, 0); // รอบ 4 ม.ค. 08:00 ปิด 6 ม.ค. 08:00 ผ่านแล้ว; รอบถัดไป 7 ม.ค.
   const plan = planNextAutoWave(base({ config: custom3Days, lastOpensAt: last, now }));
   assert.deepEqual(plan, { action: "skip", reason: "window_passed" });
+});
+
+test("pickDueScheduledWaves: เปิดเฉพาะรอบล่าสุดที่ถึงเวลาและยังไม่หมดเขต แบบละหนึ่งรอบ", () => {
+  const now = new Date("2026-12-20T00:00:00.000Z");
+  const day = (offset: number) => new Date(+now + offset * 86_400_000);
+  const wave = (id: string, surveyId: string, opensAt: Date, closesAt: Date | null = null) => ({ id, surveyId, opensAt, closesAt });
+  const pick = (waves: ReturnType<typeof wave>[], runs: [string, Date][] = []) =>
+    pickDueScheduledWaves(waves, new Map(runs), now).map(({ id }) => id);
+
+  assert.deepEqual(pick([wave("old", "a", day(-3)), wave("new", "a", day(-1)), wave("other", "b", now)]), ["new", "other"]);
+  assert.deepEqual(pick([wave("future", "a", day(1)), wave("expired", "b", day(-3), now)]), []);
+  // รอบค้างเก่าต้องไม่มาแทนรอบที่ใหม่กว่า
+  assert.deepEqual(pick([wave("stale", "a", day(-3))], [["a", day(-1)]]), []);
+  assert.deepEqual(pick([wave("due", "a", day(-1))], [["a", day(-3)]]), ["due"]);
 });

@@ -1,12 +1,14 @@
-import { AlertPriority, AlertType, BehaviorSeverity, Role } from "@prisma/client";
+import { BehaviorSeverity, Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { canAccessStudent, getStudentScopeWhere } from "../lib/access-control";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { listReporterObservations } from "../lib/behavior-observation";
+import { observationSavedMessage, recordObservation } from "../lib/observation-notify";
 import { prisma } from "../lib/prisma";
 import { formatStudentIdForResponse } from "../lib/user-format";
+import { logger } from "../lib/logger";
 
 const listStudentsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -71,7 +73,7 @@ export const listInstructorStudents = async (req: Request, res: Response): Promi
       })),
     });
   } catch (error) {
-    console.error("List instructor students error:", error);
+    logger.error("List instructor students error:", error);
     res.status(500).json({ message: "Failed to list instructor students" });
   }
 };
@@ -89,7 +91,7 @@ export const listBehaviorRecords = async (req: Request, res: Response): Promise<
     const records = await listReporterObservations(userId);
     res.status(200).json({ records });
   } catch (error) {
-    console.error("List instructor behavior records error:", error);
+    logger.error("List instructor behavior records error:", error);
     res.status(500).json({ message: "Failed to list instructor behavior records" });
   }
 };
@@ -121,59 +123,30 @@ export const createBehaviorRecord = async (req: Request, res: Response): Promise
       return;
     }
 
-    const behaviorRecord = await prisma.behaviorRecord.create({
-      data: {
-        studentId: parsed.data.studentId,
-        instructorId: userId,
-        observedAt,
-        category: parsed.data.category,
-        details: parsed.data.details,
-        severity: parsed.data.severity,
-      },
+    const saved = await recordObservation({
+      reporterUserId: userId,
+      studentId: parsed.data.studentId,
+      observedAt,
+      category: parsed.data.category,
+      details: parsed.data.details,
+      severity: parsed.data.severity,
     });
-
-    const assignments = await prisma.studentAdvisorAssignment.findMany({
-      where: {
-        studentId: parsed.data.studentId,
-        isActive: true,
-      },
-      select: {
-        advisorId: true,
-      },
-    });
-
-    if (assignments.length > 0) {
-      await prisma.alert.createMany({
-        data: assignments.map((assignment) => ({
-          recipientUserId: assignment.advisorId,
-          actorUserId: userId,
-          studentId: parsed.data.studentId,
-          type: AlertType.BEHAVIOR_REPORTED,
-          priority:
-            parsed.data.severity === BehaviorSeverity.HIGH ? AlertPriority.HIGH : AlertPriority.MEDIUM,
-          title: "ผู้สอนแจ้งข้อสังเกตแนวโน้มของนิสิต",
-          message: `${parsed.data.category}: ${parsed.data.details}`,
-          sourceType: "BehaviorRecord",
-          sourceId: behaviorRecord.id,
-        })),
-      });
-    }
 
     await writeAuditLog({
       actorUserId: userId,
       action: "instructor.behavior-record.create",
       entityType: "BehaviorRecord",
-      entityId: behaviorRecord.id,
+      entityId: saved.behaviorRecord.id,
       description: formatAuditMetadata({ op: "behavior_record" }),
       ipAddress: getRequestIpAddress(req),
     });
 
     res.status(201).json({
-      message: "บันทึกข้อสังเกตและแจ้งอาจารย์ที่ปรึกษาแล้ว",
-      behaviorRecord,
+      message: observationSavedMessage(saved),
+      behaviorRecord: saved.behaviorRecord,
     });
   } catch (error) {
-    console.error("Create behavior record error:", error);
+    logger.error("Create behavior record error:", error);
     res.status(500).json({ message: "Failed to create behavior record" });
   }
 };

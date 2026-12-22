@@ -72,18 +72,26 @@ type SignalPattern = {
   patterns: RegExp[];
 };
 
+const CRISIS_PATTERNS = [
+  /ฆ่าตัวตาย/,
+  /อยากตาย/,
+  /อยากจบชีวิต|ไม่อยาก(?:อยู่ต่อ|มีชีวิต)|อยากหายไปจากโลก/,
+  /ทำร้ายตัวเอง/,
+  /ไม่มีแรงจะมีชีวิตอยู่/,
+  /\bsuicid/i,
+  /\b(?:end my life|wish i were dead|hurt myself)\b/i,
+  /self[-\s]?harm/i,
+];
+
+/** ตรวจถ้อยคำที่ใช้แสดงคำแนะนำด้านความปลอดภัยในแชท */
+export function hasStudentChatCrisisSignal(content: string): boolean {
+  return CRISIS_PATTERNS.some((pattern) => pattern.test(content));
+}
+
 const SIGNAL_PATTERNS: SignalPattern[] = [
   {
     code: "SELF_HARM_CRISIS",
-    patterns: [
-      /ฆ่าตัวตาย/,
-      /อยากตาย/,
-      /ทำร้ายตัวเอง/,
-      /ไม่มีแรงจะมีชีวิตอยู่/,
-      /จบชีวิต/,
-      /\bsuicid/i,
-      /self[-\s]?harm/i,
-    ],
+    patterns: [...CRISIS_PATTERNS, /จบชีวิต/],
   },
   {
     code: "DEPRESSIVE_THEME",

@@ -1,16 +1,20 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { Cookie, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
+import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import api from "@/lib/axios";
-import { KKU_PDPA_POLICY_URL } from "@/lib/legal-links";
+import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
+import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 const COOKIE_CONSENT_KEY = "nucare_cookie_consent_v1";
 const COOKIE_PREFERENCES_KEY = "nucare_cookie_preferences_v1";
 const COOKIE_ANONYMOUS_ID_KEY = "nucare_cookie_anonymous_id";
 const CONSENT_POLICY_VERSION = "2026-09-08";
+const BANNER_FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
 
 type CookiePreferences = {
   necessary: true;
@@ -77,6 +81,12 @@ export default function CookieConsentPopup() {
   }, []);
 
   useEffect(() => {
+    const openSettings = () => setIsSettingsOpen(true);
+    window.addEventListener(OPEN_COOKIE_SETTINGS_EVENT, openSettings);
+    return () => window.removeEventListener(OPEN_COOKIE_SETTINGS_EVENT, openSettings);
+  }, []);
+
+  useEffect(() => {
     if (!isSettingsOpen) {
       return;
     }
@@ -87,7 +97,7 @@ export default function CookieConsentPopup() {
     const focusableSelector =
       'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-    window.setTimeout(() => {
+    const focusTimer = window.setTimeout(() => {
       const focusableElements = settingsDialogRef.current?.querySelectorAll<HTMLElement>(
         focusableSelector
       );
@@ -130,6 +140,7 @@ export default function CookieConsentPopup() {
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      window.clearTimeout(focusTimer);
       releaseScrollLock();
       window.removeEventListener("keydown", onKeyDown);
       previousActiveElement?.focus({ preventScroll: true });
@@ -160,24 +171,25 @@ export default function CookieConsentPopup() {
     <>
       {isBannerVisible && (
         <div
-          className="fixed bottom-0 left-0 z-[150] max-h-[60dvh] w-full translate-y-0 overflow-y-auto bg-slate-900 text-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transition-transform duration-500 sm:max-h-none sm:overflow-visible"
+          className="fixed bottom-0 left-0 z-[240] max-h-[60dvh] w-full translate-y-0 overflow-y-auto bg-slate-900 text-white shadow-[0_-10px_40px_rgba(0,0,0,0.2)] transition-transform duration-500 sm:max-h-none sm:overflow-visible"
           role="region"
           aria-labelledby="cookie-banner-title"
           aria-describedby="cookie-banner-description"
         >
-          <div className="mx-auto flex max-w-[102rem] flex-col items-stretch justify-between gap-3 px-3 py-3 sm:flex-row sm:items-center sm:px-4 sm:py-4 lg:px-5">
+          <div className="mx-auto flex max-w-[102rem] flex-col items-stretch justify-between gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:gap-3 md:flex-row md:items-center sm:px-4 sm:py-4 lg:px-5">
             <div className="flex items-start gap-3">
-              <Cookie className="mt-1 h-5 w-5 shrink-0 text-cyan-400 sm:h-6 sm:w-6" />
-              <div>
-                <h4 id="cookie-banner-title" className="mb-1 text-sm font-bold">เว็บไซต์นี้ใช้คุกกี้ (Cookies)</h4>
-                <p id="cookie-banner-description" className="max-w-3xl text-xs leading-relaxed text-slate-300">
-                  ระบบ Nucare ใช้คุกกี้เพื่อจดจำการเข้าสู่ระบบและพัฒนาประสบการณ์ใช้งาน ข้อมูลของคุณจะถูกดูแลอย่างปลอดภัยตาม
-                  {" "}
+              <Cookie className="mt-1 hidden size-6 shrink-0 text-cyan-400 sm:block" aria-hidden="true" />
+              <div className="flex flex-wrap items-baseline gap-x-2 text-xs leading-relaxed sm:block">
+                <h2 id="cookie-banner-title" className="font-bold sm:mb-1 sm:text-sm">เว็บไซต์นี้ใช้คุกกี้<span className="hidden sm:inline"> (Cookies)</span></h2>
+                <p id="cookie-banner-description" className="max-w-3xl text-slate-300">
+                  <span className="hidden sm:inline">
+                    ระบบ Nucare ใช้คุกกี้เพื่อจดจำการเข้าสู่ระบบและพัฒนาประสบการณ์ใช้งาน ข้อมูลของคุณจะถูกดูแลอย่างปลอดภัยตาม{" "}
+                  </span>
                   <a
                     href={KKU_PDPA_POLICY_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-cyan-300 underline transition-colors hover:text-white"
+                    className={`text-cyan-300 underline transition-colors hover:text-white ${BANNER_FOCUS}`}
                   >
                     นโยบายความเป็นส่วนตัว
                   </a>
@@ -185,30 +197,30 @@ export default function CookieConsentPopup() {
               </div>
             </div>
 
-            <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:w-auto sm:flex sm:flex-row sm:gap-3">
+            <div className="flex items-stretch gap-1.5 sm:shrink-0 sm:justify-center sm:gap-3">
               <button
                 type="button"
                 onClick={handleAcceptAll}
-                className="col-span-2 flex-1 whitespace-nowrap rounded bg-blue-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-blue-500 sm:col-auto sm:flex-none sm:px-6 sm:py-2.5"
+                className={`min-h-11 flex-1 rounded bg-blue-700 px-2 py-2 text-xs font-bold text-white transition-colors hover:bg-blue-800 sm:flex-none sm:px-3 sm:text-sm lg:px-6 ${BANNER_FOCUS}`}
               >
                 ยอมรับทั้งหมด
               </button>
               <button
                 type="button"
                 onClick={handleAcceptNecessaryOnly}
-                className="flex flex-1 items-center justify-center whitespace-nowrap rounded border border-slate-600 bg-transparent px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 sm:flex-none sm:px-6 sm:py-2.5"
+                className={`min-h-11 flex-1 rounded border border-slate-400 px-2 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 sm:flex-none sm:px-3 sm:text-sm lg:px-6 ${BANNER_FOCUS}`}
               >
                 ยอมรับเฉพาะจำเป็น
               </button>
               <button
                 type="button"
                 onClick={() => setIsSettingsOpen(true)}
-                className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded border border-slate-600 bg-transparent px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 sm:flex-none sm:px-6 sm:py-2.5"
+                className={`inline-flex min-h-11 items-center justify-center gap-2 rounded px-2 py-2 text-xs font-medium text-cyan-300 underline underline-offset-2 transition-colors hover:bg-slate-800 sm:border sm:border-slate-400 sm:px-3 sm:text-sm sm:text-white sm:no-underline lg:px-6 ${BANNER_FOCUS}`}
                 aria-haspopup="dialog"
                 aria-expanded={isSettingsOpen}
                 aria-controls="cookie-settings-dialog"
               >
-                <Settings className="h-4 w-4" />
+                <Settings className="hidden size-4 sm:block" aria-hidden="true" />
                 ตั้งค่าคุกกี้
               </button>
             </div>
@@ -217,13 +229,8 @@ export default function CookieConsentPopup() {
       )}
 
       {isSettingsOpen && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden p-4 sm:p-6">
-          <button
-            type="button"
-            aria-label="close cookie settings"
-            className="absolute inset-0 bg-slate-900/45"
-            onClick={() => setIsSettingsOpen(false)}
-          />
+        <div className="fixed inset-0 z-[250] flex items-center justify-center overflow-hidden p-4 sm:p-6">
+          <DialogBackdrop />
 
           <div
             id="cookie-settings-dialog"
@@ -233,15 +240,14 @@ export default function CookieConsentPopup() {
             aria-labelledby="cookie-settings-title"
             aria-describedby="cookie-settings-description"
             tabIndex={-1}
-            className="relative flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] outline-none"
-            style={{ animation: "toast-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
+            className="ui-dialog-enter relative flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)] outline-none"
           >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-sky-50 to-white" />
             <button
               type="button"
               onClick={() => setIsSettingsOpen(false)}
-              className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-              aria-label="close cookie settings modal"
+              className={UI_DIALOG_CLOSE}
+              aria-label="ปิดการตั้งค่าคุกกี้"
             >
               <X className="h-4 w-4" strokeWidth={2} />
             </button>
@@ -289,16 +295,13 @@ export default function CookieConsentPopup() {
                   htmlFor="cookie-analytics-preference"
                   className="mt-1 inline-flex shrink-0 cursor-pointer items-center"
                 >
-                  <input
+                  <AnimatedCheckbox
                     id="cookie-analytics-preference"
-                    type="checkbox"
                     checked={allowAnalytics}
                     onChange={(event) => setAllowAnalytics(event.target.checked)}
-                    className="peer sr-only"
                     aria-labelledby="cookie-analytics-title"
                     aria-describedby="cookie-analytics-description"
                   />
-                  <span className="relative h-6 w-11 rounded-full bg-slate-200 transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-slate-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-[#0057A8] peer-checked:after:translate-x-full peer-checked:after:border-white" />
                 </label>
               </div>
             </div>
@@ -307,14 +310,14 @@ export default function CookieConsentPopup() {
               <button
                 type="button"
                 onClick={handleAcceptNecessaryOnly}
-                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 sm:w-auto"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 ui-press hover:bg-slate-50 sm:w-auto"
               >
                 ยอมรับเฉพาะจำเป็น
               </button>
               <button
                 type="button"
                 onClick={handleSaveSettings}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0057A8] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#00468a] sm:w-auto"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0057A8] px-4 text-sm font-semibold text-white ui-press ui-wave hover:bg-[#00468a] sm:w-auto"
               >
                 <ConfirmSubmitLabel>บันทึกการตั้งค่า</ConfirmSubmitLabel>
               </button>

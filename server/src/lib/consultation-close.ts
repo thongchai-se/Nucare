@@ -1,14 +1,14 @@
 /**
  * คำศัพท์และเหตุผลสำหรับปิด/ยกเลิกเคสปรึกษา
- * — ยกเลิก = นิสิตขอแล้วอาจารย์ยืนยัน (ป้ายเหลือง)
+ * — ยกเลิก = ปิดคิวทันที (ป้ายเหลือง)
  * — ปิดเคสแล้ว = คุยจบจากนัดที่ยืนยัน (ป้ายเขียว)
  */
 
 /** ป้ายเมื่อปิดหลังพูดคุยจบ */
 export const CLOSED_CASE_LABEL = "ปิดเคสแล้ว";
-/** ป้ายเมื่อยกเลิกคิว (หลังอาจารย์ยืนยัน) */
+/** ป้ายเมื่อยกเลิกคิว */
 export const CANCELLED_CASE_LABEL = "ยกเลิก";
-/** ป้ายขณะรอยืนยันจากอาจารย์ */
+/** ป้ายคำขอยกเลิกรุ่นเดิม */
 export const CANCEL_REQUESTED_LABEL = "นศขอยกเลิก";
 
 /** marker ภายในระบบ — เก็บเหตุผลขอยกเลิกของนิสิต */
@@ -41,9 +41,9 @@ export const ADVISOR_CANCEL_REASON_OTHER = "อื่นๆ";
 
 /** เหตุผลที่อาจารย์เลือกได้ตอนยกเลิกคิวเอง */
 export const ADVISOR_CANCEL_REASONS = [
-  "นิสิตติดต่อไม่ได้ / ไม่ตอบกลับ",
+  "นักศึกษาติดต่อไม่ได้ / ไม่ตอบกลับ",
   "ตารางเวลาไม่ตรงกันในช่วงนี้",
-  "นิสิตแจ้งว่าจัดการเรื่องได้แล้ว",
+  "นักศึกษาแจ้งว่าจัดการเรื่องได้แล้ว",
   "ส่งต่อทีมอื่นแล้ว / ไม่ต้องนัดต่อ",
   "คำขอซ้ำหรือส่งผิดพลาด",
   ADVISOR_CANCEL_REASON_OTHER,
@@ -118,21 +118,6 @@ export function formatStudentMidQueueCloseNote(reason: StudentCancelReason): str
   return formatStudentCancelRequestNote(reason);
 }
 
-/** จัดรูปหมายเหตุตอนอาจารย์ยืนยันยกเลิก (เก็บเหตุผลนิสิตไว้) */
-export function formatAdvisorConfirmCancelNote(
-  existingNote?: string | null,
-  advisorNote?: string | null
-): string {
-  const existing = existingNote?.trim() || CANCEL_REQUEST_MARKER;
-  const extra = advisorNote?.trim() || "";
-  if (!extra) {
-    return existing.startsWith(CANCEL_REQUEST_PREFIX) || existing === CANCEL_REQUEST_MARKER
-      ? existing
-      : `${CANCEL_REQUEST_PREFIX}${existing}`;
-  }
-  return `${existing} · อาจารย์รับทราบ: ${extra}`;
-}
-
 /** @deprecated — อาจารย์ไม่ปิดกลางทางเองแล้ว */
 export function formatAdvisorMidQueueCloseNote(note?: string | null): string {
   const trimmed = note?.trim() || "";
@@ -165,6 +150,7 @@ export function consultationClosedStatusLabel(
   statusOrNote?: string | null,
   advisorNote?: string | null
 ): string {
+  if (statusOrNote === "AWAITING_OUTCOME") return "รอบันทึกผล";
   // รองรับเรียกแบบเก่า (note อย่างเดียว) และแบบใหม่ (status, note)
   if (statusOrNote === "CANCELLED") {
     return CANCELLED_CASE_LABEL;
@@ -186,7 +172,8 @@ export function consultationClosedStatusLabel(
 export function consultationClosedTone(
   statusOrNote?: string | null,
   advisorNote?: string | null
-): "cancelled" | "done" {
+): "cancelled" | "done" | "pending" {
+  if (statusOrNote === "AWAITING_OUTCOME") return "pending";
   if (statusOrNote === "CANCELLED") {
     return "cancelled";
   }
@@ -200,4 +187,4 @@ export function consultationClosedTone(
 }
 
 /** @deprecated alias — mid = cancelled */
-export type ConsultationCloseTone = "cancelled" | "done" | "mid";
+export type ConsultationCloseTone = "cancelled" | "done" | "pending" | "mid";

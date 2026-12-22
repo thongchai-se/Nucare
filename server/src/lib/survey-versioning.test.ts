@@ -6,6 +6,7 @@ import {
   buildScoringSnapshot,
   isSnapshotCurrent,
   nextVersionNumber,
+  questionsForSurveyWave,
   serializeVersionQuestionsForPreview,
   SurveyScoringRulesError,
   toSnapshotQuestionRows,
@@ -78,6 +79,26 @@ describe("validateScoringRules", () => {
 });
 
 describe("snapshot helpers", () => {
+  it("uses the round's points and options while honoring current answer retention", () => {
+    const original = question("q1", 1, { pointsWhenAnswered: 2 });
+    const current = [{ ...original, pointsWhenAnswered: 8, retainAnswer: true }];
+    const frozen = toSnapshotQuestionRows([original, question("deleted", 2)]).map((row, index) => ({ ...row, id: `snapshot-${index}` }));
+    const result = questionsForSurveyWave(current, frozen);
+    assert.equal(result[0].pointsWhenAnswered, 2);
+    assert.equal(result[0].retainAnswer, true);
+    assert.equal(result[1].id, "deleted");
+    assert.equal(result[1].retainAnswer, false);
+    assert.equal(isSnapshotCurrent(frozen.slice(0, 1), current), false);
+  });
+  it("keeps legacy snapshot scoring when the same question was recreated with a different ID", () => {
+    const original = question("old", 1, { pointsWhenAnswered: 2 });
+    const current = [{ ...original, id: "current", pointsWhenAnswered: 8, retainAnswer: true }];
+    const snapshot = toSnapshotQuestionRows([original]).map((row) => ({ ...row, id: "snapshot" }));
+    const [matched] = questionsForSurveyWave(current, snapshot);
+    assert.equal(matched.id, "current");
+    assert.equal(matched.retainAnswer, true);
+    assert.equal(matched.pointsWhenAnswered, 2);
+  });
   it("toSnapshotQuestionRows sorts by order and keeps sourceQuestionId", () => {
     const rows = toSnapshotQuestionRows([question("q2", 2), question("q1", 1)]);
     assert.deepEqual(
@@ -168,15 +189,19 @@ describe("buildScoringSnapshot", () => {
     assert.equal(snapshot.note, "n");
   });
 
-  it("ignores custom cutoffs for GHQ28", () => {
+  it("records configured GHQ-28 bands and keeps the standard fallback", () => {
+    const scoreBands = [{ min: 1, max: 3, label: "ติดตามผล", riskLevel: "MEDIUM" }] as const;
     const snapshot = buildScoringSnapshot({
       versionId: "v1",
       version: 1,
       instrumentCode: SurveyInstrumentCode.GHQ28,
-      rules: { riskCutoffs: { medium: 0.5, high: 0.8 } },
+      rules: { riskCutoffs: { medium: 0.5, high: 0.8 }, scoreBands: [...scoreBands] },
+      resultLabel: "ติดตามผล",
     });
     assert.deepEqual(snapshot.riskCutoffs, { medium: 0.34, high: 0.67 });
     assert.equal(snapshot.customCutoffsApplied, false);
+    assert.deepEqual(snapshot.scoreBands, scoreBands);
+    assert.equal(snapshot.resultLabel, "ติดตามผล");
   });
 });
 

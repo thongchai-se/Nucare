@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { AssessmentTimelinePanel } from "@/components/assessment/assessment-timeline-panel";
+
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,6 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import {
   RosterMobileCard,
   RosterMobileList,
@@ -24,9 +27,9 @@ import {
   RosterTable,
   RosterTableCard,
   RosterTd,
+  RosterWideFallback,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
 import {
   activityStatusBadgeClass,
@@ -34,9 +37,11 @@ import {
 } from "@/lib/activity-status-display";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { getNameInitials } from "@/lib/name-prefix";
+import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-dashboard";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
+import { formatLastAssessed, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
 
 type WellnessSignalItem = {
   code: string;
@@ -55,7 +60,7 @@ type ExecutiveStudentCard = {
   email?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   lastAssessment: string | null;
   careRecordCount: number;
   behaviorRecordCount: number;
@@ -134,18 +139,21 @@ type ExecutiveStudentDossier = {
 };
 
 type RiskFilter = "all" | ExecutiveStudentCard["riskLevel"] | "crisis";
-
-const riskLabel: Record<ExecutiveStudentCard["riskLevel"], string> = {
-  high: "เสี่ยงสูง",
-  medium: "เสี่ยงปานกลาง",
-  normal: "ปกติ",
+type StudentRosterRow = Pick<ExecutiveStudentCard,
+  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "hasCrisisWellnessSignal"
+>;
+type StudentRoster = {
+  students: StudentRosterRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<RiskFilter, number>;
 };
+const emptyRiskCounts: StudentRoster["counts"] = { all: 0, high: 0, medium: 0, normal: 0, none: 0, crisis: 0 };
 
-const riskBadgeClass: Record<ExecutiveStudentCard["riskLevel"], string> = {
-  high: "bg-red-100 text-red-800",
-  medium: "bg-amber-100 text-amber-800",
-  normal: "bg-emerald-100 text-emerald-800",
-};
+const riskLabel: Record<ExecutiveStudentCard["riskLevel"], string> = RISK_LABELS;
+
+const riskBadgeClass: Record<ExecutiveStudentCard["riskLevel"], string> = RISK_BADGE_CLASS;
 
 const formatShortDate = (value: string | null | undefined): string => {
   if (!value) {
@@ -178,14 +186,33 @@ export function ExecutiveStudentLookup({
 }: ExecutiveStudentLookupProps) {
   const [search, setSearch] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
-  const [students, setStudents] = useState<ExecutiveStudentCard[]>([]);
+  const [pageSelection, setPageSelection] = useState<{ scope: string; page: number }>();
+  const [reload, setReload] = useState(0);
+  const [result, setResult] = useState<{ key: string; scope: string; data?: StudentRoster; failed?: boolean }>();
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
-  const [dossier, setDossier] = useState<ExecutiveStudentDossier | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [detailResult, setDetailResult] = useState<{
+    studentId: string;
+    data?: ExecutiveStudentDossier;
+    error?: string;
+  }>();
 
   const selectedId = onSelectStudent ? selectedStudentId : internalSelectedId;
+  const trimmedSearch = search.trim().slice(0, 120);
+  const keyword = trimmedSearch.length >= 2 ? trimmedSearch : "";
+  const filters = new URLSearchParams();
+  if (keyword) filters.set("search", keyword);
+  if (yearFilter !== "ALL") filters.set("year", yearFilter);
+  if (riskFilter !== "all") filters.set("risk", riskFilter);
+  const scope = filters.toString();
+  const requestPage = pageSelection?.scope === scope ? pageSelection.page : 1;
+  filters.set("page", String(requestPage));
+  const query = filters.toString();
+  const requestKey = `${query}:${reload}`;
+  const loading = result?.key !== requestKey;
+  const listError = !loading && result?.failed;
+  const roster = result?.scope === scope && !result.failed ? result.data : undefined;
+  const showRosterPreview = loading && roster?.page !== requestPage;
+  const selectedResult = detailResult?.studentId === selectedId ? detailResult : undefined;
 
   const setSelectedId = (studentId: string | null) => {
     if (onSelectStudent) {
@@ -196,132 +223,61 @@ export function ExecutiveStudentLookup({
   };
 
   useEffect(() => {
-    const keyword = search.trim();
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        setLoading((prev) => (students.length === 0 ? true : prev));
-        try {
-          const response = await api.get<{ students: ExecutiveStudentCard[] }>("/api/executive/students", {
-            params: keyword.length >= 2 ? { search: keyword } : undefined,
-          });
-          if (!cancelled) {
-            setStudents(response.data.students || []);
-            setError("");
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setError(getApiErrorMessage(err, "โหลดรายชื่อไม่สำเร็จ"));
-            setStudents([]);
-          }
-        } finally {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        }
-      })();
-    }, keyword.length >= 2 ? 300 : 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+    if (selectedId) return;
+    const controller = new AbortController();
+    setPageSelection((selection) => selection?.scope === scope ? selection : undefined);
+    const load = async () => {
+      try {
+        const options = { signal: controller.signal };
+        const { data } = keyword
+          ? await api.post<StudentRoster>("/api/executive/students", Object.fromEntries(new URLSearchParams(query)), options)
+          : await api.get<StudentRoster>(`/api/executive/students?${query}`, options);
+        if (!controller.signal.aborted) setResult({ key: requestKey, scope, data });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key: requestKey, scope, failed: true });
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+    const timer = window.setTimeout(load, keyword && requestPage === 1 ? 300 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [keyword, query, requestKey, requestPage, scope, selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
-      setDossier(null);
+      setDetailResult(undefined);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
-      setDetailLoading(true);
       try {
-        const response = await api.get<ExecutiveStudentDossier>(`/api/executive/students/${selectedId}`);
-        if (!cancelled) {
-          setDossier(response.data);
-          setError("");
-        }
+        const response = await api.get<ExecutiveStudentDossier>(`/api/executive/students/${encodeURIComponent(selectedId)}`, { signal: controller.signal });
+        if (!controller.signal.aborted) setDetailResult({ studentId: selectedId, data: response.data });
       } catch (err) {
-        if (!cancelled) {
-          setDossier(null);
-          setError(getApiErrorMessage(err, "โหลดรายละเอียดไม่สำเร็จ"));
-        }
-      } finally {
-        if (!cancelled) {
-          setDetailLoading(false);
+        if (!controller.signal.aborted) {
+          setDetailResult({ studentId: selectedId, error: getApiErrorMessage(err, "โหลดรายละเอียดไม่สำเร็จ") });
         }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [selectedId]);
-
-  const yearScopedStudents = useMemo(
-    () =>
-      yearFilter === "ALL"
-        ? students
-        : students.filter((student) => student.year === yearFilter),
-    [students, yearFilter]
-  );
-
-  const riskCounts = useMemo(() => {
-    const counts: Record<RiskFilter, number> = {
-      all: yearScopedStudents.length,
-      high: 0,
-      medium: 0,
-      normal: 0,
-      crisis: 0,
-    };
-    for (const student of yearScopedStudents) {
-      if (student.riskLevel === "high") counts.high += 1;
-      if (student.riskLevel === "medium") counts.medium += 1;
-      if (student.riskLevel === "normal") counts.normal += 1;
-      if (student.hasCrisisWellnessSignal) counts.crisis += 1;
-    }
-    return counts;
-  }, [yearScopedStudents]);
-
-  const filteredStudents = useMemo(() => {
-    return yearScopedStudents.filter((student) => {
-      if (riskFilter === "crisis") {
-        return student.hasCrisisWellnessSignal;
-      }
-      if (riskFilter !== "all" && student.riskLevel !== riskFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [riskFilter, yearScopedStudents]);
-
-  useEffect(() => {
-    if (selectedId && filteredStudents.length > 0 && !filteredStudents.some((row) => row.id === selectedId)) {
-      setSelectedId(null);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredStudents, selectedId]);
-
-  const pagination = useListPagination(
-    filteredStudents,
-    `${yearFilter}:${riskFilter}:${search.trim()}`,
-    { fixedRowsPerPage: 10 }
-  );
 
   const riskFilters: Array<{ id: RiskFilter; label: string }> = [
     { id: "all", label: "ทั้งหมด" },
-    { id: "high", label: "เสี่ยงสูง" },
-    { id: "medium", label: "ปานกลาง" },
-    { id: "normal", label: "ปกติ" },
-    { id: "crisis", label: "วิกฤตแชท" },
+    { id: "high", label: RISK_LABELS.high },
+    { id: "medium", label: RISK_LABELS.medium },
+    { id: "normal", label: RISK_LABELS.normal },
+    { id: "none", label: RISK_LABELS.none },
+    { id: "crisis", label: "ติดต่อโดยเร็ว" },
   ];
 
   if (selectedId) {
     return (
       <ExecutiveStudentDetail
-        dossier={dossier}
-        loading={detailLoading}
-        error={error}
+        dossier={selectedResult?.data ?? null}
+        loading={!selectedResult}
+        error={selectedResult?.error ?? ""}
         onBack={() => setSelectedId(null)}
       />
     );
@@ -329,15 +285,13 @@ export function ExecutiveStudentLookup({
 
   return (
     <div className="space-y-4">
-      {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
-
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="กรองความเสี่ยง">
         {riskFilters.map((filter) => (
           <FilterSummaryChip
             key={filter.id}
             density="compact"
             label={filter.label}
-            value={riskCounts[filter.id]}
+            value={(roster?.counts ?? emptyRiskCounts)[filter.id]}
             selected={riskFilter === filter.id}
             onClick={() => setRiskFilter(filter.id)}
           />
@@ -350,8 +304,8 @@ export function ExecutiveStudentLookup({
             <RosterSearchInput
               value={search}
               onChange={setSearch}
-              placeholder="ค้นหาชื่อหรือรหัสนิสิต..."
-              aria-label="ค้นหานิสิต"
+              placeholder="ค้นหาชื่อหรือรหัสนักศึกษา..."
+              aria-label="ค้นหานักศึกษา"
             />
             <RosterToolbarEnd>
               <RosterSelectFilter
@@ -369,64 +323,68 @@ export function ExecutiveStudentLookup({
           </>
         }
       >
-        {loading && filteredStudents.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 px-2 py-16" role="status">
-            <span className="loader h-6 w-6 text-blue-600" aria-hidden="true" />
-            <p className="text-sm text-slate-500">กำลังโหลดรายชื่อ...</p>
-          </div>
+        {loading && !showRosterPreview && <LoadingStatus />}
+        {showRosterPreview ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนักศึกษา" /> : listError ? (
+          <InlineAlert className="m-4">
+            โหลดรายชื่อนักศึกษาไม่สำเร็จ{" "}
+            <button type="button" className="font-semibold underline" onClick={() => setReload((value) => value + 1)}>
+              ลองใหม่
+            </button>
+          </InlineAlert>
         ) : (
           <>
             <RosterTable
+              scrollLabel="ตารางรายชื่อนักศึกษา"
               columns={[
-                { key: "student", label: "นิสิต", width: "28%" },
-                { key: "year", label: "ชั้นปี", width: "8%" },
-                { key: "risk", label: "ความเสี่ยง", width: "16%" },
-                { key: "summary", label: "สรุป", width: "28%" },
+                { key: "student", label: "นักศึกษา", width: "32%" },
+                { key: "risk", label: "ความเสี่ยง", width: "24%" },
+                { key: "summary", label: "ประเมินล่าสุด", width: "24%", wideOnly: true },
                 { key: "actions", label: "จัดการ", align: "center", width: "20%" },
               ]}
               emptyMessage={
                 search.trim() || riskFilter !== "all" || yearFilter !== "ALL" ? (
-                  "ไม่พบนิสิตตามเงื่อนไข"
+                  "ไม่พบนักศึกษาตามเงื่อนไข"
                 ) : (
                   <EmptyState
                     icon={Users}
-                    title="ยังไม่มีรายชื่อนิสิต"
-                    description="เมื่อมีข้อมูลนิสิตในระบบ รายชื่อจะแสดงที่นี่"
+                    title="ยังไม่มีรายชื่อนักศึกษา"
+                    description="เมื่อมีข้อมูลนักศึกษาในระบบ รายชื่อจะแสดงที่นี่"
                   />
                 )
               }
             >
-              {pagination.pageItems.map((student) => (
+              {roster?.students.map((student) => (
                 <RosterRow key={student.id} onClick={() => setSelectedId(student.id)}>
                   <RosterTd>
                     <RosterPersonCell
                       name={student.name}
-                      meta={formatStudentIdDisplay(student.studentId)}
+                      meta={`${formatStudentIdDisplay(student.studentId)}${student.year ? ` · ปี ${student.year}` : ""}`}
                       avatarText={getNameInitials(student.name, "นศ")}
                       onClick={() => setSelectedId(student.id)}
                     />
                   </RosterTd>
-                  <RosterTd className="font-medium text-slate-600">{student.year || "-"}</RosterTd>
                   <RosterTd>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
                       >
                         {riskLabel[student.riskLevel]}
                       </span>
                       {student.hasCrisisWellnessSignal ? (
                         <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                          วิกฤตแชท
+                          ติดต่อโดยเร็ว
                         </span>
                       ) : null}
                     </div>
+                    <RosterWideFallback>
+                      <p className="truncate text-slate-500">
+                        {formatLastAssessed(student.lastAssessment)}
+                      </p>
+                    </RosterWideFallback>
                   </RosterTd>
-                  <RosterTd>
+                  <RosterTd wideOnly>
                     <p className="truncate text-slate-500">
-                      {student.latestScore === null
-                        ? "ยังไม่มีคะแนน"
-                        : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
-                      {student.lastAssessment ? ` · ${formatShortDate(student.lastAssessment)}` : ""}
+                      {formatLastAssessed(student.lastAssessment)}
                     </p>
                   </RosterTd>
                   <RosterTd align="center">
@@ -448,11 +406,11 @@ export function ExecutiveStudentLookup({
             <RosterMobileList
               emptyMessage={
                 search.trim() || riskFilter !== "all" || yearFilter !== "ALL"
-                  ? "ไม่พบนิสิตตามเงื่อนไข"
-                  : "ยังไม่มีรายชื่อนิสิต"
+                  ? "ไม่พบนักศึกษาตามเงื่อนไข"
+                  : "ยังไม่มีรายชื่อนักศึกษา"
               }
             >
-              {pagination.pageItems.map((student) => (
+              {roster?.students.map((student) => (
                 <RosterMobileCard key={student.id}>
                   <button type="button" onClick={() => setSelectedId(student.id)} className="w-full text-left">
                     <RosterPersonCell
@@ -463,20 +421,18 @@ export function ExecutiveStudentLookup({
                   </button>
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
                     >
                       {riskLabel[student.riskLevel]}
                     </span>
                     {student.hasCrisisWellnessSignal ? (
                       <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                        วิกฤตแชท
+                        ติดต่อโดยเร็ว
                       </span>
                     ) : null}
                   </div>
                   <p className="mt-3 text-sm text-slate-500">
-                    {student.latestScore === null
-                      ? "ยังไม่มีคะแนน"
-                      : `${student.latestInstrument || "ประเมิน"} ${student.latestScore}`}
+                    {formatLastAssessed(student.lastAssessment)}
                   </p>
                   <div className="mt-4">
                     <button
@@ -493,16 +449,17 @@ export function ExecutiveStudentLookup({
           </>
         )}
 
-        {pagination.total > 0 ? (
+        {roster && roster.total > 0 ? (
           <ListPaginationFooter
-            total={pagination.total}
-            rangeStart={pagination.rangeStart}
-            rangeEnd={pagination.rangeEnd}
-            currentPage={pagination.currentPage}
-            canGoPrev={pagination.canGoPrev}
-            canGoNext={pagination.canGoNext}
-            onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
+            total={roster.total}
+            rangeStart={(roster.page - 1) * roster.pageSize + 1}
+            rangeEnd={(roster.page - 1) * roster.pageSize + roster.students.length}
+            currentPage={roster.page}
+            canGoPrev={roster.page > 1}
+            canGoNext={roster.page * roster.pageSize < roster.total}
+            pending={loading}
+            onPrev={() => setPageSelection({ scope, page: roster.page - 1 })}
+            onNext={() => setPageSelection({ scope, page: roster.page + 1 })}
           />
         ) : null}
       </RosterTableCard>
@@ -537,13 +494,10 @@ function ExecutiveStudentDetail({
       {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
 
       {loading && !dossier ? (
-        <div className="flex min-h-[20rem] flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-          <p className="text-sm text-slate-500">กำลังโหลดรายละเอียด...</p>
-        </div>
+        <InlineLoader variant="form" label="กำลังโหลดรายละเอียดนักศึกษา" />
       ) : !detail || !dossier ? (
         <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500 shadow-sm">
-          ไม่พบรายละเอียดนิสิต
+          ไม่พบรายละเอียดนักศึกษา
         </div>
       ) : (
         <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -565,7 +519,7 @@ function ExecutiveStudentDetail({
                   </span>
                   {detail.hasCrisisWellnessSignal ? (
                     <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">
-                      วิกฤตแชท
+                      ติดต่อโดยเร็ว
                     </span>
                   ) : null}
                 </div>
@@ -582,7 +536,7 @@ function ExecutiveStudentDetail({
           </div>
 
           <div className="border-b border-slate-100 p-4 sm:p-6">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
               <StatChip
                 icon={<ClipboardList size={14} />}
                 label="คะแนนล่าสุด"
@@ -603,7 +557,7 @@ function ExecutiveStudentDetail({
               />
               <StatChip
                 icon={<AlertTriangle size={14} />}
-                label="SOS"
+                label="ขอช่วยเหลือด่วน"
                 value={String(dossier.emergencies.total)}
                 hint={`เปิด ${dossier.emergencies.open}`}
               />
@@ -659,7 +613,7 @@ function ExecutiveStudentDetail({
                           <p className="text-sm font-bold tabular-nums text-slate-900">
                             {row.score === null ? "—" : row.score}
                           </p>
-                          <p className="text-[11px] font-semibold text-slate-500">{riskLabel[row.riskLevel]}</p>
+                          <p className="text-[11px] font-semibold text-slate-500">{row.riskLevel === "none" ? "ไม่มีคะแนน" : riskLabel[row.riskLevel]}</p>
                         </div>
                       </li>
                     ))}
@@ -667,6 +621,12 @@ function ExecutiveStudentDetail({
                 )}
               </Panel>
             </div>
+
+            <AssessmentTimelinePanel
+              key={detail.id}
+              endpoint={`/api/executive/students/${encodeURIComponent(detail.id)}/assessment-history`}
+              formatThaiDate={formatShortDate}
+            />
 
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="ส่งต่อล่าสุด">
@@ -693,13 +653,32 @@ function ExecutiveStudentDetail({
                 )}
               </Panel>
 
-              <Panel
-                title="SOS / ฉุกเฉิน"
-                icon={<MessageSquareWarning size={16} className="text-amber-600" />}
-              >
-                {dossier.emergencies.recent.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีเคสฉุกเฉิน</p>
+              <Panel title="สัญญาณจากแชท">
+                {detail.wellnessSignals.length === 0 ? (
+                  <p className="text-sm text-slate-500">ยังไม่มีสัญญาณ</p>
                 ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {detail.wellnessSignals.map((signal) => (
+                      <span
+                        key={signal.code}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                          signal.code === "SELF_HARM_CRISIS"
+                            ? "border-red-200 bg-red-50 text-red-800"
+                            : "border-slate-200 bg-white text-slate-700"
+                        }`}
+                      >
+                        {signal.shortLabelTh} ×{signal.occurrenceCount}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </Panel>
+
+              {dossier.emergencies.recent.length > 0 ? (
+                <Panel
+                  title="ขอความช่วยเหลือด่วน"
+                  icon={<MessageSquareWarning size={16} className="text-amber-600" />}
+                >
                   <ul className="space-y-2">
                     {dossier.emergencies.recent.map((row) => (
                       <li key={row.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2">
@@ -712,37 +691,16 @@ function ExecutiveStudentDetail({
                       </li>
                     ))}
                   </ul>
-                )}
-              </Panel>
+                </Panel>
+              ) : null}
             </div>
-
-            <Panel title="สัญญาณจากแชท">
-              {detail.wellnessSignals.length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีสัญญาณ</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {detail.wellnessSignals.map((signal) => (
-                    <span
-                      key={signal.code}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                        signal.code === "SELF_HARM_CRISIS"
-                          ? "border-red-200 bg-red-50 text-red-800"
-                          : "border-slate-200 bg-white text-slate-700"
-                      }`}
-                    >
-                      {signal.shortLabelTh} ×{signal.occurrenceCount}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </Panel>
 
             <Panel
               title="บันทึกดูแลเฉพาะทาง"
               icon={<ClipboardList size={16} className="text-emerald-700" />}
             >
               {(dossier.specializedCareNotes ?? []).length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีบันทึกจากศูนย์ให้คำปรึกษา</p>
+                <p className="text-sm text-slate-500">ยังไม่มีบันทึกจากทีมสุขภาพจิต</p>
               ) : (
                 <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
                   {dossier.specializedCareNotes.map((note) => (
@@ -751,7 +709,9 @@ function ExecutiveStudentDetail({
                         {formatShortDate(note.sessionDate)} · {note.providerName}
                       </p>
                       <p className="mt-1 text-sm leading-6 text-slate-800">{note.summary}</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">แผน: {note.interventionPlan}</p>
+                      {note.interventionPlan?.trim() ? (
+                        <p className="mt-1 text-xs leading-5 text-slate-600">แผน: {note.interventionPlan}</p>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -768,9 +728,7 @@ function ExecutiveStudentDetail({
                     return (
                       <li
                         key={item.id}
-                        className={`rounded-lg border px-3 py-2 ${
-                          item.isUrgent ? "border-amber-200 bg-amber-50/70" : "border-slate-100 bg-slate-50/80"
-                        }`}
+                        className="rounded-lg border border-slate-100 bg-white px-3 py-2"
                       >
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <p className="text-sm font-semibold text-slate-800">{item.type}</p>
@@ -779,6 +737,9 @@ function ExecutiveStudentDetail({
                         <p className="mt-0.5 text-sm text-slate-700">{item.topic}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                           <span>{item.actorName}</span>
+                          {item.isUrgent ? (
+                            <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>เร่งด่วน</span>
+                          ) : null}
                           {status ? (
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${activityStatusBadgeClass[status.tone]}`}
@@ -795,7 +756,7 @@ function ExecutiveStudentDetail({
             </Panel>
 
             <p className="text-[11px] text-slate-400">
-              บันทึกดูแล {detail.careRecordCount} · ข้อสังเกตพฤติกรรม {detail.behaviorRecordCount}
+              บันทึกของอาจารย์ {detail.careRecordCount} · ข้อสังเกตพฤติกรรม {detail.behaviorRecordCount}
               {detail.lastAssessment ? ` · ประเมินล่าสุด ${formatShortDate(detail.lastAssessment)}` : ""}
               {loading ? " · กำลังอัปเดต..." : ""}
             </p>

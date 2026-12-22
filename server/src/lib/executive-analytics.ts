@@ -7,15 +7,8 @@ import {
   SurveyStatus,
 } from "@prisma/client";
 import { prisma } from "./prisma";
-import {
-  calculateSurveyMaxScore,
-  calculateSurveyResponseScore,
-  getGhq28DistressLevel,
-  getGhq28RiskLevel,
-  getSurveyRiskLevel,
-  Ghq28DistressLevel,
-  isGhq28SurveyTitle,
-} from "./survey-scoring";
+import { getGhq28DistressLevel, Ghq28DistressLevel } from "./survey-scoring";
+import { getLatestSurveyResultsForStudents, listSurveyResultsSince } from "./survey-results";
 import { clampStudyYear } from "./study-year";
 
 export type DistressCounts = {
@@ -23,6 +16,8 @@ export type DistressCounts = {
   MILD: number;
   MODERATE: number;
   SEVERE: number;
+  /** คัดกรองแล้วด้วยแบบอื่นที่ไม่ใช่ GHQ-28 จึงไม่มีระดับความทุกข์ แต่ไม่นับว่ายังไม่ประเมิน */
+  otherTool: number;
   unscreened: number;
 };
 
@@ -125,7 +120,6 @@ type ScreeningEvent = {
   riskLevel: RiskLevel;
 };
 
-const EXECUTIVE_STUDENT_MAX_RESULTS = 5000;
 const TREND_MONTH_COUNT = 6;
 
 const COMMON_ISSUE_LABELS = [
@@ -170,6 +164,7 @@ export const createEmptyDistressCounts = (): DistressCounts => ({
   MILD: 0,
   MODERATE: 0,
   SEVERE: 0,
+  otherTool: 0,
   unscreened: 0,
 });
 
@@ -187,7 +182,7 @@ export const mergeStudentScreeningProfile = (input: {
   surveyResult?: {
     totalScore: number | null;
     riskLevel: RiskLevel;
-    submittedAt: Date;
+    assessedAt: Date;
     isGhq28: boolean;
   } | null;
   latestAssessment?: {
@@ -199,7 +194,7 @@ export const mergeStudentScreeningProfile = (input: {
 
   if (surveyResult) {
     const distress = surveyResult.isGhq28
-      ? getGhq28DistressLevel(surveyResult.totalScore)?.level ?? null
+      ? getGhq28DistressLevel(surveyResult.totalScore, surveyResult.riskLevel)?.level ?? null
       : null;
 
     return {
@@ -210,7 +205,7 @@ export const mergeStudentScreeningProfile = (input: {
       riskLevel: surveyResult.riskLevel,
       distressLevel: distress,
       ghq28Score: surveyResult.isGhq28 ? surveyResult.totalScore : null,
-      screenedAt: surveyResult.submittedAt,
+      screenedAt: surveyResult.assessedAt,
     };
   }
 
@@ -328,6 +323,10 @@ export const buildTrendItems = (input: {
   });
 };
 
+/** สัดส่วนเทียบกับคนที่ประเมินแล้ว คนที่ยังไม่ประเมินต้องไม่ทำให้ความเสี่ยงดูต่ำลง */
+const getScreenedShare = (count: number, screenedCount: number): number =>
+  screenedCount === 0 ? 0 : Math.round((count / screenedCount) * 100);
+
 export const buildSectionStats = (
   profiles: StudentScreeningProfile[],
   filterStudyYear: number | null | "ALL" = "ALL"
@@ -355,7 +354,7 @@ export const buildSectionStats = (
         screenedPercent:
           students.length === 0 ? 0 : Math.round((screened.length / students.length) * 100),
         highRiskPercent:
-          students.length === 0 ? 0 : Math.round((highRisk.length / students.length) * 100),
+          getScreenedShare(highRisk.length, screened.length),
       };
     })
     .sort((left, right) => right.totalStudents - left.totalStudents);
@@ -392,7 +391,7 @@ export const buildStudyYearBucket = (input: {
     if (profile.distressLevel) {
       distressCounts[profile.distressLevel] += 1;
     } else {
-      distressCounts.unscreened += 1;
+      distressCounts.otherTool += 1;
     }
 
     if (profile.riskLevel) {
@@ -430,7 +429,7 @@ export const buildStudyYearBucket = (input: {
     distressCounts,
     riskCounts,
     highRiskPercent:
-      profiles.length === 0 ? 0 : Math.round((highRiskCount / profiles.length) * 100),
+      getScreenedShare(highRiskCount, screenedCount),
     avgGhq28Score: ghq28ScoreCount === 0 ? null : Math.round(ghq28ScoreTotal / ghq28ScoreCount),
     commonIssues: aggregateCommonIssues(filteredConsultations.map((consultation) => consultation.topic)),
     trends: buildTrendItems({
@@ -553,15 +552,16 @@ export const buildOperationsStats = (input: {
 
 /** ขอบเขตย้อนหลังสำหรับเคส/นัดบนแดชบอร์ดผู้บริหาร — ลด payload บนเซิร์ฟเวอร์จำกัด */
 const EXECUTIVE_CASE_LOOKBACK_MS = 730 * 24 * 60 * 60 * 1000;
-const EXECUTIVE_CASE_MAX_RESULTS = 5000;
-const EXECUTIVE_ASSESSMENT_MAX_RESULTS = 8000;
 
-export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboardPayload> => {
-  const now = new Date();
+/**
+ * โหลดผลคัดกรองล่าสุดของนักศึกษาที่ใช้งานอยู่ทุกคน เป็นแหล่งเดียวของตัวเลขกลุ่มเสี่ยง
+ * ที่ผู้บริหาร แอดมิน และงานพัฒนานักศึกษาใช้ร่วมกัน เพื่อให้ทุกหน้าตรงกัน
+ * ใช้ผลล่าสุดของแต่ละคนเสมอ ตัวเลขจึงไม่หายเมื่อปิดรอบหรือเปิดแบบอื่น
+ */
+export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
   const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
 
-  const [students, activeSurvey, consultations, referrals, emergencies, assessments] =
-    await Promise.all([
+  const [students, assessments] = await Promise.all([
       prisma.user.findMany({
         where: {
           role: Role.STUDENT,
@@ -573,8 +573,65 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           section: true,
         },
         orderBy: [{ studyYear: "asc" }, { createdAt: "asc" }],
-        take: EXECUTIVE_STUDENT_MAX_RESULTS,
       }),
+      prisma.studentAssessment.findMany({
+        where: { assessedAt: { gte: caseSince } },
+        orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        select: {
+          studentId: true,
+          riskLevel: true,
+          assessedAt: true,
+        },
+      }),
+  ]);
+  const latestSurveyByStudentId = await getLatestSurveyResultsForStudents(students.map(({ id }) => id));
+
+  const latestAssessmentByStudentId = new Map<
+    string,
+    { riskLevel: RiskLevel; assessedAt: Date }
+  >();
+  assessments.forEach((assessment) => {
+    if (!latestAssessmentByStudentId.has(assessment.studentId)) {
+      latestAssessmentByStudentId.set(assessment.studentId, {
+        riskLevel: assessment.riskLevel,
+        assessedAt: assessment.assessedAt,
+      });
+    }
+  });
+
+  const profiles = students.map((student) =>
+    mergeStudentScreeningProfile({
+      id: student.id,
+      studyYear: student.studyYear,
+      section: student.section,
+      surveyResult: latestSurveyByStudentId.get(student.id) ?? null,
+      latestAssessment: latestAssessmentByStudentId.get(student.id) ?? null,
+    })
+  );
+
+  return { students, assessments, profiles };
+};
+
+/** นับระดับความเสี่ยงจากโปรไฟล์คัดกรอง (คนที่ยังไม่คัดกรองนับแยก) */
+export const countProfileRiskLevels = (profiles: StudentScreeningProfile[]): RiskCounts => {
+  const counts = createEmptyRiskCounts();
+  for (const profile of profiles) {
+    if (profile.isScreened && profile.riskLevel) {
+      counts[profile.riskLevel] += 1;
+    } else {
+      counts.unscreened += 1;
+    }
+  }
+  return counts;
+};
+
+export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboardPayload> => {
+  const now = new Date();
+  const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
+
+  const [screening, surveyResults, activeSurvey, consultations, referrals, emergencies] = await Promise.all([
+      loadStudentScreeningProfiles(now),
+      listSurveyResultsSince(new Date(now.getFullYear(), now.getMonth() - (TREND_MONTH_COUNT - 1), 1)),
       prisma.survey.findFirst({
         where: {
           status: SurveyStatus.PUBLISHED,
@@ -583,11 +640,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] }],
         },
         orderBy: [{ startsAt: "desc" }, { updatedAt: "desc" }],
-        include: {
-          questions: {
-            orderBy: { order: "asc" },
-          },
-        },
+        select: { id: true, title: true },
       }),
       prisma.consultationRequest.findMany({
         where: { createdAt: { gte: caseSince } },
@@ -603,7 +656,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { createdAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
       prisma.caseReferral.findMany({
         where: { createdAt: { gte: caseSince } },
@@ -617,7 +669,6 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { createdAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
       prisma.emergencyCase.findMany({
         where: { openedAt: { gte: caseSince } },
@@ -631,111 +682,9 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
           },
         },
         orderBy: { openedAt: "desc" },
-        take: EXECUTIVE_CASE_MAX_RESULTS,
       }),
-      prisma.studentAssessment.findMany({
-        where: { assessedAt: { gte: caseSince } },
-        orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }],
-        select: {
-          studentId: true,
-          riskLevel: true,
-          assessedAt: true,
-        },
-        take: EXECUTIVE_ASSESSMENT_MAX_RESULTS,
-      }),
-    ]);
-
-  const latestAssessmentByStudentId = new Map<
-    string,
-    { riskLevel: RiskLevel; assessedAt: Date }
-  >();
-  assessments.forEach((assessment) => {
-    if (!latestAssessmentByStudentId.has(assessment.studentId)) {
-      latestAssessmentByStudentId.set(assessment.studentId, {
-        riskLevel: assessment.riskLevel,
-        assessedAt: assessment.assessedAt,
-      });
-    }
-  });
-
-  const surveyResponseByStudentId = new Map<
-    string,
-    {
-      totalScore: number | null;
-      riskLevel: RiskLevel;
-      submittedAt: Date;
-      isGhq28: boolean;
-    }
-  >();
-
-  if (activeSurvey) {
-    const maxScore = calculateSurveyMaxScore(activeSurvey.questions, activeSurvey.title);
-    const isGhq28 = isGhq28SurveyTitle(activeSurvey.title);
-    const surveyResponses = await prisma.surveyResponse.findMany({
-      where: { surveyId: activeSurvey.id },
-      orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
-      distinct: ["studentId"],
-      select: {
-        id: true,
-        studentId: true,
-        totalScore: true,
-        maxScore: true,
-        riskLevel: true,
-        submittedAt: true,
-      },
-    });
-
-    const needsRescore = surveyResponses.filter(
-      (response) => response.totalScore === null || response.maxScore <= 0
-    );
-    const answersByResponseId = new Map<string, Array<{ questionId: string; value: unknown }>>();
-    if (needsRescore.length > 0) {
-      const answerRows = await prisma.surveyAnswer.findMany({
-        where: { responseId: { in: needsRescore.map((row) => row.id) } },
-        select: { responseId: true, questionId: true, value: true },
-      });
-      for (const row of answerRows) {
-        const list = answersByResponseId.get(row.responseId) ?? [];
-        list.push({ questionId: row.questionId, value: row.value });
-        answersByResponseId.set(row.responseId, list);
-      }
-    }
-
-    for (const response of surveyResponses) {
-      const responseMaxScore = response.maxScore > 0 ? response.maxScore : maxScore;
-      const totalScore =
-        response.totalScore === null || response.maxScore <= 0
-          ? calculateSurveyResponseScore(
-              activeSurvey.questions,
-              answersByResponseId.get(response.id) ?? [],
-              activeSurvey.title
-            )
-          : response.totalScore;
-      const computedRiskLevel = isGhq28
-        ? getGhq28RiskLevel(totalScore)
-        : getSurveyRiskLevel(activeSurvey.title, totalScore, responseMaxScore);
-
-      surveyResponseByStudentId.set(response.studentId, {
-        totalScore,
-        riskLevel:
-          response.totalScore === null || response.maxScore <= 0
-            ? computedRiskLevel
-            : response.riskLevel,
-        submittedAt: response.submittedAt,
-        isGhq28,
-      });
-    }
-  }
-
-  const profiles = students.map((student) =>
-    mergeStudentScreeningProfile({
-      id: student.id,
-      studyYear: student.studyYear,
-      section: student.section,
-      surveyResult: surveyResponseByStudentId.get(student.id) ?? null,
-      latestAssessment: latestAssessmentByStudentId.get(student.id) ?? null,
-    })
-  );
+  ]);
+  const { students, assessments, profiles } = screening;
 
   const studentStudyYearById = new Map(
     students.map((student) => [student.id, normalizeStudyYearKey(student.studyYear)])
@@ -753,12 +702,12 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
     });
   });
 
-  surveyResponseByStudentId.forEach((response, studentId) => {
+  surveyResults.forEach((result) => {
     screeningEvents.push({
-      at: response.submittedAt,
-      studentId,
-      studentStudyYear: studentStudyYearById.get(studentId) ?? null,
-      riskLevel: response.riskLevel,
+      at: result.submittedAt,
+      studentId: result.studentId,
+      studentStudyYear: studentStudyYearById.get(result.studentId) ?? null,
+      riskLevel: result.riskLevel,
     });
   });
 
@@ -793,12 +742,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
 
   return {
     generatedAt: now.toISOString(),
-    activeSurvey: activeSurvey
-      ? {
-          id: activeSurvey.id,
-          title: activeSurvey.title,
-        }
-      : null,
+    activeSurvey,
     overall,
     byStudyYear,
     operations: overall.operations,

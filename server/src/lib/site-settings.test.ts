@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { SiteSettings } from "@prisma/client";
+import { RiskLevel, type Prisma, type SiteSettings } from "@prisma/client";
+import { prisma } from "./prisma";
 import {
   SITE_SETTINGS_DEFAULTS,
   buildSiteSettingsUpdateData,
   deriveFacultyEnglishFullName,
-  directoryHostFromUrl,
+  evaluateChatHours,
+  getMaintenanceSnapshot,
+  invalidateSiteSettingsCache,
   isMaintenanceExemptPath,
   shouldBlockForMaintenance,
   toPublicSiteSettingsDto,
 } from "./site-settings";
-import { patchSiteSettingsSchema } from "../validators/site-settings";
+import { isSurveySupportRecommended } from "./survey-scoring";
+import {
+  chatHoursSettingsSchema,
+  patchSiteSettingsSchema,
+  validateMergedChatHours,
+} from "../validators/site-settings";
 
 const sampleRow = (overrides: Partial<SiteSettings> = {}): SiteSettings =>
   ({
@@ -26,6 +34,10 @@ const sampleRow = (overrides: Partial<SiteSettings> = {}): SiteSettings =>
     contactFaxDisplay: SITE_SETTINGS_DEFAULTS.contactFaxDisplay,
     contactOfficeHoursLabel: SITE_SETTINGS_DEFAULTS.contactOfficeHoursLabel,
     contactOfficeHours: SITE_SETTINGS_DEFAULTS.contactOfficeHours,
+    chatEnabled: SITE_SETTINGS_DEFAULTS.chatEnabled,
+    chatDays: [...SITE_SETTINGS_DEFAULTS.chatDays],
+    chatStart: SITE_SETTINGS_DEFAULTS.chatStart,
+    chatEnd: SITE_SETTINGS_DEFAULTS.chatEnd,
     updatedByUserId: null,
     createdAt: new Date("2026-11-21T00:00:00.000Z"),
     updatedAt: new Date("2026-11-21T00:00:00.000Z"),
@@ -33,6 +45,33 @@ const sampleRow = (overrides: Partial<SiteSettings> = {}): SiteSettings =>
   }) as SiteSettings;
 
 describe("site-settings", () => {
+  it("อ่านเฉพาะคอลัมน์โหมดปิดปรับปรุงและโหลดค่าใหม่เมื่อล้างแคช", async (context) => {
+    invalidateSiteSettingsCache();
+    const delegate = prisma.siteSettings;
+    const original = delegate.findUnique;
+    context.after(() => {
+      Object.defineProperty(delegate, "findUnique", { value: original });
+      invalidateSiteSettingsCache();
+    });
+    const maintenance = { maintenanceEnabled: true, maintenanceMessage: "ปิดปรับปรุง" };
+    let row: typeof maintenance | null = null;
+    const find = context.mock.fn(async (_args: Prisma.SiteSettingsFindUniqueArgs) => row);
+    Object.defineProperty(delegate, "findUnique", { value: find, configurable: true, writable: true });
+
+    assert.deepEqual(await getMaintenanceSnapshot(), { maintenanceEnabled: false, maintenanceMessage: "" });
+    row = maintenance;
+    assert.deepEqual(await getMaintenanceSnapshot(), { maintenanceEnabled: false, maintenanceMessage: "" });
+    assert.equal(find.mock.callCount(), 1);
+
+    invalidateSiteSettingsCache();
+    assert.deepEqual(await getMaintenanceSnapshot(), maintenance);
+    assert.equal(find.mock.callCount(), 2);
+    assert.deepEqual(find.mock.calls[1].arguments[0], {
+      where: { id: "default" },
+      select: { maintenanceEnabled: true, maintenanceMessage: true },
+    });
+  });
+
   it("SS-01 แปลงแบนเนอร์อังกฤษเป็นชื่อเต็มแบบ Title Case", () => {
     assert.equal(
       deriveFacultyEnglishFullName("FACULTY OF NURSING, KHON KAEN UNIVERSITY"),
@@ -40,16 +79,21 @@ describe("site-settings", () => {
     );
   });
 
-  it("SS-02 public DTO ไม่มี secrets และมี maintenance", () => {
+  it("SS-02 public DTO ไม่มี secrets และมี maintenance พร้อมเวลาทำการแชท", () => {
     const dto = toPublicSiteSettingsDto(
       sampleRow({
         maintenanceEnabled: true,
         maintenanceMessage: "ปิดปรับปรุง",
+        chatDays: [5, 1, 3],
       })
     );
     assert.equal(dto.maintenanceEnabled, true);
     assert.equal(dto.maintenanceMessage, "ปิดปรับปรุง");
     assert.equal(dto.facultyNameTh, SITE_SETTINGS_DEFAULTS.facultyNameTh);
+    assert.equal(dto.chatEnabled, true);
+    assert.deepEqual(dto.chatDays, [1, 3, 5]);
+    assert.equal(dto.chatStart, "08:30");
+    assert.equal(dto.chatEnd, "16:30");
     assert.equal(typeof dto.updatedAt, "string");
     assert.equal("updatedByUserId" in dto, false);
   });
@@ -60,18 +104,23 @@ describe("site-settings", () => {
       maintenanceEnabled: true,
       facultyNameTh: current.facultyNameTh,
       contactPhoneTel: "043111111",
+      chatDays: [5, 4, 3, 2, 1],
+      chatStart: "09:00",
     });
     assert.deepEqual(patch, {
       maintenanceEnabled: true,
       contactPhoneTel: "043111111",
+      chatStart: "09:00",
     });
   });
 
   it("SS-04 maintenance exempt paths", () => {
     assert.equal(isMaintenanceExemptPath("GET", "/api/health"), true);
+    assert.equal(isMaintenanceExemptPath("GET", "/api/health/ready"), true);
     assert.equal(isMaintenanceExemptPath("POST", "/api/auth/login"), true);
     assert.equal(isMaintenanceExemptPath("GET", "/api/site-settings/public"), true);
     assert.equal(isMaintenanceExemptPath("PATCH", "/api/admin/system/settings"), true);
+    assert.equal(isMaintenanceExemptPath("GET", "/api/admin/external-directory/status"), false);
     assert.equal(isMaintenanceExemptPath("GET", "/api/student/dashboard"), false);
   });
 
@@ -114,24 +163,125 @@ describe("site-settings", () => {
     );
   });
 
-  it("SS-06 directoryHostFromUrl ตัดเฉพาะ host", () => {
-    assert.equal(directoryHostFromUrl("https://dir.example.edu/api/"), "dir.example.edu");
-    assert.equal(directoryHostFromUrl("not-a-url"), null);
-    assert.equal(directoryHostFromUrl(""), null);
-  });
+  it("SS-07 Zod ปฏิเสธฟิลด์แปลก เบอร์โทรไม่ถูกต้อง และเวลาทำการแชทที่ไม่ถูกต้อง", () => {
+    assert.equal(patchSiteSettingsSchema.safeParse({ unknown: true }).success, false);
+    assert.equal(patchSiteSettingsSchema.safeParse({ contactPhoneTel: "abc" }).success, false);
 
-  it("SS-07 Zod ปฏิเสธฟิลด์แปลกและเบอร์โทรไม่ถูกต้อง", () => {
-    const badField = patchSiteSettingsSchema.safeParse({ unknown: true });
-    assert.equal(badField.success, false);
+    assert.equal(
+      patchSiteSettingsSchema.safeParse({ chatStart: "16:30", chatEnd: "08:30" }).success,
+      false
+    );
+    assert.equal(
+      patchSiteSettingsSchema.safeParse({ chatStart: "08:30", chatEnd: "08:30" }).success,
+      false
+    );
+    assert.equal(
+      patchSiteSettingsSchema.safeParse({ chatEnabled: true, chatDays: [] }).success,
+      false
+    );
+    assert.equal(patchSiteSettingsSchema.safeParse({ chatDays: [0] }).success, false);
+    assert.equal(patchSiteSettingsSchema.safeParse({ chatDays: [8] }).success, false);
+    assert.equal(patchSiteSettingsSchema.safeParse({ chatDays: [1, 1] }).success, false);
+    assert.equal(patchSiteSettingsSchema.safeParse({ chatStart: "8:30" }).success, false);
+    assert.equal(patchSiteSettingsSchema.safeParse({ chatEnd: "24:00" }).success, false);
 
-    const badTel = patchSiteSettingsSchema.safeParse({ contactPhoneTel: "abc" });
-    assert.equal(badTel.success, false);
+    assert.equal(
+      chatHoursSettingsSchema.safeParse({
+        chatEnabled: false,
+        chatDays: [],
+        chatStart: "08:30",
+        chatEnd: "16:30",
+      }).success,
+      true
+    );
+    assert.equal(
+      validateMergedChatHours(sampleRow(), { chatDays: [] }).success,
+      false
+    );
+    assert.equal(
+      validateMergedChatHours(sampleRow(), { chatStart: "17:00" }).success,
+      false
+    );
 
     const ok = patchSiteSettingsSchema.safeParse({
       maintenanceEnabled: true,
       maintenanceMessage: "ปิดชั่วคราว",
       contactPhoneTel: "043-202-407",
+      chatEnabled: true,
+      chatDays: [1, 2, 3, 4, 5],
+      chatStart: "08:30",
+      chatEnd: "16:30",
     });
     assert.equal(ok.success, true);
+  });
+
+  it("SS-08 evaluateChatHours คำนวณเวลาเปิด-ปิด ขอบนาที วันหยุดสุดสัปดาห์ และเวลาเปิดถัดไปตาม Asia/Bangkok", () => {
+    const weekdayHours = {
+      chatEnabled: true,
+      chatDays: [1, 2, 3, 4, 5],
+      chatStart: "08:30",
+      chatEnd: "16:30",
+    };
+
+    // วันจันทร์ 08:29:59 ตามเวลาไทย (01:29:59 UTC) — ยังไม่เปิด เปิดวันนี้ 08:30
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-21T01:29:59.000Z")), {
+      open: false,
+      nextOpensAt: "2026-12-21T08:30:00+07:00",
+    });
+
+    // วันจันทร์ 08:30:00 พอดี — เปิดทำการ
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-21T01:30:00.000Z")), {
+      open: true,
+      nextOpensAt: null,
+    });
+
+    // วันจันทร์ 16:29:59.999 — นาทีสุดท้ายก่อนปิด ยังเปิดอยู่
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-21T09:29:59.999Z")), {
+      open: true,
+      nextOpensAt: null,
+    });
+
+    // วันจันทร์ 16:30:00 พอดี — ปิดแล้ว เปิดวันอังคาร 08:30
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-21T09:30:00.000Z")), {
+      open: false,
+      nextOpensAt: "2026-12-22T08:30:00+07:00",
+    });
+
+    // วันศุกร์หลังปิดทำการ (16:30+07:00) — ข้ามเสาร์-อาทิตย์ไปเปิดวันจันทร์ 08:30
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-18T09:30:00.000Z")), {
+      open: false,
+      nextOpensAt: "2026-12-21T08:30:00+07:00",
+    });
+
+    // วันศุกร์ 18:00 UTC = วันเสาร์ 01:00 เวลาไทย — ถือเป็นวันเสาร์ตามเขตเวลากรุงเทพฯ
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-18T18:00:00.000Z")), {
+      open: false,
+      nextOpensAt: "2026-12-21T08:30:00+07:00",
+    });
+
+    // วันอาทิตย์ 12:00 เวลาไทย — ปิดและเปิดวันจันทร์ 08:30
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-20T05:00:00.000Z")), {
+      open: false,
+      nextOpensAt: "2026-12-21T08:30:00+07:00",
+    });
+
+    // ข้ามสิ้นปี พฤหัสบดี 31 ธ.ค. หลังปิดทำการ -> ศุกร์ 1 ม.ค. 08:30
+    assert.deepEqual(evaluateChatHours(weekdayHours, new Date("2026-12-31T10:00:00.000Z")), {
+      open: false,
+      nextOpensAt: "2027-01-01T08:30:00+07:00",
+    });
+
+    // ปิดบริการแชทจากแอดมิน -> open=false และไม่มี nextOpensAt
+    assert.deepEqual(
+      evaluateChatHours({ ...weekdayHours, chatEnabled: false }, new Date("2026-12-21T03:00:00.000Z")),
+      { open: false, nextOpensAt: null }
+    );
+  });
+
+  it("SS-09 isSurveySupportRecommended คืน true เฉพาะความเสี่ยงระดับ HIGH", () => {
+    assert.equal(isSurveySupportRecommended(RiskLevel.HIGH), true);
+    assert.equal(isSurveySupportRecommended(RiskLevel.MEDIUM), false);
+    assert.equal(isSurveySupportRecommended(RiskLevel.NORMAL), false);
+    assert.equal(isSurveySupportRecommended(null), false);
   });
 });

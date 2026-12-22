@@ -6,8 +6,9 @@ export type ExecutiveActiveView =
   | "dashboard"
   | "referrals"
   | "reports"
+  | "evaluations"
   | "students"
-  | "messages";
+  | "profile";
 
 /** อ่านค่า year จาก query ให้เป็นตัวกรองชั้นปีที่รองรับ */
 export function parseExecutiveYearFilter(raw: string | null | undefined): ExecutiveYearFilter {
@@ -34,11 +35,14 @@ export function parseExecutiveActiveView(raw: string | null | undefined): Execut
   if (raw === "reports") {
     return "reports";
   }
+  if (raw === "evaluations") {
+    return "evaluations";
+  }
   if (raw === "students") {
     return "students";
   }
-  if (raw === "messages") {
-    return "messages";
+  if (raw === "profile") {
+    return "profile";
   }
   // trends / departments / dashboard / อื่นๆ → ภาพรวม
   return "dashboard";

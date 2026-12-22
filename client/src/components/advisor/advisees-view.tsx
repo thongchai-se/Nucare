@@ -19,11 +19,7 @@ import {
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_STATUS_PENDING,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { hasActiveReferral } from "./referral-active";
 import type {
   AdvisorReferralItem,
@@ -50,22 +46,22 @@ function StatusPills({
   student,
   meta,
   referralBadge,
-  latestReferral,
+  referralStatus,
 }: {
   student: AdvisorStudent;
   meta: RiskMeta;
   referralBadge: { label: string; className: string } | null;
-  latestReferral?: AdvisorReferralItem;
+  referralStatus?: ReferralStatus;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClassName}`}>
+      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClassName}`}>
         {meta.label}
       </span>
       {referralBadge ? (
         <span
           className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${
-            latestReferral?.status === "PENDING" ? UI_STATUS_PENDING : referralBadge.className
+            referralStatus === "PENDING" ? UI_STATUS_PENDING : referralBadge.className
           }`}
         >
           {referralBadge.label}
@@ -84,27 +80,26 @@ function RowActions({
   student,
   referralBlocked,
   latestReferral,
-  onOpenStudent,
+  fill = false,
   onOpenSoap,
   onOpenReferral,
 }: {
   student: AdvisorStudent;
   referralBlocked: boolean;
   latestReferral?: AdvisorReferralItem;
-  onOpenStudent: (studentId: string) => void;
+  /** บนมือถือให้ปุ่มแบ่งความกว้างเท่ากัน */
+  fill?: boolean;
   onOpenSoap: (student: AdvisorStudent) => void;
   onOpenReferral: (student: AdvisorStudent) => void;
 }) {
+  const sizeClass = fill ? "flex-1" : "";
   return (
-    <div className="flex flex-wrap justify-center gap-2">
+    <div className={`flex flex-nowrap gap-2 ${fill ? "" : "justify-end"}`}>
       <button
         type="button"
-        onClick={() => onOpenStudent(student.id)}
-        className={UI_ACTION_SECONDARY_COMPACT}
+        onClick={() => onOpenSoap(student)}
+        className={`${UI_ACTION_SECONDARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
-        ดูรายละเอียด
-      </button>
-      <button type="button" onClick={() => onOpenSoap(student)} className={UI_ACTION_SECONDARY_COMPACT}>
         บันทึกดูแล
       </button>
       <button
@@ -118,7 +113,7 @@ function RowActions({
               : "มีเคสส่งต่อที่รอรับเคสอยู่แล้ว"
             : "ส่งต่อเคส"
         }
-        className={UI_ACTION_PRIMARY_COMPACT}
+        className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
         ส่งต่อ
       </button>
@@ -166,10 +161,8 @@ export function AdviseesView(props: AdviseesViewProps) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-800">นักศึกษาในที่ปรึกษา</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          กด «ดูรายละเอียด» หรือชื่อนิสิตเพื่อเปิดประวัติประเมิน สัญญาณจาก AI และบันทึกดูแล
-        </p>
+        <h1 className={UI_PAGE_TITLE}>นักศึกษาในที่ปรึกษา</h1>
+        <p className={UI_PAGE_DESCRIPTION}>กดชื่อเพื่อดูประวัติประเมินและบันทึกดูแล</p>
       </div>
 
       <RosterTableCard
@@ -200,11 +193,9 @@ export function AdviseesView(props: AdviseesViewProps) {
       >
         <RosterTable
           columns={[
-            { key: "student", label: "นักศึกษา", width: "24%" },
-            { key: "year", label: "ชั้นปี", width: "8%" },
-            { key: "status", label: "สถานะ", width: "18%" },
-            { key: "summary", label: "สรุปประเมิน", width: "18%" },
-            { key: "actions", label: "จัดการ", align: "center", width: "32%" },
+            { key: "student", label: "นักศึกษา", width: "36%" },
+            { key: "status", label: "สถานะ", width: "36%" },
+            { key: "actions", label: "จัดการ", align: "right", width: "28%" },
           ]}
           emptyMessage={
             searchTerm.trim() ? "ไม่พบนักศึกษาที่ตรงกับคำค้น" : "ยังไม่มีนักศึกษาในที่ปรึกษา"
@@ -214,8 +205,9 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = hasActiveReferral(latestReferral?.status);
+            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              latestReferral && referralBlocked ? referralStatusMap[latestReferral.status] : null;
+              shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (
@@ -223,29 +215,27 @@ export function AdviseesView(props: AdviseesViewProps) {
                 <RosterTd>
                   <RosterPersonCell
                     name={student.name}
-                    meta={code}
+                    meta={`${code} · ปี ${student.year || "-"}`}
                     avatarText={student.image || getNameInitials(student.name, "นศ")}
                     onClick={() => onOpenStudent(student.id)}
                   />
                 </RosterTd>
-                <RosterTd className="font-medium text-slate-600">{student.year || "-"}</RosterTd>
                 <RosterTd>
                   <StatusPills
                     student={student}
                     meta={meta}
                     referralBadge={referralBadge}
-                    latestReferral={latestReferral}
+                    referralStatus={shownReferral?.status}
                   />
+                  {student.latestInstrument ? (
+                    <p className="mt-1.5 truncate text-xs text-slate-500">{formatAssessmentSummary(student)}</p>
+                  ) : null}
                 </RosterTd>
-                <RosterTd>
-                  <p className="truncate text-slate-500">{formatAssessmentSummary(student)}</p>
-                </RosterTd>
-                <RosterTd align="center">
+                <RosterTd align="right" className="max-w-none">
                   <RowActions
                     student={student}
                     referralBlocked={referralBlocked}
                     latestReferral={latestReferral}
-                    onOpenStudent={onOpenStudent}
                     onOpenSoap={onOpenSoap}
                     onOpenReferral={onOpenReferral}
                   />
@@ -272,38 +262,35 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = hasActiveReferral(latestReferral?.status);
+            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              latestReferral && referralBlocked ? referralStatusMap[latestReferral.status] : null;
+              shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (
               <RosterMobileCard key={student.id}>
-                <button type="button" onClick={() => onOpenStudent(student.id)} className="w-full text-left">
-                  <RosterPersonCell
-                    name={student.name}
-                    meta={`${code} • ปี ${student.year || "-"}`}
-                    avatarText={student.image || getNameInitials(student.name, "นศ")}
-                  />
-                </button>
-                <div className="mt-3">
-                  <StatusPills
-                    student={student}
-                    meta={meta}
-                    referralBadge={referralBadge}
-                    latestReferral={latestReferral}
-                  />
-                </div>
-                <p className="mt-3 text-sm text-slate-500">{formatAssessmentSummary(student)}</p>
-                <div className="mt-4">
-                  <RowActions
-                    student={student}
-                    referralBlocked={referralBlocked}
-                    latestReferral={latestReferral}
-                    onOpenStudent={onOpenStudent}
-                    onOpenSoap={onOpenSoap}
-                    onOpenReferral={onOpenReferral}
-                  />
-                </div>
+                <RosterPersonCell
+                  name={student.name}
+                  meta={[`${code} · ปี ${student.year || "-"}`, student.latestInstrument ? formatAssessmentSummary(student) : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  avatarText={student.image || getNameInitials(student.name, "นศ")}
+                  onClick={() => onOpenStudent(student.id)}
+                />
+                <StatusPills
+                  student={student}
+                  meta={meta}
+                  referralBadge={referralBadge}
+                  referralStatus={shownReferral?.status}
+                />
+                <RowActions
+                  student={student}
+                  referralBlocked={referralBlocked}
+                  latestReferral={latestReferral}
+                  fill
+                  onOpenSoap={onOpenSoap}
+                  onOpenReferral={onOpenReferral}
+                />
               </RosterMobileCard>
             );
           })}

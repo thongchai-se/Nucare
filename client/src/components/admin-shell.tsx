@@ -1,38 +1,25 @@
 "use client";
 
-import { ReactNode, useState } from "react";
+import { ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
   BarChart3,
   BriefcaseBusiness,
-  ClipboardList,
   Database,
   FileText,
-  Images,
   LayoutDashboard,
   Settings,
   Users,
-  X,
 } from "lucide-react";
-import { AppBrand } from "@/components/app-brand";
-import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
+import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavLink } from "@/components/staff-sidebar-nav-item";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
-import {
-  STAFF_SIDEBAR_ASIDE,
-  STAFF_SIDEBAR_HEADER,
-  STAFF_SIDEBAR_MOBILE_HEADER,
-  STAFF_SIDEBAR_MOBILE_NAV_SCROLL,
-  STAFF_SIDEBAR_NAV_SCROLL,
-} from "@/lib/ui-classes";
 
 type AdminNavKey =
   | "dashboard"
   | "students"
   | "staff"
   | "import"
-  | "surveys"
-  | "siteMedia"
   | "reports"
   | "audit"
   | "settings";
@@ -83,23 +70,8 @@ const dataNavItems: NavItem[] = [
   {
     key: "import",
     label: "นำเข้าข้อมูล",
-    href: "/admin/import-students",
+    href: "/admin/import",
     icon: <Database size={20} />,
-  },
-];
-
-const contentNavItems: NavItem[] = [
-  {
-    key: "surveys",
-    label: "แบบสอบถาม",
-    href: "/admin/surveys",
-    icon: <ClipboardList size={20} />,
-  },
-  {
-    key: "siteMedia",
-    label: "สื่อประชาสัมพันธ์",
-    href: "/admin/site-media",
-    icon: <Images size={20} />,
   },
 ];
 
@@ -127,14 +99,6 @@ const settingsNavItems: NavItem[] = [
   },
 ];
 
-const allAdminNavItems = [
-  ...overviewNavItems,
-  ...dataNavItems,
-  ...contentNavItems,
-  ...secondaryNavItems,
-  ...settingsNavItems,
-];
-
 export function AdminShell({
   activeNav,
   children,
@@ -143,16 +107,26 @@ export function AdminShell({
   title,
 }: AdminShellProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const shellRef = useRef<HTMLDivElement>(null);
+  // เมื่อย้อนหรือเดินหน้าระหว่างเมนูใน URL เดียวกัน แผงมือถือจะปิดพร้อมกับการเปลี่ยนมุมมอง
+  useLayoutEffect(() => {
+    setIsMobileMenuOpen(false);
+
+    const link = shellRef.current?.querySelector<HTMLAnchorElement>('#staff-desktop-menu a[aria-current="page"]');
+    const nav = link?.closest("nav");
+    if (!link || !nav?.clientHeight) return;
+
+    // เลื่อนเฉพาะรายการเมนูเพื่อให้เห็นเมนูที่เลือกบนจอเตี้ย
+    const item = link.getBoundingClientRect();
+    const bounds = nav.getBoundingClientRect();
+    const offset = item.top < bounds.top ? item.top - bounds.top : Math.max(0, item.bottom - bounds.bottom);
+    if (offset) nav.scrollBy({ top: offset, behavior: "instant" });
+  }, [activeNav]);
   void _headerSearch;
   void title;
 
   const closeMobileMenu = () => {
     setIsMobileMenuOpen(false);
-  };
-
-  const handleLogout = async () => {
-    closeMobileMenu();
-    await onLogout();
   };
 
   const renderNavLinks = (items: NavItem[]) =>
@@ -167,63 +141,27 @@ export function AdminShell({
       />
     ));
 
-  const NavSections = () => (
+  const navSections = (
     <>
       <StaffSidebarSection title="งานหลัก">{renderNavLinks(overviewNavItems)}</StaffSidebarSection>
       <StaffSidebarSection title="จัดการข้อมูล">{renderNavLinks(dataNavItems)}</StaffSidebarSection>
-      <StaffSidebarSection title="เนื้อหาและสื่อ">{renderNavLinks(contentNavItems)}</StaffSidebarSection>
       <StaffSidebarSection title="รายงานและตรวจสอบ">{renderNavLinks(secondaryNavItems)}</StaffSidebarSection>
       <StaffSidebarSection title="ระบบ">{renderNavLinks(settingsNavItems)}</StaffSidebarSection>
     </>
   );
 
-  const DesktopSidebarContent = () => (
-    <>
-      <div className={STAFF_SIDEBAR_HEADER}>
-        <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-      </div>
-
-      <div className={STAFF_SIDEBAR_NAV_SCROLL}>
-        <NavSections />
-      </div>
-
-      <StaffSidebarFooter onLogout={handleLogout} onRoleSelect={closeMobileMenu} />
-    </>
-  );
-
-  const MobileSidebarContent = () => (
-    <>
-      <div className={STAFF_SIDEBAR_MOBILE_HEADER}>
-        <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-        <button type="button" onClick={closeMobileMenu} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-          <X size={20} />
-        </button>
-      </div>
-
-      <div className={STAFF_SIDEBAR_MOBILE_NAV_SCROLL}>
-        <NavSections />
-      </div>
-
-      <StaffSidebarFooter onLogout={handleLogout} onRoleSelect={closeMobileMenu} />
-    </>
-  );
-
   return (
-    <div className="flex h-screen overflow-hidden bg-[#F4F7FB] font-sans text-slate-800">
-      <aside className={STAFF_SIDEBAR_ASIDE}>
-        <DesktopSidebarContent />
-      </aside>
-
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" onClick={closeMobileMenu}>
-          <div className="flex h-full w-72 flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <MobileSidebarContent />
-          </div>
-        </div>
-      )}
+    <div ref={shellRef} className="flex h-screen overflow-hidden bg-[#F4F7FB] font-sans text-slate-800">
+      <StaffSidebar
+        mobileOpen={isMobileMenuOpen}
+        onMobileOpenChange={setIsMobileMenuOpen}
+        onLogout={onLogout}
+      >
+        {navSections}
+      </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <StaffTopBar onOpenMenu={() => setIsMobileMenuOpen((current) => !current)} />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
         <main className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">{children}</div>

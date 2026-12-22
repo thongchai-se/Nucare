@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { InlineLoader } from "@/components/ui/page-loader";
 import { Check, Search, UserRound, X } from "lucide-react";
 import { getNameInitials } from "@/lib/name-prefix";
 
@@ -27,8 +28,8 @@ type StudentSearchPickerProps = {
 
 /** ค้นหาและเลือกนิสิตแบบรายการคลิก — คงโฟกัสช่องค้นหาแม้ผลลัพธ์กำลังโหลด */
 export function StudentSearchPicker({
-  label = "ค้นหา / เลือกนิสิต",
-  hint = "พิมพ์ชื่อหรือรหัสนิสิต แล้วคลิกจากรายการ",
+  label = "ค้นหา / เลือกนักศึกษา",
+  hint = "พิมพ์ชื่อหรือรหัสนักศึกษา แล้วคลิกจากรายการ",
   query,
   onQueryChange,
   options,
@@ -36,22 +37,23 @@ export function StudentSearchPicker({
   selectedStudent = null,
   onSelect,
   isLoading = false,
-  emptyMessage = "ไม่พบนิสิตที่ตรงกับคำค้น",
+  emptyMessage = "ไม่พบนักศึกษาที่ตรงกับคำค้น",
 }: StudentSearchPickerProps) {
   const inputId = useId();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [highlightIndex, setHighlightIndex] = useState(0);
+  const visibleOptions = isLoading ? [] : options;
 
   const selected =
     selectedStudent || options.find((student) => student.id === selectedId) || null;
 
   useEffect(() => {
     setHighlightIndex(0);
-  }, [options]);
+  }, [isLoading, options]);
 
   const selectAt = (index: number) => {
-    const student = options[index];
+    const student = visibleOptions[index];
     if (!student) {
       return;
     }
@@ -74,7 +76,7 @@ export function StudentSearchPicker({
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-[#0057A8]">{selected.name}</p>
-            <p className="truncate text-xs text-slate-500">{selected.studentId || "ไม่มีรหัสนิสิต"}</p>
+            <p className="truncate text-xs text-slate-500">{selected.studentId || "ไม่มีรหัสนักศึกษา"}</p>
           </div>
           <button
             type="button"
@@ -100,13 +102,13 @@ export function StudentSearchPicker({
           aria-autocomplete="list"
           aria-controls={listId}
           aria-expanded={true}
-          aria-activedescendant={options[highlightIndex] ? `${listId}-opt-${options[highlightIndex].id}` : undefined}
+          aria-activedescendant={visibleOptions[highlightIndex] ? `${listId}-opt-${visibleOptions[highlightIndex].id}` : undefined}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown") {
               event.preventDefault();
-              setHighlightIndex((current) => Math.min(current + 1, Math.max(options.length - 1, 0)));
+              setHighlightIndex((current) => Math.min(current + 1, Math.max(visibleOptions.length - 1, 0)));
               return;
             }
             if (event.key === "ArrowUp") {
@@ -123,20 +125,18 @@ export function StudentSearchPicker({
           autoComplete="off"
           className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm font-medium text-slate-800 outline-none transition-shadow placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
         />
-        {isLoading ? (
-          <span className="loader absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-600" aria-hidden="true" />
-        ) : null}
       </div>
 
       <div
         id={listId}
         role="listbox"
-        aria-label="ผลการค้นหานิสิต"
+        aria-label="ผลการค้นหานักศึกษา"
+        aria-busy={isLoading || undefined}
         className="max-h-52 overflow-y-auto rounded-2xl border border-slate-200 bg-white"
       >
-        {options.length > 0 ? (
+        {visibleOptions.length > 0 ? (
           <ul className="divide-y divide-slate-100">
-            {options.map((student, index) => {
+            {visibleOptions.map((student, index) => {
               const isSelected = student.id === selectedId;
               const isHighlighted = index === highlightIndex;
               return (
@@ -173,19 +173,9 @@ export function StudentSearchPicker({
               );
             })}
           </ul>
-        ) : (
-          <div className="px-4 py-6 text-center text-sm text-slate-500">
-            {isLoading ? (
-              <span className="inline-flex items-center justify-center gap-2">
-                <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
-                กำลังค้นหา...
-              </span>
-            ) : (
-              emptyMessage
-            )}
-          </div>
-        )}
+        ) : !isLoading ? <div className="px-4 py-6 text-center text-sm text-slate-500">{emptyMessage}</div> : null}
       </div>
+      {isLoading && <InlineLoader rows={2} label="กำลังค้นหานักศึกษา" />}
     </div>
   );
 }

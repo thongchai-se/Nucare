@@ -80,8 +80,14 @@ const main = async (): Promise<void> => {
   }
 
   let updatedResponses = 0;
+  let skippedResponses = 0;
 
   for (const response of survey.responses) {
+    // คำตอบที่เลือกเก็บอาจมีเพียงบางข้อ จึงต้องใช้คะแนน ณ เวลาที่ส่ง
+    if (!response.answers.length || response.answers.some((answer) => answer.reviewSnapshot !== null)) {
+      skippedResponses += 1;
+      continue;
+    }
     const scores = enrichSurveyResponseScores(survey.title, survey.questions, response.answers);
 
     await prisma.surveyResponse.update({
@@ -107,6 +113,7 @@ const main = async (): Promise<void> => {
         },
         updatedQuestions,
         updatedResponses,
+        skippedResponses,
       },
       null,
       2

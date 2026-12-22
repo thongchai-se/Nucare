@@ -28,8 +28,8 @@ describe("notifyManyUsers", () => {
 
     const result = await notifyManyUsers({
       recipients: [
-        { userId: "u1", email: "a@example.com" },
-        { userId: "u2", email: "b@example.com" },
+        { userId: "u1", email: "a@example.com", studentId: "u1" },
+        { userId: "u2", email: "b@example.com", studentId: "u2" },
       ],
       channels: { inApp: true, email: false },
       alert: {
@@ -45,6 +45,7 @@ describe("notifyManyUsers", () => {
     assert.equal(result.alertCount, 2);
     assert.equal(created.length, 2);
     assert.equal(created[0]?.recipientUserId, "u1");
+    assert.deepEqual(created.map((alert) => alert.studentId), ["u1", "u2"]);
     assert.equal(created[1]?.recipientUserId, "u2");
   });
 
@@ -63,6 +64,7 @@ describe("notifyManyUsers", () => {
     });
 
     assert.equal(result.alertCount, 0);
-    assert.equal(result.emailSent, 2);
+    assert.equal(result.emailSent, 0);
+    assert.equal(result.emailSkipped, 2);
   });
 });

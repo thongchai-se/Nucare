@@ -5,6 +5,11 @@ export const FRIENDLY_INTERNAL_ERROR = "ระบบมีปัญหาชั�
 export const FRIENDLY_PAYLOAD_TOO_LARGE =
   "ไฟล์หรือข้อมูลที่ส่งมีขนาดใหญ่เกินไป กรุณาเลือกรูปไม่เกิน 2 MB แล้วลองใหม่";
 
+/** ใช้คำแนะนำที่ฟอร์มกำหนดเอง ส่วนข้อผิดพลาดรูปแบบข้อมูลใช้ข้อความสำรองสำหรับผู้ใช้ */
+export function resolveFormValidationMessage(issues: readonly { code: string; message: string }[], fallback: string): string {
+  return issues.find((issue) => issue.code === "custom")?.message ?? fallback;
+}
+
 type BodyParserLikeError = {
   type?: string;
   status?: number;

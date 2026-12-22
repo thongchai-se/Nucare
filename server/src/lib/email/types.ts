@@ -6,6 +6,7 @@ export type EmailMessage = {
 };
 
 export type EmailSendResult = {
+  /** true เมื่อผู้ให้บริการภายนอกรับข้อความเข้าส่งต่อ */
   ok: boolean;
   provider: string;
   skipped?: boolean;
@@ -18,4 +19,4 @@ export interface EmailProvider {
   send(message: EmailMessage): Promise<EmailSendResult>;
 }
 
-export type EmailProviderKind = "console" | "smtp" | "http";
+export type EmailProviderKind = "disabled" | "console" | "smtp" | "http";

@@ -1,5 +1,7 @@
-import { Role } from "@prisma/client";
+import { ReferralTarget, Role } from "@prisma/client";
 import { Router } from "express";
+import { createStaffIntake } from "../controllers/case-intake.controller";
+import { listCareStudents, sendCareAdvisorReminder } from "../controllers/student-care.controller";
 import {
   claimStudentDevelopmentReferral,
   createStudentDevelopmentReminder,
@@ -11,6 +13,7 @@ import {
   makeCreateReferralFromScreening,
   makeGetScreeningReviewDetail,
   makeListScreeningReviews,
+  makeRecordScreeningFollowUp,
 } from "../controllers/screening-review.controller";
 import {
   createSiteMedia,
@@ -19,14 +22,58 @@ import {
   reorderSiteMedia,
   updateSiteMedia,
 } from "../controllers/site-media.controller";
+import {
+  createAdminSurvey,
+  deleteAdminSurvey,
+  duplicateAdminSurvey,
+  getAdminSurvey,
+  listAdminSurveyOverview,
+  getAdminRetainedSurveyAnswers,
+  exportAdminSurveyResponses,
+  listAdminSurveyResponses,
+  listAdminSurveyVersions,
+  listAdminSurveys,
+  previewAdminSurvey,
+  publishAdminSurveyVersion,
+  updateAdminSurvey,
+} from "../controllers/survey.controller";
+import {
+  cancelAdminSurveyWave,
+  closeAdminSurveyWave,
+  createAdminSurveyWave,
+  listAdminSurveyWaveAssignments,
+  listAdminSurveyWaveResponses,
+  listAdminSurveyWaves,
+  openAdminSurveyWave,
+  previewAdminSurveyEligibility,
+} from "../controllers/survey-wave.controller";
+import { getAdminAnnouncements, patchAdminAnnouncement } from "../controllers/site-announcements.controller";
+import { activityPhotosRouter } from "./activity-photos.routes";
+import { getOverdueWork, getStudentDevelopmentCareOverview } from "../controllers/care-overview.controller";
+import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
+import {
+  changeEvaluationStatus, createEvaluation, editEvaluation, getEvaluationResults, makeListEvaluations,
+} from "../controllers/service-evaluation.controller";
 
 const router = Router();
 
 router.use(authenticateToken, authorizeRoles(Role.STUDENT_DEVELOPMENT));
 
 router.get("/dashboard", getStudentDevelopmentDashboard);
+router.get("/care-overview", getStudentDevelopmentCareOverview);
+router.get("/overdue-work", getOverdueWork);
+router.get("/care-students", listCareStudents);
+router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
+router.post("/case-intakes", createStaffIntake);
 router.post("/screening-reminders", createStudentDevelopmentReminder);
+router.get("/service-evaluations", makeListEvaluations(true));
+router.post("/service-evaluations", createEvaluation);
+router.patch("/service-evaluations/:id", editEvaluation);
+router.patch("/service-evaluations/:id/status", changeEvaluationStatus);
+router.get("/service-evaluations/:id/results", getEvaluationResults);
+router.get("/referrals/:referralId/follow-ups", makeListCaseFollowUps(ReferralTarget.STUDENT_DEVELOPMENT));
+router.post("/referrals/:referralId/follow-ups", makeCreateCaseFollowUp(ReferralTarget.STUDENT_DEVELOPMENT));
 router.patch("/referrals/:referralId/status", updateStudentDevelopmentReferralStatus);
 router.post("/referrals/:referralId/claim", claimStudentDevelopmentReferral);
 
@@ -34,9 +81,37 @@ router.post("/referrals/:referralId/claim", claimStudentDevelopmentReferral);
 router.get("/screening-reviews", makeListScreeningReviews("staff"));
 router.get("/screening-reviews/:responseId", makeGetScreeningReviewDetail("staff"));
 router.post("/screening-reviews/:responseId/acknowledge", makeAcknowledgeScreeningReview("staff"));
+router.post("/screening-reviews/:responseId/follow-up", makeRecordScreeningFollowUp("staff"));
 router.post("/screening-reviews/:responseId/referrals", makeCreateReferralFromScreening("staff"));
 
-/** จัดการภาพประชาสัมพันธ์หน้านิสิต (ช่อง STUDENT_ACTIVITY เท่านั้น — บังคับใน controller) */
+/** จัดการแบบสอบถาม รอบ และผลตอบของคณะ */
+router.get("/surveys", listAdminSurveys);
+router.post("/surveys", createAdminSurvey);
+router.get("/surveys/overview", listAdminSurveyOverview);
+router.get("/surveys/:id", getAdminSurvey);
+router.put("/surveys/:id", updateAdminSurvey);
+router.delete("/surveys/:id", deleteAdminSurvey);
+router.get("/surveys/:id/versions", listAdminSurveyVersions);
+router.post("/surveys/:id/publish-version", publishAdminSurveyVersion);
+router.post("/surveys/:id/duplicate", duplicateAdminSurvey);
+router.get("/surveys/:id/preview", previewAdminSurvey);
+router.get("/surveys/:id/responses", listAdminSurveyResponses);
+router.get("/surveys/:id/responses/:responseId/answers", getAdminRetainedSurveyAnswers);
+router.get("/surveys/:id/responses/export", exportAdminSurveyResponses);
+router.get("/surveys/:id/waves", listAdminSurveyWaves);
+router.post("/surveys/:id/waves", createAdminSurveyWave);
+router.post("/surveys/:id/waves/:waveId/open", openAdminSurveyWave);
+router.post("/surveys/:id/waves/:waveId/close", closeAdminSurveyWave);
+router.post("/surveys/:id/waves/:waveId/cancel", cancelAdminSurveyWave);
+router.get("/surveys/:id/waves/:waveId/assignments", listAdminSurveyWaveAssignments);
+router.get("/surveys/:id/waves/:waveId/responses", listAdminSurveyWaveResponses);
+router.post("/surveys/:id/eligibility-preview", previewAdminSurveyEligibility);
+
+router.get("/announcements", getAdminAnnouncements);
+router.patch("/announcements", patchAdminAnnouncement);
+
+/** จัดการสื่อประชาสัมพันธ์ทั้งหน้าเว็บและหน้านิสิต */
+router.use("/site-media/:id/photos", activityPhotosRouter(true));
 router.get("/site-media", listManagedSiteMedia);
 router.post("/site-media", createSiteMedia);
 router.put("/site-media/reorder", reorderSiteMedia);

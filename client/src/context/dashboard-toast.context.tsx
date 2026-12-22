@@ -49,7 +49,7 @@ type ProviderProps = {
 
 /**
  * Toast กลางของ dashboard — ใช้เฉพาะ feedback หลังกดปุ่ม/บันทึก/ส่งฟอร์ม
- * ไม่ดึง alerts มาโชว์ popup (ดูที่กระดิ่ง / สัญญาณเข้า / คิวของแต่ละ role)
+ * ไม่ดึง alerts มาโชว์ popup (ดูที่กระดิ่ง / เรื่องที่แจ้งเข้ามา / คิวของแต่ละ role)
  */
 export function DashboardToastProvider({
   children,

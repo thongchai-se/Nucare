@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LineChart, RefreshCw } from "lucide-react";
 import { ExecutiveSectionShell } from "@/components/executive/executive-section-shell";
 import { MultiSeriesLineChart, type ChartSeries } from "@/components/executive/multi-series-line-chart";
@@ -33,29 +34,39 @@ const METRIC_COLORS = {
 export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreeningOverviewChartsProps) {
   const [data, setData] = useState<ScreeningOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const requestRef = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [instrumentCode, setInstrumentCode] = useState("GHQ28");
+  // ว่างไว้ให้เซิร์ฟเวอร์เลือกเครื่องมือของรอบล่าสุด
+  const [instrumentCode, setInstrumentCode] = useState("");
   const [metric, setMetric] = useState<OverviewMetric>("avgScore");
   const [overlayMode, setOverlayMode] = useState<OverlayMode>("byYear");
 
   const loadOverview = useCallback(
-    async (nextInstrument: string) => {
+    async (nextInstrument: string, refresh = false) => {
+      requestRef.current?.abort();
+      const request = new AbortController();
+      requestRef.current = request;
       setLoading(true);
+      setRefreshing(refresh);
       setError(null);
       try {
         const response = await api.get<ScreeningOverviewResponse>("/api/executive/screening-overview", {
           params: {
             studyYear: yearFilter,
-            instrumentCode: nextInstrument,
+            instrumentCode: nextInstrument || undefined,
           },
+          signal: request.signal,
         });
+        if (request.signal.aborted) return;
         setData(response.data);
         setInstrumentCode(response.data.instrumentCode);
       } catch {
+        if (request.signal.aborted) return;
         setError("ไม่สามารถโหลดกราฟภาพรวมได้ กรุณาลองใหม่อีกครั้ง");
         setData(null);
       } finally {
-        setLoading(false);
+        if (!request.signal.aborted) setLoading(false);
       }
     },
     [yearFilter]
@@ -63,6 +74,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
 
   useEffect(() => {
     void loadOverview(instrumentCode);
+    return () => requestRef.current?.abort();
     // โหลดใหม่เมื่อเปลี่ยนชั้นปี — คงเครื่องมือที่เลือกไว้
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadOverview]);
@@ -150,15 +162,15 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
     <ExecutiveSectionShell
       icon={<LineChart className="text-blue-700" size={20} />}
       title="กราฟภาพรวมรายรอบประเมิน"
-      subtitle={`${data?.instrumentLabel ?? "เครื่องมือคัดกรอง"} — เส้นเชื่อมคะแนน/อัตราทำแบบ/เสี่ยงสูง ซ้อนเทียบคนละสี`}
+      subtitle={`${data?.instrumentLabel ?? "แบบประเมิน"} · เทียบผลแต่ละรอบประเมิน`}
       action={
         <button
           type="button"
-          onClick={() => void loadOverview(instrumentCode)}
+          onClick={() => void loadOverview(instrumentCode, Boolean(data))}
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60"
         >
-          <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+          <RefreshCw size={14} aria-hidden />
           โหลดใหม่
         </button>
       }
@@ -205,13 +217,13 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >
-            ซ้อนทุกเมตริก
+            ทุกตัวชี้วัดในกราฟเดียว
           </button>
         </div>
       </div>
 
       {overlayMode === "byYear" ? (
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="เมตริกกราฟ">
+        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="ตัวชี้วัดในกราฟ">
           {(
             [
               { id: "avgScore" as const, label: "คะแนนเฉลี่ย" },
@@ -235,10 +247,9 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
         </div>
       ) : null}
 
-      {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <span className="loader h-7 w-7 text-blue-600" />
-        </div>
+      {loading && refreshing && <LoadingStatus label="กำลังอัปเดตกราฟผลการคัดกรอง" />}
+      {loading && !refreshing ? (
+        <InlineLoader variant="chart" label="กำลังโหลดกราฟผลการคัดกรอง" />
       ) : error ? (
         <InlineAlert className="rounded-2xl px-4 py-6">
           <p>{error}</p>
@@ -257,12 +268,17 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             series={chartSeries}
             height={400}
             yLabel={overlayMode === "metrics" ? "เมตริกภาพรวม" : metricLabel}
-            emptyMessage="ยังไม่มีรอบประเมินของเครื่องมือนี้ — เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
+            wholeNumberYAxis={overlayMode === "byYear" && metric === "highRisk"}
+            emptyMessage={
+              (data?.rounds.length ?? 0) > 0
+                ? `แบบประเมินนี้ไม่มีข้อมูล${metricLabel} ลองเลือกตัวชี้วัดอื่น`
+                : "ยังไม่มีรอบประเมินของแบบนี้ เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
+            }
           />
           <p className="mt-3 text-xs text-slate-500">
-            รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนิสิต
+            รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนักศึกษา
             {overlayMode === "metrics"
-              ? " · โหมดซ้อนทุกเมตริกใช้สเกลร่วมกันเพื่อเทียบทิศทาง"
+              ? " · ดูทิศทางขึ้นลงร่วมกัน ไม่ใช่ค่าจริงของแต่ละตัว"
               : ` · แสดง${metricLabel}แยกชั้นปีคนละสี`}
           </p>
         </>

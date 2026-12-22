@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AlertType, ReferralTarget } from "@prisma/client";
-import { keepAlertForReferralPortal } from "./referral-alert-portal-filter";
+import { keepAlertForReferralPortal, redactWelfareReferralAlerts } from "./referral-alert-portal-filter";
 
 describe("referral-alert-portal-filter", () => {
   const targets = new Map<string, ReferralTarget>([
@@ -22,7 +22,7 @@ describe("referral-alert-portal-filter", () => {
     assert.equal(keep, false);
   });
 
-  it("RAPF-02 เคสศูนย์ให้คำปรึกษาโชว์บนพอร์ทัลทีมปรึกษา", () => {
+  it("RAPF-02 เคสทีมสุขภาพจิตโชว์บนพอร์ทัลทีมปรึกษา", () => {
     const keep = keepAlertForReferralPortal(
       {
         type: AlertType.REFERRAL_RECEIVED,
@@ -35,7 +35,7 @@ describe("referral-alert-portal-filter", () => {
     assert.equal(keep, true);
   });
 
-  it("RAPF-03 เคสสวัสดิการโชว์บนพอร์ทัลพัฒนานิสิตเท่านั้น", () => {
+  it("RAPF-03 เคสสวัสดิการโชว์บนพอร์ทัลพัฒนานักศึกษาเท่านั้น", () => {
     assert.equal(
       keepAlertForReferralPortal(
         {
@@ -80,4 +80,17 @@ describe("referral-alert-portal-filter", () => {
       false
     );
   });
+});
+
+it("redacts historic welfare notification text even after its referral was deleted", async () => {
+  const base = { type: AlertType.REFERRAL_RECEIVED, sourceType: "CaseReferral", message: "Old private reason" };
+  const db = { caseReferral: { findMany: async () => [{ id: "counseling" }] } } as unknown as
+    NonNullable<Parameters<typeof redactWelfareReferralAlerts>[1]>;
+  const alerts = await redactWelfareReferralAlerts([
+    { ...base, sourceId: "welfare" }, { ...base, sourceId: "deleted" },
+    { ...base, sourceId: null }, { ...base, sourceId: "counseling", message: "Counseling alert" },
+  ], db);
+  assert.deepEqual(alerts.map(({ message }) => message), [
+    "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "Counseling alert",
+  ]);
 });

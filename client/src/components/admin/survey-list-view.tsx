@@ -1,8 +1,11 @@
 "use client";
 
+import { InlineLoader } from "@/components/ui/page-loader";
 import type { Dispatch, SetStateAction } from "react";
 import {
   Archive,
+  CalendarClock,
+  CalendarPlus,
   ClipboardList,
   Copy,
   Loader2,
@@ -11,11 +14,13 @@ import {
   Plus,
   Power,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
+import { countSurveysWithOpenWave, formatOpenWaveClosesAt, getOpenSurveyWave } from "@/lib/survey-open-wave";
+import { UI_ACTION_SECONDARY_COMPACT, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
 import type { Survey, SurveyStatus } from "@/types/survey";
 
 type SurveyListViewProps = {
@@ -40,10 +45,16 @@ type SurveyListViewProps = {
   handleRequestDeleteSurvey: (survey: Survey) => void | Promise<void>;
   handleRestoreSurvey: (survey: Survey) => void | Promise<void>;
   handleDuplicateSurvey: (survey: Survey) => void | Promise<void>;
+  /** เปิดหน้าต่างสร้างรอบใหม่จากรายการโดยไม่ต้องเข้าหน้าแก้ไข */
+  handleRequestCreateWave?: (survey: Survey) => void;
+  /** เปิดหน้าแก้ไขไปยังส่วนจัดการรอบเปิดของแบบสอบถามโดยตรง */
+  handleManageWaves?: (survey: Survey) => void | Promise<void>;
   setViewMode: Dispatch<SetStateAction<"active" | "archived">>;
   setOpenMenuSurveyId: Dispatch<SetStateAction<string | null>>;
   setServerError: Dispatch<SetStateAction<string>>;
 };
+
+const restoreButtonClass = `${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`;
 
 export function SurveyListView({
   surveys,
@@ -67,37 +78,32 @@ export function SurveyListView({
   handleRequestDeleteSurvey,
   handleRestoreSurvey,
   handleDuplicateSurvey,
+  handleRequestCreateWave,
+  handleManageWaves,
   setViewMode,
   setOpenMenuSurveyId,
   setServerError,
 }: SurveyListViewProps) {
+  const openWaveSurveyCount = countSurveysWithOpenWave(surveys);
+  const openWaveSection = (survey: Survey) =>
+    handleManageWaves ? handleManageWaves(survey) : handleSelectSurvey(survey.id);
+
   return (
     <>
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="flex items-start gap-2 text-xl font-black text-slate-900 sm:text-2xl">
-          <ClipboardList className="mt-0.5 h-6 w-6 shrink-0 text-blue-600" />
-          แบบสอบถามและแบบประเมินสุขภาพใจ
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          สร้างแบบสอบถาม เปิดรอบให้นักศึกษา และดูผลสรุปโดยไม่เปิดเผยคำตอบเกินจำเป็น
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={handleCreateNew}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800 sm:w-auto"
-      >
-        <Plus className="h-4 w-4" />
-        สร้างแบบสอบถามใหม่
-      </button>
+    <div className="min-w-0">
+      <h1 className="flex items-start gap-2 text-balance text-xl font-black text-slate-900 sm:text-2xl">
+        <ClipboardList className="mt-0.5 h-6 w-6 shrink-0 text-blue-600" />
+        แบบสอบถามและแบบประเมินสุขภาพใจ
+      </h1>
+      <p className="mt-1 text-sm text-slate-500">
+        สร้างแบบสอบถาม เปิดรอบให้นักศึกษา และดูผลสรุปโดยไม่เปิดเผยคำตอบเกินจำเป็น
+      </p>
     </div>
 
     {serverError && !editorOpen ? (
       <InlineAlert className="rounded-2xl p-4">
         <div className="flex items-start gap-3">
-          <p className="flex-1">{serverError}</p>
+          <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{serverError}</p>
           <button
             type="button"
             onClick={() => setServerError("")}
@@ -111,10 +117,10 @@ export function SurveyListView({
     ) : null}
 
     <div className="space-y-5">
-      <section className="grid grid-cols-1 gap-3 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <p className="text-xs font-bold text-slate-500">แบบสอบถามทั้งหมด</p>
-          <p className="mt-2 text-2xl font-black text-slate-950">{surveys.length.toLocaleString()}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">{surveys.length.toLocaleString()}</p>
           <p className="mt-1 text-xs text-slate-400">
             <span className="font-semibold text-slate-600">{activeSurveys.length}</span> ใช้งาน
             {archivedSurveys.length > 0 ? (
@@ -131,37 +137,28 @@ export function SurveyListView({
             ) : null}
           </p>
         </div>
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-          <p className="text-xs font-bold text-emerald-700">เปิดใช้งานอยู่</p>
-          <p className="mt-2 text-2xl font-black text-emerald-800">
-            {surveys.filter((survey) => survey.isActive).length.toLocaleString()}
-          </p>
-        </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-bold text-slate-500">ผู้ส่งคำตอบรวม</p>
-          <p className="mt-2 text-2xl font-black text-slate-950">
-            {surveys.reduce((total, survey) => total + survey.responseCount, 0).toLocaleString()}
+          <p className="text-xs font-bold text-emerald-700">มีรอบเปิดอยู่</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">
+            {openWaveSurveyCount.toLocaleString()}
           </p>
         </div>
-        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 shadow-sm">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-blue-700">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Privacy-first summary
-          </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-blue-900">
-            แสดงผู้ที่ทำแบบสอบถามแล้วพร้อมผลคะแนนสรุป โดยไม่เปิดคำตอบรายข้อบนหน้ารวม
+        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-1">
+          <p className="text-xs font-bold text-slate-500">ส่งคำตอบรวม</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">
+            {surveys.reduce((total, survey) => total + survey.responseCount, 0).toLocaleString()}
           </p>
         </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-base font-black text-slate-900">รายการแบบสอบถาม</h2>
               <p className="mt-1 text-sm text-slate-500">
                 {viewMode === "active"
-                  ? "กดชื่อแบบสอบถามเพื่อเข้าไปแก้ไข เปิด/ปิดได้จาก switch ในรายการ"
+                  ? "กดชื่อแบบสอบถามเพื่อเข้าไปแก้ไข เปิดหรือปิดได้จากสวิตช์ในรายการ"
                   : "แบบสอบถามที่เก็บถาวรแล้ว กด ดึงกลับ เพื่อนำกลับมาใช้งาน"}
               </p>
             </div>
@@ -177,9 +174,10 @@ export function SurveyListView({
             ) : null}
           </div>
 
-          <div className="flex gap-1.5 rounded-xl border border-slate-200 bg-slate-100/60 p-1 sm:self-start">
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-200 bg-slate-100/60 p-1 sm:self-start">
             <button
               type="button"
+              aria-pressed={viewMode === "active"}
               onClick={() => setViewMode("active")}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors ${
                 viewMode === "active"
@@ -197,6 +195,7 @@ export function SurveyListView({
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === "archived"}
               onClick={() => setViewMode("archived")}
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors ${
                 viewMode === "archived"
@@ -215,13 +214,15 @@ export function SurveyListView({
           </div>
         </div>
 
-        <div className="space-y-3 p-3 lg:hidden">
+        <div className="space-y-3 p-3 xl:hidden">
           {displaySurveys.map((survey) => {
             const isSelected = survey.id === selectedFormId;
             const menuOpen = openMenuSurveyId === survey.id;
             const isToggling = togglingSurveyId === survey.id;
             const isRestoring = restoringId === survey.id;
             const isArchived = viewMode === "archived";
+            const openWave = getOpenSurveyWave(survey);
+            const openWaveClosesAt = openWave ? formatOpenWaveClosesAt(openWave, formatThaiDateTime) : null;
 
             return (
               <article
@@ -235,8 +236,8 @@ export function SurveyListView({
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="line-clamp-2 text-base font-black text-slate-950">{survey.title}</h3>
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">
+                    <h3 className="line-clamp-2 text-base font-black text-slate-950 [overflow-wrap:anywhere]">{survey.title}</h3>
+                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500 [overflow-wrap:anywhere]">
                       {survey.description || "ไม่มีคำอธิบาย"}
                     </p>
                   </div>
@@ -327,14 +328,28 @@ export function SurveyListView({
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-slate-50 px-3 py-2 text-xs">
+                  {openWave ? (
+                    <>
+                      <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DONE} whitespace-nowrap`}>
+                        เปิดรอบอยู่
+                      </span>
+                      <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                        {openWave.label}
+                      </span>
+                      {openWaveClosesAt ? (
+                        <span className="text-slate-600">· {openWaveClosesAt}</span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="text-slate-500">ยังไม่มีรอบที่เปิด</span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                      survey.isActive
-                        ? "bg-emerald-100 text-emerald-700"
-                        : survey.status === "ARCHIVED"
-                          ? "bg-slate-100 text-slate-600"
-                          : "bg-amber-100 text-amber-700"
+                    className={`${STATUS_BADGE_COMPACT} whitespace-nowrap ${
+                      survey.isActive ? UI_STATUS_DONE : survey.status === "ARCHIVED" ? UI_STATUS_NEUTRAL : UI_STATUS_SCHEDULED
                     }`}
                   >
                     {survey.isActive ? "เปิดอยู่" : statusLabels[survey.status]}
@@ -359,16 +374,42 @@ export function SurveyListView({
                         event.stopPropagation();
                         void handleRestoreSurvey(survey);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                      className={restoreButtonClass}
                     >
                       {isRestoring ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
                       ) : (
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="size-3.5 shrink-0" aria-hidden />
                       )}
                       ดึงกลับ
                     </button>
                   ) : (
+                    <div className="flex shrink-0 items-center gap-3">
+                    {openWave ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void openWaveSection(survey);
+                        }}
+                        className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                      >
+                        <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+                        ดู/ปิดรอบ
+                      </button>
+                    ) : handleRequestCreateWave ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleRequestCreateWave(survey);
+                        }}
+                        className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                      >
+                        <CalendarPlus className="size-3.5 shrink-0" aria-hidden />
+                        เปิดรอบ
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       disabled={isToggling}
@@ -388,20 +429,18 @@ export function SurveyListView({
                         }`}
                       />
                     </button>
+                    </div>
                   )}
                 </div>
               </article>
             );
           })}
 
-          {displaySurveys.length === 0 ? (
+          {displaySurveys.length === 0 && loadingData ? (
+            <InlineLoader label="กำลังโหลดแบบสอบถาม" />
+          ) : displaySurveys.length === 0 ? (
             <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
-              {loadingData ? (
-                <>
-                  <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                  กำลังโหลดแบบสอบถาม...
-                </>
-              ) : viewMode === "archived" ? (
+              {viewMode === "archived" ? (
                 "ยังไม่มีแบบสอบถามที่เก็บถาวร"
               ) : (
                 'ยังไม่มีแบบสอบถามในระบบ กด “เพิ่มแบบสอบถาม” เพื่อเริ่มสร้าง'
@@ -410,19 +449,21 @@ export function SurveyListView({
           ) : null}
         </div>
 
-        <div className="hidden lg:block">
+        <div className="hidden xl:block">
           <table className="w-full table-fixed text-left text-sm">
             <colgroup>
-              <col className="w-[52%]" />
-              <col className="w-[7rem]" />
-              <col className="w-[5.5rem]" />
-              <col className="w-[5.5rem]" />
-              <col className="w-[10.5rem]" />
-              <col className="w-[5rem]" />
+              <col />
+              <col className="w-52 2xl:w-60" />
+              <col className="w-20 xl:w-24" />
+              <col className="w-16 xl:w-20" />
+              <col className="w-16 xl:w-20" />
+              <col className="w-32 xl:w-36" />
+              <col className={viewMode === "archived" ? "w-32" : "w-44"} />
             </colgroup>
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500">
               <tr>
                 <th className="whitespace-nowrap px-4 py-3">แบบสอบถาม</th>
+                <th className="whitespace-nowrap px-4 py-3">รอบเปิด</th>
                 <th className="whitespace-nowrap px-4 py-3 text-center">สถานะ</th>
                 <th className="whitespace-nowrap px-4 py-3 text-center">คำถาม</th>
                 <th className="whitespace-nowrap px-4 py-3 text-center">ทำแล้ว</th>
@@ -437,6 +478,8 @@ export function SurveyListView({
                 const isToggling = togglingSurveyId === survey.id;
                 const isRestoring = restoringId === survey.id;
                 const isArchived = viewMode === "archived";
+                const openWave = getOpenSurveyWave(survey);
+                const openWaveClosesAt = openWave ? formatOpenWaveClosesAt(openWave, formatThaiDateTime) : null;
 
                 return (
                   <tr
@@ -449,13 +492,32 @@ export function SurveyListView({
                     }}
                   >
                     <td className="px-4 py-4 align-middle">
-                      <p className="line-clamp-1 font-black text-slate-950">{survey.title}</p>
-                      <p className="mt-1 line-clamp-1 text-xs text-slate-500">{survey.description || "ไม่มีคำอธิบาย"}</p>
+                      <p className="line-clamp-2 font-black text-slate-950 [overflow-wrap:anywhere]">{survey.title}</p>
+                      <p className="mt-1 line-clamp-1 text-xs text-slate-500 [overflow-wrap:anywhere]">{survey.description || "ไม่มีคำอธิบาย"}</p>
+                    </td>
+                    <td className="px-4 py-4 align-middle">
+                      {openWave ? (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DONE} whitespace-nowrap`}>
+                              เปิดรอบอยู่
+                            </span>
+                            <span className="line-clamp-1 text-xs font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                              {openWave.label}
+                            </span>
+                          </div>
+                          {openWaveClosesAt ? (
+                            <p className="text-xs text-slate-500">{openWaveClosesAt}</p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-500">ยังไม่มีรอบที่เปิด</span>
+                      )}
                     </td>
                     <td className="px-4 py-4 align-middle">
                       <div className="flex justify-center">
                         {isArchived ? (
-                          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-500">
+                          <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_NEUTRAL} whitespace-nowrap`}>
                             เก็บถาวร
                           </span>
                         ) : (
@@ -483,7 +545,7 @@ export function SurveyListView({
                     </td>
                     <td className="px-4 py-4 text-center text-slate-600 align-middle">{survey.questionCount.toLocaleString()}</td>
                     <td className="px-4 py-4 text-center text-slate-600 align-middle">{survey.responseCount.toLocaleString()}</td>
-                    <td className="whitespace-nowrap px-4 py-4 text-slate-500 align-middle">{formatThaiDateTime(survey.updatedAt)}</td>
+                    <td className="px-4 py-4 text-slate-500 align-middle">{formatThaiDateTime(survey.updatedAt)}</td>
                     <td className="px-4 py-4 text-right align-middle">
                       {isArchived ? (
                         <button
@@ -493,17 +555,42 @@ export function SurveyListView({
                             event.stopPropagation();
                             void handleRestoreSurvey(survey);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                          className={restoreButtonClass}
                         >
                           {isRestoring ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />
                           ) : (
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <RotateCcw className="size-3.5 shrink-0" aria-hidden />
                           )}
                           ดึงกลับ
                         </button>
                       ) : (
-                        <div className="relative inline-flex">
+                        <div className="relative inline-flex flex-nowrap items-center gap-2">
+                          {openWave ? (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void openWaveSection(survey);
+                              }}
+                              className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                            >
+                              <CalendarClock className="size-3.5 shrink-0" aria-hidden />
+                              ดู/ปิดรอบ
+                            </button>
+                          ) : handleRequestCreateWave ? (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                handleRequestCreateWave(survey);
+                              }}
+                              className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0 whitespace-nowrap max-lg:min-h-11`}
+                            >
+                              <CalendarPlus className="size-3.5 shrink-0" aria-hidden />
+                              เปิดรอบ
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={(event) => {
@@ -576,12 +663,9 @@ export function SurveyListView({
               })}
               {displaySurveys.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
                     {loadingData ? (
-                      <span className="inline-flex items-center justify-center gap-2">
-                        <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                        กำลังโหลดแบบสอบถาม...
-                      </span>
+                      <InlineLoader variant="table" label="กำลังโหลดแบบสอบถาม" />
                     ) : viewMode === "archived" ? (
                       "ยังไม่มีแบบสอบถามที่เก็บถาวร"
                     ) : (

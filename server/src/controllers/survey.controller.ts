@@ -15,13 +15,20 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { describeHealthConsent, latestHealthConsent } from "../lib/health-data-consent";
+import { resolveFormValidationMessage } from "../lib/http-error-message";
 import { prisma } from "../lib/prisma";
+import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
+import { readStudentAnnouncement, toStudentAnnouncementDto } from "../lib/site-announcements";
+import { getOrCreateSiteSettings } from "../lib/site-settings";
 import { createSurveyScreeningAlerts } from "../lib/screening";
+import { adminRetainedAnswerWhere, buildRetainedSurveyAnswer, CARE_TEAM_ANSWER_AUDIENCE, EXECUTIVE_ANSWER_AUDIENCE, listRetainedSurveyAnswers, retainedAnswerSelect, serializeRetainedSurveyAnswers } from "../lib/survey-answer-retention";
 import {
   ensureStudentAssignmentIfEligible,
   syncWaveAssignments,
   toEligibilityRuleInput,
 } from "../lib/survey-eligibility-service";
+import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
 import { validateCustomSchedule } from "../lib/survey-schedule";
 import {
   buildStudentFacingSurveyResult,
@@ -33,7 +40,12 @@ import {
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   isGhq28SurveyTitle,
+  isSurveySupportRecommended,
+  needsLegacySurveyScore,
   parseSurveyScoringRules,
+  isHelpRequestAnswer,
+  readSurveyResultLabel,
+  readSymptomCount,
   surveyScoringRulesSchema,
 } from "../lib/survey-scoring";
 import { serializeStudentFacingSurvey } from "../lib/survey-student-serialize";
@@ -42,6 +54,7 @@ import {
   duplicateSurvey,
   ensureVersionForWave,
   publishSurveyVersion,
+  questionsForSurveyWave,
   serializeVersionQuestionsForPreview,
   serializeVersionSummary,
   SurveyScoringRulesError,
@@ -50,13 +63,14 @@ import { hasAssignedRole } from "../lib/roles";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import { closeExpiredOpenWaves } from "../lib/survey-wave-lifecycle";
 import { syncSurveyActiveFromWaves } from "./survey-wave.controller";
+import { logger } from "../lib/logger";
 
 const MAX_SURVEY_QUESTIONS = 100;
 const MAX_QUESTION_OPTIONS = 50;
 
 const surveyQuestionOptionSchema = z.object({
   label: z.string().trim().min(1).max(200),
-  score: z.union([z.coerce.number().int(), z.literal(""), z.null(), z.undefined()]).optional(),
+  score: z.preprocess((value) => value === "" || value == null ? null : value, z.coerce.number().int().min(-100000).max(100000).nullable()).optional(),
   value: z.string().trim().min(1).max(120),
 });
 
@@ -67,11 +81,14 @@ const surveyQuestionInputSchema = z
     prompt: z.string().trim().min(1).max(800),
     description: z.union([z.string().trim().max(1200), z.literal(""), z.null()]).optional(),
     isRequired: z.boolean().default(true),
+    retainAnswer: z.boolean().default(false),
+    pointsWhenAnswered: z.number().int().min(-100000).max(100000).nullable().optional(),
     order: z.coerce.number().int().min(1).max(MAX_SURVEY_QUESTIONS).optional(),
     options: z.array(surveyQuestionOptionSchema).max(MAX_QUESTION_OPTIONS).optional(),
     minValue: z.union([z.coerce.number().int(), z.literal(""), z.null(), z.undefined()]).optional(),
     maxValue: z.union([z.coerce.number().int(), z.literal(""), z.null(), z.undefined()]).optional(),
   })
+  .strict()
   .superRefine((question, context) => {
     const requiresOptions =
       question.type === SurveyQuestionType.SINGLE_CHOICE ||
@@ -81,7 +98,7 @@ const surveyQuestionInputSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["options"],
-        message: "Choice questions require at least two options",
+        message: "คำถามแบบเลือกตอบต้องมีอย่างน้อย 2 ตัวเลือก",
       });
     }
 
@@ -91,7 +108,7 @@ const surveyQuestionInputSchema = z
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["options"],
-          message: "Choice option values must be unique",
+          message: "ตัวเลือกในข้อเดียวกันต้องมีค่าที่ไม่ซ้ำกัน",
         });
       }
     }
@@ -108,7 +125,7 @@ const surveyQuestionInputSchema = z
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["maxValue"],
-          message: "Maximum value must be greater than minimum value",
+          message: "ค่าสูงสุดต้องมากกว่าค่าต่ำสุด",
         });
       }
     }
@@ -158,7 +175,7 @@ const surveyPayloadSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["endsAt"],
-        message: "End date must be after start date",
+        message: "วันและเวลาปิดรับคำตอบต้องอยู่หลังเวลาเปิด",
       });
     }
 
@@ -222,12 +239,14 @@ const upsertEligibilityRule = async (
 const submitSurveyResponseSchema = z
   .object({
     waveId: z.string().trim().min(1).optional(),
+    retainedAnswerAudience: z.enum([CARE_TEAM_ANSWER_AUDIENCE, EXECUTIVE_ANSWER_AUDIENCE]).optional(),
     answers: z
       .array(
         z
           .object({
             questionId: z.string().trim().min(1),
             value: z.unknown(),
+            retainAnswer: z.boolean().optional(),
           })
           .strict()
       )
@@ -312,6 +331,9 @@ const normalizeQuestionForWrite = (question: SurveyQuestionInput, index: number)
   prompt: question.prompt.trim(),
   description: normalizeDescription(question.description),
   isRequired: question.isRequired,
+  retainAnswer: question.retainAnswer,
+  pointsWhenAnswered: question.type === SurveyQuestionType.SINGLE_CHOICE || question.type === SurveyQuestionType.MULTIPLE_CHOICE
+    ? null : question.pointsWhenAnswered ?? null,
   order: question.order ?? index + 1,
   options: normalizeQuestionOptions(question),
   minValue: normalizeNullableNumber(question.minValue),
@@ -324,6 +346,8 @@ const serializeQuestion = (question: {
   prompt: string;
   description: string | null;
   isRequired: boolean;
+  retainAnswer: boolean;
+  pointsWhenAnswered: number | null;
   order: number;
   options: Prisma.JsonValue | null;
   minValue: number | null;
@@ -373,6 +397,8 @@ const serializeSurvey = (survey: {
     prompt: string;
     description: string | null;
     isRequired: boolean;
+    retainAnswer: boolean;
+    pointsWhenAnswered: number | null;
     order: number;
     options: Prisma.JsonValue | null;
     minValue: number | null;
@@ -589,12 +615,14 @@ const buildStudentSurveyWhere = (surveyId?: string) => {
 };
 
 export const listAdminSurveys = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
 
   try {
+    await closeExpiredOpenWaves();
+
     const surveys = await prisma.survey.findMany({
       orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
       include: {
@@ -603,6 +631,10 @@ export const listAdminSurveys = async (req: Request, res: Response): Promise<voi
             id: true,
             name: true,
           },
+        },
+        waves: {
+          where: { status: SurveyWaveStatus.OPEN },
+          orderBy: [{ opensAt: "desc" }, { createdAt: "desc" }],
         },
         _count: {
           select: {
@@ -617,13 +649,64 @@ export const listAdminSurveys = async (req: Request, res: Response): Promise<voi
       surveys: surveys.map(serializeSurvey),
     });
   } catch (error) {
-    console.error("List admin surveys error:", error);
-    res.status(500).json({ message: "Failed to list surveys" });
+    logger.error("List admin surveys error:", error);
+    res.status(500).json({ message: "โหลดรายการแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};
+
+/** สรุปผลตามแบบสอบถามจากคะแนนที่บันทึกไว้ โดยไม่คืนข้อมูลผู้ตอบหรือคำตอบรายข้อ */
+export const listAdminSurveyOverview = async (req: Request, res: Response): Promise<void> => {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+
+  try {
+    // รวมผลในฐานข้อมูลครั้งเดียวเพื่อไม่ต้องส่งหรือโหลดข้อมูลทีละแบบสอบถาม
+    const summaries = await prisma.$queryRaw<Array<{
+      surveyId: string;
+      responseCount: number;
+      scoredCount: number;
+      averageScore: number | null;
+      maxScore: number | null;
+      scorePercentSum: number;
+      latestSubmittedAt: Date;
+    }>>`
+      WITH scores AS (
+        SELECT "surveyId", "submittedAt", "totalScore", "maxScore",
+          CASE WHEN "totalScore" IS NOT NULL AND "maxScore" > 0 THEN
+            COALESCE("scorePercent", GREATEST(0, LEAST(100,
+              ROUND("totalScore"::numeric * 100 / NULLIF("maxScore", 0))
+            )))
+          END AS percent
+        FROM "SurveyResponse"
+      )
+      SELECT "surveyId",
+        COUNT(*)::int AS "responseCount",
+        COUNT(percent)::int AS "scoredCount",
+        CASE WHEN MIN("maxScore") FILTER (WHERE percent IS NOT NULL)
+                = MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
+          THEN AVG("totalScore") FILTER (WHERE percent IS NOT NULL)
+        END::double precision AS "averageScore",
+        CASE WHEN MIN("maxScore") FILTER (WHERE percent IS NOT NULL)
+                = MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
+          THEN MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
+        END AS "maxScore",
+        COALESCE(SUM(percent), 0)::double precision AS "scorePercentSum",
+        MAX("submittedAt") AS "latestSubmittedAt"
+      FROM scores
+      GROUP BY "surveyId"
+    `;
+
+    res.set("Cache-Control", "private, no-store").status(200).json({ summaries });
+  } catch (error) {
+    logger.error("List admin survey overview error:", error);
+    res.status(500).json({ message: "โหลดภาพรวมผลแบบสอบถามไม่สำเร็จ" });
   }
 };
 
 export const getAdminSurvey = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -663,7 +746,7 @@ export const getAdminSurvey = async (req: Request, res: Response): Promise<void>
     });
 
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -671,14 +754,20 @@ export const getAdminSurvey = async (req: Request, res: Response): Promise<void>
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Get admin survey error:", error);
-    res.status(500).json({ message: "Failed to fetch survey" });
+    logger.error("Get admin survey error:", error);
+    res.status(500).json({ message: "โหลดรายละเอียดแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
+/** แจ้งนักศึกษาหลังบันทึก เมื่อแบบประเมินมีรอบเปิดอยู่ */
+async function notifySurveyOpenWave(waves: { id: string; status: SurveyWaveStatus }[], actorUserId?: string) {
+  const openWave = waves.find(({ status }) => status === SurveyWaveStatus.OPEN);
+  if (openWave) await notifyOpenWaveStudents({ waveId: openWave.id, actorUserId });
+}
+
 export const createAdminSurvey = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -686,7 +775,7 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
   const parsed = surveyPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
-      message: "Invalid payload",
+      message: resolveFormValidationMessage(parsed.error.issues, "กรุณาตรวจข้อมูลแบบสอบถามแล้วลองบันทึกอีกครั้ง"),
       errors: parsed.error.flatten(),
     });
     return;
@@ -796,6 +885,7 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
       });
     });
 
+    await notifySurveyOpenWave(survey.waves, actorUserId);
     await writeAuditLog({
       actorUserId,
       action: "admin.survey.create",
@@ -810,14 +900,14 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Create admin survey error:", error);
-    res.status(500).json({ message: "Failed to create survey" });
+    logger.error("Create admin survey error:", error);
+    res.status(500).json({ message: "สร้างแบบสอบถามไม่สำเร็จ กรุณาลองบันทึกอีกครั้ง" });
   }
 };
 
 export const updateAdminSurvey = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -825,7 +915,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
   const parsed = surveyPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
-      message: "Invalid payload",
+      message: resolveFormValidationMessage(parsed.error.issues, "กรุณาตรวจข้อมูลแบบสอบถามแล้วลองบันทึกอีกครั้ง"),
       errors: parsed.error.flatten(),
     });
     return;
@@ -854,33 +944,36 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
     });
 
     if (!existingSurvey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
     const hasResponses = existingSurvey._count.responses > 0;
+    const existingQuestionTypeById = new Map(existingSurvey.questions.map((question) => [question.id, question.type]));
+    const questionIds = parsed.data.questions.flatMap((question) => question.id ? [question.id] : []);
+    const submittedQuestionIds = new Set(questionIds);
+    if (submittedQuestionIds.size !== questionIds.length || questionIds.some((id) => !existingQuestionTypeById.has(id))) {
+      res.status(400).json({ message: "รายการคำถามไม่ตรงกับแบบสอบถาม กรุณาเปิดฟอร์มแก้ไขใหม่" });
+      return;
+    }
 
     if (hasResponses) {
-      const submittedQuestionIds = new Set(parsed.data.questions.map((question) => question.id).filter(Boolean));
       const missingQuestion = existingSurvey.questions.find((question) => !submittedQuestionIds.has(question.id));
 
       if (missingQuestion) {
         res.status(409).json({
-          message: "Cannot remove questions after students have submitted responses",
+          message: "ลบคำถามเดิมไม่ได้ เพราะมีผู้ตอบแบบสอบถามนี้แล้ว หากต้องการลบ ให้ทำสำเนาแบบสอบถามแล้วแก้ในสำเนา",
         });
         return;
       }
 
-      const existingQuestionTypeById = new Map(
-        existingSurvey.questions.map((question) => [question.id, question.type])
-      );
       const changedTypeQuestion = parsed.data.questions.find(
         (question) => question.id && existingQuestionTypeById.get(question.id) !== question.type
       );
 
       if (changedTypeQuestion) {
         res.status(409).json({
-          message: "Cannot change a question type after students have submitted responses",
+          message: "เปลี่ยนชนิดคำถามไม่ได้ เพราะมีผู้ตอบแบบสอบถามนี้แล้ว หากต้องการเปลี่ยน ให้ทำสำเนาแบบสอบถามแล้วแก้ในสำเนา",
         });
         return;
       }
@@ -917,35 +1010,14 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
         await tx.surveyQuestion.deleteMany({
           where: {
             surveyId: existingSurvey.id,
+            id: { notIn: questionIds },
           },
         });
-
-        await tx.surveyQuestion.createMany({
-          data: parsed.data.questions.map((question, index) => ({
-            surveyId: existingSurvey.id,
-            ...normalizeQuestionForWrite(question, index),
-          })),
-        });
-      } else {
-        for (const [index, question] of parsed.data.questions.entries()) {
-          const normalizedQuestion = normalizeQuestionForWrite(question, index);
-
-          if (question.id) {
-            await tx.surveyQuestion.update({
-              where: {
-                id: question.id,
-              },
-              data: normalizedQuestion,
-            });
-          } else {
-            await tx.surveyQuestion.create({
-              data: {
-                surveyId: existingSurvey.id,
-                ...normalizedQuestion,
-              },
-            });
-          }
-        }
+      }
+      for (const [index, question] of parsed.data.questions.entries()) {
+        const data = normalizeQuestionForWrite(question, index);
+        if (question.id) await tx.surveyQuestion.update({ where: { id: question.id, surveyId: existingSurvey.id }, data });
+        else await tx.surveyQuestion.create({ data: { surveyId: existingSurvey.id, ...data } });
       }
 
       if (isActive) {
@@ -1035,6 +1107,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
       });
     });
 
+    await notifySurveyOpenWave(survey.waves, actorUserId);
     await writeAuditLog({
       actorUserId,
       action: "admin.survey.update",
@@ -1049,14 +1122,14 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Update admin survey error:", error);
-    res.status(500).json({ message: "Failed to update survey" });
+    logger.error("Update admin survey error:", error);
+    res.status(500).json({ message: "บันทึกแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 export const deleteAdminSurvey = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -1078,13 +1151,13 @@ export const deleteAdminSurvey = async (req: Request, res: Response): Promise<vo
     });
 
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
     if (survey._count.responses > 0 && !force) {
       res.status(409).json({
-        message: "Cannot delete a survey after students have submitted responses. Archive it instead.",
+        message: "แบบสอบถามนี้มีผู้ตอบแล้ว เลือกเก็บถาวรได้หากต้องการหยุดใช้งานและเก็บคำตอบไว้",
       });
       return;
     }
@@ -1126,8 +1199,8 @@ export const deleteAdminSurvey = async (req: Request, res: Response): Promise<vo
       message: "Survey deleted successfully",
     });
   } catch (error) {
-    console.error("Delete admin survey error:", error);
-    res.status(500).json({ message: "Failed to delete survey" });
+    logger.error("Delete admin survey error:", error);
+    res.status(500).json({ message: "ลบแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -1139,7 +1212,7 @@ const publishVersionBodySchema = z
 
 /** รายการเวอร์ชันของแบบประเมิน (ใหม่ → เก่า) พร้อมจำนวนคำถาม/คลื่น/คำตอบ — ผู้ดูแลระบบเท่านั้น */
 export const listAdminSurveyVersions = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -1150,7 +1223,7 @@ export const listAdminSurveyVersions = async (req: Request, res: Response): Prom
       select: { id: true },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -1162,25 +1235,25 @@ export const listAdminSurveyVersions = async (req: Request, res: Response): Prom
 
     res.status(200).json({ versions: versions.map(serializeVersionSummary) });
   } catch (error) {
-    console.error("List admin survey versions error:", error);
-    res.status(500).json({ message: "Failed to list survey versions" });
+    logger.error("List admin survey versions error:", error);
+    res.status(500).json({ message: "โหลดเวอร์ชันของแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /**
  * freeze คำถามปัจจุบันของแบบประเมินเป็นเวอร์ชัน PUBLISHED ใหม่ (ใช้เมื่อแก้เนื้อหาหลังมีคำตอบ)
- * รับ scoringRules ที่แอดมินกำหนดได้ (riskCutoffs ใช้กับ CUSTOM เท่านั้น) และบันทึก audit log
+ * รับช่วงคะแนนของแต่ละเวอร์ชัน โดยเกณฑ์สำรองแบบเปอร์เซ็นต์ใช้กับ CUSTOM เท่านั้น
  */
 export const publishAdminSurveyVersion = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
 
   const parsed = publishVersionBodySchema.safeParse(req.body ?? {});
   if (!parsed.success) {
-    res.status(400).json({ message: "Invalid payload", errors: parsed.error.flatten() });
+    res.status(400).json({ message: resolveFormValidationMessage(parsed.error.issues, "กรุณาตรวจช่วงคะแนนและชื่อผลก่อนเผยแพร่") });
     return;
   }
 
@@ -1190,18 +1263,18 @@ export const publishAdminSurveyVersion = async (req: Request, res: Response): Pr
       select: { id: true, title: true, instrumentCode: true, _count: { select: { questions: true } } },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
     if (survey._count.questions === 0) {
-      res.status(400).json({ message: "Survey has no questions to publish" });
+      res.status(400).json({ message: "เพิ่มคำถามอย่างน้อย 1 ข้อก่อนเผยแพร่" });
       return;
     }
 
     const isGhq28 =
       survey.instrumentCode === SurveyInstrumentCode.GHQ28 || isGhq28SurveyTitle(survey.title);
     if (isGhq28 && parsed.data.scoringRules?.riskCutoffs) {
-      res.status(400).json({ message: "GHQ-28 uses fixed scoring; custom risk cutoffs are not allowed" });
+      res.status(400).json({ message: "GHQ-28 ตั้งเกณฑ์เองได้ด้วยช่วงคะแนนรวม" });
       return;
     }
 
@@ -1230,23 +1303,23 @@ export const publishAdminSurveyVersion = async (req: Request, res: Response): Pr
     });
   } catch (error) {
     if (error instanceof SurveyScoringRulesError) {
-      res.status(400).json({ message: "Invalid scoring rules" });
+      res.status(400).json({ message: "เกณฑ์คะแนนไม่ถูกต้อง กรุณาตรวจช่วงคะแนนอีกครั้ง" });
       return;
     }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      res.status(409).json({ message: "Another version was published at the same time. Please retry." });
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2025")) {
+      res.status(409).json({ message: "มีการเผยแพร่เวอร์ชันพร้อมกัน กรุณาลองอีกครั้ง" });
       return;
     }
 
-    console.error("Publish admin survey version error:", error);
-    res.status(500).json({ message: "Failed to publish survey version" });
+    logger.error("Publish admin survey version error:", error);
+    res.status(500).json({ message: "เผยแพร่เวอร์ชันไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** ทำสำเนาแบบประเมินเป็นแบบใหม่สถานะ DRAFT ไม่เปิดใช้งาน (คำถาม + เกณฑ์กลุ่มเป้าหมาย) */
 export const duplicateAdminSurvey = async (req: Request, res: Response): Promise<void> => {
   const actorUserId = req.user?.userId;
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -1254,7 +1327,7 @@ export const duplicateAdminSurvey = async (req: Request, res: Response): Promise
   try {
     const copy = await duplicateSurvey(req.params.id, actorUserId);
     if (!copy) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -1283,14 +1356,14 @@ export const duplicateAdminSurvey = async (req: Request, res: Response): Promise
       survey: serializeSurvey(survey),
     });
   } catch (error) {
-    console.error("Duplicate admin survey error:", error);
-    res.status(500).json({ message: "Failed to duplicate survey" });
+    logger.error("Duplicate admin survey error:", error);
+    res.status(500).json({ message: "ทำสำเนาแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
 /** พรีวิวแบบประเมินจากคำถามปัจจุบัน ในมุมมองนักศึกษา (ตัดคะแนน/เกณฑ์ออก) — ผู้ดูแลระบบเท่านั้น ไม่เขียนข้อมูล */
 export const previewAdminSurvey = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -1301,7 +1374,7 @@ export const previewAdminSurvey = async (req: Request, res: Response): Promise<v
       include: { questions: { orderBy: { order: "asc" } } },
     });
     if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
 
@@ -1314,125 +1387,224 @@ export const previewAdminSurvey = async (req: Request, res: Response): Promise<v
       },
     });
   } catch (error) {
-    console.error("Preview admin survey error:", error);
-    res.status(500).json({ message: "Failed to preview survey" });
+    logger.error("Preview admin survey error:", error);
+    res.status(500).json({ message: "เปิดตัวอย่างแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
-export const listAdminSurveyResponses = async (req: Request, res: Response): Promise<void> => {
-  if (!hasAssignedRole(req.user, Role.ADMIN)) {
-    res.status(403).json({ message: "Forbidden" });
-    return;
-  }
-
-  try {
-    const survey = await prisma.survey.findUnique({
-      where: { id: req.params.id },
-      include: {
-        questions: {
-          orderBy: { order: "asc" },
-        },
-        responses: {
-          orderBy: {
-            submittedAt: "desc",
-          },
-          select: {
-            id: true,
-            submittedAt: true,
-            totalScore: true,
-            maxScore: true,
-            scorePercent: true,
-            riskLevel: true,
-            instrument: true,
-            scoredAt: true,
-            student: {
-              select: {
-                id: true,
-                name: true,
-                studentId: true,
-                studyYear: true,
-                section: true,
-              },
+/** โหลดผลของแบบสอบถามสำหรับหน้าสรุปและไฟล์ส่งออกด้วยกติกาคะแนนเดียวกัน */
+async function loadAdminSurveyResponses(db: Prisma.TransactionClient, surveyId: string) {
+  const survey = await db.survey.findUnique({
+    where: { id: surveyId },
+    include: {
+      questions: {
+        orderBy: { order: "asc" },
+      },
+      responses: {
+        orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          wave: { select: { label: true } },
+          submittedAt: true,
+          totalScore: true,
+          maxScore: true,
+          scorePercent: true,
+          riskLevel: true,
+          instrument: true,
+          scoredAt: true,
+          scoringSnapshot: true,
+          _count: { select: { answers: { where: adminRetainedAnswerWhere } } },
+          student: {
+            select: {
+              id: true,
+              name: true,
+              studentId: true,
+              studyYear: true,
+              section: true,
             },
           },
         },
       },
-    });
+    },
+  });
 
-    if (!survey) {
-      res.status(404).json({ message: "Survey not found" });
+  if (!survey) return null;
+
+  const fallbackMaxScore = calculateSurveyMaxScore(survey.questions, survey.title);
+  const needsRescoreIds = survey.responses
+    .filter(needsLegacySurveyScore)
+    .map((response) => response.id);
+
+  const answersByResponseId = new Map<
+    string,
+    Array<{ questionId: string; value: unknown }>
+  >();
+  if (needsRescoreIds.length > 0) {
+    const answerRows = await db.surveyAnswer.findMany({
+      where: { responseId: { in: needsRescoreIds } },
+      select: { responseId: true, questionId: true, value: true },
+    });
+    for (const row of answerRows) {
+      const list = answersByResponseId.get(row.responseId) ?? [];
+      list.push({ questionId: row.questionId, value: row.value });
+      answersByResponseId.set(row.responseId, list);
+    }
+  }
+
+  return {
+    survey: serializeSurvey({
+      ...survey,
+      _count: {
+        questions: survey.questions.length,
+        responses: survey.responses.length,
+      },
+    }),
+    responses: survey.responses.map((response) => {
+      const needsRescore = needsLegacySurveyScore(response);
+      const maxScore = needsRescore && response.maxScore <= 0 ? fallbackMaxScore : response.maxScore;
+      const totalScore =
+        needsRescore
+          ? calculateSurveyResponseScore(
+              survey.questions,
+              answersByResponseId.get(response.id) ?? [],
+              survey.title
+            )
+          : response.totalScore;
+      const scorePercent =
+        response.scorePercent ?? calculateSurveyScorePercent(totalScore, maxScore);
+      const instrument = response.instrument ?? getSurveyInstrumentLabel(survey.title);
+      const riskLevel =
+        needsRescore
+          ? getSurveyRiskLevel(survey.title, totalScore, maxScore)
+          : response.riskLevel;
+      const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
+      const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(survey.title))
+        ? getGhq28DistressLevel(totalScore, riskLevel)
+        : null;
+
+      return {
+        id: response.id,
+        waveLabel: response.wave.label,
+        submittedAt: response.submittedAt,
+        totalScore,
+        maxScore,
+        scorePercent,
+        riskLevel,
+        instrument,
+        distressLevel: distress?.level ?? null,
+        distressLabel: distress?.labelTh ?? null,
+        resultLabel,
+        symptomCount: readSymptomCount(response.scoringSnapshot),
+        scoredAt: response.scoredAt ?? response.submittedAt,
+        hasRetainedAnswers: response._count.answers > 0,
+        student: {
+          ...response.student,
+          studentId: formatStudentIdForResponse(response.student.studentId),
+        },
+      };
+    }),
+  };
+}
+
+export const listAdminSurveyResponses = async (req: Request, res: Response): Promise<void> => {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  try {
+    const result = await loadAdminSurveyResponses(prisma, req.params.id);
+    if (!result) {
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
+      return;
+    }
+    res.status(200).json(result);
+  } catch (error) {
+    logger.error("List admin survey responses error:", error);
+    res.status(500).json({ message: "โหลดผลแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};
+
+/** ส่งข้อมูลของแบบเดียวสำหรับทำ CSV พร้อมบันทึกการเข้าถึงโดยไม่ลงเนื้อหาคำตอบ */
+export const exportAdminSurveyResponses = async (req: Request, res: Response): Promise<void> => {
+  res.set("Cache-Control", "private, no-store");
+  const actorUserId = req.user?.userId;
+  if (!actorUserId || !hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
+    res.status(403).json({ message: "ไม่มีสิทธิ์ดาวน์โหลดคำตอบนี้" });
+    return;
+  }
+  const params = z.object({ id: z.string().trim().min(1).max(120) }).strict().safeParse(req.params);
+  if (!params.success || Object.keys(req.query).length) {
+    res.status(400).json({ message: "ดาวน์โหลดคำตอบไม่ได้ กรุณาเลือกแบบสอบถามอีกครั้ง" });
+    return;
+  }
+
+  try {
+    const result = await prisma.$transaction(async (db) => {
+      const data = await loadAdminSurveyResponses(db, params.data.id);
+      if (!data) return null;
+      const answers = await listRetainedSurveyAnswers(db, { surveyId: params.data.id }, "admin");
+      const { id, title, instrumentCode } = data.survey;
+      return { survey: { id, title, instrumentCode }, responses: data.responses, answers };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    if (!result) {
+      res.status(404).json({ message: "ไม่พบแบบสอบถามนี้" });
+      return;
+    }
+    await writeAuditLog({
+      actorUserId,
+      action: "admin.survey.answers.export",
+      entityType: "Survey",
+      entityId: params.data.id,
+      description: formatAuditMetadata({ op: "export" }),
+      ipAddress: getRequestIpAddress(req),
+    });
+    res.status(200).json(result);
+  } catch {
+    logger.error("[survey] Failed to export retained survey answers");
+    res.status(500).json({ message: "ดาวน์โหลดคำตอบไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};
+
+/** อ่านคำตอบที่เลือกเก็บเฉพาะผลของแบบประเมินที่ระบุ โดยบันทึกการเปิดดูใน audit log */
+export const getAdminRetainedSurveyAnswers = async (req: Request, res: Response): Promise<void> => {
+  if (!hasAssignedRole(req.user, Role.STUDENT_DEVELOPMENT)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const params = z.object({ id: z.string().min(1).max(120), responseId: z.string().min(1).max(120) }).strict().safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ message: "เปิดคำตอบไม่ได้ กรุณาเลือกรายชื่อผู้ตอบอีกครั้ง" });
+    return;
+  }
+
+  try {
+    const response = await prisma.surveyResponse.findUnique({
+      where: { id: params.data.responseId, surveyId: params.data.id },
+      select: {
+        id: true,
+        answers: {
+          where: adminRetainedAnswerWhere,
+          select: retainedAnswerSelect,
+        },
+      },
+    });
+    if (!response) {
+      res.status(404).json({ message: "ไม่พบคำตอบนี้ กรุณาตรวจรายชื่อผู้ตอบอีกครั้ง" });
       return;
     }
 
-    const fallbackMaxScore = calculateSurveyMaxScore(survey.questions, survey.title);
-    const needsRescoreIds = survey.responses
-      .filter((response) => response.totalScore === null || response.maxScore <= 0)
-      .map((response) => response.id);
-
-    const answersByResponseId = new Map<
-      string,
-      Array<{ questionId: string; value: unknown }>
-    >();
-    if (needsRescoreIds.length > 0) {
-      const answerRows = await prisma.surveyAnswer.findMany({
-        where: { responseId: { in: needsRescoreIds } },
-        select: { responseId: true, questionId: true, value: true },
-      });
-      for (const row of answerRows) {
-        const list = answersByResponseId.get(row.responseId) ?? [];
-        list.push({ questionId: row.questionId, value: row.value });
-        answersByResponseId.set(row.responseId, list);
-      }
-    }
-
-    res.status(200).json({
-      survey: serializeSurvey({
-        ...survey,
-        _count: {
-          questions: survey.questions.length,
-          responses: survey.responses.length,
-        },
-      }),
-      responses: survey.responses.map((response) => {
-        const maxScore = response.maxScore > 0 ? response.maxScore : fallbackMaxScore;
-        const totalScore =
-          response.totalScore === null || response.maxScore <= 0
-            ? calculateSurveyResponseScore(
-                survey.questions,
-                answersByResponseId.get(response.id) ?? [],
-                survey.title
-              )
-            : response.totalScore;
-        const scorePercent =
-          response.scorePercent ?? calculateSurveyScorePercent(totalScore, maxScore);
-        const instrument = response.instrument ?? getSurveyInstrumentLabel(survey.title);
-        const riskLevel =
-          response.totalScore === null || response.maxScore <= 0
-            ? getSurveyRiskLevel(survey.title, totalScore, maxScore)
-            : response.riskLevel;
-        const distress = isGhq28SurveyTitle(survey.title) ? getGhq28DistressLevel(totalScore) : null;
-
-        return {
-          id: response.id,
-          submittedAt: response.submittedAt,
-          totalScore,
-          maxScore,
-          scorePercent,
-          riskLevel,
-          instrument,
-          distressLevel: distress?.level ?? null,
-          distressLabel: distress?.labelTh ?? null,
-          scoredAt: response.scoredAt ?? response.submittedAt,
-          student: {
-            ...response.student,
-            studentId: formatStudentIdForResponse(response.student.studentId),
-          },
-        };
-      }),
+    await writeAuditLog({
+      actorUserId: req.user?.userId,
+      action: "admin.survey.answers.read",
+      entityType: "SurveyResponse",
+      entityId: response.id,
+      description: formatAuditMetadata({ op: "view", surveyId: params.data.id }),
+      ipAddress: getRequestIpAddress(req),
     });
-  } catch (error) {
-    console.error("List admin survey responses error:", error);
-    res.status(500).json({ message: "Failed to list survey responses" });
+    res.set("Cache-Control", "private, no-store").status(200).json({ answers: serializeRetainedSurveyAnswers(response.answers) });
+  } catch {
+    logger.error("[survey] Failed to read retained survey answers");
+    res.status(500).json({ message: "โหลดคำตอบที่บันทึกไว้ไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -1446,25 +1618,30 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
   try {
     await closeExpiredOpenWaves();
     const now = new Date();
-    const openWaves = await prisma.surveyWave.findMany({
-      where: {
-        status: SurveyWaveStatus.OPEN,
-        opensAt: { lte: now },
-        OR: [{ closesAt: null }, { closesAt: { gte: now } }],
-        survey: {
-          status: SurveyStatus.PUBLISHED,
-        },
-      },
-      orderBy: [{ opensAt: "desc" }],
-      include: {
-        survey: {
-          include: {
-            questions: { orderBy: { order: "asc" } },
-            eligibilityRule: true,
+    const [siteSettings, openWaves, consent] = await Promise.all([
+      req.query.home === "1" ? getOrCreateSiteSettings() : null,
+      prisma.surveyWave.findMany({
+        where: {
+          status: SurveyWaveStatus.OPEN,
+          opensAt: { lte: now },
+          OR: [{ closesAt: null }, { closesAt: { gte: now } }],
+          survey: {
+            status: SurveyStatus.PUBLISHED,
           },
         },
-      },
-    });
+        orderBy: [{ opensAt: "desc" }],
+        include: {
+          version: { select: { title: true, description: true, questions: { orderBy: { order: "asc" } } } },
+          survey: {
+            include: {
+              questions: { orderBy: { order: "asc" } },
+              eligibilityRule: true,
+            },
+          },
+        },
+      }),
+      latestHealthConsent(prisma, userId),
+    ]);
 
     const surveysPayload: Array<ReturnType<typeof serializeStudentFacingSurvey>> = [];
     let primaryResponse: ReturnType<typeof buildStudentFacingSurveyResult> | null = null;
@@ -1507,9 +1684,9 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
 
       const facing = serializeStudentFacingSurvey({
         id: wave.survey.id,
-        title: wave.survey.title,
-        description: wave.survey.description,
-        questions: wave.survey.questions,
+        title: wave.version?.title ?? wave.survey.title,
+        description: wave.version ? wave.version.description : wave.survey.description,
+        questions: questionsForSurveyWave(wave.survey.questions, wave.version?.questions),
         waveId: wave.id,
         waveLabel: wave.label,
         closesAt: wave.closesAt,
@@ -1532,6 +1709,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
               totalScore: true,
               maxScore: true,
               riskLevel: true,
+              scoringSnapshot: true,
             },
           });
           primaryResponse = existing
@@ -1540,8 +1718,9 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
                 submittedAt: existing.submittedAt,
                 totalScore: existing.totalScore,
                 maxScore: existing.maxScore,
-                surveyTitle: wave.survey.title,
+                surveyTitle: facing.title,
                 riskLevel: existing.riskLevel,
+                resultLabel: readSurveyResultLabel(existing.scoringSnapshot),
               })
             : null;
         }
@@ -1556,16 +1735,24 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       }
     }
 
+    // ยังดูรายการและผลเดิมได้หลังถอน โดยซ่อนตัวคำถามจนกว่าจะยินยอมอีกครั้ง
+    const canTakeSurvey = describeHealthConsent(consent).granted;
+    const toPayload = ({ questions, ...survey }: NonNullable<typeof primarySurvey>) => ({
+      ...survey, questions: canTakeSurvey ? questions : [], questionCount: questions.length,
+    });
     // รองรับ client เดิม: survey เดี่ยว + hasSubmitted และเพิ่ม surveys[] สำหรับหลายคลื่น
     res.status(200).json({
-      survey: primarySurvey,
-      surveys: surveysPayload.length > 0 ? surveysPayload : primarySurvey ? [primarySurvey] : [],
+      survey: primarySurvey ? toPayload(primarySurvey) : null,
+      surveys: (surveysPayload.length > 0 ? surveysPayload : primarySurvey ? [primarySurvey] : []).map(toPayload),
       response: primaryResponse,
       hasSubmitted: primaryHasSubmitted && surveysPayload.length === 0,
+      ...(siteSettings ? {
+        studentAnnouncement: toStudentAnnouncementDto(readStudentAnnouncement(siteSettings.studentAnnouncement), surveysPayload),
+      } : {}),
     });
   } catch (error) {
-    console.error("Get active student survey error:", error);
-    res.status(500).json({ message: "Failed to fetch active survey" });
+    logger.error("Get active student survey error:", error);
+    res.status(500).json({ message: "โหลดแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -1579,7 +1766,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
   const parsed = submitSurveyResponseSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
-      message: "Invalid payload",
+      message: "กรุณาตรวจคำตอบแล้วลองส่งแบบสอบถามอีกครั้ง",
       errors: parsed.error.flatten(),
     });
     return;
@@ -1600,7 +1787,10 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       },
       include: {
         version: {
-          select: { id: true, version: true, instrumentCode: true, scoringRulesJson: true },
+          select: {
+            id: true, version: true, title: true, instrumentCode: true, scoringRulesJson: true,
+            questions: { orderBy: { order: "asc" } },
+          },
         },
         survey: {
           include: {
@@ -1613,7 +1803,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     });
 
     if (!openWave) {
-      res.status(404).json({ message: "Survey is not available" });
+      res.status(404).json({ message: "ตอนนี้ทำแบบสอบถามรอบนี้ไม่ได้ กรุณากลับไปดูรายการแบบสอบถาม" });
       return;
     }
 
@@ -1634,7 +1824,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         rule: toEligibilityRuleInput(openWave.survey.eligibilityRule),
       });
       if (!granted) {
-        res.status(404).json({ message: "Survey is not available" });
+        res.status(404).json({ message: "ตอนนี้ทำแบบสอบถามรอบนี้ไม่ได้ กรุณากลับไปดูรายการแบบสอบถาม" });
         return;
       }
       assignment = await prisma.surveyAssignment.findUnique({
@@ -1648,34 +1838,38 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     }
 
     if (!assignment || assignment.completedAt) {
-      res.status(409).json({ message: "You have already submitted this survey" });
+      res.status(409).json({ message: "ส่งแบบสอบถามรอบนี้ไปแล้ว กลับไปที่หน้าประเมินได้เลย" });
       return;
     }
 
     const survey = openWave.survey;
+    const pinnedVersion = openWave.version;
+    const questions = questionsForSurveyWave(survey.questions, pinnedVersion?.questions);
 
-    const answerByQuestionId = new Map<string, unknown>();
+    const answerByQuestionId = new Map<string, (typeof parsed.data.answers)[number]>();
     for (const answer of parsed.data.answers) {
       if (answerByQuestionId.has(answer.questionId)) {
-        res.status(400).json({ message: "Duplicate answers are not allowed" });
+        res.status(400).json({ message: "พบคำตอบซ้ำในข้อเดียวกัน กรุณาเปิดแบบสอบถามใหม่แล้วลองส่งอีกครั้ง" });
         return;
       }
 
-      answerByQuestionId.set(answer.questionId, answer.value);
+      answerByQuestionId.set(answer.questionId, answer);
     }
 
     const normalizedAnswers: Array<{
       questionId: string;
       value: Prisma.InputJsonValue;
     }> = [];
+    const retainedAnswers: NonNullable<ReturnType<typeof buildRetainedSurveyAnswer>>[] = [];
 
-    for (const question of survey.questions) {
-      const rawAnswer = answerByQuestionId.get(question.id);
+    for (const question of questions) {
+      const answer = answerByQuestionId.get(question.id);
+      const rawAnswer = answer?.value;
 
       if (isBlankAnswer(rawAnswer)) {
         if (question.isRequired) {
           res.status(400).json({
-            message: `Required question is missing: ${question.prompt}`,
+            message: `กรุณาตอบข้อ «${question.prompt}» ก่อนส่งแบบสอบถาม`,
           });
           return;
         }
@@ -1686,7 +1880,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       const normalizedValue = normalizeAnswerForQuestion(question, rawAnswer);
       if (normalizedValue === null) {
         res.status(400).json({
-          message: `Invalid answer for question: ${question.prompt}`,
+          message: `กรุณาตรวจคำตอบของข้อ «${question.prompt}» แล้วลองส่งอีกครั้ง`,
         });
         return;
       }
@@ -1695,36 +1889,47 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         questionId: question.id,
         value: normalizedValue,
       });
+      const retained = buildRetainedSurveyAnswer(
+        question, normalizedValue, answer?.retainAnswer === true, parsed.data.retainedAnswerAudience,
+      );
+      if (retained) retainedAnswers.push(retained);
     }
 
-    const unknownQuestionId = Array.from(answerByQuestionId.keys()).find(
-      (questionId) => !survey.questions.some((question) => question.id === questionId)
-    );
-    if (unknownQuestionId) {
-      res.status(400).json({ message: "One or more answers reference unknown questions" });
+    const questionIds = new Set(questions.map((question) => question.id));
+    if (Array.from(answerByQuestionId.keys()).some((questionId) => !questionIds.has(questionId))) {
+      res.status(400).json({ message: "รายการคำถามมีการเปลี่ยนแปลง กรุณาเปิดแบบสอบถามใหม่แล้วลองส่งอีกครั้ง" });
       return;
     }
 
     // กฎคะแนนมาจากเวอร์ชันที่ผูกกับคลื่นเท่านั้น (ไม่รับจาก client)
-    const pinnedVersion = openWave.version;
+    const scoringTitle = pinnedVersion?.title ?? survey.title;
     const scoringInstrumentCode = pinnedVersion?.instrumentCode ?? survey.instrumentCode;
     const scoringRules = parseSurveyScoringRules(pinnedVersion?.scoringRulesJson);
-    const { totalScore, maxScore, scorePercent, riskLevel } = enrichSurveyResponseScores(
-      survey.title,
-      survey.questions,
+    const { totalScore, maxScore, scorePercent, riskLevel, resultLabel, urgent, symptomCount } = enrichSurveyResponseScores(
+      scoringTitle,
+      questions,
       normalizedAnswers,
       { scoringRules, instrumentCode: scoringInstrumentCode }
     );
+    // แจ้งได้เฉพาะข้อความที่บันทึกไว้และบอกนักศึกษาแล้วว่างานพัฒนานักศึกษาจะเห็น
+    const questionById = new Map(questions.map((question) => [question.id, question]));
+    const helpRequested = scoringInstrumentCode === SurveyInstrumentCode.GHQ28
+      && retainedAnswers.some(({ questionId, value }) => isHelpRequestAnswer(questionById.get(questionId)!, value));
     const scoringSnapshot = buildScoringSnapshot({
       versionId: pinnedVersion?.id ?? null,
       version: pinnedVersion?.version ?? null,
       instrumentCode: scoringInstrumentCode,
       rules: scoringRules,
+      resultLabel,
+      urgent,
+      symptomCount,
+      helpRequested,
     });
-    const instrument = getSurveyInstrumentLabel(survey.title);
+    const instrument = getSurveyInstrumentLabel(scoringTitle);
     const scoredAt = new Date();
 
-    const surveyResponse = await prisma.$transaction(async (tx) => {
+    const { surveyResponse, sendEmail } = await prisma.$transaction(async (tx) => {
+      await requireHealthDataConsentForWrite(tx, userId);
       const created = await tx.surveyResponse.create({
         data: {
           surveyId: survey.id,
@@ -1739,7 +1944,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
           versionId: pinnedVersion?.id ?? null,
           scoringSnapshot,
           answers: {
-            create: normalizedAnswers,
+            create: retainedAnswers,
           },
         },
       });
@@ -1749,44 +1954,53 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         data: { completedAt: scoredAt },
       });
 
-      return created;
-    });
-
-    await createSurveyScreeningAlerts({
-      studentId: userId,
-      responseId: surveyResponse.id,
-      riskLevel,
-      instrumentLabel: instrument,
-    });
-
-    await writeAuditLog({
-      actorUserId: userId,
-      action: "student.survey.submit",
-      entityType: "SurveyResponse",
-      entityId: surveyResponse.id,
-      description: formatAuditMetadata({ op: "submit", surveyId: survey.id }),
-      ipAddress: getRequestIpAddress(req),
+      const sendEmail = await createSurveyScreeningAlerts(tx, {
+        studentId: userId,
+        responseId: created.id,
+        riskLevel,
+        urgent,
+        helpRequested,
+      });
+      await writeAuditLog({
+        actorUserId: userId,
+        action: "student.survey.submit",
+        entityType: "SurveyResponse",
+        entityId: created.id,
+        description: formatAuditMetadata({ op: "submit", surveyId: survey.id }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return { surveyResponse: created, sendEmail };
     });
 
     // ส่งสรุปผลให้นิสิตดูหลังทำแบบ (ตามเกณฑ์ในคำอธิบายแบบประเมิน)
     res.status(201).json({
       message: "Survey response submitted successfully",
+      supportRecommended: isSurveySupportRecommended(surveyResponse.riskLevel),
+      // บอกเพียงว่าจะมีคนติดต่อ ไม่บอกระดับ
+      followUpExpected: helpRequested || surveyResponse.riskLevel !== RiskLevel.NORMAL,
+      helpRequested,
       response: buildStudentFacingSurveyResult({
         id: surveyResponse.id,
         submittedAt: surveyResponse.submittedAt,
         totalScore: surveyResponse.totalScore,
         maxScore: surveyResponse.maxScore,
-        surveyTitle: survey.title,
+        surveyTitle: scoringTitle,
         riskLevel: surveyResponse.riskLevel,
+        resultLabel,
       }),
     });
+    // อีเมลเสริมเริ่มหลัง commit และไม่เปลี่ยนผลการส่งแบบประเมิน
+    void sendEmail?.().catch(() => logger.error("screening.email_failed"));
   } catch (error) {
+    if (sendHealthDataConsentError(error, res)) return;
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      res.status(409).json({ message: "You have already submitted this survey" });
+      res.status(409).json({ message: "ส่งแบบสอบถามรอบนี้ไปแล้ว กลับไปที่หน้าประเมินได้เลย" });
       return;
     }
 
-    console.error("Submit student survey response error:", error);
-    res.status(500).json({ message: "Failed to submit survey response" });
+    logger.error("[survey] Failed to submit survey response", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : "unknown_error",
+    });
+    res.status(500).json({ message: "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };

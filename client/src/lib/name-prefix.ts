@@ -21,10 +21,10 @@ const studentPrefixRules: PrefixRule[] = [
 const staffPrefixRules: PrefixRule[] = [
   { canonical: "ศ.ดร.", pattern: /^\s*ศ\.\s*ดร\.\s*/u },
   { canonical: "ศ.", pattern: /^\s*ศ\.\s*/u },
-  { canonical: "รศ.ดร.", pattern: /^\s*รศ\.\s*ดร\.\s*/u },
-  { canonical: "รศ.", pattern: /^\s*รศ\.\s*/u },
-  { canonical: "ผศ.ดร.", pattern: /^\s*ผศ\.\s*ดร\.\s*/u },
-  { canonical: "ผศ.", pattern: /^\s*ผศ\.\s*/u },
+  { canonical: "รศ.ดร.", pattern: /^\s*ร\.?\s*ศ\.\s*ดร\.\s*/u },
+  { canonical: "รศ.", pattern: /^\s*ร\.?\s*ศ\.\s*/u },
+  { canonical: "ผศ.ดร.", pattern: /^\s*ผ\.?\s*ศ\.\s*ดร\.\s*/u },
+  { canonical: "ผศ.", pattern: /^\s*ผ\.?\s*ศ\.\s*/u },
   { canonical: "รส.ดร.", pattern: /^\s*รส\.\s*ดร\.\s*/u },
   { canonical: "อ.ดร.", pattern: /^\s*อ\.\s*ดร\.\s*/u },
   { canonical: "ดร.", pattern: /^\s*ดร\.\s*/u },
@@ -58,7 +58,7 @@ export const normalizeImportedStudentName = (rawName: string): string =>
   normalizeNameWithRules(rawName, studentPrefixRules);
 
 export const normalizeImportedStaffName = (rawName: string): string =>
-  normalizeNameWithRules(rawName, staffPrefixRules);
+  normalizeNameWithRules(rawName, allPrefixRules);
 
 /** ตัดคำนำหน้าชื่อ (นาย, นางสาว, อ.ดร., ผศ.ดร. ฯลฯ) ออก เหลือเฉพาะชื่อ–นามสกุล */
 export const stripKnownNamePrefix = (rawName: string): string => {

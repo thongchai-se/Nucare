@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildNextWaveDraft, resolveScheduleIntervalDays, toDateTimeLocalValue } from "./survey-schedule";
+import { buildNextWaveDraft, prepareSurveyWaveSubmission, resolveScheduleIntervalDays, toDateTimeLocalValue } from "./survey-schedule";
 
 describe("client survey-schedule", () => {
   it("resolves weekly and custom intervals", () => {
@@ -33,5 +33,28 @@ describe("client survey-schedule", () => {
     });
     assert.equal(draft.termKey, "1/2569");
     assert.equal(draft.label, "1/2569");
+  });
+
+  it("leaves an unspecified academic term blank", () => {
+    const draft = buildNextWaveDraft({ frequency: "ACADEMIC_TERM", scheduleEvery: null, scheduleUnit: null });
+    assert.equal(draft.termKey, null);
+    assert.match(draft.label, /^รอบ /);
+  });
+
+  it("requires the entered round name and validates the effective opening and closing times", () => {
+    const now = new Date(2026, 11, 3, 10);
+    const draft = { label: " รอบทดสอบ ", opensAt: "", closesAt: "", termKey: " 1/2569 ", openNow: true };
+    assert.deepEqual(prepareSurveyWaveSubmission({ ...draft, label: " " }, "ONE_SHOT", now), { error: "กรุณากรอกชื่อรอบ" });
+    assert.deepEqual(prepareSurveyWaveSubmission({ ...draft, closesAt: "2026-12-03T09:59" }, "ONE_SHOT", now),
+      { error: "วันและเวลาปิดรับคำตอบต้องอยู่หลังเวลาเปิด" });
+    assert.deepEqual(prepareSurveyWaveSubmission(draft, "ONE_SHOT", now), { payload: {
+      label: "รอบทดสอบ", opensAt: null, closesAt: null, termKey: "1/2569", openNow: true, weekStart: null,
+    } });
+    assert.deepEqual(prepareSurveyWaveSubmission({ ...draft, openNow: false }, "ONE_SHOT", now),
+      { error: "กรุณาระบุวันและเวลาเปิดรับคำตอบ" });
+    const scheduled = prepareSurveyWaveSubmission({ ...draft, openNow: false, opensAt: "2026-12-04T14:30" }, "WEEKLY", now);
+    assert.ok("payload" in scheduled);
+    assert.equal(scheduled.payload.opensAt, new Date(2026, 11, 4, 14, 30).toISOString());
+    assert.equal(scheduled.payload.weekStart, new Date(2026, 11, 4).toISOString());
   });
 });

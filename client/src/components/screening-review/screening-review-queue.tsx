@@ -1,24 +1,38 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, ClipboardCheck, Send, ShieldAlert, X } from "lucide-react";
+import { Check, ClipboardCheck, ClipboardPen, Phone, Send, ShieldAlert, X } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
+import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
+import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
+import { followUpLabel } from "@/lib/screening-follow-up";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
   UI_ACTION_PRIMARY_COMPACT,
   UI_ACTION_SECONDARY_COMPACT,
   UI_BUTTON_GHOST,
   UI_BUTTON_PRIMARY,
   UI_CALLOUT_INFO,
+  UI_DIALOG_CLOSE,
+  UI_STATUS_DANGER,
+  UI_STATUS_DONE,
+  UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
+import { ScreeningFollowUpDialog } from "./screening-follow-up-dialog";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
+type FollowUpState = "WAITING" | "ACKNOWLEDGED" | "FOLLOWED_UP";
 type ReviewStatus = "PENDING" | "ACKNOWLEDGED" | "REFERRED";
 
 export type ScreeningReviewItem = {
@@ -28,27 +42,35 @@ export type ScreeningReviewItem = {
   studentName: string;
   year: string;
   section: string;
+  phone: string | null;
+  guardianPhone: string | null;
   advisorName: string | null;
-  riskLevel: "high" | "medium";
+  riskLevel: "high" | "medium" | "normal";
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
+  urgent: boolean;
+  /** ข้อความที่นักศึกษาเขียนขอความช่วยเหลือ มีเฉพาะมุมมองงานพัฒนานักศึกษา */
+  helpRequest: string | null;
   surveyTitle: string;
   waveLabel: string;
   submittedAt: string;
   status: ReviewStatus;
   acknowledgedAt: string | null;
+  followUp: FollowUpState;
   activeReferrals: Array<{ id: string; target: ReferralTarget; status: ReferralStatus }>;
 };
 
 type ScreeningReviewQueueProps = {
   /** `/api/student-development/screening-reviews` หรือ `/api/advisor/screening-reviews` */
   basePath: string;
-  /** ผู้ใช้ฝั่งงานพัฒนานิสิตส่งต่อได้เฉพาะศูนย์ให้คำปรึกษา — ตรงกับกฎฝั่งเซิร์ฟเวอร์ */
+  /** ผู้ใช้ฝั่งงานพัฒนานิสิตส่งต่อได้เฉพาะทีมสุขภาพจิต — ตรงกับกฎฝั่งเซิร์ฟเวอร์ */
   viewer: "staff" | "advisor";
   /** แสดงชื่อที่ปรึกษาในแถว (เฉพาะมุมมองภาพรวม) */
   showAdvisorName?: boolean;
-  onReferralCreated?: () => void;
+  /** เรียกหลังบันทึกการติดตามหรือส่งต่อ เพื่อให้ตัวเลขนอกรายการตรงกัน */
+  onChanged?: () => void;
 };
 
-type RiskFilter = "ALL" | "high" | "medium";
+type RiskFilter = "ALL" | "high" | "medium" | "help";
 
 const TARGET_LABEL: Record<ReferralTarget, string> = {
   COUNSELING_CENTER: REFERRAL_TARGET_LABEL.COUNSELING_CENTER,
@@ -61,11 +83,24 @@ const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
   CLOSED: "ปิดเคสแล้ว",
 };
 
+const FOLLOW_UP_CLASS: Record<FollowUpState, string> = {
+  WAITING: UI_STATUS_DANGER,
+  ACKNOWLEDGED: UI_STATUS_PENDING,
+  FOLLOWED_UP: UI_STATUS_DONE,
+};
+
 const RISK_FILTERS: Array<{ value: RiskFilter; label: string }> = [
   { value: "ALL", label: "ทั้งหมด" },
-  { value: "high", label: "สูง" },
-  { value: "medium", label: "ปานกลาง" },
+  { value: "high", label: RISK_LABELS.high },
+  { value: "medium", label: RISK_LABELS.medium },
+  { value: "help", label: "ขอความช่วยเหลือ" },
 ];
+
+const RISK_BADGE_CLASS: Record<ScreeningReviewItem["riskLevel"], string> = {
+  high: "bg-red-100 text-red-800",
+  medium: "bg-amber-100 text-amber-800",
+  normal: "bg-slate-100 text-slate-700",
+};
 
 const formatThaiDate = (value: string): string => {
   const date = new Date(value);
@@ -75,22 +110,46 @@ const formatThaiDate = (value: string): string => {
   return new Intl.DateTimeFormat("th-TH", { dateStyle: "medium" }).format(date);
 };
 
+/** เบอร์ที่โทรได้ทันที บอกชัดเมื่อยังไม่มีเบอร์ของใครเลย */
+function ContactPhones({ item }: { item: ScreeningReviewItem }) {
+  const phones = [
+    { label: "นักศึกษา", value: item.phone },
+    { label: "ผู้ปกครอง", value: item.guardianPhone },
+  ].filter(({ value }) => phoneTelHref(value));
+  if (!phones.length) return <p className="mt-2 text-xs text-slate-600">ยังไม่มีเบอร์ติดต่อในระบบ</p>;
+  return (
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      {phones.map(({ label, value }) => (
+        <a key={label} href={phoneTelHref(value) ?? undefined}
+          className="inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-blue-800 hover:underline">
+          <Phone className="size-3.5 shrink-0" aria-hidden />
+          {label} {formatThaiPhoneDisplay(value)}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 /** คิวทบทวนผลคัดกรองระดับปานกลาง/สูง — ผู้ดูแลกดรับทราบหรือสร้างส่งต่อเอง ระบบไม่ส่งต่ออัตโนมัติ */
 export function ScreeningReviewQueue({
   basePath,
   viewer,
   showAdvisorName = false,
-  onReferralCreated,
+  onChanged,
 }: ScreeningReviewQueueProps) {
   const [items, setItems] = useState<ScreeningReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedScope, setLoadedScope] = useState("");
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("ALL");
   const [includeReferred, setIncludeReferred] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [referTarget, setReferTarget] = useState<ScreeningReviewItem | null>(null);
-  const latestRequest = useRef(0);
+  const [followUpTarget, setFollowUpTarget] = useState<ScreeningReviewItem | null>(null);
+  const latestRequest = useRef<AbortController | null>(null);
+  const scope = `${basePath}:${includeReferred}`;
+  const showQueuePreview = loading && loadedScope !== scope;
 
   const allowedTargets = useMemo<ReferralTarget[]>(
     () =>
@@ -99,35 +158,41 @@ export function ScreeningReviewQueue({
   );
 
   const load = useCallback(async () => {
-    const requestId = ++latestRequest.current;
+    latestRequest.current?.abort();
+    const request = new AbortController();
+    latestRequest.current = request;
     setLoading(true);
     setLoadError("");
     try {
       const response = await api.get<{ items: ScreeningReviewItem[] }>(basePath, {
         params: { status: includeReferred ? "ALL" : "OPEN" },
+        signal: request.signal,
       });
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setItems(response.data.items);
+        setLoadedScope(scope);
       }
     } catch (error) {
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setLoadError(getApiErrorMessage(error, "โหลดคิวทบทวนผลคัดกรองไม่สำเร็จ"));
       }
     } finally {
-      if (requestId === latestRequest.current) {
+      if (!request.signal.aborted) {
         setLoading(false);
       }
     }
-  }, [basePath, includeReferred]);
+  }, [basePath, includeReferred, scope]);
 
   useEffect(() => {
     void load();
+    return () => latestRequest.current?.abort();
   }, [load]);
 
   const visibleItems = useMemo(
-    () => (riskFilter === "ALL" ? items : items.filter((item) => item.riskLevel === riskFilter)),
+    () => (riskFilter === "ALL" ? items : items.filter((item) => riskFilter === "help" ? item.helpRequest : item.riskLevel === riskFilter)),
     [items, riskFilter]
   );
+  const pagination = useListPagination(visibleItems, `${basePath}:${riskFilter}:${includeReferred}`, { fixedRowsPerPage: 10 });
 
   const handleAcknowledge = async (item: ScreeningReviewItem) => {
     if (busyId) {
@@ -140,11 +205,20 @@ export function ScreeningReviewQueue({
       setItems((current) =>
         current.map((row) =>
           row.responseId === item.responseId && row.status === "PENDING"
-            ? { ...row, status: "ACKNOWLEDGED", acknowledgedAt: new Date().toISOString() }
+            ? {
+                ...row,
+                status: "ACKNOWLEDGED",
+                acknowledgedAt: new Date().toISOString(),
+                followUp: viewer === "advisor" && row.followUp === "WAITING" ? "ACKNOWLEDGED" : row.followUp,
+              }
             : row
         )
       );
       setNotice(`รับทราบผลของ ${item.studentName} แล้ว`);
+      if (item.helpRequest && item.activeReferrals.length > 0 && !includeReferred) {
+        void load();
+      }
+      onChanged?.();
     } catch (error) {
       setNotice(getApiErrorMessage(error, "รับทราบไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
@@ -155,13 +229,13 @@ export function ScreeningReviewQueue({
   return (
     <DashboardPanel
       icon={ShieldAlert}
-      title="ผลคัดกรองที่ควรทบทวน"
-      description="พิจารณารายการแล้วเลือกรับทราบ หรือสร้างการส่งต่อเอง"
+      title={viewer === "staff" ? "รายชื่อจากรอบล่าสุด" : "ผลรอบประเมินที่ควรทบทวน"}
+      description="ติดต่อนักศึกษาแล้วบันทึกการติดตาม หรือสร้างส่งต่อ"
       flush
     >
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="ui-split-row flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามระดับความเสี่ยง">
-          {RISK_FILTERS.map((option) => (
+          {RISK_FILTERS.filter(({ value }) => value !== "help" || viewer === "staff").map((option) => (
             <button
               key={option.value}
               type="button"
@@ -178,11 +252,9 @@ export function ScreeningReviewQueue({
           ))}
         </div>
         <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
-          <input
-            type="checkbox"
+          <AnimatedCheckbox
             checked={includeReferred}
             onChange={(event) => setIncludeReferred(event.target.checked)}
-            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
           />
           รวมที่ส่งต่อแล้ว
         </label>
@@ -193,6 +265,7 @@ export function ScreeningReviewQueue({
           {notice}
         </p>
       ) : null}
+      {loading && !showQueuePreview && <LoadingStatus />}
       {loadError ? (
         <div className="px-5 py-4 sm:px-6">
           <InlineAlert>{loadError}</InlineAlert>
@@ -200,20 +273,23 @@ export function ScreeningReviewQueue({
             ลองใหม่
           </button>
         </div>
-      ) : loading && items.length === 0 ? (
-        <div className="flex justify-center px-5 py-8 sm:px-6" role="status" aria-live="polite">
-          <span className="loader h-6 w-6 text-blue-600" aria-hidden="true" />
-          <span className="sr-only">กำลังโหลด</span>
-        </div>
+      ) : showQueuePreview ? (
+        <InlineLoader variant="table" label="กำลังโหลดคิวทบทวนผลคัดกรอง" />
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
-          title="ไม่มีผลที่ต้องทบทวน"
-          description="เมื่อมีผลคัดกรองระดับปานกลางหรือสูงจากรอบล่าสุด จะแสดงที่นี่"
+          title="ไม่มีผลรอบประเมินที่ต้องทบทวน"
+          description={
+            viewer === "staff"
+              ? includeReferred
+                ? "ผลปานกลาง ผลสูง และคำขอความช่วยเหลือจากรอบล่าสุดจะแสดงที่นี่"
+                : 'ผลปานกลาง ผลสูง และคำขอความช่วยเหลือจากรอบล่าสุดจะแสดงที่นี่ นักศึกษาที่ส่งต่อแล้วจะแสดงเมื่อติ๊ก "รวมที่ส่งต่อแล้ว"'
+              : "เมื่อมีผลคัดกรองระดับปานกลางหรือสูงจากรอบล่าสุด จะแสดงที่นี่"
+          }
         />
       ) : (
         <ul className="divide-y divide-slate-100">
-          {visibleItems.map((item) => {
+          {pagination.pageItems.map((item) => {
             const busy = busyId === item.responseId;
             const referrals = item.activeReferrals;
             const canRefer = allowedTargets.some(
@@ -222,21 +298,22 @@ export function ScreeningReviewQueue({
             return (
               <li
                 key={item.responseId}
-                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-[1_1_22rem]">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-semibold text-slate-900">{item.studentName}</p>
                     <span
-                      className={`inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                        item.riskLevel === "high" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"
-                      }`}
+                      className={`inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold ${RISK_BADGE_CLASS[item.riskLevel]}`}
                     >
-                      เสี่ยง{item.riskLevel === "high" ? "สูง" : "ปานกลาง"}
+                      {RISK_LABELS[item.riskLevel]}
                     </span>
-                    {item.status === "ACKNOWLEDGED" ? (
-                      <span className="inline-flex whitespace-nowrap rounded-md bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                        รับทราบแล้ว
+                    {item.urgent && item.followUp !== "FOLLOWED_UP" ? (
+                      <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DANGER}`}>ติดต่อโดยเร็ว</span>
+                    ) : null}
+                    {item.status !== "REFERRED" ? (
+                      <span className={`${STATUS_BADGE_COMPACT} ${FOLLOW_UP_CLASS[item.followUp]}`}>
+                        {followUpLabel(item, viewer)}
                       </span>
                     ) : null}
                     {referrals.map((referral) => (
@@ -253,9 +330,15 @@ export function ScreeningReviewQueue({
                     {formatThaiDate(item.submittedAt)}
                     {showAdvisorName ? ` • ที่ปรึกษา: ${item.advisorName ?? "ยังไม่มอบหมาย"}` : ""}
                   </p>
+                  {item.helpRequest ? (
+                    <p className="mt-2 max-w-prose whitespace-pre-line text-sm text-slate-900 [overflow-wrap:anywhere]">
+                      <span className="font-semibold">ขอความช่วยเหลือ:</span> {item.helpRequest}
+                    </p>
+                  ) : null}
+                  <ContactPhones item={item} />
                 </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  {item.status === "PENDING" ? (
+                <div className="flex flex-wrap gap-2">
+                  {item.status === "PENDING" && item.followUp !== "FOLLOWED_UP" ? (
                     <button
                       type="button"
                       disabled={busy}
@@ -268,9 +351,18 @@ export function ScreeningReviewQueue({
                   ) : null}
                   <button
                     type="button"
+                    disabled={busy}
+                    onClick={() => setFollowUpTarget(item)}
+                    className={item.followUp === "FOLLOWED_UP" ? UI_ACTION_SECONDARY_COMPACT : UI_ACTION_PRIMARY_COMPACT}
+                  >
+                    <ClipboardPen className="h-3.5 w-3.5" aria-hidden />
+                    บันทึกการติดตาม
+                  </button>
+                  <button
+                    type="button"
                     disabled={busy || !canRefer}
                     onClick={() => setReferTarget(item)}
-                    className={UI_ACTION_PRIMARY_COMPACT}
+                    className={UI_ACTION_SECONDARY_COMPACT}
                   >
                     <Send className="h-3.5 w-3.5" aria-hidden />
                     สร้างส่งต่อ
@@ -282,6 +374,34 @@ export function ScreeningReviewQueue({
         </ul>
       )}
 
+      {!showQueuePreview && !loadError && pagination.totalPages > 1 ? (
+        <ListPaginationFooter
+          total={pagination.total}
+          rangeStart={pagination.rangeStart}
+          rangeEnd={pagination.rangeEnd}
+          currentPage={pagination.currentPage}
+          pending={loading}
+          canGoPrev={pagination.canGoPrev}
+          canGoNext={pagination.canGoNext}
+          onPrev={() => pagination.setCurrentPage(pagination.currentPage - 1)}
+          onNext={() => pagination.setCurrentPage(pagination.currentPage + 1)}
+        />
+      ) : null}
+
+      {followUpTarget ? (
+        <ScreeningFollowUpDialog
+          basePath={basePath}
+          item={followUpTarget}
+          onClose={() => setFollowUpTarget(null)}
+          onSaved={(message) => {
+            setFollowUpTarget(null);
+            setNotice(message);
+            void load();
+            onChanged?.();
+          }}
+        />
+      ) : null}
+
       {referTarget ? (
         <ScreeningReferralModal
           basePath={basePath}
@@ -292,7 +412,7 @@ export function ScreeningReviewQueue({
             setReferTarget(null);
             setNotice(message);
             void load();
-            onReferralCreated?.();
+            onChanged?.();
           }}
         />
       ) : null}
@@ -354,10 +474,10 @@ function ScreeningReferralModal({
   };
 
   return (
-    <StaffModalOverlay panelClassName="max-w-xl">
-      <div className="flex items-center justify-between border-b border-slate-100 bg-[#F4F7FB] p-5">
+    <StaffModalOverlay panelClassName="max-w-xl" labelledBy="screening-referral-title" onEscape={submitting ? undefined : handleClose}>
+      <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
         <div>
-          <h3 className="text-lg font-bold text-slate-800">สร้างส่งต่อ</h3>
+          <h3 id="screening-referral-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
           <p className="mt-0.5 text-xs text-slate-500">
             {item.studentName} • {item.studentCode || "-"}
           </p>
@@ -367,9 +487,9 @@ function ScreeningReferralModal({
           aria-label="ปิด"
           onClick={handleClose}
           disabled={submitting}
-          className="rounded-full bg-white p-1.5 text-slate-400 shadow-sm disabled:opacity-50"
+          className={UI_DIALOG_CLOSE}
         >
-          <X size={18} />
+          <X className="size-4" aria-hidden />
         </button>
       </div>
 
@@ -427,11 +547,9 @@ function ScreeningReferralModal({
           </div>
 
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
+            <AnimatedCheckbox
               checked={isUrgent}
               onChange={(event) => setIsUrgent(event.target.checked)}
-              className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             ต้องการให้ติดต่อเร็ว
           </label>

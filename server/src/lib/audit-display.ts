@@ -6,6 +6,7 @@
 import {
   formatOfficialRecordCode,
   formatOfficialTargetCode,
+  isInternalOpaqueId,
 } from "./official-ref";
 
 type AuditDisplayInput = {
@@ -30,8 +31,8 @@ const ROLE_PREFIX_LABEL: Record<string, string> = {
   mental_health: "ผู้เชี่ยวชาญ",
   "screening-review": "ทบทวนผลคัดกรอง",
   student: "นักศึกษา",
-  "student-development": "ฝ่ายพัฒนานักศึกษา",
-  student_development: "ฝ่ายพัฒนานักศึกษา",
+  "student-development": "งานพัฒนานักศึกษา",
+  student_development: "งานพัฒนานักศึกษา",
 };
 
 const ACTION_LABEL_MAP: Record<string, string> = {
@@ -46,6 +47,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "auth.password-reset.complete": "รีเซ็ตรหัสผ่านสำเร็จ",
   "auth.password-change": "เปลี่ยนรหัสผ่านสำเร็จ",
   "auth.password-change.failed": "เปลี่ยนรหัสผ่านไม่สำเร็จ",
+  "admin.credential.issue": "ออกรหัสผ่านชั่วคราวใหม่",
   "admin.student.create": "สร้างบัญชีนักศึกษา",
   "admin.user.create": "สร้างบัญชีบุคลากร",
   "admin.student.update": "แก้ไขบัญชีนักศึกษา",
@@ -60,6 +62,12 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "admin.survey.update": "แก้ไขแบบประเมิน",
   "admin.survey.delete": "ลบแบบประเมิน",
   "admin.survey.version.publish": "เผยแพร่เวอร์ชันแบบประเมิน",
+  "admin.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "admin.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถาม",
+  "executive.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "executive.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถาม",
+  "advisor.survey.answers.read": "ดูคำตอบแบบสอบถาม",
+  "mental_health.survey.answers.read": "ดูคำตอบแบบสอบถาม",
   "admin.survey.duplicate": "ทำสำเนาแบบประเมิน",
   "admin.survey.wave.create": "สร้างรอบเปิดแบบประเมิน",
   "admin.survey.wave.open": "เปิดรอบแบบประเมิน",
@@ -84,6 +92,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "mental-health.appointment.cancel": "ยกเลิกนัดหมาย",
   "mental-health.appointment.clear-scheduled": "ยกเลิกนัดหมายที่รอดำเนินการ",
   "mental-health.appointment.update-status": "อัปเดตสถานะนัดหมาย",
+  "case-follow-up.create": "บันทึกการติดตามเคส",
   "mental-health.referral.update-status": "อัปเดตสถานะการส่งต่อ",
   "mental-health.specialized-care.create": "เพิ่มบันทึกการดูแลเฉพาะทาง",
   "mental-health.emergency.resolve": "ปิดเคสฉุกเฉิน",
@@ -95,6 +104,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "mental-health.schedule-offer.create": "เสนอนัดสุขภาพจิต",
   "mental-health.schedule-offer.accept": "ยืนยันนัดสุขภาพจิต",
   "mental-health.schedule-offer.cancel": "ยกเลิกข้อเสนอนัดสุขภาพจิต",
+  "case-intake.create": "เปิดเคสให้นักศึกษา",
   "alerts.acknowledge": "รับทราบการแจ้งเตือน",
   "screening-review.acknowledge": "รับทราบผลคัดกรอง",
   "screening-review.view-detail": "เปิดดูรายละเอียดผลคัดกรอง",
@@ -105,6 +115,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "student.consultation-request.create": "สร้างคำขอปรึกษา",
   "student.consultation-request.cancel-request": "ยกเลิกคำขอปรึกษา",
   "student.counseling-request.create": "ขอรับคำปรึกษาจากผู้เชี่ยวชาญ",
+  "student.mental-health-appointment.cancel": "ยกเลิกนัดผู้เชี่ยวชาญ",
   "student.chat.message": "สนทนากับเพื่อน AI",
   "student.chat.blocked": "ข้อความแชทถูกบล็อก",
   "chat.ephemeral.end": "จบแชทชั่วคราว",
@@ -120,7 +131,8 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "auth.logout": "สิ้นสุดเซสชันของผู้ใช้งาน",
   "auth.password-reset.request": "บันทึกคำขอสำหรับตั้งรหัสผ่านใหม่",
   "auth.password-reset.complete": "ยืนยันการตั้งรหัสผ่านใหม่เรียบร้อย",
-  "auth.password-change": "อัปเดตรหัสผ่านและออกโทเค็นการใช้งานใหม่",
+  "auth.password-change": "อัปเดตรหัสผ่านและยกเลิกเซสชันเดิม",
+  "admin.credential.issue": "ออกรหัสชั่วคราวและยกเลิกเซสชันเดิม",
   "auth.password-change.failed": "ปฏิเสธการเปลี่ยนรหัสผ่านจากข้อมูลเดิมไม่ถูกต้อง",
   "admin.student.create": "เพิ่มบัญชีนักศึกษาใหม่เข้าสู่ระบบ",
   "admin.user.create": "เพิ่มบัญชีบุคลากรใหม่เข้าสู่ระบบ",
@@ -136,6 +148,12 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "admin.survey.update": "ปรับปรุงเนื้อหาหรือการตั้งค่าแบบประเมิน",
   "admin.survey.delete": "ลบแบบประเมินออกจากระบบ",
   "admin.survey.version.publish": "เผยแพร่เวอร์ชันแบบประเมินให้ใช้งาน",
+  "admin.survey.answers.read": "เปิดดูคำตอบรายข้อที่บันทึกไว้",
+  "admin.survey.answers.export": "ดาวน์โหลดผลและคำตอบที่บันทึกไว้ของแบบสอบถาม",
+  "executive.survey.answers.read": "เปิดดูคำตอบที่ได้รับแจ้งสิทธิ์ของผู้บริหาร",
+  "executive.survey.answers.export": "ดาวน์โหลดคำตอบแบบสอบถามของนักศึกษารายคน",
+  "advisor.survey.answers.read": "เปิดดูคำตอบของนักศึกษาในความดูแล",
+  "mental_health.survey.answers.read": "เปิดดูคำตอบของนักศึกษาในเคสที่รับดูแล",
   "admin.survey.duplicate": "สร้างสำเนาแบบประเมินจากต้นฉบับ",
   "admin.survey.wave.create": "กำหนดรอบเปิดให้แบบประเมิน",
   "admin.survey.wave.open": "เปิดรับการตอบแบบประเมินตามรอบที่กำหนด",
@@ -160,6 +178,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "mental-health.appointment.cancel": "ยกเลิกนัดหมายที่กำหนดไว้",
   "mental-health.appointment.clear-scheduled": "ยกเลิกนัดหมายที่ยังไม่ถึงกำหนดหลายรายการ",
   "mental-health.appointment.update-status": "ปรับสถานะการนัดหมาย",
+  "case-follow-up.create": "บันทึกผลติดตาม สี และรอบติดตามถัดไปของเคส",
   "mental-health.referral.update-status": "อัปเดตสถานะการติดตามเคสส่งต่อ",
   "mental-health.specialized-care.create": "เพิ่มข้อมูลการดูแลเฉพาะทางในระบบ",
   "mental-health.emergency.resolve": "ปิดเคสฉุกเฉินหลังดำเนินการแล้ว",
@@ -168,7 +187,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "instructor.behavior-record.create": "สร้างรายการบันทึกพฤติกรรมใหม่",
   "consultation.schedule-offer.create": "เสนอช่วงเวลานัดหมายให้ฝ่ายที่เกี่ยวข้องยืนยัน",
   "consultation.schedule-offer.accept": "ยืนยันช่วงเวลานัดหมายที่เสนอไว้",
-  "mental-health.schedule-offer.create": "เสนอช่วงเวลานัดให้ทีมสุขภาพจิตหรือนิสิตยืนยัน",
+  "mental-health.schedule-offer.create": "เสนอช่วงเวลานัดให้ทีมสุขภาพจิตหรือนักศึกษายืนยัน",
   "mental-health.schedule-offer.accept": "ยืนยันช่วงเวลานัดสุขภาพจิตที่เสนอไว้",
   "mental-health.schedule-offer.cancel": "ยกเลิกข้อเสนอนัดสุขภาพจิตที่ยังรอคำตอบ",
   "alerts.acknowledge": "ผู้ใช้งานรับทราบเหตุแจ้งเตือนแล้ว",
@@ -181,6 +200,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "student.consultation-request.create": "นักศึกษาสร้างคำขอปรึกษาใหม่",
   "student.consultation-request.cancel-request": "นักศึกษายกเลิกคำขอปรึกษา",
   "student.counseling-request.create": "นักศึกษาขอรับคำปรึกษาจากผู้เชี่ยวชาญ",
+  "student.mental-health-appointment.cancel": "นักศึกษายกเลิกนัดกับผู้เชี่ยวชาญ",
   "student.chat.message": "บันทึกการสนทนากับเพื่อน AI",
   "student.chat.blocked": "ระบบบล็อกข้อความที่ไม่ผ่านเกณฑ์ความปลอดภัย",
   "chat.ephemeral.end": "จบการสนทนาชั่วคราวและลบข้อความ",
@@ -239,6 +259,17 @@ const META_KEY_LABEL_MAP: Record<string, string> = {
   studentId: "รหัสนักศึกษา",
   surveyId: "แบบประเมิน",
   sourceSurveyId: "แบบประเมินต้นทาง",
+  waveId: "รอบแบบประเมิน",
+  responseId: "ผลตอบแบบประเมิน",
+  questionId: "คำถาม",
+  versionId: "เวอร์ชันแบบประเมิน",
+  referralId: "รายการส่งต่อ",
+  caseId: "เคสฉุกเฉิน",
+  requestId: "คำขอปรึกษา",
+  reqId: "รหัสคำขอ",
+  studentUserId: "บัญชีนักศึกษา",
+  userId: "บัญชีผู้ใช้งาน",
+  alertId: "การแจ้งเตือน",
   notifiedCount: "จำนวนที่แจ้งเตือน",
   count: "จำนวน",
   reason: "เหตุผล",
@@ -352,6 +383,27 @@ export function resolveAuditActionLabel(action: string, description?: string | n
   return "กิจกรรมในระบบ";
 }
 
+const METADATA_REFERENCE_TYPES: Record<string, string> = {
+  surveyId: "Survey",
+  sourceSurveyId: "Survey",
+  waveId: "SurveyWave",
+  responseId: "SurveyResponse",
+  questionId: "SurveyQuestion",
+  versionId: "SurveyVersion",
+  referralId: "CaseReferral",
+  caseId: "EmergencyCase",
+  requestId: "ConsultationRequest",
+  studentId: "StudentAccount",
+  studentUserId: "StudentAccount",
+  userId: "User",
+  alertId: "Alert",
+};
+
+const formatMetadataValue = (key: string, value: string): string =>
+  key !== "reqId" && isInternalOpaqueId(value)
+    ? formatOfficialRecordCode({ id: value, entityType: METADATA_REFERENCE_TYPES[key] })
+    : value;
+
 const parseMetadataPairs = (description: string): Array<{ key: string; value: string }> => {
   const pairs: Array<{ key: string; value: string }> = [];
   for (const part of description.split(/\s+/)) {
@@ -395,7 +447,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
       .filter((pair) => pair.key !== "op")
       .map((pair) => {
         const keyLabel = META_KEY_LABEL_MAP[pair.key] ?? pair.key;
-        return `${keyLabel} ${pair.value}`;
+        return `${keyLabel} ${formatMetadataValue(pair.key, pair.value)}`;
       });
 
     if (extras.length === 0) {
@@ -408,7 +460,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
   return pairs
     .map((pair) => {
       const keyLabel = META_KEY_LABEL_MAP[pair.key] ?? pair.key;
-      const valueLabel = OP_LABEL_MAP[pair.value] ?? pair.value;
+      const valueLabel = OP_LABEL_MAP[pair.value] ?? formatMetadataValue(pair.key, pair.value);
       return `${keyLabel}: ${valueLabel}`;
     })
     .join(" · ");
@@ -494,7 +546,6 @@ export function formatAuditTargetDisplay(input: AuditDisplayInput): {
     reference: formatAuditTargetRef({
       entityId: input.entityId,
       entityType: input.entityType,
-      createdAt: input.createdAt,
       studentId: input.studentId,
       employeeId: input.employeeId,
     }),

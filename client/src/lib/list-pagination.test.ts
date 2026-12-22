@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeAdaptiveRowsPerPage, slicePageItems } from "./list-pagination";
+import { computeAdaptiveRowsPerPage, ROSTER_ROWS, slicePageItems } from "./list-pagination";
 
 describe("computeAdaptiveRowsPerPage", () => {
   it("คืนแถวในช่วง min–max สำหรับจอเดสก์ท็อป", () => {
@@ -11,8 +11,14 @@ describe("computeAdaptiveRowsPerPage", () => {
 
   it("คืนแถวในช่วงมือถือเมื่อความกว้างน้อยกว่า 768", () => {
     const rows = computeAdaptiveRowsPerPage(700, 390);
-    assert.ok(rows >= 3);
-    assert.ok(rows <= 8);
+    assert.ok(rows >= 8);
+    assert.ok(rows <= 10);
+  });
+
+  it("รายชื่อทั้งคณะแสดงอย่างน้อย 10 คนทุกขนาดจอ", () => {
+    for (const [height, width] of [[640, 360], [700, 1024], [800, 1200], [900, 1440]]) {
+      assert.ok(computeAdaptiveRowsPerPage(height, width, ROSTER_ROWS) >= 10);
+    }
   });
 
   it("ไม่เกิน max แม้จอสูงมาก", () => {
@@ -60,9 +66,41 @@ describe("slicePageItems", () => {
     assert.equal(page.canGoNext, false);
   });
 
+  it("ไม่มีหน้าให้ไปเมื่อรายการน้อยกว่าหรือเท่ากับขนาดหน้า", () => {
+    for (const total of [1, 4, 5]) {
+      const matchingItems = items.slice(0, total);
+      const page = slicePageItems(matchingItems, 2, 5);
+      assert.deepEqual(page.pageItems, matchingItems);
+      assert.equal(page.currentPage, 1);
+      assert.equal(page.rangeEnd, total);
+      assert.equal(page.canGoPrev, false);
+      assert.equal(page.canGoNext, false);
+    }
+  });
+
+  it("ยังย้อนหน้าได้เมื่อหน้าสุดท้ายเหลือเพียงหนึ่งรายการ", () => {
+    const matchingItems = items.slice(0, 6);
+    const firstPage = slicePageItems(matchingItems, 1, 5);
+    const lastPage = slicePageItems(matchingItems, 2, 5);
+    assert.equal(firstPage.canGoNext, true);
+    assert.deepEqual(lastPage.pageItems, [6]);
+    assert.equal(lastPage.canGoPrev, true);
+    assert.equal(lastPage.canGoNext, false);
+  });
+
   it("กัน rowsPerPage ที่ไม่ถูกต้องด้วยค่าอย่างน้อย 1", () => {
     const page = slicePageItems(items, 1, 0);
     assert.equal(page.rowsPerPage, 1);
     assert.equal(page.pageItems.length, 1);
+  });
+
+  it("ไปถึงทุกรายการของภาพรวมได้เมื่อมีหลายร้อยแถว", () => {
+    const newestFirst = Array.from({ length: 241 }, (_, index) => 241 - index);
+    const { totalPages } = slicePageItems(newestFirst, 1, 8);
+    const rows = Array.from({ length: totalPages }, (_, index) => slicePageItems(newestFirst, index + 1, 8));
+
+    assert.deepEqual(rows.flatMap(({ pageItems }) => pageItems), newestFirst);
+    assert.equal(rows.at(-1)?.rangeEnd, newestFirst.length);
+    assert.equal(rows.at(-1)?.canGoNext, false);
   });
 });

@@ -9,7 +9,7 @@ import {
   buildWaveAssignmentSummary,
   type ScreeningRoundAssignmentSummary,
 } from "./executive-screening-comparison";
-import { isGhq28SurveyTitle } from "./survey-scoring";
+import { hasSurveyRiskResult, isGhq28SurveyTitle } from "./survey-scoring";
 import { prisma } from "./prisma";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
@@ -141,7 +141,7 @@ export function buildScreeningOverviewRoundPoint(
       highRiskCount += 1;
     } else if (response.riskLevel === RiskLevel.MEDIUM) {
       mediumRiskCount += 1;
-    } else {
+    } else if (hasSurveyRiskResult(response)) {
       normalRiskCount += 1;
     }
   }
@@ -263,13 +263,26 @@ const resolveEffectiveInstrumentCode = (survey: {
     ? SurveyInstrumentCode.GHQ28
     : SurveyInstrumentCode.CUSTOM;
 
+/**
+ * เลือกเครื่องมือเริ่มต้นของกราฟ: ใช้เครื่องมือของรอบล่าสุด เพื่อไม่ให้กราฟว่างทั้งที่มีรอบประเมินอยู่
+ * ไม่มีรอบเลย → GHQ-28 ตามเดิม (waves เรียงจากเก่าไปใหม่)
+ */
+export function pickDefaultInstrumentCode(
+  waves: ReadonlyArray<{ surveyId: string; survey: { instrumentCode: SurveyInstrumentCode; title: string } }>,
+): string {
+  const latest = waves[waves.length - 1];
+  if (!latest) return SurveyInstrumentCode.GHQ28;
+  return resolveEffectiveInstrumentCode(latest.survey) === SurveyInstrumentCode.GHQ28
+    ? SurveyInstrumentCode.GHQ28
+    : `CUSTOM:${latest.surveyId}`;
+}
+
 /** ดึงสรุปคะแนนรายรอบสำหรับกราฟภาพรวมผู้บริหาร */
 export async function buildExecutiveScreeningOverview(input?: {
   studyYear?: StudyYearOverviewFilter;
   instrumentCode?: string;
 }): Promise<ScreeningOverviewPayload> {
   const studyYearFilter = input?.studyYear ?? "ALL";
-  const requestedInstrument = input?.instrumentCode?.trim() || SurveyInstrumentCode.GHQ28;
   const now = new Date();
 
   // โหลดเมตาคลื่นก่อน — ดึง responses เฉพาะคลื่นของเครื่องมือที่เลือก
@@ -295,6 +308,8 @@ export async function buildExecutiveScreeningOverview(input?: {
       },
     },
   });
+
+  const requestedInstrument = input?.instrumentCode?.trim() || pickDefaultInstrumentCode(waves);
 
   const instrumentMap = new Map<string, ScreeningOverviewInstrumentOption>();
   for (const wave of waves) {

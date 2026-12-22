@@ -1,19 +1,21 @@
 import { Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
-import { readEnv } from "../lib/env";
+import { readBackupStatus } from "../lib/backup-status";
+import { resolveEmailProviderKind } from "../lib/email";
+import { checkDatabaseHealth } from "../lib/health";
+import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
 import {
   SITE_SETTINGS_ID,
   buildSiteSettingsUpdateData,
-  directoryHostFromUrl,
   getOrCreateSiteSettings,
   invalidateSiteSettingsCache,
   toAdminSiteSettingsDto,
   toPublicSiteSettingsDto,
 } from "../lib/site-settings";
-import { patchSiteSettingsSchema } from "../validators/site-settings";
+import { patchSiteSettingsSchema, validateMergedChatHours } from "../validators/site-settings";
 
 /** คืนค่าตั้งค่าสาธารณะสำหรับ footer / โหมดปิดปรับปรุง */
 export const getPublicSiteSettings = async (_req: Request, res: Response): Promise<void> => {
@@ -21,7 +23,7 @@ export const getPublicSiteSettings = async (_req: Request, res: Response): Promi
     const row = await getOrCreateSiteSettings();
     res.status(200).json(toPublicSiteSettingsDto(row));
   } catch (error) {
-    console.error("Get public site settings error:", error);
+    logger.error("Get public site settings error", { err: error });
     res.status(500).json({ message: "โหลดการตั้งค่าไซต์ไม่สำเร็จ" });
   }
 };
@@ -36,7 +38,7 @@ export const getAdminSiteSettings = async (req: Request, res: Response): Promise
     const row = await getOrCreateSiteSettings();
     res.status(200).json(toAdminSiteSettingsDto(row));
   } catch (error) {
-    console.error("Get admin site settings error:", error);
+    logger.error("Get admin site settings error", { err: error });
     res.status(500).json({ message: "โหลดการตั้งค่าระบบไม่สำเร็จ" });
   }
 };
@@ -56,6 +58,13 @@ export const patchAdminSiteSettings = async (req: Request, res: Response): Promi
     }
 
     const current = await getOrCreateSiteSettings();
+    const mergedChatHours = validateMergedChatHours(current, parsed.data);
+    if (!mergedChatHours.success) {
+      const firstMessage =
+        mergedChatHours.error.issues[0]?.message ?? "เวลาทำการแชทผู้เชี่ยวชาญไม่ถูกต้อง";
+      res.status(400).json({ message: firstMessage, errors: mergedChatHours.error.flatten() });
+      return;
+    }
     const updateData = buildSiteSettingsUpdateData(current, parsed.data);
     if (Object.keys(updateData).length === 0) {
       res.status(200).json(toAdminSiteSettingsDto(current));
@@ -91,47 +100,37 @@ export const patchAdminSiteSettings = async (req: Request, res: Response): Promi
 
     res.status(200).json(toAdminSiteSettingsDto(updated));
   } catch (error) {
-    console.error("Patch admin site settings error:", error);
+    logger.error("Patch admin site settings error", { err: error });
     res.status(500).json({ message: "บันทึกการตั้งค่าระบบไม่สำเร็จ" });
   }
 };
 
-/** สุขภาพระบบสำหรับแอดมิน — ไม่เปิดเผย secrets */
-export const getAdminSystemHealth = async (req: Request, res: Response): Promise<void> => {
-  try {
-    if (!req.user || !hasAssignedRole(req.user, Role.ADMIN)) {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
-
-    let databaseOk = false;
-    let latencyMs: number | null = null;
-    const started = Date.now();
+/** สร้าง handler ตรวจสุขภาพระบบสำหรับแอดมิน (รองรับ inject pingDb ในเทส) — คืน 503 เมื่อ DB ไม่พร้อม */
+export const createAdminSystemHealthHandler =
+  (pingDb: () => Promise<unknown> = () => prisma.$queryRaw`SELECT 1`) =>
+  async (req: Request, res: Response): Promise<void> => {
     try {
-      await prisma.$queryRaw`SELECT 1`;
-      latencyMs = Date.now() - started;
-      databaseOk = true;
-    } catch {
-      latencyMs = Date.now() - started;
-      databaseOk = false;
+      if (!req.user || !hasAssignedRole(req.user, Role.ADMIN)) {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
+
+      const [dbHealth, backup] = await Promise.all([checkDatabaseHealth(pingDb), readBackupStatus()]);
+
+      res.status(dbHealth.ok ? 200 : 503).json({
+        ok: dbHealth.ok,
+        api: { ok: true },
+        database: { ok: dbHealth.ok, latencyMs: dbHealth.latencyMs },
+        backup,
+        // โหมด console ไม่ได้ส่งถึงผู้รับจริง
+        email: { enabled: ["smtp", "http"].includes(resolveEmailProviderKind()) },
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      logger.error("Get admin system health error", { err: error });
+      res.status(500).json({ message: "ตรวจสอบสถานะระบบไม่สำเร็จ" });
     }
+  };
 
-    const directoryUrl = readEnv("DIRECTORY_API_URL");
-    const directoryKey = readEnv("DIRECTORY_API_KEY");
-    const directoryConfigured = Boolean(directoryUrl?.trim() && directoryKey?.trim());
-
-    res.status(200).json({
-      ok: databaseOk,
-      api: { ok: true },
-      database: { ok: databaseOk, latencyMs },
-      directory: {
-        configured: directoryConfigured,
-        host: directoryHostFromUrl(directoryUrl),
-      },
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error("Get admin system health error:", error);
-    res.status(500).json({ message: "ตรวจสอบสถานะระบบไม่สำเร็จ" });
-  }
-};
+/** สุขภาพระบบสำหรับแอดมิน — คืน 503 เมื่อฐานข้อมูลไม่พร้อม และไม่เปิดเผย secrets */
+export const getAdminSystemHealth = createAdminSystemHealthHandler();

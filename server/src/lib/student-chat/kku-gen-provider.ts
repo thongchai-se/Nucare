@@ -1,32 +1,47 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { logger } from "../logger";
+import { buildSystemPrompt, modelSignalCodes } from "./conversation-prompt";
+import { crisisFallbackReply, looksLikeCodeSolution, readStudentChatHints } from "./guardrails";
 import {
-  evaluateStudentChatGuardrails,
-  looksLikeCodeSolution,
-} from "./guardrails";
-import {
+  DEFAULT_KKU_CHAT_MODEL,
   DEFAULT_KKU_GEN_BASE_URL,
   resolveKkuChatModel,
   type KkuSafeChatModelId,
 } from "./kku-gen-models";
 import { getStudentChatPersona } from "./personas";
-import type { ChatProvider, StudentChatMessage, StudentChatReply, StudentChatReplyInput } from "./types";
+import { ChatProviderUnavailableError, type ChatProvider, type StudentChatReply, type StudentChatReplyInput } from "./types";
+
+/** ช่องประกอบที่ผิดรูปแบบถูกตัดทิ้ง เพื่อไม่ให้คำตอบที่ใช้ได้หายไปทั้งข้อความ */
+const modelReplySchema = z.object({
+  reply: z.string().trim().min(1).max(2000),
+  wellnessSignals: z.array(z.unknown()).catch([]).transform((codes) => modelSignalCodes.filter((code) => codes.includes(code))),
+  professionalSupportSuggested: z.boolean().catch(false),
+  selfHarmRisk: z.boolean().catch(false),
+});
+type ModelReply = z.infer<typeof modelReplySchema>;
+
+const MAX_ATTEMPTS = 2;
+/** เบอร์โทรอื่นนอกจาก 1323 และ 1669 ในคำตอบเรื่องวิกฤตถือว่า AI แต่งขึ้น */
+const UNVERIFIED_HOTLINE = /(?<!\d)(?:0\d{1,2}[\s-]?\d{3}[\s-]?\d{3,4}|1(?!323(?!\d)|669(?!\d))\d{3})(?!\d)/;
 
 export type KkuGenProviderOptions = {
   apiKey: string;
   baseUrl?: string;
   model?: KkuSafeChatModelId;
   fetchImpl?: typeof fetch;
+  /** เวลารวมทุกครั้งที่ลอง ต้องน้อยกว่าเวลาที่หน้าเว็บรอ */
   timeoutMs?: number;
+  retryDelayMs?: number;
 };
 
 type OpenAiChatCompletionResponse = {
   choices?: Array<{
+    finish_reason?: string;
     message?: {
       content?: string | Array<{ type?: string; text?: string }>;
     };
   }>;
-  error?: {
-    message?: string;
-  };
 };
 
 /** อ่าน API key จาก env — รองรับ AI_API_KEY และ aiapikey */
@@ -57,41 +72,18 @@ function extractAssistantText(payload: OpenAiChatCompletionResponse): string {
   return "";
 }
 
-/** history สั้น + memory สรุป — ลด token ต่อคำขอเมื่อมีนิสิตจำนวนมาก */
-function buildMessages(
-  systemPrompt: string,
-  history: StudentChatMessage[],
-  content: string,
-  memorySummary?: string | null
-): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const languageLock =
-    "สำคัญ: ตอบเป็นภาษาไทยเท่านั้น สั้นเหมือนแชทเพื่อน ห้ามใช้ภาษาจีน และห้ามเขียนโค้ดหรือเฉลยโจทย์";
+type RequestMessage = { role: "system" | "user" | "assistant"; content: string };
 
-  const memoryBlock = memorySummary?.trim() || "";
-  const systemContent = [systemPrompt, languageLock, memoryBlock].filter(Boolean).join("\n\n");
-
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-    { role: "system", content: systemContent },
-  ];
-
-  for (const item of history.slice(-12)) {
-    if (item.role !== "user" && item.role !== "assistant") {
-      continue;
-    }
-    const text = item.content.trim();
-    if (!text) {
-      continue;
-    }
-    messages.push({ role: item.role, content: text });
-  }
-
+/** ส่งบทสนทนาในห้องทั้งหมดที่หน้าเว็บให้มา เพื่อให้ AI จำเรื่องที่เล่าไว้ได้ */
+function buildMessages(systemPrompt: string, { history, content }: StudentChatReplyInput): RequestMessage[] {
   const latest = content.trim();
-  const last = messages[messages.length - 1];
-  if (!(last?.role === "user" && last.content === latest)) {
-    messages.push({ role: "user", content: latest });
-  }
-
-  return messages;
+  const last = history.at(-1);
+  const earlier = last?.role === "user" && last.content.trim() === latest ? history.slice(0, -1) : history;
+  return [
+    { role: "system", content: systemPrompt },
+    ...earlier.map(({ role, content: text }) => ({ role, content: text.trim() })).filter((message) => message.content),
+    { role: "user", content: latest },
+  ];
 }
 
 /** สร้าง ChatProvider ที่เรียก KKU Gen AI (OpenAI-compatible chat completions) */
@@ -99,8 +91,52 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
   const apiKey = options.apiKey.trim();
   const baseUrl = (options.baseUrl || DEFAULT_KKU_GEN_BASE_URL).replace(/\/+$/, "");
   const model = resolveKkuChatModel(options.model);
+  // Gemini 3.8 Flash ใช้โควตานี้ทั้งตอนคิดและเขียนคำตอบภาษาไทย
+  const isDefaultModel = model === DEFAULT_KKU_CHAT_MODEL;
+  const maxTokens = isDefaultModel ? 2048 : 1024;
   const fetchImpl = options.fetchImpl || fetch;
-  const timeoutMs = options.timeoutMs ?? 45_000;
+  const timeoutMs = options.timeoutMs ?? 25_000;
+
+  /** เรียกโมเดลหนึ่งครั้ง คืน null เมื่อคำตอบใช้ไม่ได้แต่ยังลองใหม่ได้ */
+  const requestReply = async (messages: RequestMessage[], attempt: number, limitMs: number): Promise<ModelReply | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), limitMs);
+    try {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.8,
+          max_tokens: maxTokens * attempt,
+          ...(isDefaultModel ? { reasoning_effort: "low" } : {}),
+          response_format: { type: "json_object" },
+          messages,
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        logger.error("kku-gen.chat_rejected", { status: response.status });
+        const temporary = response.status >= 500 || response.status === 429 || response.status === 408;
+        if (!temporary) throw new ChatProviderUnavailableError();
+        return null;
+      }
+      const payload = (await response.json()) as OpenAiChatCompletionResponse;
+      if (payload.choices?.[0]?.finish_reason === "length") return null;
+      const text = extractAssistantText(payload);
+      const parsed = modelReplySchema.safeParse(JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)));
+      return parsed.success ? parsed.data : null;
+    } catch (error) {
+      if (error instanceof ChatProviderUnavailableError) throw error;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   return {
     async reply(input: StudentChatReplyInput): Promise<StudentChatReply> {
@@ -113,95 +149,35 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
         };
       }
 
-      const guard = evaluateStudentChatGuardrails(input.content);
-      if (guard.blocked) {
-        return {
-          content: guard.crisis
-            ? `${persona.homeworkRefusal}\n\n${persona.crisisNudge}`
-            : persona.homeworkRefusal,
-          blockedReason: "homework",
-          crisisSuggested: guard.crisis,
-        };
+      // คำที่บอกอันตรายชัดเจนถือเป็นวิกฤตเสมอ AI เพิ่มกรณีที่พูดอ้อมได้ แต่ยกเลิกไม่ได้
+      let crisis = readStudentChatHints(input.content).crisis;
+      if (apiKey) {
+        const messages = buildMessages(buildSystemPrompt(persona, input), input);
+        const deadline = Date.now() + timeoutMs;
+        try {
+          for (let attempt = 1; attempt <= MAX_ATTEMPTS && Date.now() < deadline; attempt += 1) {
+            if (attempt > 1) await delay(options.retryDelayMs ?? 300);
+            const result = await requestReply(messages, attempt, attempt === 1 ? timeoutMs * 0.6 : deadline - Date.now());
+            if (!result) continue;
+            crisis ||= result.selfHarmRisk;
+            const leakedAnswer = looksLikeCodeSolution(result.reply);
+            if (crisis && (leakedAnswer || UNVERIFIED_HOTLINE.test(result.reply))) continue;
+            if (leakedAnswer) return { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false };
+            return {
+              content: result.reply,
+              blockedReason: null,
+              crisisSuggested: crisis,
+              professionalSupportSuggested: result.professionalSupportSuggested,
+              wellnessSignals: crisis ? [...result.wellnessSignals, "SELF_HARM_CRISIS"] : result.wellnessSignals,
+            };
+          }
+          logger.error("kku-gen.chat_request_failed");
+        } catch (error) {
+          if (!crisis) throw error;
+        }
       }
-
-      if (!apiKey) {
-        return {
-          content: "ระบบแชทยังตั้งค่าไม่ครบ ลองใหม่ภายหลังนะ",
-          blockedReason: null,
-          crisisSuggested: false,
-        };
-      }
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      try {
-        const response = await fetchImpl(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0.85,
-            max_tokens: 320,
-            messages: buildMessages(
-              persona.systemPrompt,
-              input.history,
-              input.content,
-              input.memorySummary
-            ),
-          }),
-          signal: controller.signal,
-        });
-
-        const payload = (await response.json()) as OpenAiChatCompletionResponse;
-        if (!response.ok) {
-          console.error("KKU Gen chat error:", response.status, payload.error?.message || payload);
-          return {
-            content: "ตอนนี้คุยไม่สะดวกชั่วคราว ลองส่งใหม่ในอีกสักครู่นะ",
-            blockedReason: null,
-            crisisSuggested: guard.crisis,
-          };
-        }
-
-        let text = extractAssistantText(payload);
-        if (!text) {
-          return {
-            content: "ขออภัยนะ ตอบไม่ทัน ลองพิมพ์อีกครั้งได้ไหม",
-            blockedReason: null,
-            crisisSuggested: guard.crisis,
-          };
-        }
-
-        if (looksLikeCodeSolution(text)) {
-          text = persona.homeworkRefusal;
-        }
-
-        if (guard.crisis) {
-          return {
-            content: `${text}\n\n${persona.crisisNudge}`,
-            blockedReason: null,
-            crisisSuggested: true,
-          };
-        }
-
-        return {
-          content: text,
-          blockedReason: null,
-          crisisSuggested: false,
-        };
-      } catch (error) {
-        console.error("KKU Gen chat request failed:", error);
-        return {
-          content: "เชื่อมต่อเพื่อน AI ไม่สำเร็จ ลองใหม่อีกครั้งนะ",
-          blockedReason: null,
-          crisisSuggested: guard.crisis,
-        };
-      } finally {
-        clearTimeout(timer);
-      }
+      if (crisis) return crisisFallbackReply(input.content, input.history);
+      throw new ChatProviderUnavailableError();
     },
   };
 };

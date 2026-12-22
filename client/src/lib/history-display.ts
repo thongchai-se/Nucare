@@ -4,9 +4,9 @@
  */
 
 const SEED_MARKER_LINE =
-  /^\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK)\]\s*/i;
+  /^\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK|TEMP_BULK_DEMO)\]\s*/i;
 const SEED_MARKER_INLINE =
-  /\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK)\]\s*/gi;
+  /\s*\[(?:WALKTHROUGH|MH-DEMO|DEMO|DEMO-APPT|FULL-SEED|HISTORY-BULK|TEMP_BULK_DEMO)\]\s*/gi;
 /** คำเทคนิค/รหัสภายในที่ไม่ควรโชว์อาจารย์ */
 const TECH_JARGON_INLINE =
   /\s*\((?:peer|advisor\.peer|mh\.test|student\.test|walkthrough|demo)\)\s*/gi;
@@ -40,6 +40,7 @@ const CONSULTATION_STATUS_LABEL: Record<string, string> = {
   PENDING: "รอรับคำขอ",
   ACCEPTED: "รับคำขอแล้ว",
   SCHEDULED: "นัดหมายแล้ว",
+  AWAITING_OUTCOME: "รอบันทึกผล",
   CANCEL_REQUESTED: "นศขอยกเลิก",
   CLOSED: "ปิดเคสแล้ว",
   CANCELLED: "ยกเลิก",

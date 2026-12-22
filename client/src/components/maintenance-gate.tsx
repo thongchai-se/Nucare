@@ -12,7 +12,7 @@ export function MaintenanceGate({ children }: { children: ReactNode }) {
   const { settings, loading: settingsLoading } = useSiteSettings();
 
   if (authLoading || settingsLoading) {
-    return <PageLoader label="กำลังตรวจสอบสถานะระบบ" />;
+    return <PageLoader />;
   }
 
   const isAdmin = Boolean(user?.role === "ADMIN" || user?.roles?.includes("ADMIN"));
@@ -32,6 +32,12 @@ export function MaintenanceGate({ children }: { children: ReactNode }) {
         </div>
         <h1 className="text-xl font-bold text-slate-900">ปิดปรับปรุงชั่วคราว</h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">{message}</p>
+        <a
+          href="tel:1323"
+          className="mt-5 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-800 underline underline-offset-4"
+        >
+          โทร 1323 เพื่อปรึกษาปัญหาสุขภาพจิต
+        </a>
       </div>
     </main>
   );

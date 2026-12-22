@@ -4,6 +4,7 @@ import {
   SurveyStatus,
   SurveyWaveStatus,
 } from "@prisma/client";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { toEligibilityRuleInput, syncWaveAssignments } from "./survey-eligibility-service";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./survey-schedule";
 import { ensureVersionForWave } from "./survey-versioning";
 import { closeExpiredOpenWaves, syncSurveyActiveFromWaves } from "./survey-wave-lifecycle";
+import { acceptingWaveWhere, notifyOpenWaveStudents } from "./survey-wave-open-notify";
 
 /** จำนวนรอบสูงสุดที่ไล่ตามทันต่อหนึ่งแบบประเมินใน 1 tick — กันลูปยาวถ้าเซิร์ฟเวอร์หยุดไปนาน */
 const MAX_CATCH_UP_STEPS = 5000;
@@ -193,16 +195,106 @@ export type AutoScheduleTickResult = {
   created: number;
   opened: number;
   skipped: number;
+  notified: number;
 };
 
 /**
- * รัน 1 tick ของงานสร้างรอบแบบประเมินอัตโนมัติ: ปิดคลื่นที่หมดเวลา, เปิดคลื่น SCHEDULED ที่ถึงเวลา,
- * แล้วสร้างคลื่นถัดไปของแบบ PUBLISHED ที่ตั้งความถี่ไว้ (ผูกเวอร์ชัน + สร้าง assignment เมื่อเปิด) เรียกซ้ำได้โดยไม่สร้างซ้ำ
+ * เลือกรอบ SCHEDULED ที่ถึงเวลาและยังไม่หมดเขต แบบละหนึ่งรอบล่าสุด
+ * ข้ามรอบที่เก่ากว่ารอบซึ่งเคยเปิดไปแล้ว เพื่อไม่ให้รอบค้างเก่ามาปิดรอบใหม่
+ */
+export function pickDueScheduledWaves<T extends { surveyId: string; opensAt: Date; closesAt: Date | null }>(
+  scheduled: readonly T[],
+  latestRunBySurvey: ReadonlyMap<string, Date | null>,
+  now: Date
+): T[] {
+  const dueBySurvey = new Map<string, T>();
+  for (const wave of scheduled) {
+    if (wave.opensAt > now || (wave.closesAt && wave.closesAt <= now)) continue;
+    const latestRun = latestRunBySurvey.get(wave.surveyId);
+    if (latestRun && latestRun >= wave.opensAt) continue;
+    const current = dueBySurvey.get(wave.surveyId);
+    if (!current || wave.opensAt > current.opensAt) dueBySurvey.set(wave.surveyId, wave);
+  }
+  return [...dueBySurvey.values()];
+}
+
+/** เปิดรอบที่เจ้าหน้าที่หรือระบบตั้งเวลาไว้ ทุกความถี่รวมแบบครั้งเดียว ยกเว้นแบบประเมินที่เก็บเข้าคลังแล้ว */
+async function openDueScheduledWaves(now: Date): Promise<number> {
+  const scheduled = await prisma.surveyWave.findMany({
+    where: {
+      status: SurveyWaveStatus.SCHEDULED,
+      opensAt: { lte: now },
+      survey: { status: { not: SurveyStatus.ARCHIVED } },
+    },
+    select: {
+      id: true,
+      surveyId: true,
+      opensAt: true,
+      closesAt: true,
+      survey: { select: { id: true, audienceType: true, eligibilityRule: true } },
+    },
+  });
+  if (scheduled.length === 0) return 0;
+
+  const runs = await prisma.surveyWave.groupBy({
+    by: ["surveyId"],
+    where: {
+      surveyId: { in: [...new Set(scheduled.map(({ surveyId }) => surveyId))] },
+      status: { in: [SurveyWaveStatus.OPEN, SurveyWaveStatus.CLOSED] },
+    },
+    _max: { opensAt: true },
+  });
+  const latestRunBySurvey = new Map(runs.map((row) => [row.surveyId, row._max.opensAt]));
+
+  let opened = 0;
+  for (const wave of pickDueScheduledWaves(scheduled, latestRunBySurvey, now)) {
+    try {
+      if (await openScheduledWave(wave.survey, wave.id, now)) opened += 1;
+    } catch (error) {
+      logger.error("survey-auto-schedule.open_failed", { surveyId: wave.surveyId, err: error });
+    }
+  }
+  return opened;
+}
+
+/** เพิ่มนักศึกษาที่เข้าระบบหลังเปิดรอบ แล้วแจ้งทุกคนที่ยังไม่เคยได้รับแจ้งของรอบนั้น */
+async function reachOpenWaveStudents(now: Date): Promise<number> {
+  const waves = await prisma.surveyWave.findMany({
+    where: acceptingWaveWhere(now),
+    select: { id: true, survey: { select: { audienceType: true, eligibilityRule: true } } },
+  });
+  let notified = 0;
+  for (const wave of waves) {
+    try {
+      await syncWaveAssignments({
+        waveId: wave.id,
+        audienceType: wave.survey.audienceType,
+        rule: toEligibilityRuleInput(wave.survey.eligibilityRule),
+        addOnly: true,
+      });
+    } catch (error) {
+      logger.error("survey-auto-schedule.sync_failed", { waveId: wave.id, err: error });
+    }
+    notified += (await notifyOpenWaveStudents({ waveId: wave.id, now })).notifiedCount;
+  }
+  return notified;
+}
+
+/**
+ * รัน 1 tick ของงานรอบแบบประเมิน: ปิดรอบที่หมดเวลา เปิดรอบที่ตั้งเวลาไว้ สร้างรอบถัดไปตามความถี่
+ * แล้วแจ้งนักศึกษาที่ยังไม่ทำ เรียกซ้ำได้โดยไม่สร้างหรือแจ้งซ้ำ
  */
 export async function materializeDueWaves(now: Date = new Date()): Promise<AutoScheduleTickResult> {
-  const result: AutoScheduleTickResult = { closed: 0, created: 0, opened: 0, skipped: 0 };
+  const result: AutoScheduleTickResult = { closed: 0, created: 0, opened: 0, skipped: 0, notified: 0 };
   result.closed = await closeExpiredOpenWaves(now);
+  result.opened = await openDueScheduledWaves(now);
+  await createRecurringWaves(now, result);
+  result.notified = await reachOpenWaveStudents(now);
+  return result;
+}
 
+/** สร้างรอบถัดไปของแบบ PUBLISHED ที่ตั้งความถี่ไว้ ผูกเวอร์ชันและสร้าง assignment เมื่อเปิด */
+async function createRecurringWaves(now: Date, result: AutoScheduleTickResult): Promise<void> {
   const surveys = await prisma.survey.findMany({
     where: {
       status: SurveyStatus.PUBLISHED,
@@ -218,7 +310,7 @@ export async function materializeDueWaves(now: Date = new Date()): Promise<AutoS
     })
   );
   if (candidates.length === 0) {
-    return result;
+    return;
   }
 
   const surveyIds = candidates.map((survey) => survey.id);
@@ -254,22 +346,6 @@ export async function materializeDueWaves(now: Date = new Date()): Promise<AutoS
     try {
       const pending = scheduledBySurvey.get(survey.id) ?? [];
 
-      // 1) เปิดคลื่น SCHEDULED ที่ถึงเวลาแล้ว (และยังไม่เลยกำหนดปิด) — เลือกรอบล่าสุดเพียงรอบเดียว
-      const due = pending
-        .filter(
-          (wave) =>
-            wave.opensAt.getTime() <= now.getTime() &&
-            (!wave.closesAt || wave.closesAt.getTime() > now.getTime())
-        )
-        .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime())[0];
-      if (due) {
-        const opened = await openScheduledWave(survey, due.id, now);
-        if (opened) {
-          result.opened += 1;
-        }
-      }
-
-      // 2) สร้างคลื่นถัดไปตามความถี่ (idempotent)
       const futurePending = pending.some((wave) => wave.opensAt.getTime() > now.getTime());
       const lastOpensAt = latestBySurvey.get(survey.id) ?? null;
       const plan = planNextAutoWave({
@@ -299,11 +375,9 @@ export async function materializeDueWaves(now: Date = new Date()): Promise<AutoS
         result.skipped += 1;
       }
     } catch (error) {
-      console.error(`[survey-auto-schedule] survey ${survey.id} failed:`, error);
+      logger.error("survey-auto-schedule.survey_failed", { surveyId: survey.id, err: error });
     }
   }
-
-  return result;
 }
 
 type SurveyForSchedule = {
@@ -319,8 +393,12 @@ async function openScheduledWave(
   now: Date
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
-    const wave = await tx.surveyWave.findUnique({ where: { id: waveId } });
-    if (!wave || wave.status !== SurveyWaveStatus.SCHEDULED) {
+    // จองด้วยสถานะก่อน เพื่อไม่ให้สองเครื่องหรือการกดเปิดเองทำงานซ้อนกัน
+    const [wave] = await tx.surveyWave.updateManyAndReturn({
+      where: { id: waveId, status: SurveyWaveStatus.SCHEDULED },
+      data: { status: SurveyWaveStatus.OPEN },
+    });
+    if (!wave) {
       return false;
     }
 
@@ -331,7 +409,7 @@ async function openScheduledWave(
     const version = await ensureVersionForWave(wave.surveyId, null, tx);
     await tx.surveyWave.update({
       where: { id: wave.id },
-      data: { status: SurveyWaveStatus.OPEN, versionId: version.id },
+      data: { versionId: version.id },
     });
     await syncWaveAssignments({
       waveId: wave.id,

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { ExecutiveYearFilter } from "@/components/executive/executive-year-filter";
 import type { ExecutiveYearFilter as ExecutiveYearFilterValue } from "@/types/executive";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 type ExecutivePageToolbarProps = {
   title: string;
@@ -25,14 +26,14 @@ export function ExecutivePageToolbar({
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl">{title}</h2>
+          <h1 className={UI_PAGE_TITLE}>{title}</h1>
           {bucketLabel ? (
             <span className="rounded-md border border-[#278ACA]/25 bg-[#278ACA]/10 px-2.5 py-1 text-[11px] font-semibold text-[#0057A8]">
               {bucketLabel}
             </span>
           ) : null}
         </div>
-        {subtitle ? <p className="mt-1 text-sm leading-6 text-slate-500">{subtitle}</p> : null}
+        {subtitle ? <p className={UI_PAGE_DESCRIPTION}>{subtitle}</p> : null}
       </div>
 
       <div className="flex w-full flex-col gap-3 sm:w-auto sm:min-w-[280px] lg:min-w-[320px]">

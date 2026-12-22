@@ -1,10 +1,26 @@
 import {
   ReferralStatus,
   ReferralTarget,
+  type Prisma,
   type PrismaClient,
 } from "@prisma/client";
 
 export type MentalHealthAccessLevel = "none" | "triage" | "clinical";
+
+/** เปิดคำขอตรงให้ทีมเฉพาะระหว่างรอรับ หลังรับแล้วจำกัดไว้ที่เจ้าของเคส */
+export function mentalHealthReferralQueueScope(actorUserId: string): Prisma.CaseReferralWhereInput {
+  return {
+    OR: [
+      { requestedSpecialistId: actorUserId, openedToTeamAt: null },
+      {
+        openedToTeamAt: { not: null }, status: ReferralStatus.PENDING,
+        declines: { none: { userId: actorUserId } },
+      },
+      { openedToTeamAt: { not: null }, acceptedByUserId: actorUserId },
+      { requestedSpecialistId: null, advisorId: { not: null } },
+    ],
+  };
+}
 
 export type MentalHealthAccessDb = Pick<PrismaClient, "caseReferral">;
 
@@ -69,7 +85,10 @@ export async function resolveMentalHealthStudentAccess(
     where: {
       studentId,
       target: ReferralTarget.COUNSELING_CENTER,
-      status: { in: [ReferralStatus.PENDING, ReferralStatus.ACCEPTED] },
+      OR: [
+        { status: ReferralStatus.ACCEPTED, acceptedByUserId: actorUserId },
+        { status: ReferralStatus.PENDING, ...mentalHealthReferralQueueScope(actorUserId) },
+      ],
     },
     select: {
       id: true,
@@ -101,6 +120,7 @@ export async function listMentalHealthAccessibleStudentIds(
         },
         {
           status: ReferralStatus.PENDING,
+          ...mentalHealthReferralQueueScope(staffId),
           declines: { none: { userId: staffId } },
         },
       ],
@@ -145,7 +165,7 @@ export function scopeMentalHealthDashboardCareSessions(input: {
 /** ตัดเนื้อหาคลินิกจากเซสชันดูแลเมื่ออยู่โหมด triage */
 export function redactClinicalCareSessionFields<
   T extends { summary: string; interventionPlan: string; confidentialNotes?: string | null },
->(sessions: T[]): Array<T & { summary: string; interventionPlan: string; confidentialNotes: null }> {
+>(sessions: T[]): Array<Omit<T, "summary" | "interventionPlan" | "confidentialNotes"> & { summary: string; interventionPlan: string; confidentialNotes: null }> {
   return sessions.map((session) => ({
     ...session,
     summary: "",

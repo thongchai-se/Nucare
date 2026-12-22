@@ -103,10 +103,7 @@ export function buildNextWaveDraft(input: SurveyWaveDraftInput): SurveyWaveDraft
             : 7;
 
   const closesAt = openDurationDays ? addDays(opensAt, openDurationDays) : null;
-  const termKey =
-    input.frequency === "ACADEMIC_TERM"
-      ? (input.termKey?.trim() || `เทอม-${opensAt.getFullYear() + 543}`)
-      : input.termKey?.trim() || null;
+  const termKey = input.termKey?.trim() || null;
 
   let label = `รอบ ${formatThaiDateLabel(opensAt)}`;
   if (input.frequency === "WEEKLY") {

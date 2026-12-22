@@ -1,11 +1,9 @@
 import {
-  AlertPriority,
-  AlertType,
   AssessmentInstrument,
   RiskLevel,
+  type Prisma,
 } from "@prisma/client";
-import { notifyHighRiskScreening } from "./high-risk-screening-notify";
-import { prisma } from "./prisma";
+import { recordHelpRequest, recordHighRiskScreening, recordMediumRiskScreening } from "./high-risk-screening-notify";
 
 export const getRiskLevelForAssessment = (
   instrument: AssessmentInstrument,
@@ -51,36 +49,17 @@ export const shouldEscalateToAdvancedAssessment = (
   return false;
 };
 
+/** บันทึกผลและแจ้งเตือนในธุรกรรมเดียว แล้วคืนงานส่งอีเมลหลัง commit */
 export const createScreeningAlerts = async (
+  tx: Prisma.TransactionClient,
+  assessmentId: string,
   studentId: string,
   totalScore: number,
   instrument: AssessmentInstrument
 ) => {
+  const source = { studentId, sourceType: "StudentAssessment", sourceId: assessmentId } as const;
   if (instrument === AssessmentInstrument.Q9 && totalScore >= 5 && totalScore <= 9) {
-    const assignments = await prisma.studentAdvisorAssignment.findMany({
-      where: {
-        studentId,
-        isActive: true,
-      },
-      select: {
-        advisorId: true,
-      },
-    });
-
-    if (assignments.length > 0) {
-      await prisma.alert.createMany({
-        data: assignments.map((assignment) => ({
-          recipientUserId: assignment.advisorId,
-          studentId,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: "ติดตามนักศึกษาภายใน 1 สัปดาห์",
-          message: "นักศึกษามีคะแนน 9Q อยู่ในช่วง 5-9 คะแนน กรุณานัดพูดคุยติดตามผล",
-          dueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          sourceType: "StudentAssessment",
-        })),
-      });
-    }
+    return (await recordMediumRiskScreening(source, tx)).sendEmail;
   }
 
   if (
@@ -88,59 +67,27 @@ export const createScreeningAlerts = async (
     (instrument === AssessmentInstrument.Q8 && totalScore >= 1)
   ) {
     // แจ้งที่ปรึกษา (อีเมล+ในแอป) — ไม่สร้างคิว MH อัตโนมัติ
-    await notifyHighRiskScreening({
-      studentId,
-      sourceLabel: instrument,
-      sourceType: "StudentAssessment",
-    });
+    return (await recordHighRiskScreening(source, tx)).sendEmail;
   }
 };
 
 /**
  * สร้างแจ้งเตือนทีมจากผลแบบสอบถาม (GHQ/custom) — ข้อความกลาง ๆ ไม่ระบุเหตุผลคัดเลือกกลุ่ม
  */
-export const createSurveyScreeningAlerts = async (input: {
+export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, input: {
   studentId: string;
   responseId: string;
   riskLevel: RiskLevel;
-  instrumentLabel?: string | null;
-}): Promise<void> => {
-  const { studentId, responseId, riskLevel } = input;
-
-  if (riskLevel === RiskLevel.MEDIUM) {
-    const assignments = await prisma.studentAdvisorAssignment.findMany({
-      where: {
-        studentId,
-        isActive: true,
-      },
-      select: {
-        advisorId: true,
-      },
-    });
-
-    if (assignments.length > 0) {
-      await prisma.alert.createMany({
-        data: assignments.map((assignment) => ({
-          recipientUserId: assignment.advisorId,
-          studentId,
-          type: AlertType.ADVISOR_FOLLOW_UP,
-          priority: AlertPriority.MEDIUM,
-          title: "ติดตามนักศึกษาหลังแบบประเมิน",
-          message: "มีผลแบบประเมินที่ควรติดตาม กรุณานัดพูดคุยภายใน 1 สัปดาห์",
-          dueAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-          sourceType: "SurveyResponse",
-          sourceId: responseId,
-        })),
-      });
-    }
-  }
-
-  if (riskLevel === RiskLevel.HIGH) {
-    await notifyHighRiskScreening({
-      studentId,
-      sourceLabel: input.instrumentLabel?.trim() || "แบบประเมิน",
-      sourceType: "SurveyResponse",
-      sourceId: responseId,
-    });
-  }
+  urgent?: boolean;
+  helpRequested?: boolean;
+}): Promise<(() => Promise<void>) | undefined> => {
+  const source = { studentId: input.studentId, sourceType: "SurveyResponse", sourceId: input.responseId } as const;
+  const emails: (() => Promise<void>)[] = [];
+  if (input.riskLevel === RiskLevel.MEDIUM) emails.push((await recordMediumRiskScreening(source, tx)).sendEmail);
+  if (input.riskLevel === RiskLevel.HIGH) emails.push((await recordHighRiskScreening(source, tx, new Date(), input.urgent)).sendEmail);
+  if (input.helpRequested) emails.push(await recordHelpRequest(input, tx));
+  if (!emails.length) return undefined;
+  return async () => {
+    await Promise.all(emails.map((send) => send()));
+  };
 };

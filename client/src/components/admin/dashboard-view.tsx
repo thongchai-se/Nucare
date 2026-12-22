@@ -3,23 +3,26 @@
 import Link from "next/link";
 import {
   AlertTriangle,
-  Building2,
+  Archive,
   CheckCircle2,
   Database,
   HardDrive,
   Lock,
+  Mail,
   Server,
   ShieldAlert,
   UploadCloud,
   XCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
-import { PageHeader } from "@/components/ui/page-header";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { useSiteSettings } from "@/context/site-settings.context";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
+import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog, AdminStaffPreview } from "./types";
 
@@ -27,8 +30,9 @@ export type AdminSystemHealthSnapshot = {
   apiOk: boolean;
   databaseOk: boolean;
   databaseLatencyMs: number | null;
-  directoryConfigured: boolean;
-  directoryHost: string | null;
+  backup: BackupStatus | null;
+  /** null เมื่อเซิร์ฟเวอร์รุ่นเดิมยังไม่ส่งค่านี้ */
+  emailEnabled: boolean | null;
 };
 
 type DashboardViewProps = {
@@ -103,11 +107,23 @@ export function DashboardView(props: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="แดชบอร์ดผู้ดูแลระบบ"
-        description="ภาพรวมการทำงานของระบบจัดการ Nucare และเครื่องมือดูแลข้อมูลหลัก"
-      />
-
+      <WorkspaceHeading title="แดชบอร์ดภาพรวม" description="สถานะระบบ บัญชีผู้ใช้ และความปลอดภัย" />
+      {systemHealth.backup && !systemHealth.backup.ok ? (
+        <DashboardAlert
+          tone="red"
+          icon={Archive}
+          title="การสำรองข้อมูลไม่สำเร็จ"
+          description={`${backupStatusText(systemHealth.backup)} แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตรวจ service backup`}
+        />
+      ) : null}
+      {systemHealth.emailEnabled === false ? (
+        <DashboardAlert
+          tone="amber"
+          icon={Mail}
+          title="ยังไม่ได้เปิดส่งอีเมลแจ้งเตือน"
+          description="อาจารย์และเจ้าหน้าที่จะเห็นเรื่องใหม่เมื่อเปิดเว็บเท่านั้น แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตั้งค่าอีเมลของคณะ"
+        />
+      ) : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         {quickStats.map((stat) => (
           <MetricCard key={stat.title} icon={stat.icon} label={stat.title} value={stat.value} tone={stat.tone} />
@@ -149,7 +165,7 @@ export function DashboardView(props: DashboardViewProps) {
             <EmptyState
               icon={Lock}
               title="ยังไม่มีเหตุการณ์ความปลอดภัยที่น่ากังวล"
-              description="เมื่อมี login ผิดพลาด การยิงถี่ผิดปกติ หรือพยายามเข้าโซนสิทธิ์สูง ระบบจะแสดงที่นี่"
+              description="เช่น เข้าสู่ระบบผิดหลายครั้ง ส่งคำขอถี่ผิดปกติ หรือพยายามเปิดหน้าที่ไม่มีสิทธิ์"
             />
           )}
         </DashboardPanel>
@@ -182,14 +198,11 @@ export function DashboardView(props: DashboardViewProps) {
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardPanel title="อัปเดตฐานข้อมูลแบบกลุ่ม" icon={UploadCloud}>
           <p className="max-w-md text-sm leading-6 text-slate-500">
-            นำเข้าข้อมูลนักศึกษาหรือบุคลากรแบบกลุ่มผ่านไฟล์ CSV พร้อมตรวจสอบก่อนบันทึกเข้าสู่ระบบ
+            นำเข้านักศึกษา บุคลากร หรืออาจารย์ที่ปรึกษาพร้อมนักศึกษาในความดูแลจากไฟล์ Excel หรือ CSV ระบบตรวจชนิดไฟล์และตรวจข้อมูลก่อนบันทึก
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:max-w-sm">
-            <Link href="/admin/import-students" className={`${UI_BUTTON_PRIMARY} text-center`}>
-              นำเข้านักศึกษา
-            </Link>
-            <Link href="/admin/import-staff" className={`${UI_BUTTON_SECONDARY} text-center`}>
-              นำเข้าบุคลากร
+            <Link href="/admin/import" className={`${UI_BUTTON_PRIMARY} text-center`}>
+              นำเข้าข้อมูล
             </Link>
           </div>
         </DashboardPanel>
@@ -222,27 +235,32 @@ export function DashboardView(props: DashboardViewProps) {
               }
               ok={systemHealth.databaseOk}
             />
-            <StatusRow
-              icon={Building2}
-              label="ไดเรกทอรี"
-              value={
-                systemHealth.directoryConfigured
-                  ? systemHealth.directoryHost || "ตั้งค่าแล้ว"
-                  : "ยังไม่ตั้งค่า"
-              }
-              ok={systemHealth.directoryConfigured}
-              warn={!systemHealth.directoryConfigured}
-            />
+            {systemHealth.backup ? (
+              <StatusRow
+                icon={Archive}
+                label="สำรองข้อมูล"
+                value={backupStatusText(systemHealth.backup)}
+                ok={systemHealth.backup.ok}
+              />
+            ) : null}
+            {systemHealth.emailEnabled !== null ? (
+              <StatusRow
+                icon={Mail}
+                label="อีเมลแจ้งเตือน"
+                value={systemHealth.emailEnabled ? "เปิดส่งแล้ว" : "ยังไม่ได้ตั้งค่า"}
+                ok={systemHealth.emailEnabled}
+              />
+            ) : null}
             <StatusRow
               icon={ShieldAlert}
-              label="ปิดปรับปรุง"
-              value={maintenanceOn ? "เปิดอยู่" : "ปิด"}
+              label="การใช้งานระบบ"
+              value={maintenanceOn ? "ปิดปรับปรุงอยู่" : "เปิดใช้ปกติ"}
               ok={!maintenanceOn}
               warn={maintenanceOn}
             />
           </div>
           <p className="mt-3 text-xs text-slate-500">
-            นิสิตใช้งาน {activeStudentsCount.toLocaleString()} · บุคลากร {staffCount.toLocaleString()}
+            นักศึกษาใช้งาน {activeStudentsCount.toLocaleString()} · บุคลากร {staffCount.toLocaleString()}
           </p>
         </DashboardPanel>
       </div>

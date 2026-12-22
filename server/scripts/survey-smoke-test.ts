@@ -8,11 +8,11 @@ const apiBaseUrl = process.env.SURVEY_SMOKE_API_BASE_URL || "http://localhost:50
 const allowActiveSurveyInterruption = process.env.SURVEY_SMOKE_ALLOW_ACTIVE_INTERRUPTION === "1";
 const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const password = `Smoke-${suffix}-Pass1`;
-const adminEmail = `survey-admin-${suffix}@nucare.test`;
+const developmentEmail = `survey-development-${suffix}@nucare.test`;
 const studentEmail = `survey-student-${suffix}@nucare.test`;
 const studentId = `7${String(Date.now()).slice(-8)}-${Math.floor(Math.random() * 10)}`;
 
-let adminUserId: string | null = null;
+let developmentUserId: string | null = null;
 let studentUserId: string | null = null;
 let surveyId: string | null = null;
 
@@ -96,7 +96,7 @@ const cleanup = async (): Promise<void> => {
     await prisma.survey.deleteMany({ where: { id: surveyId } });
   }
 
-  const userIds = [adminUserId, studentUserId].filter((id): id is string => Boolean(id));
+  const userIds = [developmentUserId, studentUserId].filter((id): id is string => Boolean(id));
   if (userIds.length > 0) {
     await prisma.refreshToken.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
@@ -124,13 +124,13 @@ const main = async (): Promise<void> => {
   }
 
   const passwordHash = await bcrypt.hash(password, 10);
-  const [admin, student] = await Promise.all([
+  const [development, student] = await Promise.all([
     prisma.user.create({
       data: {
-        name: "Survey Smoke Admin",
-        email: adminEmail,
-        employeeId: `SADM${String(Date.now()).slice(-6)}`,
-        role: Role.ADMIN,
+        name: "Survey Smoke Student Development",
+        email: developmentEmail,
+        employeeId: `SDEV${String(Date.now()).slice(-6)}`,
+        role: Role.STUDENT_DEVELOPMENT,
         password: passwordHash,
         isActive: true,
       },
@@ -150,10 +150,10 @@ const main = async (): Promise<void> => {
       select: { id: true },
     }),
   ]);
-  adminUserId = admin.id;
+  developmentUserId = development.id;
   studentUserId = student.id;
 
-  const adminCookie = await login(adminEmail);
+  const developmentCookie = await login(developmentEmail);
   const createdSurvey = await apiRequest<{
     survey: {
       id: string;
@@ -161,9 +161,9 @@ const main = async (): Promise<void> => {
       description: string | null;
       questions: SmokeQuestion[];
     };
-  }>("/api/admin/surveys", {
+  }>("/api/student-development/surveys", {
     method: "POST",
-    headers: { Cookie: adminCookie },
+    headers: { Cookie: developmentCookie },
     body: JSON.stringify({
       title: `Smoke Orientation Survey ${suffix}`,
       description: "Temporary smoke test survey",
@@ -281,9 +281,9 @@ const main = async (): Promise<void> => {
   );
 
   const responses = await apiRequest<{ responses: Array<{ id: string }> }>(
-    `/api/admin/surveys/${surveyId}/responses`,
+    `/api/student-development/surveys/${surveyId}/responses`,
     {
-      headers: { Cookie: adminCookie },
+      headers: { Cookie: developmentCookie },
     }
   );
 
@@ -306,11 +306,11 @@ const main = async (): Promise<void> => {
     throw new Error(`Duplicate submission guard failed; expected 409, got ${duplicateResponse.status}`);
   }
 
-  const protectedUpdate = await fetch(`${apiBaseUrl}/api/admin/surveys/${surveyId}`, {
+  const protectedUpdate = await fetch(`${apiBaseUrl}/api/student-development/surveys/${surveyId}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
-      Cookie: adminCookie,
+      Cookie: developmentCookie,
     },
     body: JSON.stringify({
       title: createdSurvey.survey.title,
@@ -342,10 +342,10 @@ const main = async (): Promise<void> => {
     throw new Error(`Survey response protection failed on question removal; expected 409, got ${protectedUpdate.status}`);
   }
 
-  const protectedDelete = await fetch(`${apiBaseUrl}/api/admin/surveys/${surveyId}`, {
+  const protectedDelete = await fetch(`${apiBaseUrl}/api/student-development/surveys/${surveyId}`, {
     method: "DELETE",
     headers: {
-      Cookie: adminCookie,
+      Cookie: developmentCookie,
     },
   });
 
@@ -358,12 +358,12 @@ const main = async (): Promise<void> => {
       {
         ok: true,
         apiHealth: true,
-        adminCanCreateSurvey: true,
+        developmentCanCreateSurvey: true,
         allQuestionTypesAccepted: true,
         studentCanSeeActiveSurvey: true,
         incompleteRequiredSubmissionRejected: true,
         studentCanSubmitResponse: true,
-        adminCanReadResponse: true,
+        developmentCanReadResponse: true,
         duplicateSubmissionBlocked: true,
         surveyWithResponsesProtectedFromQuestionRemoval: true,
         surveyWithResponsesProtectedFromDelete: true,

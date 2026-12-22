@@ -34,7 +34,7 @@ describe("mental-health schedule offers", () => {
         ...baseOffer,
         id: "offer-2",
         proposedById: "student-1",
-        proposedBy: { id: "student-1", name: "นิสิต ก" },
+        proposedBy: { id: "student-1", name: "นักศึกษา ก" },
       },
       "student-1"
     );

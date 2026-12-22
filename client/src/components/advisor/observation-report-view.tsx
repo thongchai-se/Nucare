@@ -18,14 +18,7 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
-import {
-  UI_BUTTON_PRIMARY,
-  UI_PANEL_NEUTRAL,
-  UI_SEVERITY_HIGH,
-  UI_SEVERITY_LOW,
-  UI_SEVERITY_MEDIUM,
-  UI_STATUS_SCHEDULED,
-} from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_PANEL_NEUTRAL, UI_SEVERITY_HIGH, UI_SEVERITY_LOW, UI_SEVERITY_MEDIUM, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
 import { ObservationRoadmap, type ObservationRoadmapStep } from "./observation-roadmap";
 
 export type ObservationSeverity = "LOW" | "MEDIUM" | "HIGH";
@@ -78,7 +71,7 @@ function resolveRoadmap(record: ObservationRecord): ObservationRoadmapStep[] {
       label: "แจ้งข้อสังเกต",
       at: record.createdAt,
       kind: "reported" as const,
-      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนิสิตแล้ว",
+      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
     },
   ];
 }
@@ -158,11 +151,11 @@ export function ObservationReportView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">ข้อสังเกตที่แจ้ง</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            ใช้แจ้งที่ปรึกษาของนิสิตท่านอื่นเท่านั้น
+          <h1 className={UI_PAGE_TITLE}>ข้อสังเกตที่ฉันแจ้ง</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
+            ใช้แจ้งที่ปรึกษาของนักศึกษาท่านอื่นเท่านั้น
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -200,9 +193,9 @@ export function ObservationReportView({
         <RosterTable
           columns={[
             { key: "student", label: "นักศึกษา", width: "26%" },
-            { key: "details", label: "รายละเอียด", width: "34%" },
-            { key: "status", label: "สถานะ", width: "22%" },
-            { key: "date", label: "วันที่", width: "18%" },
+            { key: "details", label: "รายละเอียด", width: "32%" },
+            { key: "status", label: "สถานะ", width: "26%" },
+            { key: "date", label: "วันที่", width: "16%" },
           ]}
           emptyMessage={search.trim() ? "ไม่พบประวัติที่ตรงกับคำค้น" : "ยังไม่มีประวัติการแจ้งข้อสังเกต"}
         >
@@ -232,19 +225,17 @@ export function ObservationReportView({
                 </RosterTd>
                 <RosterTd>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
+                    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
                       {statusLabelMap[record.status]}
                     </span>
                     {hasReferral ? (
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${UI_STATUS_SCHEDULED}`}>
+                      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${UI_STATUS_SCHEDULED}`}>
                         มีการส่งต่อ
                       </span>
                     ) : null}
                   </div>
                 </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
-                  {formatThaiDateTime(record.createdAt)}
-                </RosterTd>
+                <RosterTd className="text-slate-500">{formatThaiDateTime(record.createdAt)}</RosterTd>
               </RosterRow>
             );
           })}
@@ -302,8 +293,8 @@ export function ObservationReportView({
       </RosterTableCard>
 
       {selectedRecord ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedRecordId(null)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดข้อสังเกต
@@ -315,14 +306,14 @@ export function ObservationReportView({
             <button
               type="button"
               onClick={() => setSelectedRecordId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิดรายละเอียด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-xs font-semibold text-slate-600">สถานะที่ผู้แจ้งเห็นได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -361,10 +352,10 @@ export function ObservationReportView({
               </div>
               <div className={UI_PANEL_NEUTRAL}>
                 <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                  <Users size={12} /> ที่ปรึกษาที่รับแจ้ง
+                  <Users size={12} /> ผู้ที่รับแจ้ง
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {selectedRecord.advisorRecipients.join(", ") || "ยังไม่มีที่ปรึกษาที่รับแจ้ง"}
+                  {selectedRecord.advisorRecipients.join(", ") || "ยังไม่มีผู้รับแจ้ง"}
                 </p>
               </div>
             </div>

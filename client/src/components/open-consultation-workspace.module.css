@@ -1,0 +1,33 @@
+.log {
+  block-size: clamp(16rem, 44dvh, 30rem);
+}
+
+@media (max-width: 1023px) {
+  .thread {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .waitingThread {
+    block-size: 7.5rem;
+  }
+
+  .timeline {
+    min-block-size: 0;
+    flex: 1;
+  }
+
+  .log {
+    block-size: 100%;
+  }
+
+  .waitingThread .composer {
+    display: none;
+  }
+
+  .input {
+    field-sizing: content;
+    resize: none;
+    max-block-size: clamp(2.75rem, calc(var(--visible-viewport-height, 100dvh) * 0.22), 6rem);
+  }
+}

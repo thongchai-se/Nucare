@@ -1,0 +1,92 @@
+% =====================================================================
+%  คู่มือการใช้งาน (User Manual) — ระบบ NUCare
+%  Compile: XeLaTeX  (Overleaf: Menu > Settings > Compiler > XeLaTeX)
+%
+% =====================================================================
+\documentclass[nobiblatex]{cskkumanual}
+
+% ---------------------------------------------------------------------
+% 1) ข้อมูลเล่ม
+% ---------------------------------------------------------------------
+\projectCode{NUCare / คู่มือผู้ใช้}
+\titleTH{ระบบดูแลและติดตามสุขภาวะนักศึกษา NUCare}
+\titleEN{NUCare Student Well-being System}
+
+\firstStudentID{}
+\firstStudentPrefixTH{}
+\firstStudentNameTH{}
+\firstStudentPrefixEN{}
+\firstStudentNameEN{}
+
+\secondStudentID{}
+\secondStudentPrefixTH{}
+\secondStudentNameTH{}
+\secondStudentPrefixEN{}
+\secondStudentNameEN{}
+
+\advisorTH{}
+\advisorEN{}
+
+\courseCode{}
+\courseName{}
+\semester{}
+\academicYearTH{2569}
+\submitMonthTH{ธันวาคม}
+\submitYearTH{2569}
+
+\systemVersion{1.0}
+
+\begin{document}
+
+% ---------------------------------------------------------------------
+% 2) ปกและส่วนต้น
+% ---------------------------------------------------------------------
+\makecover
+\frontmatter
+
+\begin{preface}
+\input{chapters/preface}
+\end{preface}
+
+\input{chapters/revision-history}
+
+\makecontents
+
+
+% ---------------------------------------------------------------------
+% 3) เนื้อหา
+% ---------------------------------------------------------------------
+\mainmatter
+
+\chapter{ภาพรวมระบบ}
+\input{chapters/intro}
+
+\chapter{เริ่มต้นใช้งาน}
+\input{chapters/getting-started}
+
+\chapter{นักศึกษา}
+\input{chapters/student}
+
+\chapter{อาจารย์ที่ปรึกษาและอาจารย์ผู้สอน}
+\input{chapters/advisor}
+
+\chapter{ทีมสุขภาพจิต}
+\input{chapters/mental-health}
+
+\chapter{งานพัฒนานักศึกษา}
+\input{chapters/development}
+
+\chapter{ผู้บริหาร}
+\input{chapters/executive}
+
+\chapter{ผู้ดูแลระบบ}
+\input{chapters/admin}
+
+\chapter{การแก้ไขปัญหาเบื้องต้น}
+\input{chapters/troubleshooting}
+
+\appendix
+\chapter{อภิธานศัพท์}
+\input{chapters/glossary}
+
+\end{document}

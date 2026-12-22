@@ -9,18 +9,20 @@ import {
 } from "@prisma/client";
 import { canAccessStudent } from "./access-control";
 import { stripSeedMarkers } from "./history-display";
+import { omitGuardianPhone } from "./executive-individual-access";
 import { referralTargetLabel } from "./referral-labels";
 import {
   getSensitiveStudentCard,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { normalizeRiskLevel } from "./user-format";
+import { hasSurveyRiskResult } from "./survey-scoring";
+import { normalizeLatestRiskLevel } from "./user-format";
 
 const OPEN_CONSULTATION_STATUSES: ConsultationRequestStatus[] = [
   ConsultationRequestStatus.PENDING,
   ConsultationRequestStatus.ACCEPTED,
   ConsultationRequestStatus.SCHEDULED,
-  ConsultationRequestStatus.CANCEL_REQUESTED,
+  ConsultationRequestStatus.AWAITING_OUTCOME,
 ];
 
 const OPEN_REFERRAL_STATUSES: ReferralStatus[] = [
@@ -57,7 +59,7 @@ export type ExecutiveAssessmentSnapshot = {
   assessedAt: string;
   score: number | null;
   instrument: string;
-  riskLevel: ReturnType<typeof normalizeRiskLevel>;
+  riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
 };
 
 export type ExecutiveSpecializedCareNote = {
@@ -69,7 +71,7 @@ export type ExecutiveSpecializedCareNote = {
 };
 
 export type ExecutiveStudentDossierPayload = {
-  student: SensitiveStudentCard;
+  student: Omit<SensitiveStudentCard, "guardianPhone">;
   consultationByTeacher: ExecutiveConsultationByTeacher[];
   consultationTotal: number;
   referrals: {
@@ -93,7 +95,7 @@ export type ExecutiveStudentDossierPayload = {
     recent: Array<{
       id: string;
       status: string;
-      summary: string;
+      summary: null;
       openedAt: string;
       resolvedAt: string | null;
     }>;
@@ -125,7 +127,6 @@ type ReferralAggRow = {
 type EmergencyAggRow = {
   id: string;
   status: EmergencyCaseStatus;
-  summary: string;
   openedAt: Date;
   resolvedAt: Date | null;
 };
@@ -151,7 +152,8 @@ type AssessmentAggRow = {
   assessedAt: Date;
   score: number | null;
   instrument: string;
-  riskLevel: RiskLevel;
+  /** null = แบบสอบถามที่ไม่มีคะแนน จึงบอกระดับความเสี่ยงไม่ได้ */
+  riskLevel: RiskLevel | null;
 };
 
 const consultationStatusLabel = (status: ConsultationRequestStatus): string => {
@@ -162,6 +164,8 @@ const consultationStatusLabel = (status: ConsultationRequestStatus): string => {
       return "รับแล้ว";
     case ConsultationRequestStatus.SCHEDULED:
       return "นัดหมายแล้ว";
+    case ConsultationRequestStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case ConsultationRequestStatus.CANCEL_REQUESTED:
       return "นศขอยกเลิก";
     case ConsultationRequestStatus.CLOSED:
@@ -291,7 +295,7 @@ export function summarizeEmergencies(rows: EmergencyAggRow[]) {
     .map((row) => ({
       id: row.id,
       status: emergencyStatusLabel(row.status),
-      summary: (stripSeedMarkers(row.summary) || row.summary).slice(0, 160),
+      summary: null,
       openedAt: row.openedAt.toISOString(),
       resolvedAt: row.resolvedAt ? row.resolvedAt.toISOString() : null,
     }));
@@ -365,16 +369,16 @@ export function buildExecutiveActivityTimeline(input: {
       kind: "EMERGENCY" as const,
       date: row.openedAt.toISOString(),
       type: "เคสฉุกเฉิน / SOS",
-      topic: (stripSeedMarkers(row.summary) || row.summary).slice(0, 120),
+      topic: "คำขอช่วยเหลือด่วน",
       status: emergencyStatusLabel(row.status),
       actorName: "ระบบ",
       isUrgent: OPEN_EMERGENCY_STATUSES.includes(row.status),
       sortAt: row.openedAt.getTime(),
     })),
     ...input.assessments.map((row) => {
-      const risk = normalizeRiskLevel(row.riskLevel);
+      const risk = normalizeLatestRiskLevel(row.riskLevel);
       const riskLabel =
-        risk === "high" ? "เสี่ยงสูง" : risk === "medium" ? "เสี่ยงปานกลาง" : "ปกติ";
+        risk === "none" ? "ไม่มีคะแนน" : risk === "high" ? "เสี่ยงสูง" : risk === "medium" ? "เสี่ยงปานกลาง" : "ปกติ";
       return {
         id: `assessment:${row.id}`,
         kind: "ASSESSMENT" as const,
@@ -464,8 +468,6 @@ export async function getExecutiveStudentDossier(
         select: {
           id: true,
           sessionDate: true,
-          summary: true,
-          interventionPlan: true,
           mentalHealthUser: { select: { name: true } },
         },
         orderBy: { sessionDate: "desc" },
@@ -488,7 +490,6 @@ export async function getExecutiveStudentDossier(
         select: {
           id: true,
           status: true,
-          summary: true,
           openedAt: true,
           resolvedAt: true,
         },
@@ -536,16 +537,8 @@ export async function getExecutiveStudentDossier(
     target: row.target,
     status: row.status,
     isUrgent: row.isUrgent,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     createdAt: row.createdAt,
-  }));
-
-  const emergencyRows: EmergencyAggRow[] = emergencies.map((row) => ({
-    id: row.id,
-    status: row.status,
-    summary: row.summary,
-    openedAt: row.openedAt,
-    resolvedAt: row.resolvedAt,
   }));
 
   const careRows: CareAggRow[] = [
@@ -588,7 +581,7 @@ export async function getExecutiveStudentDossier(
       assessedAt: row.submittedAt,
       score: row.totalScore,
       instrument: row.instrument || row.survey.title,
-      riskLevel: row.riskLevel,
+      riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
     })),
     ...legacyAssessments.map((row) => ({
       id: row.id,
@@ -604,16 +597,16 @@ export async function getExecutiveStudentDossier(
   const consultationByTeacher = aggregateConsultationsByTeacher(consultationRows);
 
   return {
-    student: card,
+    student: omitGuardianPhone(card), // ผู้บริหารไม่เห็นเบอร์ผู้ปกครอง
     consultationByTeacher,
     consultationTotal: consultationRows.length,
     referrals: summarizeReferrals(referralRows),
-    emergencies: summarizeEmergencies(emergencyRows),
+    emergencies: summarizeEmergencies(emergencies),
     assessments: assessmentRows.map((row) => ({
       assessedAt: row.assessedAt.toISOString(),
       score: row.score,
       instrument: row.instrument,
-      riskLevel: normalizeRiskLevel(row.riskLevel),
+      riskLevel: normalizeLatestRiskLevel(row.riskLevel),
     })),
     specializedCareNotes,
     activity: buildExecutiveActivityTimeline({
@@ -621,7 +614,7 @@ export async function getExecutiveStudentDossier(
       referrals: referralRows,
       cares: careRows,
       behaviors: behaviorRows,
-      emergencies: emergencyRows,
+      emergencies,
       assessments: assessmentRows,
     }),
   };

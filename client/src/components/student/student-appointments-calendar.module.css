@@ -1,0 +1,68 @@
+.panel {
+  --calendar-line: #dce4ee;
+  --calendar-action: #0057a8;
+  --calendar-action-hover: #00468a;
+  --calendar-tint: #e9f3ff;
+  --calendar-accent: #d5e9fb;
+  border: 1px solid var(--calendar-line);
+  background-color: #fff;
+  color: #0f172a;
+}
+
+.appointmentIcon {
+  background-color: #fff0e8;
+  color: #993812;
+}
+
+.muted {
+  color: #475569;
+}
+
+.calendarArrow,
+.calendarEvent {
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.calendarArrow,
+.detailsLink {
+  color: var(--calendar-action-hover);
+}
+
+.calendarArrow:hover,
+.calendarEvent {
+  background-color: var(--calendar-tint);
+  color: var(--calendar-action-hover);
+}
+
+.calendarEvent:hover {
+  background-color: var(--calendar-accent);
+}
+
+.calendarEvent[aria-pressed="true"] {
+  background-color: var(--calendar-action);
+  color: #fff;
+}
+
+.calendarDate[aria-current="date"] {
+  box-shadow: inset 0 0 0 1px var(--calendar-action);
+  font-weight: 700;
+}
+
+.calendarEvent[aria-current="date"][aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--calendar-accent);
+}
+
+.calendarArrow:focus-visible,
+.calendarEvent:focus-visible,
+.appointmentList:focus-visible,
+.detailsLink:focus-visible {
+  outline: 2px solid var(--calendar-action);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendarArrow,
+  .calendarEvent {
+    transition: none;
+  }
+}

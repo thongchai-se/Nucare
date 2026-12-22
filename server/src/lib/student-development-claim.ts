@@ -14,7 +14,7 @@ export function decideWelfareClaim(
   actorUserId: string
 ): WelfareClaimDecision {
   if (status !== ReferralStatus.ACCEPTED) {
-    return { ok: false, message: "รับช่วงได้เฉพาะเคสที่กำลังประสานงาน" };
+    return { ok: false, message: "รับช่วงได้เฉพาะเคสที่กำลังดูแล" };
   }
   if (acceptedByUserId === actorUserId) {
     return { ok: true, alreadyOwner: true };

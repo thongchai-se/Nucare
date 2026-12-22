@@ -1,36 +1,37 @@
 "use client";
 
-import { FormEvent, ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
+import { useAppointmentDay } from "@/hooks/use-appointment-day";
+
+import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ClipboardList,
   Flag,
   LayoutDashboard,
-  MessageCircle,
   Send,
   Users,
   X,
 } from "lucide-react";
-import { EphemeralChatPanel } from "@/components/ephemeral-chat/ephemeral-chat-panel";
-import { StaffMessagesView } from "@/components/ephemeral-chat/staff-messages-view";
 import { useAuth } from "@/context/auth.context";
-import { AppBrand } from "@/components/app-brand";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
-import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
+import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
-import { useEphemeralChatUnread } from "@/hooks/use-ephemeral-chat-unread";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
-import { getRoleHomePath, hasRole, roleLabelMap } from "@/lib/roles";
+import type { CareLevel } from "@/lib/care-level";
+import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { AcademicSignalsView } from "@/components/advisor/academic-signals-view";
 import { AdviseeDetailView } from "@/components/advisor/advisee-detail-view";
 import { AdviseesView } from "@/components/advisor/advisees-view";
 import { ConsultationRequestsView } from "@/components/advisor/consultation-requests-view";
 import { DashboardView } from "@/components/advisor/dashboard-view";
+import { isCrisisSignal, type OtherActiveReferral } from "@/components/advisor/types";
 import {
   ObservationReportView,
   type ObservationRecord,
@@ -40,9 +41,8 @@ import {
 } from "@/components/advisor/observation-report-view";
 import { StudentSearchPicker } from "@/components/advisor/student-search-picker";
 import { ReferralHistoryView } from "@/components/advisor/referral-history-view";
-import { pickReferralForStudent } from "@/components/advisor/referral-active";
+import { availableReferralTargets, pickReferralForStudent } from "@/components/advisor/referral-active";
 import {
-  countNegotiateLanes,
   isUpcomingAppointment,
   sortScheduledByAppointment,
 } from "@/components/advisor/consultation-negotiate";
@@ -58,7 +58,6 @@ import {
 } from "@/lib/consultation-close";
 import {
   buildClientAdvisorBusySlots,
-  findClientConsultationScheduleConflict,
 } from "@/lib/consultation-schedule-conflict";
 import {
   consultationStatusToastMessage,
@@ -67,17 +66,14 @@ import {
 } from "@/lib/expandable-toast";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import {
+  bangkokDatetimeInputValue,
   isScheduleAtOnOrAfterNow,
+  localDateInputValue,
   scheduleDatetimeInputMin,
 } from "@/lib/schedule-datetime";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { scheduleLocationPlaceholder } from "@/lib/student-dashboard";
 import {
-  STAFF_SIDEBAR_ASIDE,
-  STAFF_SIDEBAR_HEADER,
-  STAFF_SIDEBAR_MOBILE_HEADER,
-  STAFF_SIDEBAR_MOBILE_NAV_SCROLL,
-  STAFF_SIDEBAR_NAV_SCROLL,
   UI_BUTTON_GHOST,
   UI_BUTTON_PRIMARY,
   UI_CALLOUT_INFO,
@@ -89,29 +85,33 @@ import {
   UI_CHOICE_CHIP_SELECTED,
   UI_CHOICE_CHIP_SUCCESS,
   UI_CHOICE_CHIP_UNSELECTED,
+  UI_DIALOG_CLOSE,
   UI_STATUS_ACTIVE,
   UI_STATUS_CANCEL,
   UI_STATUS_DANGER,
   UI_STATUS_DONE,
+  UI_STATUS_NEUTRAL,
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
+import { compareRiskPriority, formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
 
-type StudentRiskLevel = "high" | "medium" | "normal";
+type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 type ActiveView =
   | "dashboard"
   | "advisees"
   | "consultations"
-  | "messages"
   | "referrals"
   | "academic"
-  | "observations";
+  | "observations"
+  | "profile";
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
 type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -141,10 +141,10 @@ const isAdvisorView = (value: string | null): value is ActiveView =>
   value === "dashboard" ||
   value === "advisees" ||
   value === "consultations" ||
-  value === "messages" ||
   value === "referrals" ||
   value === "academic" ||
-  value === "observations";
+  value === "observations" ||
+  value === "profile";
 
 type WellnessSignalItem = {
   code: string;
@@ -169,6 +169,7 @@ type AdvisorStudent = {
   latestInstrument: AssessmentInstrument;
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
+  otherActiveReferrals?: OtherActiveReferral[];
 };
 
 type AdvisorHistoryItem = {
@@ -197,6 +198,8 @@ type AdvisorReferralItem = {
   updatedAt: string;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
+  careLevel?: CareLevel | null;
+  followUpDueAt?: string | null;
   careSessionCount: number;
   latestCareSessionAt: string | null;
   roadmap?: Array<{
@@ -222,7 +225,7 @@ type ConsultationScheduleOfferItem = {
   waitingOn: "ADVISOR" | "STUDENT" | null;
 };
 
-type ConsultationTab = "pending" | "accepted" | "scheduled" | "closed";
+type ConsultationTab = "awaiting" | "pending" | "accepted" | "scheduled" | "closed";
 
 type AdvisorConsultationRequestItem = {
   id: string;
@@ -291,28 +294,25 @@ const riskMeta: Record<
   }
 > = {
   high: {
-    label: "เสี่ยงสูง",
+    label: RISK_LABELS.high,
     badgeClassName: UI_STATUS_DANGER,
     dotClassName: "bg-red-500",
   },
   medium: {
-    label: "ต้องติดตาม",
+    label: RISK_LABELS.medium,
     badgeClassName: UI_STATUS_PENDING,
     dotClassName: "bg-amber-500",
   },
   normal: {
-    label: "ต่ำ",
+    label: RISK_LABELS.normal,
     badgeClassName: UI_STATUS_DONE,
     dotClassName: "bg-emerald-500",
   },
-};
-
-const assessmentLabelMap: Record<string, string> = {
-  Q2: "2Q",
-  ST5: "ST-5",
-  Q9: "9Q",
-  Q8: "8Q",
-  "GHQ-28": "GHQ-28",
+  none: {
+    label: RISK_LABELS.none,
+    badgeClassName: UI_STATUS_NEUTRAL,
+    dotClassName: "bg-slate-400",
+  },
 };
 
 const referralStatusMap: Record<
@@ -355,6 +355,7 @@ const consultationStatusMap: Record<
     label: "นัดหมายแล้ว",
     className: UI_STATUS_SCHEDULED,
   },
+  AWAITING_OUTCOME: { label: "รอบันทึกผล", className: UI_STATUS_PENDING },
   CANCEL_REQUESTED: {
     label: "นศขอยกเลิก",
     className: UI_STATUS_DANGER,
@@ -374,6 +375,17 @@ const referralTargetMap: Record<ReferralTarget, string> = {
   COUNSELING_CENTER: REFERRAL_TARGET_LABEL.COUNSELING_CENTER,
 };
 
+const REFERRAL_TARGET_OPTIONS: Array<{ target: ReferralTarget; description: string }> = [
+  {
+    target: "COUNSELING_CENTER",
+    description: "เหมาะสำหรับเคสที่มีความเครียดสูง ซึมเศร้า เสี่ยงทำร้ายตนเอง หรือควรรับการประเมินเชิงลึก",
+  },
+  {
+    target: "STUDENT_DEVELOPMENT",
+    description: "ช่วยติดตามการปรับตัวของนักศึกษาและประสานการดูแลกับผู้เกี่ยวข้อง",
+  },
+];
+
 const urgencyOptions: Array<{
   value: ReferralUrgency;
   label: string;
@@ -381,7 +393,7 @@ const urgencyOptions: Array<{
 }> = [
   { value: "normal", label: "ต่ำ", toneClassName: UI_CHOICE_CHIP_SUCCESS },
   { value: "moderate", label: "ปานกลาง", toneClassName: UI_CHOICE_CHIP_PRIMARY },
-  { value: "urgent", label: "วิกฤต (SOS)", toneClassName: UI_CHOICE_CHIP_DANGER },
+  { value: "urgent", label: "วิกฤต", toneClassName: UI_CHOICE_CHIP_DANGER },
 ];
 
 const formatThaiDate = (value: string | null): string => {
@@ -423,19 +435,12 @@ const formatThaiDateTime = (value: string | null): string => {
 const getErrorMessage = (error: unknown): string =>
   getApiErrorMessage(error, "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง");
 
-const formatAssessmentSummary = (student: AdvisorStudent): string => {
-  if (!student.latestInstrument) {
-    return "ยังไม่มีผลประเมินล่าสุด";
-  }
-
-  const scoreText = student.latestScore !== null ? `คะแนน ${student.latestScore}` : "รอคะแนน";
-  const instrumentLabel = assessmentLabelMap[student.latestInstrument] ?? student.latestInstrument;
-  return `${instrumentLabel} • ${scoreText}`;
-};
+const formatAssessmentSummary = (student: AdvisorStudent): string => formatLastAssessed(student.lastAssessment);
 
 
 function AdvisorDashboardContent() {
   const router = useRouter();
+  const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
   const { pushToast } = useDashboardToast();
@@ -448,12 +453,18 @@ function AdvisorDashboardContent() {
   const [students, setStudents] = useState<AdvisorStudent[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [historyItems, setHistoryItems] = useState<AdvisorHistoryItem[]>([]);
+  const [historyFor, setHistoryFor] = useState<string>();
+  const historyRequest = useRef<AbortController | null>(null);
+  const activeHistoryStudent = useRef(selectedStudentId);
+  activeHistoryStudent.current = selectedStudentId;
   const [referrals, setReferrals] = useState<AdvisorReferralItem[]>([]);
   const [consultationRequests, setConsultationRequests] = useState<AdvisorConsultationRequestItem[]>([]);
   const [advisorAlerts, setAdvisorAlerts] = useState<AdvisorAlertItem[]>([]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [serverError, setServerError] = useState("");
+  const [appointmentError, setAppointmentError] = useState("");
+  const [initialAdvisorReady, setInitialAdvisorReady] = useState(false);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [loadingReferrals, setLoadingReferrals] = useState(false);
@@ -471,7 +482,7 @@ function AdvisorDashboardContent() {
   const [observationCategory, setObservationCategory] = useState("");
   const [observationDetails, setObservationDetails] = useState("");
   const [observationSeverity, setObservationSeverity] = useState<ObservationSeverity>("MEDIUM");
-  const [observationObservedAt, setObservationObservedAt] = useState(() => new Date().toISOString().slice(0, 10));
+  const [observationObservedAt, setObservationObservedAt] = useState(() => localDateInputValue());
   const [submittingObservation, setSubmittingObservation] = useState(false);
   const [observationError, setObservationError] = useState("");
   const [loadingObservationStudents, setLoadingObservationStudents] = useState(false);
@@ -479,43 +490,43 @@ function AdvisorDashboardContent() {
   const [cancelDetail, setCancelDetail] = useState("");
   const [consultationAction, setConsultationAction] = useState<null | {
     requestId: string;
-    status: "PROPOSE" | "CLOSED" | "CANCELLED";
-    /** ยืนยันคำขอยกเลิกของนิสิต หรืออาจารย์ยกเลิกเอง */
-    cancelMode?: "confirm" | "direct";
+    status: "SCHEDULE" | "CLOSED" | "CANCELLED";
+    /** เลื่อนนัดจากคำขอที่ยืนยันนัดไว้แล้ว */
+    isReschedule?: boolean;
+    /** ยกเลิกคำขอที่ยืนยันนัดไว้แล้ว */
+    hasAppointment?: boolean;
     studentName?: string;
     preferredChannel?: string;
     preferredChannelLabel?: string;
-    /** สถานะคำขอก่อนปิด/ยืนยันยกเลิก */
-    currentStatus?: ConsultationRequestStatus;
   }>(null);
   const [scheduledAtLocal, setScheduledAtLocal] = useState("");
   const [scheduleLocationLocal, setScheduleLocationLocal] = useState("");
   const [scheduleNoteLocal, setScheduleNoteLocal] = useState("");
   const [closeNote, setCloseNote] = useState("");
   const [isUpdatingConsultation, setIsUpdatingConsultation] = useState(false);
-  const [pendingCloseConsultationId, setPendingCloseConsultationId] = useState<string | null>(null);
+  const [pendingNoShowId, setPendingNoShowId] = useState<string | null>(null);
   const [pendingAlertCloseId, setPendingAlertCloseId] = useState<string | null>(null);
   const [closingAlert, setClosingAlert] = useState(false);
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const { unreadCount: chatUnreadCount, refreshUnreadCount } = useEphemeralChatUnread(
-    Boolean(user && isAuthenticated)
-  );
 
   const selectedStudent = useMemo(
     () => students.find((student) => student.id === selectedStudentId) ?? null,
     [selectedStudentId, students]
   );
 
+  const referralTargets = availableReferralTargets(selectedStudent?.otherActiveReferrals);
+
+  // เรียงคนที่เสี่ยงสูงไว้บนสุด ให้อาจารย์เห็นคนที่ต้องดูก่อน
   const filteredStudents = useMemo(() => {
     const normalized = searchQuery.trim().toLowerCase();
-    if (!normalized) {
-      return students;
-    }
-
-    return students.filter((student) => {
-      const fullText = [student.name, formatStudentIdDisplay(student.studentId), student.year].join(" ").toLowerCase();
-      return fullText.includes(normalized);
-    });
+    const matched = normalized
+      ? students.filter((student) => {
+          const fullText = [student.name, formatStudentIdDisplay(student.studentId), student.year].join(" ").toLowerCase();
+          return fullText.includes(normalized);
+        })
+      : students;
+    return [...matched].sort(
+      (left, right) => compareRiskPriority(left.riskLevel, right.riskLevel) || left.name.localeCompare(right.name, "th"),
+    );
   }, [searchQuery, students]);
 
   const latestReferralByStudent = useMemo(() => {
@@ -562,29 +573,13 @@ function AdvisorDashboardContent() {
     [consultationRequests]
   );
 
-  const cancellingConsultationCount = useMemo(
-    () => consultationRequests.filter((request) => request.status === "CANCEL_REQUESTED").length,
+  const awaitingOutcomeCount = useMemo(
+    () => consultationRequests.filter((request) => request.status === "AWAITING_OUTCOME").length,
     [consultationRequests]
   );
-
-  const cancelRequestedInAcceptedCount = useMemo(
-    () =>
-      consultationRequests.filter(
-        (request) => request.status === "CANCEL_REQUESTED" && Boolean(request.acceptedAt)
-      ).length,
-    [consultationRequests]
-  );
-
-  const negotiateLaneCounts = useMemo(
-    () => countNegotiateLanes(consultationRequests),
-    [consultationRequests]
-  );
-
-  const waitingAdvisorOfferCount = negotiateLaneCounts.waitingAdvisor;
-  const otherNegotiationCount = negotiateLaneCounts.waitingStudent + negotiateLaneCounts.noOffer;
 
   const actionableConsultationCount =
-    pendingConsultationCount + acceptedConsultationCount + cancellingConsultationCount;
+    pendingConsultationCount + acceptedConsultationCount + awaitingOutcomeCount;
 
   const scheduledConsultationCount = useMemo(
     () => consultationRequests.filter((request) => request.status === "SCHEDULED").length,
@@ -612,48 +607,73 @@ function AdvisorDashboardContent() {
     return consultationRequests.filter((request) => isUpcomingAppointment(request, now)).length;
   }, [consultationRequests]);
 
-  const proposeBusySlots = useMemo(() => {
-    if (!consultationAction || consultationAction.status !== "PROPOSE") {
+  const activeConsultationRequest = useMemo(
+    () =>
+      consultationAction
+        ? consultationRequests.find((item) => item.id === consultationAction.requestId) ?? null
+        : null,
+    [consultationAction, consultationRequests]
+  );
+
+  const scheduleBusySlots = useMemo(() => {
+    if (!consultationAction || consultationAction.status !== "SCHEDULE") {
       return [];
     }
     return buildClientAdvisorBusySlots({
       excludeRequestId: consultationAction.requestId,
-      requests: consultationRequests,
+      requests: consultationRequests
+        .filter((request) => request.status === "SCHEDULED")
+        .map((request) => ({ ...request, latestPendingOffer: null })),
       formatLabel: formatThaiDateTime,
     });
   }, [consultationAction, consultationRequests]);
 
-  const behaviorAlerts = useMemo(
+  const incomingAlerts = useMemo(
     () =>
       advisorAlerts.filter(
-        (alert) => alert.type === "BEHAVIOR_REPORTED" || alert.sourceType === "BehaviorRecord"
+        (alert) =>
+          alert.type === "BEHAVIOR_REPORTED" ||
+          alert.sourceType === "BehaviorRecord" ||
+          isCrisisSignal(alert) ||
+          alert.sourceType === "StudentCareCoordination"
       ),
     [advisorAlerts]
   );
 
-  const pendingInstructorSignalsCount = useMemo(
-    () => behaviorAlerts.filter((alert) => alert.status === "OPEN").length,
-    [behaviorAlerts]
+  const pendingSignalsCount = useMemo(
+    () => incomingAlerts.filter((alert) => alert.status === "OPEN").length,
+    [incomingAlerts]
+  );
+  const openCrisisStudentIds = useMemo(
+    () => [...new Set(incomingAlerts.flatMap((alert) => alert.status === "OPEN" && isCrisisSignal(alert) && alert.studentId ? [alert.studentId] : []))],
+    [incomingAlerts]
   );
   const hasAdvisees = students.length > 0;
   const requestedView = searchParams.get("view");
   const studentQueryId = searchParams.get("student")?.trim() || null;
+  const openedFromSignals = Boolean(studentQueryId) && searchParams.get("from") === "academic";
+  const adviseeBackLabel = openedFromSignals ? "กลับหน้าเรื่องที่แจ้งเข้ามา" : "กลับรายชื่อ";
   const requestedConsultationTab = searchParams.get("tab");
   const consultationTab: ConsultationTab =
+    requestedConsultationTab === "awaiting" ||
     requestedConsultationTab === "accepted" ||
     requestedConsultationTab === "scheduled" ||
     requestedConsultationTab === "closed" ||
     requestedConsultationTab === "pending"
       ? requestedConsultationTab
-      : "pending";
-  const rawActiveView: ActiveView = isAdvisorView(requestedView) ? requestedView : "dashboard";
-  const activeView: ActiveView =
-    rawActiveView === "advisees" && !hasAdvisees && !loadingStudents ? "dashboard" : rawActiveView;
+      : awaitingOutcomeCount ? "awaiting" : "pending";
+  const rawActiveView: ActiveView = isAdvisorView(requestedView) && (requestedView !== "profile" || !hasRole(user, "ADMIN"))
+    ? requestedView : "dashboard";
+  const redirectEmptyRoster = rawActiveView === "advisees" && initialAdvisorReady &&
+    !hasAdvisees && !loadingStudents && !openedFromSignals;
+  const activeView: ActiveView = redirectEmptyRoster ? "dashboard" : rawActiveView;
 
   const showingAdviseeDetail = activeView === "advisees" && Boolean(studentQueryId);
+  const profileView = activeView === "profile";
 
   const latestUpdatedStudents = useMemo(() => {
-    return [...students]
+    return students
+      .filter((student) => student.lastAssessment)
       .sort((left, right) => {
         const leftTime = left.lastAssessment ? new Date(left.lastAssessment).getTime() : 0;
         const rightTime = right.lastAssessment ? new Date(right.lastAssessment).getTime() : 0;
@@ -685,19 +705,30 @@ function AdvisorDashboardContent() {
   }, []);
 
   const fetchStudentHistory = useCallback(async (studentId: string) => {
+    if (activeHistoryStudent.current !== studentId) return;
+    historyRequest.current?.abort();
+    const request = new AbortController();
+    historyRequest.current = request;
     setLoadingHistory(true);
 
     try {
-      const response = await api.get<StudentHistoryResponse>(`/api/advisor/students/${studentId}/history`);
+      const response = await api.get<StudentHistoryResponse>(`/api/advisor/students/${encodeURIComponent(studentId)}/history`, {
+        signal: request.signal,
+      });
+      if (request.signal.aborted) return;
       setHistoryItems(response.data.history);
       setStudents((current) =>
         current.map((student) => (student.id === response.data.student.id ? response.data.student : student))
       );
     } catch (error) {
+      if (request.signal.aborted) return;
       setHistoryItems([]);
       setServerError(getErrorMessage(error));
     } finally {
-      setLoadingHistory(false);
+      if (!request.signal.aborted) {
+        setHistoryFor(studentId);
+        setLoadingHistory(false);
+      }
     }
   }, []);
 
@@ -732,10 +763,7 @@ function AdvisorDashboardContent() {
 
     try {
       const response = await api.get<AdvisorAlertsResponse>("/api/alerts/me");
-      // สัญญาณแชท AI ไม่โชว์ในกล่องแจ้งเตือน — ดูได้ที่หน้ารายละเอียดนักศึกษาเท่านั้น
-      setAdvisorAlerts(
-        response.data.alerts.filter((alert) => alert.sourceType !== "StudentWellnessTrend")
-      );
+      setAdvisorAlerts(response.data.alerts);
     } catch (error) {
       setServerError(getErrorMessage(error));
     } finally {
@@ -772,32 +800,38 @@ function AdvisorDashboardContent() {
   }, [loading, router, user]);
 
   useEffect(() => {
-    if (loading || !user || !hasRole(user, "ADVISOR")) {
+    if (loading || profileView || !user || !hasRole(user, "ADVISOR")) {
       return;
     }
 
-    void Promise.all([
+    let current = true;
+    void Promise.allSettled([
       fetchStudents(),
       fetchReferrals(),
       fetchConsultationRequests(),
       fetchAdvisorAlerts(),
       fetchObservationRecords(),
-    ]);
+    ]).then(() => {
+      if (current) setInitialAdvisorReady(true);
+    });
+    return () => { current = false; };
   }, [
+    appointmentDay,
     fetchAdvisorAlerts,
     fetchConsultationRequests,
     fetchObservationRecords,
     fetchReferrals,
     fetchStudents,
     loading,
+    profileView,
     user,
   ]);
 
   useEffect(() => {
-    if (rawActiveView === "advisees" && !hasAdvisees && !loadingStudents) {
+    if (redirectEmptyRoster) {
       router.replace("/advisor");
     }
-  }, [hasAdvisees, loadingStudents, rawActiveView, router]);
+  }, [redirectEmptyRoster, router]);
 
   useEffect(() => {
     if (!showObservationModal || !hasRole(user, "ADVISOR")) {
@@ -839,10 +873,12 @@ function AdvisorDashboardContent() {
   useEffect(() => {
     if (!selectedStudentId) {
       setHistoryItems([]);
+      setHistoryFor(undefined);
       return;
     }
 
     void fetchStudentHistory(selectedStudentId);
+    return () => historyRequest.current?.abort();
   }, [fetchStudentHistory, selectedStudentId]);
 
   useEffect(() => {
@@ -874,15 +910,16 @@ function AdvisorDashboardContent() {
   const openAdviseeDetail = (studentId: string) => {
     setIsMobileMenuOpen(false);
     setSelectedStudentId(studentId);
-    router.replace(`/advisor?view=advisees&student=${encodeURIComponent(studentId)}`);
+    const params = new URLSearchParams({ view: "advisees", student: studentId });
+    if (activeView === "academic") params.set("from", "academic");
+    router.replace(`/advisor?${params.toString()}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  /** กลับรายชื่อ — เคลียร์ student ใน URL ก่อน เพื่อไม่ให้เปิดรายละเอียดซ้ำ */
+  /** ออกจากรายละเอียดแล้วกลับหน้าที่เปิดมา โดยล้างพารามิเตอร์ของนิสิต */
   const closeAdviseeDetail = () => {
     setSelectedStudentId(null);
-    router.replace("/advisor?view=advisees");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    navigateTo(openedFromSignals ? "academic" : "advisees");
   };
 
   /** ส่งเข้าสแต็กกลางอย่างเดียว — ห้าม setToast คู่กัน เพราะ RoleToast จะ push ซ้ำอีกครั้ง */
@@ -901,11 +938,7 @@ function AdvisorDashboardContent() {
     if (!serverError) {
       return;
     }
-    pushToast({
-      title: "ดำเนินการไม่สำเร็จ",
-      description: serverError,
-      tone: "error",
-    });
+    pushToast(resolveActionToastPresentation({ message: serverError, tone: "error" }));
     setServerError("");
   }, [pushToast, serverError]);
 
@@ -955,14 +988,14 @@ function AdvisorDashboardContent() {
     setObservationCategory("");
     setObservationDetails("");
     setObservationSeverity("MEDIUM");
-    setObservationObservedAt(new Date().toISOString().slice(0, 10));
+    setObservationObservedAt(localDateInputValue());
     setObservationStudentQuery("");
     setShowObservationModal(true);
   };
 
   const handleSubmitObservation = async () => {
     if (!observationStudentId) {
-      setObservationError("กรุณาเลือกนิสิตที่ต้องการแจ้ง");
+      setObservationError("กรุณาเลือกนักศึกษาที่ต้องการแจ้ง");
       return;
     }
     if (!observationCategory.trim()) {
@@ -989,7 +1022,7 @@ function AdvisorDashboardContent() {
       await fetchObservationRecords();
       setShowObservationModal(false);
       navigateTo("observations");
-      showToast("ส่งสัญญาณข้อสังเกตถึงที่ปรึกษาของนิสิตแล้ว", "success");
+      showToast("ส่งข้อสังเกตให้อาจารย์ที่ปรึกษาแล้ว", "success");
     } catch (error) {
       setObservationError(getErrorMessage(error));
     } finally {
@@ -1014,8 +1047,8 @@ function AdvisorDashboardContent() {
     if (latestReferral?.status === "PENDING" || latestReferral?.status === "ACCEPTED") {
       showToast(
         latestReferral.status === "ACCEPTED"
-          ? "นิสิตคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้"
-          : "นิสิตคนนี้มีเคสส่งต่อที่รอรับเคสอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้",
+          ? "นักศึกษาคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้"
+          : "นักศึกษาคนนี้มีเคสส่งต่อที่รอรับเคสอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้",
         "error"
       );
       return;
@@ -1030,10 +1063,10 @@ function AdvisorDashboardContent() {
   };
 
   /**
-   * จากคิวสัญญาณผู้สอน — ถ้ายังไม่รับเรื่องให้รับก่อน แล้วเปิดฟอร์มส่งต่อเดิม
+   * รับเรื่องจากคิวเรื่องที่แจ้งเข้ามาแล้วเปิดฟอร์มส่งต่อของนิสิต
    * ไม่เปลี่ยน flow การส่งต่อที่มีอยู่
    */
-  const referFromInstructorAlert = async (studentId: string, alertId: string) => {
+  const referFromIncomingAlert = async (studentId: string, alertId: string) => {
     const student = students.find((item) => item.id === studentId);
     if (!student) {
       showToast("ไม่พบนักศึกษาในที่ปรึกษาสำหรับรายการนี้", "error");
@@ -1079,7 +1112,7 @@ function AdvisorDashboardContent() {
       });
 
       setShowSoapModal(false);
-      showToast("บันทึกข้อมูลการดูแลเรียบร้อยแล้ว");
+      showToast("บันทึกข้อมูลการดูแลแล้ว");
       await Promise.all([fetchStudents(), fetchStudentHistory(selectedStudent.id)]);
     } catch (error) {
       setServerError(getErrorMessage(error));
@@ -1128,7 +1161,7 @@ function AdvisorDashboardContent() {
       if (status === 409) {
         setShowReferralModal(false);
         showToast(message || "มีเคสส่งต่อที่ยังเปิดอยู่แล้ว ไม่สามารถส่งซ้ำได้", "error");
-        await fetchReferrals();
+        await Promise.all([fetchReferrals(), fetchStudents()]);
         return;
       }
 
@@ -1155,6 +1188,9 @@ function AdvisorDashboardContent() {
     status: ConsultationRequestStatus,
     payload?: {
       scheduledAt?: string;
+      scheduleLocation?: string;
+      reschedule?: true;
+      noShow?: true;
       advisorNote?: string;
       cancelReason?: string;
       cancelDetail?: string;
@@ -1162,6 +1198,7 @@ function AdvisorDashboardContent() {
   ) => {
     setIsUpdatingConsultation(true);
     setServerError("");
+    setAppointmentError("");
 
     try {
       const response = await api.patch<{ request: AdvisorConsultationRequestItem }>(
@@ -1169,6 +1206,9 @@ function AdvisorDashboardContent() {
         {
           status,
           scheduledAt: payload?.scheduledAt,
+          scheduleLocation: payload?.scheduleLocation,
+          reschedule: payload?.reschedule,
+          noShow: payload?.noShow,
           advisorNote: payload?.advisorNote,
           cancelReason: payload?.cancelReason,
           cancelDetail: payload?.cancelDetail,
@@ -1178,15 +1218,25 @@ function AdvisorDashboardContent() {
       setConsultationRequests((current) =>
         current.map((request) => (request.id === requestId ? response.data.request : request))
       );
-      await fetchAdvisorAlerts();
+      void fetchAdvisorAlerts();
       setConsultationAction(null);
       setScheduledAtLocal("");
       setCloseNote("");
       setCancelReason("");
       setCancelDetail("");
-      showToast(consultationStatusToastMessage(status), consultationStatusToastTone(status));
+      if (payload?.noShow) setPendingNoShowId(null);
+      if (status === "SCHEDULED") setConsultationTab("scheduled");
+      showToast(
+        payload?.noShow
+          ? "บันทึกว่าไม่มาตามนัดแล้ว"
+          : payload?.reschedule
+            ? "เลื่อนนัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว"
+            : consultationStatusToastMessage(status),
+        consultationStatusToastTone(status)
+      );
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      if (status === "SCHEDULED") setAppointmentError(getErrorMessage(error));
+      else setServerError(getErrorMessage(error));
     } finally {
       setIsUpdatingConsultation(false);
     }
@@ -1196,19 +1246,23 @@ function AdvisorDashboardContent() {
     await applyConsultationStatusUpdate(requestId, "ACCEPTED");
   };
 
-  const handleConsultationProposeOpen = (requestId: string) => {
+  const openScheduleAppointment = (requestId: string) => {
     const request = consultationRequests.find((item) => item.id === requestId);
+    const isReschedule = request?.status === "SCHEDULED";
     setConsultationAction({
       requestId,
-      status: "PROPOSE",
+      status: "SCHEDULE",
+      isReschedule: isReschedule || undefined,
       studentName: request?.studentName,
       preferredChannel: request?.preferredChannel,
       preferredChannelLabel: request?.preferredChannelLabel,
-      currentStatus: request?.status,
     });
-    setScheduledAtLocal("");
-    setScheduleLocationLocal("");
-    setScheduleNoteLocal("");
+    setAppointmentError("");
+    setScheduledAtLocal(
+      isReschedule && request?.scheduledAt ? bangkokDatetimeInputValue(request.scheduledAt) : ""
+    );
+    setScheduleLocationLocal(isReschedule ? request?.scheduleLocation ?? "" : "");
+    setScheduleNoteLocal(isReschedule ? request?.advisorNote ?? "" : "");
   };
 
   const openConsultationCloseModal = (requestId: string) => {
@@ -1217,60 +1271,38 @@ function AdvisorDashboardContent() {
       requestId,
       status: "CLOSED",
       studentName: request?.studentName,
-      currentStatus: request?.status,
     });
     setCloseNote("");
-    setPendingCloseConsultationId(null);
   };
 
   const handleConsultationCloseOpen = (requestId: string) => {
     const request = consultationRequests.find((item) => item.id === requestId);
-    const canCloseScheduled = request?.status === "SCHEDULED";
+    const canCloseScheduled = request?.status === "SCHEDULED" || request?.status === "AWAITING_OUTCOME";
     const canCloseMessageAccepted =
       request?.status === "ACCEPTED" && request.preferredChannel === "MESSAGE";
     if (!canCloseScheduled && !canCloseMessageAccepted) {
-      setServerError("ปิดเคสได้เมื่อมีนัดยืนยันแล้ว — หากนิสิตต้องการเลิกคิว ให้รอให้นิสิตกดยกเลิกก่อน");
-      return;
-    }
-    if (request?.latestPendingOffer) {
-      setPendingCloseConsultationId(requestId);
+      setServerError("ปิดเคสได้เมื่อมีนัดยืนยันแล้ว");
       return;
     }
     openConsultationCloseModal(requestId);
   };
 
-  /** เปิดยืนยันยกเลิกเมื่อนิสิตขอยกเลิกแล้ว */
-  const handleConsultationConfirmCancelOpen = (requestId: string) => {
+  /** อาจารย์ต้องเลือกเหตุผลก่อนยกเลิก */
+  const handleConsultationDirectCancelOpen = (requestId: string, noShow?: boolean) => {
+    if (noShow) {
+      setPendingNoShowId(requestId);
+      return;
+    }
     const request = consultationRequests.find((item) => item.id === requestId);
-    if (request?.status !== "CANCEL_REQUESTED") {
-      setServerError("ยืนยันยกเลิกได้เมื่อนิสิตขอยกเลิกแล้วเท่านั้น");
+    if (request?.status !== "PENDING" && request?.status !== "ACCEPTED" && request?.status !== "SCHEDULED" && request?.status !== "AWAITING_OUTCOME") {
+      setServerError("คำขอนี้ไม่สามารถยกเลิกได้แล้ว");
       return;
     }
     setConsultationAction({
       requestId,
       status: "CANCELLED",
-      cancelMode: "confirm",
+      hasAppointment: request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME",
       studentName: request.studentName,
-      currentStatus: request.status,
-    });
-    setCloseNote("");
-    setCancelReason("");
-    setCancelDetail("");
-  };
-
-  /** อาจารย์ยกเลิกคิวเองจาก PENDING/ACCEPTED — ต้องเลือกเหตุผล */
-  const handleConsultationDirectCancelOpen = (requestId: string) => {
-    const request = consultationRequests.find((item) => item.id === requestId);
-    if (request?.status !== "PENDING" && request?.status !== "ACCEPTED") {
-      setServerError("ยกเลิกคิวได้เมื่อยังไม่ยืนยันนัดเท่านั้น");
-      return;
-    }
-    setConsultationAction({
-      requestId,
-      status: "CANCELLED",
-      cancelMode: "direct",
-      studentName: request.studentName,
-      currentStatus: request.status,
     });
     setCloseNote("");
     setCancelReason("");
@@ -1296,23 +1328,6 @@ function AdvisorDashboardContent() {
     }
   };
 
-  const handleAcceptScheduleOffer = async (requestId: string, offerId: string) => {
-    setIsUpdatingConsultation(true);
-    setServerError("");
-    try {
-      await api.post(
-        `/api/advisor/consultation-requests/${requestId}/schedule-offers/${offerId}/accept`
-      );
-      await fetchConsultationRequests();
-      await fetchAdvisorAlerts();
-      showToast("ยืนยันนัดหมายเรียบร้อยแล้ว", "success");
-    } catch (error) {
-      setServerError(getErrorMessage(error));
-    } finally {
-      setIsUpdatingConsultation(false);
-    }
-  };
-
   const handleConsultationActionSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -1320,81 +1335,71 @@ function AdvisorDashboardContent() {
       return;
     }
 
-    if (consultationAction.status === "PROPOSE") {
+    if (consultationAction.status === "SCHEDULE") {
       if (!scheduledAtLocal) {
-        setServerError("กรุณาเลือกวันเวลานัดหมาย");
+        setAppointmentError("กรุณาเลือกวันเวลานัดหมาย");
         return;
       }
       if (!scheduleLocationLocal.trim()) {
-        setServerError("กรุณาระบุสถานที่นัด");
+        setAppointmentError("กรุณาระบุสถานที่นัด");
         return;
       }
 
-      const scheduledAt = new Date(scheduledAtLocal);
+      const scheduledAt = new Date(`${scheduledAtLocal}+07:00`);
       if (Number.isNaN(scheduledAt.getTime())) {
-        setServerError("วันเวลานัดหมายไม่ถูกต้อง");
+        setAppointmentError("วันเวลานัดหมายไม่ถูกต้อง");
         return;
       }
       if (!isScheduleAtOnOrAfterNow(scheduledAt)) {
-        setServerError("เลือกวันเวลาตั้งแต่ตอนนี้เป็นต้นไป");
+        setAppointmentError("เลือกวันเวลาตั้งแต่ตอนนี้เป็นต้นไป");
         return;
       }
 
-      const conflict = findClientConsultationScheduleConflict(scheduledAt, proposeBusySlots);
-      if (conflict.conflict) {
-        setServerError(conflict.message ?? "เวลานัดทับกับนัดอื่น");
-        return;
+      if (consultationAction.isReschedule && activeConsultationRequest) {
+        const previousTimeInput = activeConsultationRequest.scheduledAt
+          ? bangkokDatetimeInputValue(activeConsultationRequest.scheduledAt)
+          : "";
+        const sameTime =
+          previousTimeInput !== "" &&
+          previousTimeInput === bangkokDatetimeInputValue(scheduledAt.toISOString());
+        const sameLocation =
+          (activeConsultationRequest.scheduleLocation ?? "").trim() ===
+          scheduleLocationLocal.trim();
+        const sameNote =
+          (activeConsultationRequest.advisorNote ?? "").trim() === scheduleNoteLocal.trim();
+        if (sameTime && sameLocation && sameNote) {
+          setAppointmentError("ยังไม่ได้เปลี่ยนวันเวลา สถานที่ หรือหมายเหตุ");
+          return;
+        }
       }
 
-      setIsUpdatingConsultation(true);
-      setServerError("");
-      try {
-        await api.post(`/api/advisor/consultation-requests/${consultationAction.requestId}/schedule-offers`, {
-          proposedAt: scheduledAt.toISOString(),
-          location: scheduleLocationLocal.trim(),
-          note: scheduleNoteLocal.trim() || undefined,
-        });
-        await fetchConsultationRequests();
-        await fetchAdvisorAlerts();
-        setConsultationAction(null);
-        setScheduledAtLocal("");
-        setScheduleLocationLocal("");
-        setScheduleNoteLocal("");
-        setConsultationTab("accepted");
-        showToast("เสนอนัดแล้ว", "success");
-      } catch (error) {
-        setServerError(getErrorMessage(error));
-      } finally {
-        setIsUpdatingConsultation(false);
-      }
+      await applyConsultationStatusUpdate(consultationAction.requestId, "SCHEDULED", {
+        reschedule: consultationAction.isReschedule ? true : undefined,
+        scheduledAt: scheduledAt.toISOString(),
+        scheduleLocation: scheduleLocationLocal.trim(),
+        advisorNote: scheduleNoteLocal.trim() || undefined,
+      });
       return;
     }
 
     if (consultationAction.status === "CANCELLED") {
-      if (consultationAction.cancelMode === "direct") {
-        if (!cancelReason.trim()) {
-          setServerError("กรุณาเลือกเหตุผลการยกเลิก");
-          return;
-        }
-        if (
-          cancelReason === ADVISOR_CANCEL_REASON_OTHER &&
-          cancelDetail.trim().length < 3
-        ) {
-          setServerError("กรุณาระบุรายละเอียดเพิ่มเติมเมื่อเลือกอื่นๆ");
-          return;
-        }
-        await applyConsultationStatusUpdate(consultationAction.requestId, "CANCELLED", {
-          cancelReason: cancelReason.trim(),
-          cancelDetail:
-            cancelReason === ADVISOR_CANCEL_REASON_OTHER
-              ? cancelDetail.trim()
-              : undefined,
-        });
+      if (!cancelReason.trim()) {
+        setServerError("กรุณาเลือกเหตุผลการยกเลิก");
         return;
       }
-
+      if (
+        cancelReason === ADVISOR_CANCEL_REASON_OTHER &&
+        cancelDetail.trim().length < 3
+      ) {
+        setServerError("กรุณาระบุรายละเอียดเพิ่มเติมเมื่อเลือกอื่นๆ");
+        return;
+      }
       await applyConsultationStatusUpdate(consultationAction.requestId, "CANCELLED", {
-        advisorNote: closeNote.trim() || undefined,
+        cancelReason: cancelReason.trim(),
+        cancelDetail:
+          cancelReason === ADVISOR_CANCEL_REASON_OTHER
+            ? cancelDetail.trim()
+            : undefined,
       });
       return;
     }
@@ -1405,11 +1410,7 @@ function AdvisorDashboardContent() {
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600" aria-hidden="true"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user || !hasRole(user, "ADVISOR")) {
@@ -1417,14 +1418,14 @@ function AdvisorDashboardContent() {
   }
 
   const openConsultationsPreferTab = (): ConsultationTab => {
-    const cancelInPending = cancellingConsultationCount - cancelRequestedInAcceptedCount;
-    if (pendingConsultationCount > 0 || cancelInPending > 0) return "pending";
-    if (acceptedConsultationCount > 0 || cancelRequestedInAcceptedCount > 0) return "accepted";
+    if (awaitingOutcomeCount) return "awaiting";
+    if (pendingConsultationCount > 0) return "pending";
+    if (acceptedConsultationCount > 0) return "accepted";
     if (scheduledConsultationCount > 0) return "scheduled";
     return "pending";
   };
 
-  const NavSections = () => (
+  const navSections = (
     <>
       <StaffSidebarSection title="งานหลัก">
         <StaffSidebarNavButton
@@ -1444,7 +1445,7 @@ function AdvisorDashboardContent() {
       </StaffSidebarSection>
 
       <StaffSidebarSection title="งานที่ต้องตอบ">
-        {/* คำขอปรึกษา = นิสิตขอคุยกับคุณ · สัญญาณเข้า = อาจารย์ท่านอื่นแจ้งเกี่ยวกับนิสิตในดูแล */}
+        {/* คำขอปรึกษา = นิสิตขอคุยกับคุณ · เรื่องที่แจ้งเข้ามา = คนอื่นหรือระบบแจ้งเกี่ยวกับนิสิตในดูแล */}
         <StaffSidebarNavButton
           active={activeView === "consultations"}
           badge={actionableConsultationCount || undefined}
@@ -1453,17 +1454,10 @@ function AdvisorDashboardContent() {
           onClick={() => navigateTo("consultations", { tab: openConsultationsPreferTab() })}
         />
         <StaffSidebarNavButton
-          active={activeView === "messages"}
-          badge={chatUnreadCount || undefined}
-          icon={<MessageCircle size={20} />}
-          label="ข้อความ"
-          onClick={() => navigateTo("messages")}
-        />
-        <StaffSidebarNavButton
           active={activeView === "academic"}
-          badge={pendingInstructorSignalsCount || undefined}
+          badge={pendingSignalsCount || undefined}
           icon={<AlertCircle size={20} />}
-          label="สัญญาณเข้า"
+          label="เรื่องที่แจ้งเข้ามา"
           onClick={() => navigateTo("academic")}
         />
       </StaffSidebarSection>
@@ -1479,46 +1473,24 @@ function AdvisorDashboardContent() {
         <StaffSidebarNavButton
           active={activeView === "observations"}
           icon={<Flag size={20} />}
-          label="ข้อสังเกตที่แจ้ง"
+          label="ข้อสังเกตที่ฉันแจ้ง"
           onClick={() => navigateTo("observations")}
         />
       </StaffSidebarSection>
     </>
   );
 
-  const Sidebar = () => (
-    <aside className={STAFF_SIDEBAR_ASIDE}>
-      <div className={STAFF_SIDEBAR_HEADER}>
-        <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-      </div>
-
-      <div className={STAFF_SIDEBAR_NAV_SCROLL}>
-        <NavSections />
-      </div>
-
-      <StaffSidebarFooter onLogout={handleLogout} />
-    </aside>
-  );
-
-  const TopHeader = () => (
-    <StaffTopBar onOpenMenu={() => setIsMobileMenuOpen((current) => !current)} />
-  );
-
   return (
     <div className="flex min-h-screen bg-[#F4F7FB] font-sans text-slate-800">
       <ConfirmDialog
-        open={Boolean(pendingCloseConsultationId)}
-        tone="danger"
-        title="ปิดเคสที่มีข้อเสนอค้าง"
-        description="มีข้อเสนอนัดค้างอยู่ — การปิดเคสจะยกเลิกข้อเสนอที่รอตอบด้วย ดำเนินการต่อหรือไม่?"
-        confirmLabel="ปิดเคส"
-        cancelLabel="ยกเลิก"
-        onCancel={() => setPendingCloseConsultationId(null)}
-        onConfirm={() => {
-          if (pendingCloseConsultationId) {
-            openConsultationCloseModal(pendingCloseConsultationId);
-          }
-        }}
+        open={Boolean(pendingNoShowId)}
+        loading={isUpdatingConsultation}
+        title="บันทึกว่าไม่มาตามนัด"
+        description="นัดนี้จะออกจากคิวนัดหมาย รายละเอียดวันเวลาและสถานที่ยังอยู่ในประวัติ"
+        confirmLabel="บันทึกว่าไม่มาตามนัด"
+        cancelLabel="กลับ"
+        onCancel={() => setPendingNoShowId(null)}
+        onConfirm={() => { if (pendingNoShowId) void applyConsultationStatusUpdate(pendingNoShowId, "CANCELLED", { noShow: true }); }}
       />
 
       <PromptDialog
@@ -1526,7 +1498,7 @@ function AdvisorDashboardContent() {
         loading={closingAlert}
         title="บันทึกและปิดเคส"
         description="สรุปสิ่งที่พูดคุยหรือผลติดตามสั้น ๆ — ผู้แจ้งจะเห็นในเส้นทางติดตาม"
-        placeholder="เช่น พูดคุยแล้ว นิสิตรู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
+        placeholder="เช่น พูดคุยแล้ว นักศึกษารู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
         confirmLabel="บันทึกและปิดเคส"
         cancelLabel="ยกเลิก"
         onCancel={() => {
@@ -1539,66 +1511,43 @@ function AdvisorDashboardContent() {
         }}
       />
 
-      <Sidebar />
-
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" onClick={() => setIsMobileMenuOpen(false)}>
-          <div className="flex h-full w-72 flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-            <div className={STAFF_SIDEBAR_MOBILE_HEADER}>
-              <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-              <button
-                type="button"
-                onClick={() => setIsMobileMenuOpen(false)}
-                aria-label="ปิดเมนู"
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-              >
-                <X size={20} className="text-slate-500" />
-              </button>
-            </div>
-
-            <div className={STAFF_SIDEBAR_MOBILE_NAV_SCROLL}>
-              <NavSections />
-            </div>
-
-            <StaffSidebarFooter
-              onLogout={handleLogout}
-              onRoleSelect={() => setIsMobileMenuOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <StaffSidebar
+        mobileOpen={isMobileMenuOpen}
+        onMobileOpenChange={setIsMobileMenuOpen}
+        onLogout={handleLogout}
+        profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
+      >
+        {navSections}
+      </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopHeader />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">
-            {loadingStudents &&
-            students.length === 0 &&
-            (activeView === "dashboard" || activeView === "advisees") ? (
-              <div className="flex min-h-[50vh] items-center justify-center">
-                <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-500 shadow-sm">
-                  <span className="loader h-5 w-5 text-blue-600" aria-hidden="true"></span>
-                  กำลังโหลดข้อมูลนักศึกษา...
-                </div>
-              </div>
+            {profileView ? <AccountProfileSettings /> : null}
+            {initialAdvisorReady && activeView === "observations" && loadingObservationRecords && <LoadingStatus />}
+            {initialAdvisorReady && activeView === "academic" && loadingAlerts && <LoadingStatus />}
+            {!profileView && (!initialAdvisorReady || (loadingStudents && !hasAdvisees && activeView === "dashboard")) ? (
+              <InlineLoader variant={activeView === "dashboard" ? "dashboard" : "table"} label="กำลังโหลดข้อมูลอาจารย์ที่ปรึกษา" />
             ) : (
               <>
                 {activeView === "dashboard" && (
                   <DashboardView
                     formatAssessmentSummary={formatAssessmentSummary}
                     highRiskStudents={highRiskStudents}
+                    crisisStudents={students.filter(({ id }) => openCrisisStudentIds.includes(id))}
                     latestUpdatedStudents={latestUpdatedStudents}
-                    otherNegotiationCount={otherNegotiationCount}
+                    awaitingAppointmentCount={acceptedConsultationCount}
+                    awaitingOutcomeCount={awaitingOutcomeCount}
                     pendingConsultationCount={pendingConsultationCount}
-                    pendingInstructorSignalsCount={pendingInstructorSignalsCount}
+                    actionableConsultationCount={actionableConsultationCount}
+                    pendingSignalsCount={pendingSignalsCount}
                     pendingReferralsCount={pendingReferralsCount}
                     riskMeta={riskMeta}
-                    scheduledConsultationCount={scheduledConsultationCount}
                     studentsCount={students.length}
                     upcomingAppointmentCount={upcomingAppointmentCount}
                     upcomingAppointments={upcomingAppointments}
-                    waitingAdvisorOfferCount={waitingAdvisorOfferCount}
                     onNavigate={navigateTo}
                     onOpenSoap={openSoapModal}
                     onOpenStudent={openAdviseeDetail}
@@ -1606,12 +1555,13 @@ function AdvisorDashboardContent() {
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && selectedStudent && (
                   <AdviseeDetailView
+                    backLabel={adviseeBackLabel}
                     formatAssessmentSummary={formatAssessmentSummary}
                     formatThaiDate={formatThaiDate}
                     formatThaiDateTime={formatThaiDateTime}
-                    historyItems={historyItems}
+                    historyItems={historyFor === selectedStudent.id ? historyItems : []}
                     latestReferral={latestReferralByStudent.get(selectedStudent.id)}
-                    loadingHistory={loadingHistory}
+                    loadingHistory={loadingHistory || historyFor !== selectedStudent.id}
                     queueSummary={{
                       openConsultationCount: consultationRequests.filter(
                         (request) =>
@@ -1619,9 +1569,9 @@ function AdvisorDashboardContent() {
                           (request.status === "PENDING" ||
                             request.status === "ACCEPTED" ||
                             request.status === "SCHEDULED" ||
-                            request.status === "CANCEL_REQUESTED")
+                            request.status === "AWAITING_OUTCOME")
                       ).length,
-                      pendingSignalCount: behaviorAlerts.filter(
+                      pendingSignalCount: incomingAlerts.filter(
                         (alert) =>
                           alert.studentId === selectedStudent.id && alert.status === "OPEN"
                       ).length,
@@ -1634,16 +1584,10 @@ function AdvisorDashboardContent() {
                       const forStudent = consultationRequests.filter(
                         (request) => request.studentId === selectedStudent.id
                       );
-                      const tab =
-                        forStudent.some((request) => request.status === "PENDING")
-                          ? "pending"
-                          : forStudent.some((request) => request.status === "ACCEPTED")
-                            ? "accepted"
-                            : forStudent.some((request) => request.status === "SCHEDULED")
-                              ? "scheduled"
-                              : forStudent.some((request) => request.status === "CANCEL_REQUESTED")
-                                ? "accepted"
-                                : "closed";
+                      const tab = forStudent.some(({ status }) => status === "AWAITING_OUTCOME") ? "awaiting"
+                        : forStudent.some(({ status }) => status === "PENDING") ? "pending"
+                        : forStudent.some(({ status }) => status === "ACCEPTED") ? "accepted"
+                        : forStudent.some(({ status }) => status === "SCHEDULED") ? "scheduled" : "closed";
                       navigateTo("consultations", { tab });
                     }}
                     onOpenReferral={() => openReferralModal(selectedStudent)}
@@ -1653,10 +1597,7 @@ function AdvisorDashboardContent() {
                   />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && loadingStudents && !selectedStudent && (
-                  <div className="mx-auto flex max-w-lg flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-                    <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-                    <p className="text-sm font-medium text-slate-500">กำลังโหลดข้อมูลนิสิต...</p>
-                  </div>
+                  <InlineLoader variant="form" label="กำลังโหลดข้อมูลนักศึกษา" />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && !selectedStudent && !loadingStudents && (
                   <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
@@ -1667,7 +1608,7 @@ function AdvisorDashboardContent() {
                       onClick={closeAdviseeDetail}
                       className="mt-4 rounded-xl bg-blue-50 px-4 py-2 text-sm font-bold text-blue-700 hover:bg-blue-100"
                     >
-                      กลับรายชื่อ
+                      {adviseeBackLabel}
                     </button>
                   </div>
                 )}
@@ -1692,26 +1633,17 @@ function AdvisorDashboardContent() {
                     consultationStatusMap={consultationStatusMap}
                     formatThaiDateTime={formatThaiDateTime}
                     loadingConsultationRequests={loadingConsultationRequests}
-                    onAcceptOffer={(requestId, offerId) => {
-                      void handleAcceptScheduleOffer(requestId, offerId);
-                    }}
                     onAcceptRequest={(requestId) => {
                       void handleConsultationAccept(requestId);
                     }}
                     onCloseRequest={handleConsultationCloseOpen}
-                    onConfirmCancel={handleConsultationConfirmCancelOpen}
-                    onDirectCancel={handleConsultationDirectCancelOpen}
-                    onProposeSchedule={handleConsultationProposeOpen}
-                    onOpenChat={(studentId) => setChatPeerId(studentId)}
-                    onTabChange={setConsultationTab}
-                  />
-                )}
-                {activeView === "messages" && (
-                  <StaffMessagesView
-                    onOpenChat={(peerUserId) => setChatPeerId(peerUserId)}
-                    onUnreadCountChange={() => {
-                      void refreshUnreadCount();
+                    onReferralCreated={() => {
+                      void fetchReferrals();
+                      showToast("ส่งต่อเคสแล้ว", "success");
                     }}
+                    onDirectCancel={handleConsultationDirectCancelOpen}
+                    onScheduleAppointment={openScheduleAppointment}
+                    onTabChange={setConsultationTab}
                   />
                 )}
                 {activeView === "referrals" && (
@@ -1737,7 +1669,7 @@ function AdvisorDashboardContent() {
                 )}
                 {activeView === "academic" && (
                   <AcademicSignalsView
-                    behaviorAlerts={behaviorAlerts}
+                    incomingAlerts={incomingAlerts}
                     formatThaiDateTime={formatThaiDateTime}
                     students={students}
                     studentsWithActiveReferral={studentsWithActiveReferral}
@@ -1755,7 +1687,7 @@ function AdvisorDashboardContent() {
                       openAdviseeDetail(studentId);
                     }}
                     onReferStudent={(studentId, alertId) => {
-                      void referFromInstructorAlert(studentId, alertId);
+                      void referFromIncomingAlert(studentId, alertId);
                     }}
                   />
                 )}
@@ -1766,18 +1698,19 @@ function AdvisorDashboardContent() {
       </div>
 
       {showSoapModal && selectedStudent && (
-        <StaffModalOverlay>
-          <div className="flex items-center justify-between border-b border-slate-100 bg-[#F4F7FB] p-5">
+        <StaffModalOverlay labelledBy="care-note-title" onEscape={() => setShowSoapModal(false)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">บันทึกดูแลเบื้องต้น</h3>
+              <h3 id="care-note-title" className="text-lg font-bold text-slate-800">บันทึกดูแลเบื้องต้น</h3>
               <p className="mt-1 text-xs text-slate-500">นักศึกษา: {selectedStudent.name}</p>
             </div>
             <button
               type="button"
               onClick={() => setShowSoapModal(false)}
-              className="rounded-full bg-white p-1.5 text-slate-400 shadow-sm"
+              className={UI_DIALOG_CLOSE}
+              aria-label="ปิดฟอร์มบันทึก"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
@@ -1790,7 +1723,7 @@ function AdvisorDashboardContent() {
                     name="careDate"
                     type="date"
                     required
-                    defaultValue={new Date().toISOString().slice(0, 10)}
+                    defaultValue={localDateInputValue()}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -1810,45 +1743,51 @@ function AdvisorDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">นิสิตเล่า</label>
+                <label htmlFor="care-subjective" className="text-xs font-bold text-slate-700">สรุปการพูดคุย</label>
                 <textarea
+                  id="care-subjective"
                   name="subjective"
-                  rows={3}
+                  rows={4}
                   required
-                  placeholder="เช่น รู้สึกเครียด นอนไม่หลับ กังวลเรื่องการเรียน..."
+                  placeholder="เช่น โทรถามอาการ นักศึกษาบอกว่านอนไม่ค่อยหลับช่วงสอบ..."
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">สิ่งที่สังเกต</label>
-                <textarea
-                  name="objective"
-                  rows={3}
-                  required
-                  placeholder="เช่น สีหน้ากังวล ขาดเรียนบ่อย พูดน้อยกว่าปกติ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">ประเมินเบื้องต้น</label>
-                <textarea
-                  name="assessment"
-                  rows={3}
-                  required
-                  placeholder="สรุปประเด็นหลัก ระดับความเสี่ยง และสิ่งที่ควรติดตามต่อ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">แผนการดูแล</label>
-                <textarea
-                  name="plan"
-                  rows={3}
-                  required
-                  placeholder="เช่น นัดติดตามอีกครั้ง ประสานผู้ปกครอง หรือวางแผนส่งต่อ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
+              {/* ช่องรายละเอียดไม่บังคับ ให้บันทึกสั้นได้หลังคุยกับนักศึกษาไม่กี่นาที */}
+              <details className="group rounded-xl border border-slate-200 px-3 py-2">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-700 marker:text-slate-400">
+                  เพิ่มรายละเอียด (ไม่บังคับ)
+                </summary>
+                <div className="mt-2 space-y-4 pb-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">สิ่งที่สังเกต</label>
+                  <textarea
+                    name="objective"
+                    rows={2}
+                    placeholder="เช่น สีหน้ากังวล ขาดเรียนบ่อย พูดน้อยกว่าปกติ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">ประเมินเบื้องต้น</label>
+                  <textarea
+                    name="assessment"
+                    rows={2}
+                    placeholder="สรุปประเด็นหลัก ระดับความเสี่ยง และสิ่งที่ควรติดตามต่อ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">แผนการดูแล</label>
+                  <textarea
+                    name="plan"
+                    rows={2}
+                    placeholder="เช่น นัดติดตามอีกครั้ง ประสานผู้ปกครอง หรือวางแผนส่งต่อ..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                </div>
+              </details>
             </div>
 
             <div className="flex flex-col-reverse justify-center gap-2 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">
@@ -1864,23 +1803,24 @@ function AdvisorDashboardContent() {
       )}
 
       {showReferralModal && selectedStudent && (
-        <StaffModalOverlay>
-          <div className="flex items-center justify-between border-b border-slate-100 bg-[#F4F7FB] p-5">
+        <StaffModalOverlay labelledBy="referral-form-title" onEscape={() => setShowReferralModal(false)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div className="flex items-center gap-2">
               <Send className="h-5 w-5 text-blue-600" />
               <div>
-                <h3 className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
+                <h3 id="referral-form-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเคสวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนิสิต
+                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเคสวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนักศึกษา
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowReferralModal(false)}
-              className="rounded-full bg-white p-1.5 text-slate-400 shadow-sm"
+              className={UI_DIALOG_CLOSE}
+              aria-label="ปิดฟอร์มส่งต่อ"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
@@ -1907,8 +1847,8 @@ function AdvisorDashboardContent() {
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setReferralUrgency(option.value)}
-                        className={`${UI_CHOICE_CHIP} ${option.toneClassName} ${
-                          selected ? UI_CHOICE_CHIP_SELECTED : UI_CHOICE_CHIP_UNSELECTED
+                        className={`${UI_CHOICE_CHIP} ${
+                          selected ? `${UI_CHOICE_CHIP_SELECTED} ${option.toneClassName}` : UI_CHOICE_CHIP_UNSELECTED
                         }`}
                       >
                         {option.label}
@@ -1920,39 +1860,34 @@ function AdvisorDashboardContent() {
 
               <div className="space-y-3">
                 <label className="text-xs font-bold uppercase text-slate-700">หน่วยงานที่ต้องการส่งต่อ</label>
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:bg-slate-50">
-                  <input
-                    type="radio"
-                    name="target"
-                    value="COUNSELING_CENTER"
-                    defaultChecked
-                    className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500"
-                  />
-                  <div>
-                    <p className="text-sm font-bold text-slate-800">
-                      {REFERRAL_TARGET_LABEL.COUNSELING_CENTER}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                      เหมาะสำหรับเคสที่มีความเครียดสูง ซึมเศร้า เสี่ยงทำร้ายตนเอง หรือควรรับการประเมินเชิงลึก
-                    </p>
-                  </div>
-                </label>
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors hover:bg-slate-50">
-                  <input
-                    type="radio"
-                    name="target"
-                    value="STUDENT_DEVELOPMENT"
-                    className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500"
-                  />
-                  <div>
-                    <p className="text-sm font-bold text-slate-800">
-                      {REFERRAL_TARGET_LABEL.STUDENT_DEVELOPMENT}
-                    </p>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">
-                      เหมาะสำหรับประเด็นการปรับตัว สวัสดิการ ทุน หรือความช่วยเหลือเชิงระบบอื่น ๆ
-                    </p>
-                  </div>
-                </label>
+                {REFERRAL_TARGET_OPTIONS.map(({ target, description }) => {
+                  const available = referralTargets.includes(target);
+                  return (
+                    <label
+                      key={target}
+                      className={`flex items-start gap-3 rounded-xl border border-slate-200 p-4 transition-colors ${
+                        available ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed bg-slate-50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="target"
+                        value={target}
+                        disabled={!available}
+                        defaultChecked={referralTargets[0] === target}
+                        className="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <p className={`text-sm font-bold ${available ? "text-slate-800" : "text-slate-600"}`}>
+                          {REFERRAL_TARGET_LABEL[target]}
+                        </p>
+                        <p className="mt-1 text-xs leading-5 text-slate-600">
+                          {available ? description : "มีเคสที่ยังไม่ปิดอยู่แล้ว ไม่ต้องส่งซ้ำ"}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })}
               </div>
 
               <div className="space-y-1">
@@ -1967,13 +1902,12 @@ function AdvisorDashboardContent() {
                   placeholder="สั้น ๆ ก็ได้ เช่น สังเกตอะไร / พูดคุยแล้วพบอะไร / ต้องการความช่วยเหลือด้านใด"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                 />
-                <p className="text-[11px] text-slate-500">ใช้เป็นบริบทให้ทีมรับเคสก่อนติดต่อนิสิต</p>
               </div>
 
               <div className={`flex items-start gap-2 ${UI_CALLOUT_INFO}`}>
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
                 <p className="text-[11px] font-medium leading-5 text-slate-700">
-                  ส่งต่อได้ทุกกรณีที่ต้องการความช่วยเหลือเพิ่ม ทีมรับช่วงจะอ่านข้อความนี้ก่อนติดต่อนิสิต
+                  ส่งต่อได้ทุกกรณีที่ต้องการความช่วยเหลือเพิ่ม ทีมรับช่วงจะอ่านข้อความนี้ก่อนติดต่อนักศึกษา
                 </p>
               </div>
             </div>
@@ -1982,7 +1916,7 @@ function AdvisorDashboardContent() {
               <button type="button" onClick={() => setShowReferralModal(false)} className={`${UI_BUTTON_GHOST} w-full sm:w-auto`}>
                 ยกเลิก
               </button>
-              <button type="submit" className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}>
+              <button type="submit" disabled={referralTargets.length === 0} className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}>
                 <ConfirmSubmitLabel>ยืนยันการส่งต่อ</ConfirmSubmitLabel>
               </button>
             </div>
@@ -1991,19 +1925,17 @@ function AdvisorDashboardContent() {
       )}
 
       {consultationAction && (
-        <StaffModalOverlay>
-          <div className="flex items-center justify-between border-b border-slate-100 bg-[#F4F7FB] p-5">
+        <StaffModalOverlay labelledBy="consultation-action-title" onEscape={isUpdatingConsultation ? undefined : closeConsultationActionModal}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">
-                {consultationAction.status === "PROPOSE"
-                  ? consultationAction.currentStatus === "SCHEDULED"
+              <h3 id="consultation-action-title" className="text-lg font-bold text-slate-800">
+                {consultationAction.status === "SCHEDULE"
+                  ? consultationAction.isReschedule
                     ? "เลื่อนนัด"
-                    : "เสนอวัน/สถานที่นัด"
+                    : "นัดหมาย"
                   : consultationAction.status === "CANCELLED"
-                    ? consultationAction.cancelMode === "direct"
-                      ? "ยกเลิกคำขอปรึกษา"
-                      : "นศขอยกเลิก — กดยืนยัน"
-                    : "ปิดเคส"}
+                    ? consultationAction.hasAppointment ? "ยกเลิกนัดและคำขอปรึกษา" : "ยกเลิกคำขอปรึกษา"
+                    : "บันทึกผลและปิดเคส"}
               </h3>
               {consultationAction.studentName && (
                 <p className="mt-1 text-xs text-slate-500">นักศึกษา: {consultationAction.studentName}</p>
@@ -2013,24 +1945,28 @@ function AdvisorDashboardContent() {
               type="button"
               onClick={closeConsultationActionModal}
               disabled={isUpdatingConsultation}
-              className="rounded-full bg-white p-1.5 text-slate-400 shadow-sm disabled:opacity-50"
+              className={UI_DIALOG_CLOSE}
+              aria-label="ปิดฟอร์มคำขอปรึกษา"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
           <form onSubmit={handleConsultationActionSubmit} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-              {consultationAction.status === "PROPOSE" ? (
+              {consultationAction.status === "SCHEDULE" ? (
                 <>
-                  <p className="text-xs text-slate-500">
-                    {consultationAction.currentStatus === "SCHEDULED"
-                      ? "ส่งวัน/สถานที่ใหม่ให้นิสิต — นัดจะอัปเดตเมื่ออีกฝ่ายกดยอมรับ"
-                      : "ส่งข้อเสนอให้นิสิต — นัดจะยืนยันเมื่ออีกฝ่ายกดยอมรับ หรือขอเปลี่ยนวันจนกว่าจะตกลงกัน"}
-                  </p>
+                  {consultationAction.isReschedule && activeConsultationRequest?.scheduledAt ? (
+                    <p className="text-sm text-slate-600">
+                      นัดเดิม:{" "}
+                      <span className="font-semibold tabular-nums text-slate-800">
+                        {formatThaiDateTime(activeConsultationRequest.scheduledAt)}
+                      </span>
+                    </p>
+                  ) : null}
                   {consultationAction.preferredChannelLabel || consultationAction.preferredChannel ? (
                     <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                      นิสิตสะดวกแบบ:{" "}
+                      นักศึกษาสะดวกแบบ:{" "}
                       <span className="font-semibold text-slate-800">
                         {consultationAction.preferredChannel === "IN_PERSON"
                           ? "ออนไซต์"
@@ -2042,13 +1978,13 @@ function AdvisorDashboardContent() {
                     </p>
                   ) : null}
                   <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
-                    <p className="text-xs font-bold text-slate-700">นัด/ข้อเสนอที่มีอยู่แล้ว</p>
+                    <p className="text-xs font-bold text-slate-700">นัดที่มีอยู่แล้ว</p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-500">
-                      กันชนอย่างน้อย 1 ชั่วโมง — ถ้าคุยจบก่อน ปิดเคสก่อนหน้าได้ จึงนัดชิดขึ้นได้
+                      แต่ละนัดต้องห่างกันอย่างน้อย 1 ชั่วโมง
                     </p>
-                    {proposeBusySlots.length > 0 ? (
+                    {scheduleBusySlots.length > 0 ? (
                       <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto overscroll-contain">
-                        {proposeBusySlots.map((slot) => (
+                        {scheduleBusySlots.map((slot) => (
                           <li
                             key={`${slot.source}-${slot.requestId}-${slot.atMs}`}
                             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
@@ -2087,7 +2023,7 @@ function AdvisorDashboardContent() {
                       id="consultation-schedule-location"
                       type="text"
                       required
-                      maxLength={200}
+                      maxLength={2048}
                       value={scheduleLocationLocal}
                       onChange={(event) => setScheduleLocationLocal(event.target.value)}
                       disabled={isUpdatingConsultation}
@@ -2099,7 +2035,7 @@ function AdvisorDashboardContent() {
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="consultation-schedule-note" className="text-xs font-bold text-slate-700">
-                      หมายเหตุถึงนิสิต (ถ้ามี)
+                      หมายเหตุถึงนักศึกษา (ถ้ามี)
                     </label>
                     <textarea
                       id="consultation-schedule-note"
@@ -2111,11 +2047,15 @@ function AdvisorDashboardContent() {
                     />
                   </div>
                 </>
-              ) : consultationAction.status === "CANCELLED" &&
-                consultationAction.cancelMode === "direct" ? (
+              ) : consultationAction.status === "CANCELLED" ? (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">
-                    ยกเลิกคิวได้เลยโดยไม่รอนิสิต — เลือกเหตุผลให้ชัดเจน นิสิตจะเห็นสถานะยกเลิกสีเหลือง
+                    คำขอนี้จะสิ้นสุดและนักศึกษาจะเห็นเหตุผลที่เลือก หากยังต้องการคุย นักศึกษาต้องส่งคำขอใหม่
+                    {consultationAction.hasAppointment &&
+                    activeConsultationRequest?.scheduledAt &&
+                    Date.parse(activeConsultationRequest.scheduledAt) > Date.now()
+                      ? " หากต้องการเปลี่ยนเวลา ให้ใช้ปุ่มเลื่อนนัด"
+                      : ""}
                   </p>
                   <div className="space-y-1">
                     <label htmlFor="consultation-cancel-reason" className="text-xs font-bold text-slate-700">
@@ -2159,14 +2099,10 @@ function AdvisorDashboardContent() {
               ) : (
                 <div className="space-y-1">
                   <p className="text-xs text-slate-500">
-                    {consultationAction.status === "CANCELLED"
-                      ? "รับทราบคำขอยกเลิกของนิสิต แล้วยืนยันเพื่อปิดคิวเป็นสถานะยกเลิก"
-                      : "บันทึกสรุปสั้น ๆ หลังพูดคุย แล้วปิดเคส"}
+                    บันทึกสรุปสั้น ๆ หลังพูดคุย แล้วปิดเคส
                   </p>
                   <label htmlFor="consultation-close-note" className="text-xs font-bold text-slate-700">
-                    {consultationAction.status === "CANCELLED"
-                      ? "หมายเหตุถึงนิสิต (ถ้ามี)"
-                      : "สรุปการปรึกษา (ถ้ามี)"}
+                    สรุปการปรึกษา (ถ้ามี)
                   </label>
                   <textarea
                     id="consultation-close-note"
@@ -2174,17 +2110,16 @@ function AdvisorDashboardContent() {
                     value={closeNote}
                     onChange={(event) => setCloseNote(event.target.value)}
                     disabled={isUpdatingConsultation}
-                    placeholder={
-                      consultationAction.status === "CANCELLED"
-                        ? "เช่น รับทราบแล้ว หากต้องการคุยใหม่ส่งคำขอได้อีกครั้ง..."
-                        : "สรุปประเด็นที่คุยและข้อเสนอแนะ..."
-                    }
+                    placeholder="สรุปประเด็นที่คุยและข้อเสนอแนะ..."
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
                   />
                 </div>
               )}
             </div>
 
+            {consultationAction.status === "SCHEDULE" && appointmentError ? (
+              <div className="shrink-0 px-5 pb-3"><InlineAlert>{appointmentError}</InlineAlert></div>
+            ) : null}
             <div className="flex flex-col-reverse justify-center gap-2 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">
               <button
                 type="button"
@@ -2192,15 +2127,19 @@ function AdvisorDashboardContent() {
                 disabled={isUpdatingConsultation}
                 className={`${UI_BUTTON_GHOST} w-full sm:w-auto`}
               >
-                ปิด
+                กลับ
               </button>
               <button type="submit" disabled={isUpdatingConsultation} className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}>
                 <ConfirmSubmitLabel busy={isUpdatingConsultation}>
                   {isUpdatingConsultation
                     ? "กำลังบันทึก..."
                     : consultationAction.status === "CANCELLED"
-                      ? "ยกเลิก"
-                      : "ยืนยัน"}
+                      ? consultationAction.hasAppointment ? "ยืนยันยกเลิกนัด" : "ยืนยันยกเลิกคำขอ"
+                      : consultationAction.status === "SCHEDULE"
+                        ? consultationAction.isReschedule
+                          ? "บันทึกเวลาใหม่"
+                          : "บันทึกนัด"
+                        : "บันทึกและปิดเคส"}
                 </ConfirmSubmitLabel>
               </button>
             </div>
@@ -2209,21 +2148,22 @@ function AdvisorDashboardContent() {
       )}
 
       {showObservationModal ? (
-        <StaffModalOverlay>
-          <div className="flex items-center justify-between border-b border-slate-100 bg-white p-5">
+        <StaffModalOverlay labelledBy="observation-form-title" onEscape={submittingObservation ? undefined : () => setShowObservationModal(false)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div>
-              <h3 className="text-lg font-bold text-slate-800">แจ้งข้อสังเกตแนวโน้ม</h3>
+              <h3 id="observation-form-title" className="text-lg font-bold text-slate-800">แจ้งข้อสังเกตแนวโน้ม</h3>
               <p className="mt-0.5 text-xs text-slate-500">
-                เลือกนิสิตของอาจารย์ท่านอื่น — สัญญาณเข้าที่ปรึกษาของนิสิต (ค้นหาไม่รวมนิสิตในสังกัดคุณ)
+                สำหรับนักศึกษาที่คุณไม่ได้เป็นที่ปรึกษา ระบบจะแจ้งอาจารย์ที่ปรึกษาของนักศึกษา
               </p>
             </div>
             <button
               type="button"
               disabled={submittingObservation}
               onClick={() => setShowObservationModal(false)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+              className={UI_DIALOG_CLOSE}
+              aria-label="ปิดฟอร์มบันทึกพฤติกรรม"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
@@ -2243,8 +2183,8 @@ function AdvisorDashboardContent() {
               isLoading={loadingObservationStudents}
               emptyMessage={
                 observationStudentQuery.trim()
-                  ? "ไม่พบนิสิตที่ตรงคำค้น — รายชื่อในสังกัดคุณจะไม่โผล่ที่นี่"
-                  : "ยังไม่มีรายชื่อนิสิตของอาจารย์ท่านอื่น"
+                  ? "ไม่พบนักศึกษาที่ค้นหา ถ้าเป็นนักศึกษาในความดูแลของคุณให้บันทึกจากหน้านักศึกษา"
+                  : "พิมพ์ชื่อหรือรหัสนักศึกษาเพื่อค้นหา"
               }
             />
             <div className="space-y-1.5">
@@ -2299,8 +2239,8 @@ function AdvisorDashboardContent() {
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setObservationSeverity(severity)}
-                      className={`${UI_CHOICE_CHIP} ${tone} ${
-                        selected ? UI_CHOICE_CHIP_SELECTED : UI_CHOICE_CHIP_UNSELECTED
+                      className={`${UI_CHOICE_CHIP} ${
+                        selected ? `${UI_CHOICE_CHIP_SELECTED} ${tone}` : UI_CHOICE_CHIP_UNSELECTED
                       }`}
                     >
                       {severity === "LOW" ? "ต่ำ" : severity === "MEDIUM" ? "ปานกลาง" : "เร่งด่วน"}
@@ -2338,22 +2278,10 @@ function AdvisorDashboardContent() {
               }}
               className={UI_BUTTON_PRIMARY}
             >
-              {submittingObservation ? "กำลังส่ง..." : "ส่งถึงที่ปรึกษาของนิสิต"}
+              {submittingObservation ? "กำลังส่ง..." : "ส่งถึงที่ปรึกษาของนักศึกษา"}
             </button>
           </div>
         </StaffModalOverlay>
-      ) : null}
-
-      {user ? (
-        <EphemeralChatPanel
-          open={Boolean(chatPeerId)}
-          currentUserId={user.id}
-          peerUserId={chatPeerId}
-          onClose={() => {
-            setChatPeerId(null);
-            void refreshUnreadCount();
-          }}
-        />
       ) : null}
     </div>
   );
@@ -2361,13 +2289,7 @@ function AdvisorDashboardContent() {
 
 export default function AdvisorDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <AdvisorDashboardContent />
     </Suspense>
   );

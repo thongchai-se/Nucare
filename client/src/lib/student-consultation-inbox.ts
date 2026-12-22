@@ -1,4 +1,9 @@
-import type { StudentConsultationRequest } from "@/lib/student-dashboard";
+import {
+  consultationStatusMeta,
+  type StudentConsultationRequest,
+  type StudentCounselingRequest,
+} from "@/lib/student-dashboard";
+import { UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 
 const DEFAULT_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 const PAST_GRACE_MS = 60 * 60 * 1000;
@@ -36,6 +41,14 @@ export function isAwaitingStudentResponse(
   request: Pick<StudentConsultationRequest, "latestPendingOffer">
 ): boolean {
   return request.latestPendingOffer?.waitingOn === "STUDENT";
+}
+
+/** มีข้อเสนอใหม่ระหว่างเจรจา และประวัติระบุว่าเคยยืนยันนัดนี้แล้ว */
+export function isConsultationRescheduling(
+  request: Pick<StudentConsultationRequest, "status" | "scheduledAt" | "latestPendingOffer" | "scheduleOffers">
+): boolean {
+  return request.status === "ACCEPTED" && !request.scheduledAt && Boolean(request.latestPendingOffer) &&
+    (request.scheduleOffers?.some(({ status }) => status === "ACCEPTED") ?? false);
 }
 
 /** รายการที่นิสิตต้องตอบ — เรียงข้อเสนอใหม่ก่อน O(n log n) */
@@ -137,6 +150,19 @@ export function resolveAppointmentLocation(
   }
   return label;
 }
+
+/** เปิดลิงก์ประชุมที่เป็น HTTPS และไม่มีชื่อผู้ใช้หรือรหัสผ่านใน URL */
+export function getAppointmentMeetingUrl(location: string | null | undefined): string | null {
+  const value = location?.trim();
+  if (!value || !/^https:\/\//i.test(value) || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? null : url.href;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * ซ่อน marker ชุด demo จากข้อความที่โชว์ให้นิสิต
  * — ไม่แก้ข้อมูลต้นทางใน DB
@@ -227,7 +253,7 @@ export function countStudentDashboardActions(
   };
 }
 
-/** มีคำขอเปิดอยู่หรือไม่ (PENDING|ACCEPTED|SCHEDULED|CANCEL_REQUESTED) */
+/** มีคำขอเปิดอยู่หรือไม่ (PENDING|ACCEPTED|SCHEDULED) */
 export function hasOpenStudentConsultation(
   requests: Array<{ status: string }>
 ): boolean {
@@ -235,27 +261,77 @@ export function hasOpenStudentConsultation(
     (request) =>
       request.status === "PENDING" ||
       request.status === "ACCEPTED" ||
-      request.status === "SCHEDULED" ||
-      request.status === "CANCEL_REQUESTED"
+      request.status === "SCHEDULED"
   );
 }
 
+export type StudentHomePendingRequest = {
+  kind: "advisor" | "specialist";
+  recipientName: string;
+  summaryText: string;
+  statusLabel: string;
+  badgeClassName: string;
+};
+
 /**
- * แยก peer ที่ทักหาได้ในทีมดูแล กับรายชื่ออื่นที่อยู่นอกทีม — O(n+m) ด้วย Set
+ * คืนคำขอปรึกษาที่ยังเปิดอยู่และยังไม่มีนัดหมายยืนยัน สำหรับแสดงบนหน้าแรกของนักศึกษา
+ * ใช้ป้ายสถานะชุดเดียวกับหน้า /student/advisor และคืน null เมื่อมีนัดยืนยันแล้วหรือไม่มีคำขอค้าง
  */
-export function splitChatPeersByCareTeam<T extends { id: string }>(
-  careTeamIds: readonly string[],
-  peers: readonly T[]
-): { chatableCareTeamIds: Set<string>; otherPeers: T[] } {
-  const careSet = new Set(careTeamIds);
-  const chatableCareTeamIds = new Set<string>();
-  const otherPeers: T[] = [];
-  for (const peer of peers) {
-    if (careSet.has(peer.id)) {
-      chatableCareTeamIds.add(peer.id);
-    } else {
-      otherPeers.push(peer);
-    }
+export function resolveStudentHomePendingRequest(input: {
+  consultationRequests?: readonly Pick<
+    StudentConsultationRequest,
+    "status" | "scheduledAt" | "teacher"
+  >[];
+  openCounselingReferral?: Pick<
+    StudentCounselingRequest,
+    "status" | "provider" | "openedToTeamAt"
+  > | null;
+  mentalHealthAppointments?: readonly Pick<
+    StudentMentalHealthAppointmentPreview,
+    "id" | "scheduledAt"
+  >[];
+}): StudentHomePendingRequest | null {
+  const unconfirmedAdvisorRequest = input.consultationRequests?.find(
+    (request) =>
+      (request.status === "PENDING" || request.status === "ACCEPTED") &&
+      !request.scheduledAt
+  );
+  if (unconfirmedAdvisorRequest) {
+    const recipientName = unconfirmedAdvisorRequest.teacher.name.trim();
+    const accepted = unconfirmedAdvisorRequest.status === "ACCEPTED";
+    return {
+      kind: "advisor",
+      recipientName,
+      summaryText: recipientName ? `ส่งคำขอถึง ${recipientName} แล้ว` : "ส่งคำขอปรึกษาแล้ว",
+      statusLabel: accepted
+        ? consultationStatusMeta.ACCEPTED.label
+        : consultationStatusMeta.PENDING.label,
+      badgeClassName: accepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL,
+    };
   }
-  return { chatableCareTeamIds, otherPeers };
+
+  const referral = input.openCounselingReferral;
+  const hasConfirmedSpecialistAppointment = (input.mentalHealthAppointments?.length ?? 0) > 0;
+  if (
+    referral &&
+    (referral.status === "PENDING" || referral.status === "ACCEPTED") &&
+    !hasConfirmedSpecialistAppointment
+  ) {
+    const providerName = referral.provider?.name.trim() || "";
+    const accepted = referral.status === "ACCEPTED";
+    const statusLabel = accepted
+      ? "ผู้เชี่ยวชาญรับคำขอแล้ว"
+      : referral.openedToTeamAt
+        ? "เปิดให้ทีมรับแล้ว"
+        : "รอผู้เชี่ยวชาญตอบรับ";
+    return {
+      kind: "specialist",
+      recipientName: providerName || "ทีมสุขภาพจิต",
+      summaryText: providerName ? `ส่งคำขอถึง ${providerName} แล้ว` : "ส่งคำขอถึงทีมสุขภาพจิตแล้ว",
+      statusLabel,
+      badgeClassName: accepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL,
+    };
+  }
+
+  return null;
 }

@@ -1,50 +1,43 @@
-import { evaluateStudentChatGuardrails } from "./guardrails";
+import { crisisFallbackReply, readStudentChatHints } from "./guardrails";
 import { getStudentChatPersona } from "./personas";
 import type { ChatProvider, StudentChatReply, StudentChatReplyInput } from "./types";
 
 const STRESS_HINTS = [/เครียด/, /เหนื่อย/, /มึน/, /กังวล/, /เหงา/, /ร้องไห้/, /นอนไม่หลับ/, /ท้อ/];
 const POSITIVE_HINTS = [/ดีขึ้น/, /โอเค/, /สบายใจ/, /ขอบคุณ/, /โล่ง/];
+const LISTEN_REQUEST = /(?:ขอ|อยาก)(?:(?:แค่|จะ|ลอง)\s*)?(?:ระบาย|เล่า)(?:ให้ฟัง|ก่อน|เฉย\s*ๆ)?|ช่วยฟัง|ไม่(?:อยากได้|ต้องให้|ต้อง)\s*(?:ช่วยคิด|แนะนำ|คำแนะนำ)/;
+const PLAN_REQUEST = /ช่วยคิด|ขอคำแนะนำ|แนะนำหน่อย|ทำยังไงดี|ทำอย่างไรดี|เริ่มยังไง|เริ่มจากไหน|ควรทำอะไร/;
 
 /** สร้างคำตอบโทนเพื่อนภาษาไทยจาก mock (ไม่เรียก LLM) */
 const buildSupportiveReply = (
   gender: "male" | "female",
   content: string,
-  memorySummary?: string | null
+  intent: StudentChatReplyInput["intent"],
 ): string => {
-  const particle = gender === "female" ? "นะ" : "นะ";
-  const remembers = Boolean(memorySummary?.trim());
+  if (LISTEN_REQUEST.test(content)) {
+    return gender === "female" ? "อือ พี่ฟังอยู่นะ ค่อย ๆ เล่าได้เลย" : "ได้ครับ พี่ฟังอยู่ เล่าต่อได้เลย";
+  }
+
+  if (intent === "plan" || PLAN_REQUEST.test(content)) {
+    return "เอาทีละเรื่องก็ได้นะ ลองเลือกอย่างเดียวที่ทำได้ในวันนี้ก่อน";
+  }
 
   if (STRESS_HINTS.some((pattern) => pattern.test(content))) {
-    return remembers
-      ? gender === "female"
-        ? `ยังหนักอยู่เลยสินะ ฟังอยู่ อยากเล่าต่อจากคราวก่อนไหม${particle}`
-        : `ยังหนักอยู่เลยสินะ ฟังอยู่ อยากเล่าต่อจากคราวก่อนไหม`
-      : gender === "female"
-        ? `ฟังแล้วเข้าใจเลยว่าช่วงนี้หนัก อยากเล่ารายละเอียดเพิ่มไหม อยู่ตรงนี้ฟังอยู่`
-        : `ฟังแล้วเข้าใจเลยว่าช่วงนี้หนัก อยากเล่ารายละเอียดเพิ่มไหม ฟังอยู่`;
+    return gender === "female"
+      ? "ช่วงนี้คงเหนื่อยน่าดูเลย ค่อย ๆ เล่าก็ได้นะ พี่ฟังอยู่"
+      : "ฟังดูหนักอยู่ครับ ถ้าอยากเล่าต่อ เริ่มจากเรื่องที่กังวลที่สุดตอนนี้ก็ได้";
   }
 
   if (POSITIVE_HINTS.some((pattern) => pattern.test(content))) {
-    return gender === "female"
-      ? `ดีใจด้วยที่รู้สึกดีขึ้นนะ ถ้าอยากระบายอะไรอีกก็บอกได้เสมอ`
-      : `ดีใจด้วยที่รู้สึกดีขึ้นนะ ถ้าอยากระบายอะไรอีกก็บอกได้เสมอ`;
+    return "ดีใจด้วยนะที่รู้สึกเบาลงบ้าง";
   }
 
   if (content.length < 12) {
-    return gender === "female"
-      ? `อืม ได้ยินแล้วนะ เล่าเพิ่มได้อีกไหม ไม่ต้องเรียบร้อยมากก็ได้`
-      : `อืม ได้ยินแล้วนะ เล่าเพิ่มได้อีกไหม ไม่ต้องเรียบร้อยมากก็ได้`;
-  }
-
-  if (remembers) {
-    return gender === "female"
-      ? `ขอบคุณที่เล่าต่อนะ ฟังแล้วเห็นภาพขึ้น ตอนนี้ใจเอนไปทางไหนที่สุด`
-      : `ขอบคุณที่เล่าต่อนะ ฟังแล้วเห็นภาพขึ้น ตอนนี้ใจเอนไปทางไหนที่สุด`;
+    return "หวัดดี พี่อยู่นี่นะ วันนี้เป็นยังไงบ้าง";
   }
 
   return gender === "female"
-    ? `ขอบคุณที่เล่าให้นะ ฟังแล้วเห็นภาพขึ้น ตอนนี้ใจรู้สึกยังไงที่สุดหลังเล่าจบ`
-    : `ขอบคุณที่เล่าให้นะ ฟังแล้วเห็นภาพขึ้น ตอนนี้ใจรู้สึกยังไงที่สุดหลังเล่าจบ${particle === "นะ" ? "" : ""}`;
+    ? "อือ พี่ฟังอยู่นะ แล้วหลังจากนั้นเป็นยังไงบ้าง"
+    : "อืม พอฟังแล้วเริ่มเห็นภาพครับ ถ้าอยากเล่าต่อ พี่ฟังอยู่";
 };
 
 /** สร้างผู้ให้บริการแชทแบบ mock พร้อมกันการบ้านและโทนตาม persona */
@@ -59,28 +52,12 @@ export const createMockChatProvider = (): ChatProvider => ({
       };
     }
 
-    const guard = evaluateStudentChatGuardrails(input.content);
-    if (guard.blocked) {
-      return {
-        content: guard.crisis
-          ? `${persona.homeworkRefusal}\n\n${persona.crisisNudge}`
-          : persona.homeworkRefusal,
-        blockedReason: "homework",
-        crisisSuggested: guard.crisis,
-      };
-    }
-
-    const supportive = buildSupportiveReply(persona.gender, input.content, input.memorySummary);
-    if (guard.crisis) {
-      return {
-        content: `${supportive}\n\n${persona.crisisNudge}`,
-        blockedReason: null,
-        crisisSuggested: true,
-      };
-    }
+    const hints = readStudentChatHints(input.content);
+    if (hints.crisis) return crisisFallbackReply(input.content, input.history);
+    if (hints.homework) return { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false };
 
     return {
-      content: supportive,
+      content: buildSupportiveReply(persona.gender, input.content, input.intent),
       blockedReason: null,
       crisisSuggested: false,
     };

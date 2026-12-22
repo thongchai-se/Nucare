@@ -28,6 +28,7 @@ export type VersionableQuestion = {
   options: Prisma.JsonValue | null;
   minValue: number | null;
   maxValue: number | null;
+  pointsWhenAnswered?: number | null;
 };
 
 export type SnapshotQuestionRow = Omit<VersionableQuestion, "id"> & {
@@ -78,7 +79,15 @@ export function toSnapshotQuestionRows(questions: readonly VersionableQuestion[]
       options: question.options,
       minValue: question.minValue,
       maxValue: question.maxValue,
+      pointsWhenAnswered: question.pointsWhenAnswered ?? null,
     }));
+}
+
+function toSnapshotQuestionInputs(questions: readonly VersionableQuestion[]) {
+  return toSnapshotQuestionRows(questions).map((row) => ({
+    ...row,
+    options: row.options === null ? Prisma.JsonNull : row.options as Prisma.InputJsonValue,
+  }));
 }
 
 /** แปลง JSON ให้ key เรียงคงที่ เพื่อเทียบ options โดยไม่ขึ้นกับลำดับ key */
@@ -124,8 +133,28 @@ export function isSnapshotCurrent(
       row.order === other.order &&
       (row.minValue ?? null) === (other.minValue ?? null) &&
       (row.maxValue ?? null) === (other.maxValue ?? null) &&
+      (row.pointsWhenAnswered ?? null) === (other.pointsWhenAnswered ?? null) &&
       stableStringify(row.options ?? null) === stableStringify(other.options ?? null)
     );
+  });
+}
+
+/** ใช้คำถามและคะแนนของรอบที่เปิด โดยอ่านสิทธิ์เก็บคำตอบของข้อเดิมจากค่าปัจจุบัน */
+export function questionsForSurveyWave(
+  current: (VersionableQuestion & { retainAnswer: boolean })[],
+  snapshot: (SnapshotQuestionRow & { id: string })[] | undefined,
+): (VersionableQuestion & { retainAnswer: boolean })[] {
+  if (!snapshot?.length) return current;
+  const currentById = new Map(current.map((question) => [question.id, question]));
+  // รุ่นเก่าอาจสร้าง ID ของคำถามใหม่ตอนบันทึกก่อนมีคำตอบ จับคู่เฉพาะคำถามเดิมที่ตรงกัน
+  const identity = ({ type, order, prompt }: Pick<VersionableQuestion, "type" | "order" | "prompt">) => JSON.stringify([type, order, prompt]);
+  const pinnedIds = new Set(snapshot.map(({ id, sourceQuestionId }) => sourceQuestionId ?? id));
+  const currentByIdentity = new Map(current.filter(({ id }) => !pinnedIds.has(id)).map((question) => [identity(question), question]));
+  return snapshot.map(({ id, sourceQuestionId, ...question }) => {
+    const key = identity(question);
+    const live = currentById.get(sourceQuestionId ?? id) ?? currentByIdentity.get(key);
+    if (live) currentByIdentity.delete(key);
+    return { ...question, id: live?.id ?? sourceQuestionId ?? id, retainAnswer: live?.retainAnswer ?? false };
   });
 }
 
@@ -169,6 +198,10 @@ export function buildScoringSnapshot(input: {
   version: number | null;
   instrumentCode: SurveyInstrumentCode;
   rules: SurveyScoringRules | null;
+  resultLabel?: string | null;
+  urgent?: boolean;
+  symptomCount?: number | null;
+  helpRequested?: boolean;
 }): Prisma.InputJsonObject {
   const cutoffs = resolveRiskCutoffs(input.rules, input.instrumentCode);
   return {
@@ -180,6 +213,11 @@ export function buildScoringSnapshot(input: {
       input.instrumentCode !== SurveyInstrumentCode.GHQ28 && Boolean(input.rules?.riskCutoffs),
     ...(input.rules?.maxScore !== undefined ? { maxScore: input.rules.maxScore } : {}),
     ...(input.rules?.note ? { note: input.rules.note } : {}),
+    ...(input.rules?.scoreBands?.length ? { scoreBands: input.rules.scoreBands } : {}),
+    ...(input.resultLabel ? { resultLabel: input.resultLabel } : {}),
+    ...(input.urgent ? { urgent: true } : {}),
+    ...(input.symptomCount != null ? { symptomCount: input.symptomCount } : {}),
+    ...(input.helpRequested ? { helpRequested: true } : {}),
   };
 }
 
@@ -212,7 +250,6 @@ export async function snapshotQuestionsFromSurvey(
     select: { version: true },
   });
   const status = options.status ?? SurveyVersionStatus.DRAFT;
-  const rows = toSnapshotQuestionRows(survey.questions);
 
   return tx.surveyVersion.create({
     data: {
@@ -226,10 +263,7 @@ export async function snapshotQuestionsFromSurvey(
       publishedAt: status === SurveyVersionStatus.PUBLISHED ? new Date() : null,
       createdById: options.actorUserId ?? null,
       questions: {
-        create: rows.map((row) => ({
-          ...row,
-          options: row.options === null ? Prisma.JsonNull : (row.options as Prisma.InputJsonValue),
-        })),
+        create: toSnapshotQuestionInputs(survey.questions),
       },
     },
   });
@@ -274,12 +308,20 @@ export async function publishSurveyVersion(
     });
 
     if (draft) {
+      const survey = await tx.survey.findUniqueOrThrow({
+        where: { id: surveyId },
+        select: { title: true, description: true, instrumentCode: true, questions: { orderBy: { order: "asc" } } },
+      });
       // ไม่ส่งกฎมา = คงกฎที่ร่างมีอยู่เดิม (ไม่ทับด้วยค่าที่สืบทอด)
       const draftRules =
         validated === undefined ? (parseSurveyScoringRules(draft.scoringRulesJson) ?? rules) : validated;
       return tx.surveyVersion.update({
-        where: { id: draft.id },
+        where: { id: draft.id, status: SurveyVersionStatus.DRAFT },
         data: {
+          title: survey.title,
+          description: survey.description,
+          instrumentCode: survey.instrumentCode,
+          questions: { deleteMany: {}, create: toSnapshotQuestionInputs(survey.questions) },
           status: SurveyVersionStatus.PUBLISHED,
           publishedAt: new Date(),
           scoringRulesJson: draftRules ?? Prisma.JsonNull,
@@ -311,9 +353,13 @@ export async function ensureVersionForWave(
   tx: Prisma.TransactionClient
 ) {
   const latest = await getLatestPublishedVersion(surveyId, tx);
-  const questions = await tx.surveyQuestion.findMany({ where: { surveyId }, orderBy: { order: "asc" } });
+  const survey = await tx.survey.findUniqueOrThrow({
+    where: { id: surveyId },
+    select: { title: true, description: true, instrumentCode: true, questions: { orderBy: { order: "asc" } } },
+  });
 
-  if (latest && isSnapshotCurrent(latest.questions, questions)) {
+  if (latest && latest.title === survey.title && latest.description === survey.description &&
+    latest.instrumentCode === survey.instrumentCode && isSnapshotCurrent(latest.questions, survey.questions)) {
     return latest;
   }
 
@@ -370,11 +416,13 @@ export async function duplicateSurvey(
             prompt: question.prompt,
             description: question.description,
             isRequired: question.isRequired,
+            retainAnswer: question.retainAnswer,
             order: question.order,
             options:
               question.options === null ? Prisma.JsonNull : (question.options as Prisma.InputJsonValue),
             minValue: question.minValue,
             maxValue: question.maxValue,
+            pointsWhenAnswered: question.pointsWhenAnswered,
           })),
         },
       },

@@ -1,26 +1,31 @@
 import "./lib/env";
+import { captureUnhandledError, initErrorMonitoring } from "./lib/monitoring";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { NextFunction, Request, Response } from "express";
-import path from "node:path";
-import { readEnv, requireEnv } from "./lib/env";
-import { assertEmailReadyForEnvironment } from "./lib/email";
+import { readEnv } from "./lib/env";
+import { checkDatabaseHealth } from "./lib/health";
+import { logger } from "./lib/logger";
 import { seedDefaultUsersIfMissing } from "./lib/default-users.seed";
 import { prisma } from "./lib/prisma";
 import { resolveUnhandledHttpError } from "./lib/http-error-message";
-import { SITE_MEDIA_UPLOAD_DIR } from "./lib/site-media";
+import { resolveSiteMediaFile } from "./lib/site-media";
 import { purgeExpiredAuditLogs } from "./lib/audit-log";
-import { runEphemeralChatRetention } from "./lib/ephemeral-chat/sessions";
+import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthDataRetentionDays } from "./lib/health-data-retention";
+import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
-import { assertChatReadyForEnvironment } from "./lib/student-chat/provider";
+import { escalationHours } from "./lib/escalation-config";
+import { scheduleEscalations } from "./lib/escalation-scheduler";
+import { scheduleAppointmentRollover } from "./lib/appointment-lifecycle";
 import { resolveAuthCookieSecure } from "./lib/auth-cookie";
-import { isUnsafeMethodOriginAllowed } from "./lib/request-origin";
-import { purgeExpiredTrafficLogs, trafficLogMiddleware } from "./lib/traffic-log";
+import { assertRequiredConfiguration } from "./lib/startup-config";
+import { isUnsafeMethodOriginAllowed, parseAllowedClientOrigins } from "./lib/request-origin";
+import { isOpenConsultationApiPath, purgeExpiredTrafficLogs, sanitizeTrafficPath, trafficLogMiddleware } from "./lib/traffic-log";
+import { purgeExpiredOpenConsultations } from "./lib/open-consultation";
 import adminRoutes from "./routes/admin.routes";
 import alertsRoutes from "./routes/alerts.routes";
 import authRoutes from "./routes/auth.routes";
-import chatRoutes from "./routes/chat.routes";
 import consentRoutes from "./routes/consent.routes";
 import advisorRoutes from "./routes/advisor.routes";
 import executiveRoutes from "./routes/executive.routes";
@@ -28,10 +33,14 @@ import instructorRoutes from "./routes/instructor.routes";
 import mentalHealthRoutes from "./routes/mental-health.routes";
 import siteMediaRoutes from "./routes/site-media.routes";
 import siteSettingsRoutes from "./routes/site-settings.routes";
+import serviceEvaluationRoutes from "./routes/service-evaluation.routes";
 import { maintenanceMiddleware } from "./middleware/maintenance.middleware";
+import { requestIdMiddleware } from "./middleware/request-id.middleware";
 import studentRoutes from "./routes/student.routes";
 import studentDevelopmentRoutes from "./routes/student-development.routes";
 import { apiRateLimit, apiWriteRateLimit } from "./middleware/rate-limit.middleware";
+
+initErrorMonitoring();
 
 const app = express();
 const port = Number(readEnv("PORT")) || 5000;
@@ -59,45 +68,17 @@ const trustProxyHops = Math.max(
  * base64 บวมประมาณ 4/3 จึงควรตั้งอย่างน้อย 4mb — ค่าใน .env ที่ต่ำกว่าจะทำให้อัปโหลดหลุดก่อนถึงตัวตรวจขนาดรูป
  */
 const jsonBodyLimit = readEnv("JSON_BODY_LIMIT") || "4mb";
-const allowedOrigins = (readEnv("CLIENT_ORIGIN") || "http://localhost:3000")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const allowedOrigins = parseAllowedClientOrigins(readEnv("CLIENT_ORIGIN"));
 const allowedOriginSet = new Set(allowedOrigins);
-const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 
-const assertRequiredConfiguration = (): void => {
-  const requiredEnvNames = ["DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const;
-  const missingEnvNames = requiredEnvNames.filter((name) => !readEnv(name));
-
-  if (missingEnvNames.length > 0) {
-    throw new Error(`Missing required environment variables: ${missingEnvNames.join(", ")}`);
-  }
-
-  if (process.env.NODE_ENV === "production") {
-    const securitySecretNames = ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const;
-    const weakSecretNames = securitySecretNames.filter(
-      (name) => requireEnv(name).length < 32
-    );
-
-    if (weakSecretNames.length > 0) {
-      throw new Error(
-        `Production JWT secrets must be at least 32 characters: ${weakSecretNames.join(", ")}`
-      );
-    }
-
-    assertEmailReadyForEnvironment();
-    assertChatReadyForEnvironment();
-  }
-};
-
 const initializeApplication = async (maxRetries: number): Promise<void> => {
   assertRequiredConfiguration();
+  escalationHours();
 
   let lastError: unknown;
 
@@ -106,17 +87,19 @@ const initializeApplication = async (maxRetries: number): Promise<void> => {
       await prisma.$queryRaw`SELECT 1`;
       const seedSummary = await seedDefaultUsersIfMissing(prisma);
       if (seedSummary.enabled) {
-        console.log(
-          `[seed] Default users ready (created=${seedSummary.createdCount}, skipped=${seedSummary.skippedCount})`
-        );
+        logger.info("seed.default_users.ready", {
+          created: seedSummary.createdCount,
+          skipped: seedSummary.skippedCount,
+        });
       }
       return;
     } catch (error) {
       lastError = error;
-      console.error(
-        `Server startup failed (attempt ${attempt}/${maxRetries}).`,
-        error
-      );
+      logger.error("server.startup.attempt_failed", {
+        attempt,
+        maxRetries,
+        err: error,
+      });
 
       if (attempt < maxRetries) {
         await sleep(2000);
@@ -146,6 +129,7 @@ export const ensureAppReady = async (
 
 app.disable("x-powered-by");
 app.set("trust proxy", trustProxyHops);
+app.use(requestIdMiddleware);
 
 const authCookieSecure = resolveAuthCookieSecure();
 
@@ -202,6 +186,39 @@ app.use(
 app.use(express.json({ limit: jsonBodyLimit }));
 app.use(cookieParser());
 app.use(trafficLogMiddleware);
+
+app.get("/", (_req: Request, res: Response) => {
+  res.status(200).json({
+    ok: true,
+    message: "NuCare API root",
+    health: "/api/health",
+    ready: "/api/health/ready",
+  });
+});
+
+/** liveness probe สาธารณะแบบเบาสำหรับ Docker healthcheck — ไม่รอฐานข้อมูล */
+app.get("/api/health", (_req: Request, res: Response) => {
+  res.status(200).json({ ok: true, status: "alive", message: "NuCare API is running" });
+});
+
+/** readiness probe สาธารณะ — ตรวจฐานข้อมูลด้วย timeout 2 วินาที */
+app.get("/api/health/ready", async (_req: Request, res: Response) => {
+  const dbHealth = await checkDatabaseHealth(() => prisma.$queryRaw`SELECT 1`);
+  if (dbHealth.ok) {
+    res.status(200).json({
+      ok: true,
+      status: "ready",
+      database: { ok: true, latencyMs: dbHealth.latencyMs },
+    });
+    return;
+  }
+  res.status(503).json({
+    ok: false,
+    status: "not_ready",
+    database: { ok: false, latencyMs: dbHealth.latencyMs },
+  });
+});
+
 app.use(async (_req: Request, _res: Response, next: NextFunction) => {
   try {
     await ensureAppReady();
@@ -209,18 +226,6 @@ app.use(async (_req: Request, _res: Response, next: NextFunction) => {
   } catch (error) {
     next(error instanceof Error ? error : new Error("Application startup failed"));
   }
-});
-
-app.get("/", (_req: Request, res: Response) => {
-  res.status(200).json({
-    ok: true,
-    message: "NuCare API root",
-    health: "/api/health",
-  });
-});
-
-app.get("/api/health", (_req: Request, res: Response) => {
-  res.status(200).json({ ok: true, message: "NuCare API is running" });
 });
 
 app.use("/api", apiRateLimit, apiWriteRateLimit);
@@ -236,77 +241,109 @@ app.use("/api/instructor", instructorRoutes);
 app.use("/api/mental-health", mentalHealthRoutes);
 app.use("/api/executive", executiveRoutes);
 app.use("/api/alerts", alertsRoutes);
-app.use("/api/chat", chatRoutes);
 app.use("/api/site-media", siteMediaRoutes);
 app.use("/api/site-settings", siteSettingsRoutes);
+app.use("/api/service-evaluations", serviceEvaluationRoutes);
 
 /** เสิร์ฟรูปสื่อที่แอดมินอัปโหลด — อนุญาตเฉพาะชื่อไฟล์ปลอดภัย */
 app.get("/api/uploads/site-media/:fileName", (req: Request, res: Response) => {
   const raw = typeof req.params.fileName === "string" ? req.params.fileName : "";
-  const fileName = path.basename(raw);
-  if (!fileName || fileName !== raw || !/^[a-zA-Z0-9._-]+$/.test(fileName)) {
+  const file = resolveSiteMediaFile(raw);
+  if (!file) {
     res.status(400).json({ message: "ชื่อไฟล์ไม่ถูกต้อง" });
     return;
   }
 
-  res.sendFile(path.join(SITE_MEDIA_UPLOAD_DIR, fileName), (error) => {
+  res.sendFile(file, (error) => {
     if (error && !res.headersSent) {
       res.status(404).json({ message: "ไม่พบไฟล์" });
     }
   });
 });
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled error:", err);
+app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
+  const openConsultation = isOpenConsultationApiPath(req.originalUrl);
   const resolved = resolveUnhandledHttpError(err);
+  if (openConsultation) {
+    logger.error("open-consultation.request_failed", { status: resolved.status });
+  } else {
+    logger.error("http.unhandled_error", {
+      method: req.method,
+      path: sanitizeTrafficPath(req.originalUrl || req.path || "/"),
+      status: resolved.status,
+      err,
+    });
+  }
+  if (resolved.status >= 500) {
+    captureUnhandledError(err, {
+      requestId: req.requestId,
+      method: req.method,
+      path: sanitizeTrafficPath(req.originalUrl || req.path || "/"),
+      status: resolved.status,
+      isOpenConsultation: openConsultation,
+    });
+  }
   res.status(resolved.status).json({ message: resolved.message });
 });
 
 const LOG_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+let studentPrivacyMaintenanceRunning = false;
+
+/** ล้างไฟล์ที่ค้าง ลบบัญชีนักศึกษาที่ปิดครบ 2 ปี และรันงานล้างข้อมูลสุขภาพตามนโยบายที่ตั้งไว้ */
+const runStudentPrivacyMaintenance = async (days: number | null): Promise<void> => {
+  if (studentPrivacyMaintenanceRunning) return;
+  studentPrivacyMaintenanceRunning = true;
+  try {
+    const pending = await prisma.erasureRequest.findMany({
+      where: { profileCleanupKey: { not: null } }, select: { id: true, profileCleanupKey: true },
+      orderBy: { reviewedAt: "asc" }, take: 50,
+    });
+    for (const request of pending) {
+      if (request.profileCleanupKey) await finishErasureProfileCleanup(prisma, request.id, request.profileCleanupKey);
+    }
+    const accounts = await purgeExpiredStudentAccounts(prisma);
+    if (accounts) logger.info("account-retention.deleted", { accounts });
+    if (days !== null) {
+      const students = await purgeExpiredStudentHealthData(prisma, healthRetentionCutoff(days));
+      if (students) logger.info("health-data-retention.purged", { students });
+    }
+  } catch {
+    logger.error("student-privacy-maintenance.cleanup_failed");
+  } finally {
+    studentPrivacyMaintenanceRunning = false;
+  }
+};
 
 const runChatMemoryMaintenance = async (): Promise<void> => {
   try {
     const deleted = await purgeStaleStudentChatMemories(prisma);
     if (deleted > 0) {
-      console.log(`[chat-memory] purged ${deleted} stale memories (>90 days)`);
+      logger.info("chat-memory.purged", { deleted });
     }
   } catch (error) {
-    console.error("[chat-memory] purge failed:", error);
+    logger.error("chat-memory.purge_failed", { err: error });
   }
 };
 
-const EPHEMERAL_CHAT_RETENTION_INTERVAL_MS = Math.max(
-  60 * 1000,
-  parseNonNegativeInt(readEnv("EPHEMERAL_CHAT_RETENTION_INTERVAL_MS"), 15 * 60 * 1000)
-);
-
-const runEphemeralChatMaintenance = async (): Promise<void> => {
+const runDatabaseRetentionMaintenance = async (): Promise<void> => {
   try {
-    const result = await runEphemeralChatRetention(prisma);
-    if (result.midnightDeleted > 0 || result.pressureDeleted > 0) {
-      console.log(
-        `[ephemeral-chat] midnight=${result.midnightDeleted} pressure=${result.pressureDeleted}`
-      );
-    }
-  } catch (error) {
-    console.error("[ephemeral-chat] purge failed:", error);
-  }
-};
-
-const runComplianceLogMaintenance = async (): Promise<void> => {
-  try {
-    const [trafficDeleted, auditDeleted] = await Promise.all([
+    const [trafficDeleted, auditDeleted, expiredSessions] = await Promise.all([
       purgeExpiredTrafficLogs(),
       purgeExpiredAuditLogs(),
+      prisma.refreshToken.deleteMany({ where: { expiresAt: { lte: new Date() } } }),
+      purgeExpiredOpenConsultations(),
     ]);
     if (trafficDeleted > 0) {
-      console.log(`[traffic-log] purged ${trafficDeleted} expired rows`);
+      logger.info("traffic-log.purged", { deleted: trafficDeleted });
     }
     if (auditDeleted > 0) {
-      console.log(`[audit-log] purged ${auditDeleted} expired rows`);
+      logger.info("audit-log.purged", { deleted: auditDeleted });
+    }
+    if (expiredSessions.count > 0) {
+      logger.info("auth-session.purged", { deleted: expiredSessions.count });
     }
   } catch (error) {
-    console.error("[compliance-log] purge failed:", error);
+    logger.error("database-retention.purge_failed", { err: error });
   }
 };
 
@@ -325,40 +362,44 @@ const runSurveyScheduleTick = async (): Promise<void> => {
   surveyScheduleRunning = true;
   try {
     const result = await materializeDueWaves();
-    if (result.closed > 0 || result.created > 0 || result.opened > 0) {
-      console.log(
-        `[survey-schedule] closed=${result.closed} created=${result.created} opened=${result.opened}`
-      );
+    if (result.closed > 0 || result.created > 0 || result.opened > 0 || result.notified > 0) {
+      logger.info("survey-schedule.tick", {
+        closed: result.closed,
+        created: result.created,
+        opened: result.opened,
+        notified: result.notified,
+      });
     }
   } catch (error) {
-    console.error("[survey-schedule] tick failed:", error);
+    logger.error("survey-schedule.tick_failed", { err: error });
   } finally {
     surveyScheduleRunning = false;
   }
 };
 
 const startServer = async (): Promise<void> => {
+  const healthRetentionDays = resolveHealthDataRetentionDays(readEnv("HEALTH_DATA_RETENTION_DAYS"));
+  if (healthRetentionDays === null && process.env.NODE_ENV === "production") {
+    logger.warn("health-data-retention.disabled", { reason: "HEALTH_DATA_RETENTION_DAYS is unset" });
+  }
   await ensureAppReady(5);
   await runChatMemoryMaintenance();
-  await runEphemeralChatMaintenance();
-  await runComplianceLogMaintenance();
+  await runDatabaseRetentionMaintenance();
   await runSurveyScheduleTick();
+  scheduleAppointmentRollover();
+  scheduleEscalations();
   setInterval(() => {
     void runChatMemoryMaintenance();
-    void runComplianceLogMaintenance();
+    void runDatabaseRetentionMaintenance();
+    void runStudentPrivacyMaintenance(healthRetentionDays);
   }, LOG_MAINTENANCE_INTERVAL_MS);
-  setInterval(() => {
-    void runEphemeralChatMaintenance();
-  }, EPHEMERAL_CHAT_RETENTION_INTERVAL_MS);
+  void runStudentPrivacyMaintenance(healthRetentionDays);
   setInterval(() => {
     void runSurveyScheduleTick();
   }, surveyScheduleIntervalMs);
 
   app.listen(port, () => {
-    console.log(`NuCare server listening on http://localhost:${port}`);
-    console.log(
-      `[auth] cookieSecure=${authCookieSecure} (HTTP faculty ต้องเป็น false — ตรวจ AUTH_COOKIE_ALLOW_INSECURE)`
-    );
+    logger.info("server.listening", { port, authCookieSecure });
   });
 };
 
@@ -379,7 +420,7 @@ const registerShutdownHandlers = (): void => {
 if (isExecutedDirectly()) {
   registerShutdownHandlers();
   void startServer().catch((error) => {
-    console.error("Server startup failed.", error);
+    logger.error("server.startup.failed", { err: error });
     process.exit(1);
   });
 }

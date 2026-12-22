@@ -3,14 +3,32 @@
 #   ./scripts/check-faculty-deploy.sh
 #   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --build
 #
-# Public surface: host port 89 → client:3000 only
+# Faculty HTTPS reverse proxy → host loopback port 89 → client:3000
 # Backend + PostgreSQL stay on internal Docker networks (not published)
-# Names use nucare_* prefix to avoid colliding with faculty train_nu_*/wp_*/nu_alumni_* services
+# Set NUCARE_RESOURCE_PREFIX=nucare-staging to isolate a staging installation
+
+name: nucare
+
+# สร้าง JWT access และ refresh แยกกันด้วย openssl rand -base64 48
+# สร้างกุญแจข้อความสุขภาพ: node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))"
+# ส่ง path ต้นทางให้ API ตรวจได้แม้ไฟล์จะถูก mount เป็น /run/secrets/*
+x-secret-file-sources: &secret_file_sources
+  NUCARE_POSTGRES_PASSWORD_SECRET_FILE_SOURCE: &postgres_password_source ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:-./secrets/postgres_password.txt}
+  NUCARE_DATABASE_URL_SECRET_FILE_SOURCE: &database_url_source ${NUCARE_DATABASE_URL_SECRET_FILE:-./secrets/database_url.txt}
+  NUCARE_JWT_ACCESS_SECRET_FILE_SOURCE: &jwt_access_secret_source ${NUCARE_JWT_ACCESS_SECRET_FILE:-./secrets/jwt_access_secret.txt}
+  NUCARE_JWT_REFRESH_SECRET_FILE_SOURCE: &jwt_refresh_secret_source ${NUCARE_JWT_REFRESH_SECRET_FILE:-./secrets/jwt_refresh_secret.txt}
+  NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE_SOURCE: &admin_seed_password_source ${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/admin_seed_password.txt}
+
+x-logging: &default_logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   db:
     image: postgres:15-alpine
-    container_name: nucare-db
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-db
     environment:
       POSTGRES_DB: ${NUCARE_POSTGRES_DB:?NUCARE_POSTGRES_DB is required}
       POSTGRES_USER: ${NUCARE_POSTGRES_USER:?NUCARE_POSTGRES_USER is required}
@@ -22,6 +40,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *default_logging
     networks:
       - backend
     restart: unless-stopped
@@ -36,27 +55,37 @@ services:
     build:
       context: ./server
       dockerfile: Dockerfile
-    container_name: nucare-server
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-server
     depends_on:
       db:
         condition: service_healthy
     environment:
+      <<: *secret_file_sources
       NODE_ENV: production
       PORT: 5000
       DATABASE_URL_FILE: /run/secrets/database_url
+      DB_KEEPALIVE_INTERVAL_MS: ${NUCARE_DB_KEEPALIVE_INTERVAL_MS:-120000}
       JWT_ACCESS_SECRET_FILE: /run/secrets/jwt_access_secret
       JWT_REFRESH_SECRET_FILE: /run/secrets/jwt_refresh_secret
-      AI_API_KEY_FILE: /run/secrets/ai_api_key
+      # กุญแจเข้ารหัสข้อความสุขภาพ อ่านจากไฟล์ secret
+      FIELD_ENCRYPTION_KEYS_FILE: /run/secrets/field_encryption_keys
       ADMIN_SEED_PASSWORD_FILE: /run/secrets/admin_seed_password
       # Browser Origin ต้องตรงรายการนี้ (คั่นด้วย comma ได้) — ไม่ใช่แค่ health check ผ่าน 127.0.0.1
+      FACULTY_PUBLIC_APP_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
+      FACULTY_CLIENT_BIND_ADDRESS: ${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}
       CLIENT_ORIGIN: ${NUCARE_CLIENT_ORIGIN:-${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}}
-      TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-0}
+      TRUST_PROXY_HOPS: ${NUCARE_TRUST_PROXY_HOPS:-1}
+      LOG_LEVEL: ${NUCARE_LOG_LEVEL:-info}
+      SENTRY_DSN: ${NUCARE_SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${NUCARE_SENTRY_ENVIRONMENT:-production}
+      SENTRY_TRACES_SAMPLE_RATE: ${NUCARE_SENTRY_TRACES_SAMPLE_RATE:-0}
+      ALERT_WEBHOOK_URL: ${NUCARE_ALERT_WEBHOOK_URL:-}
       TRAFFIC_LOG_RETENTION_DAYS: ${NUCARE_TRAFFIC_LOG_RETENTION_DAYS:-90}
       AUDIT_LOG_RETENTION_DAYS: ${NUCARE_AUDIT_LOG_RETENTION_DAYS:-90}
-      # HTTP ชั่วคราว: SECURE=false ต้องคู่กับ ALLOW_INSECURE ไม่งั้น production จะบังคับ Secure cookie แล้วเบราว์เซอร์ทิ้งคุกกี้
-      AUTH_COOKIE_SECURE: ${NUCARE_AUTH_COOKIE_SECURE:-false}
-      AUTH_COOKIE_ALLOW_INSECURE: ${NUCARE_AUTH_COOKIE_ALLOW_INSECURE:-true}
-      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-1mb}
+      HEALTH_DATA_RETENTION_DAYS: ${HEALTH_DATA_RETENTION_DAYS:-}
+      AUTH_COOKIE_SECURE: ${NUCARE_AUTH_COOKIE_SECURE:-true}
+      AUTH_COOKIE_ALLOW_INSECURE: ${NUCARE_AUTH_COOKIE_ALLOW_INSECURE:-false}
+      JSON_BODY_LIMIT: ${NUCARE_JSON_BODY_LIMIT:-4mb}
       API_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_RATE_LIMIT_WINDOW_MS:-60000}
       API_RATE_LIMIT_MAX: ${NUCARE_API_RATE_LIMIT_MAX:-5000}
       API_WRITE_RATE_LIMIT_WINDOW_MS: ${NUCARE_API_WRITE_RATE_LIMIT_WINDOW_MS:-60000}
@@ -64,25 +93,46 @@ services:
       PASSWORD_RESET_TOKEN_EXPIRES_MINUTES: ${NUCARE_PASSWORD_RESET_TOKEN_EXPIRES_MINUTES:-5}
       AUTH_RATE_LIMIT_WINDOW_MS: ${NUCARE_AUTH_RATE_LIMIT_WINDOW_MS:-900000}
       AUTH_RATE_LIMIT_MAX: ${NUCARE_AUTH_RATE_LIMIT_MAX:-10}
+      AUTH_RATE_LIMIT_IP_MAX: ${NUCARE_AUTH_RATE_LIMIT_IP_MAX:-200}
       ASSESSMENT_RATE_LIMIT_WINDOW_MS: ${NUCARE_ASSESSMENT_RATE_LIMIT_WINDOW_MS:-3600000}
       ASSESSMENT_RATE_LIMIT_MAX: ${NUCARE_ASSESSMENT_RATE_LIMIT_MAX:-30}
       SURVEY_RATE_LIMIT_WINDOW_MS: ${NUCARE_SURVEY_RATE_LIMIT_WINDOW_MS:-3600000}
       SURVEY_RATE_LIMIT_MAX: ${NUCARE_SURVEY_RATE_LIMIT_MAX:-60}
+      SURVEY_SCHEDULE_INTERVAL_MS: ${NUCARE_SURVEY_SCHEDULE_INTERVAL_MS:-600000}
+      CONSENT_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSENT_RATE_LIMIT_WINDOW_MS:-3600000}
+      CONSENT_RATE_LIMIT_MAX: ${NUCARE_CONSENT_RATE_LIMIT_MAX:-2000}
+      STUDENT_CHAT_RATE_LIMIT_WINDOW_MS: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_WINDOW_MS:-600000}
+      STUDENT_CHAT_RATE_LIMIT_MAX: ${NUCARE_STUDENT_CHAT_RATE_LIMIT_MAX:-40}
       SOS_RATE_LIMIT_WINDOW_MS: ${NUCARE_SOS_RATE_LIMIT_WINDOW_MS:-600000}
       SOS_RATE_LIMIT_MAX: ${NUCARE_SOS_RATE_LIMIT_MAX:-3}
       CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS:-3600000}
       CONSULTATION_REQUEST_RATE_LIMIT_MAX: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_MAX:-10}
+
+      # --- การติดตามผลและเปิดคำขอให้ทีม (จำนวนเต็ม 1–168 ชั่วโมง) ---
+      HIGH_RISK_ESCALATION_HOURS: ${NUCARE_HIGH_RISK_ESCALATION_HOURS:-24}
+      SPECIALIST_REQUEST_ESCALATION_HOURS: ${NUCARE_SPECIALIST_REQUEST_ESCALATION_HOURS:-24}
+      CONSULTATION_ESCALATION_HOURS: ${NUCARE_CONSULTATION_ESCALATION_HOURS:-24}
+      REFERRAL_ESCALATION_HOURS: ${NUCARE_REFERRAL_ESCALATION_HOURS:-24}
+      URGENT_REFERRAL_ESCALATION_HOURS: ${NUCARE_URGENT_REFERRAL_ESCALATION_HOURS:-4}
+
       STUDENT_IMPORT_BCRYPT_ROUNDS: ${NUCARE_STUDENT_IMPORT_BCRYPT_ROUNDS:-12}
       STUDENT_IMPORT_CONCURRENCY: ${NUCARE_STUDENT_IMPORT_CONCURRENCY:-4}
-      # SMTP ยังไม่มี: console + ALLOW_CONSOLE_EMAIL (ใส่ SMTP_* ใน .env.faculty เมื่อคณะให้ค่า)
-      EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-console}
-      ALLOW_CONSOLE_EMAIL: ${NUCARE_ALLOW_CONSOLE_EMAIL:-true}
-      SMTP_HOST: ${NUCARE_SMTP_HOST:-}
-      SMTP_PORT: ${NUCARE_SMTP_PORT:-587}
-      SMTP_SECURE: ${NUCARE_SMTP_SECURE:-false}
-      SMTP_USER: ${NUCARE_SMTP_USER:-}
-      SMTP_FROM: ${NUCARE_SMTP_FROM:-}
+      # อ่านเวลาสำรองล่าสุดเพื่อเตือนผู้ดูแล volume นี้ไม่มีไฟล์สำรอง
+      BACKUP_STATUS_DIR: /app/backup-status
+      EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-}
+      EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-true}
+      EMAIL_HTTP_URL: ${NUCARE_EMAIL_HTTP_URL:-}
+      EMAIL_HTTP_TOKEN: ${NUCARE_EMAIL_HTTP_TOKEN:-}
+      EMAIL_HTTP_AUTH_HEADER: ${NUCARE_EMAIL_HTTP_AUTH_HEADER:-Authorization}
+      EMAIL_HTTP_FROM: ${NUCARE_EMAIL_HTTP_FROM:-}
+      EMAIL_HTTP_FIELD_TO: ${NUCARE_EMAIL_HTTP_FIELD_TO:-to}
+      EMAIL_HTTP_FIELD_SUBJECT: ${NUCARE_EMAIL_HTTP_FIELD_SUBJECT:-subject}
+      EMAIL_HTTP_FIELD_TEXT: ${NUCARE_EMAIL_HTTP_FIELD_TEXT:-text}
+      EMAIL_HTTP_FIELD_HTML: ${NUCARE_EMAIL_HTTP_FIELD_HTML:-html}
+      EMAIL_HTTP_FIELD_FROM: ${NUCARE_EMAIL_HTTP_FIELD_FROM:-from}
       CHAT_PROVIDER: ${NUCARE_CHAT_PROVIDER:-kku}
+      EXECUTIVE_DETAILS_ENABLED: ${NUCARE_EXECUTIVE_DETAILS_ENABLED:-false}
+      STUDENT_AI_CHAT_ENABLED: "false"
       KKU_GEN_BASE_URL: ${NUCARE_KKU_GEN_BASE_URL:-https://gen.ai.kku.ac.th/api/v1}
       KKU_GEN_CHAT_MODEL: ${NUCARE_KKU_GEN_CHAT_MODEL:-gemini-3.8-flash}
       # ห้าม seed ผู้ใช้ตัวอย่างบนเซิร์ฟเวอร์คณะ
@@ -94,13 +144,25 @@ services:
     # No host ports — reachable only via client rewrite on the Docker network
     expose:
       - "5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+    logging: *default_logging
     restart: unless-stopped
     mem_limit: 512m
+    volumes:
+      - site_media:/app/uploads/site-media
+      - profiles:/app/uploads/profiles
+      - activity_photos:/app/uploads/activity-photos
+      - backup_status:/app/backup-status:ro
     secrets:
       - database_url
       - jwt_access_secret
       - jwt_refresh_secret
-      - ai_api_key
+      - field_encryption_keys
       - admin_seed_password
 
   client:
@@ -112,39 +174,99 @@ services:
         NEXT_PUBLIC_API_URL: ""
         NEXT_PUBLIC_SITE_URL: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
         NUCARE_API_PROXY_URL: http://server:5000
-    container_name: nucare-client
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-client
     depends_on:
-      - server
+      server:
+        condition: service_healthy
     environment:
       NUCARE_API_PROXY_URL: http://server:5000
     networks:
       - edge
     ports:
-      - "${NUCARE_CLIENT_PORT:-89}:3000"
+      - "${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}:${NUCARE_CLIENT_PORT:-89}:3000"
+    # Compose --wait ต้องรอถึง API ผ่าน Next.js rewrite ก่อนรายงานว่าพร้อม
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default_logging
     restart: unless-stopped
     mem_limit: 512m
 
+  backup:
+    image: postgres:15-alpine
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-backup
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${NUCARE_POSTGRES_DB:?NUCARE_POSTGRES_DB is required}
+      PGUSER: ${NUCARE_POSTGRES_USER:?NUCARE_POSTGRES_USER is required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      NUCARE_BACKUP_DIR: /backups
+      NUCARE_BACKUP_UPLOADS_DIR: /uploads
+      NUCARE_BACKUP_STATUS_DIR: /status
+      NUCARE_BACKUP_RETENTION_DAYS: ${NUCARE_BACKUP_RETENTION_DAYS:-14}
+      NUCARE_BACKUP_HOUR: ${NUCARE_BACKUP_HOUR:-2}
+      NUCARE_BACKUP_PASSPHRASE_FILE: ${NUCARE_BACKUP_PASSPHRASE_FILE:-}
+      TZ: ${TZ:-Asia/Bangkok}
+    healthcheck:
+      test: ["CMD-SHELL", "NUCARE_BACKUP_CHECK=true /bin/sh /usr/local/bin/backup-loop.sh"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    logging: *default_logging
+    networks:
+      - backend
+    restart: unless-stopped
+    mem_limit: 256m
+    secrets:
+      - postgres_password
+    volumes:
+      - ./scripts/backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
+      - backups:/backups
+      - backup_status:/status
+      - site_media:/uploads/site-media:ro
+      - profiles:/uploads/profiles:ro
+      - activity_photos:/uploads/activity-photos:ro
+
 networks:
   edge:
-    name: nucare_edge
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_edge
   backend:
     internal: true
-    name: nucare_backend
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backend
 
 secrets:
   postgres_password:
-    file: ${NUCARE_POSTGRES_PASSWORD_SECRET_FILE:?NUCARE_POSTGRES_PASSWORD_SECRET_FILE is required}
+    file: *postgres_password_source
   database_url:
-    file: ${NUCARE_DATABASE_URL_SECRET_FILE:?NUCARE_DATABASE_URL_SECRET_FILE is required}
+    file: *database_url_source
   jwt_access_secret:
-    file: ${NUCARE_JWT_ACCESS_SECRET_FILE:?NUCARE_JWT_ACCESS_SECRET_FILE is required}
+    file: *jwt_access_secret_source
   jwt_refresh_secret:
-    file: ${NUCARE_JWT_REFRESH_SECRET_FILE:?NUCARE_JWT_REFRESH_SECRET_FILE is required}
-  ai_api_key:
-    file: ${NUCARE_AI_API_KEY_SECRET_FILE:?NUCARE_AI_API_KEY_SECRET_FILE is required}
+    file: *jwt_refresh_secret_source
+  field_encryption_keys:
+    file: ${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}
   admin_seed_password:
-    file: ./secrets/faculty/admin_seed_password.txt
+    file: *admin_seed_password_source
 
 volumes:
   postgres_data:
-    name: nucare_postgres_data
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_postgres_data
+  site_media:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_site_media
+  profiles:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_profiles
+  activity_photos:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_activity_photos
+  backup_status:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backup_status
+  backups:
+    name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}_backups

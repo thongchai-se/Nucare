@@ -42,7 +42,7 @@ describe("notifyUser channels", () => {
     assert.equal(created[0]?.title, "ทดสอบ");
   });
 
-  it("sends email via console provider when channels.email", async () => {
+  it("reports console email as skipped", async () => {
     process.env.EMAIL_PROVIDER = "console";
     resetEmailProviderCache();
 
@@ -65,7 +65,8 @@ describe("notifyUser channels", () => {
     });
 
     assert.equal(result.alertId, null);
-    assert.equal(result.emailSent, true);
+    assert.equal(result.emailSent, false);
+    assert.equal(result.emailSkipped, true);
   });
 
   it("skips email when recipient address invalid", async () => {

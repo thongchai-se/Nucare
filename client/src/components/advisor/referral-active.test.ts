@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hasActiveReferral, pickReferralForStudent } from "./referral-active";
+import { availableReferralTargets, hasActiveReferral, pickReferralForStudent } from "./referral-active";
 import type { AdvisorReferralItem } from "./types";
 
 const base = {
@@ -40,5 +40,17 @@ describe("pickReferralForStudent", () => {
     const picked = pickReferralForStudent(referrals, "s1");
     assert.equal(picked?.id, "accepted-old");
     assert.equal(hasActiveReferral(picked?.status), true);
+  });
+});
+
+describe("availableReferralTargets", () => {
+  it("ปิดเฉพาะหน่วยงานที่มีเคสเปิดอยู่", () => {
+    assert.deepEqual(availableReferralTargets(), ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]);
+    assert.deepEqual(availableReferralTargets([{ target: "STUDENT_DEVELOPMENT", status: "PENDING" }]), ["COUNSELING_CENTER"]);
+    assert.deepEqual(availableReferralTargets([{ target: "STUDENT_DEVELOPMENT", status: "CLOSED" }]), ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]);
+    assert.deepEqual(availableReferralTargets([
+      { target: "STUDENT_DEVELOPMENT", status: "ACCEPTED" },
+      { target: "COUNSELING_CENTER", status: "PENDING" },
+    ]), []);
   });
 });

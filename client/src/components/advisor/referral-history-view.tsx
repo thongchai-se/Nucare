@@ -1,5 +1,7 @@
 "use client";
 
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { useId, useMemo, useState } from "react";
 import { Send, Users, X } from "lucide-react";
 import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
@@ -19,9 +21,10 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
+import { caseCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import { UI_BUTTON_PRIMARY, UI_PANEL_NEUTRAL } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_PANEL_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { ObservationRoadmap } from "./observation-roadmap";
 import type { AdvisorReferralItem, ReferralStatus, ReferralTarget } from "./types";
 
@@ -43,14 +46,25 @@ const FILTER_META: Array<{ id: ReferralFilter; label: string; empty: string }> =
   { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
 ];
 
-function statusHint(status: ReferralStatus): string {
+/** ป้ายสถานะ เคสส่งโรงพยาบาลที่ยังต้องติดตามใช้สีรอดำเนินการ แม้เคสในระบบปิดแล้ว */
+function referralBadge(referral: AdvisorReferralItem, status: { label: string; className: string }) {
+  return {
+    label: referral.hospitalReferredAt ? referral.hospitalOutcome ?? "ส่งต่อโรงพยาบาล" : status.label,
+    className: `${STATUS_BADGE_COMPACT} ${referral.hospitalOpen ? UI_STATUS_PENDING : status.className}`,
+  };
+}
+
+function statusHint({ status, hospitalOpen, closingMessage }: AdvisorReferralItem): string {
+  if (hospitalOpen) {
+    return "ผู้เชี่ยวชาญกำลังติดตามผลจากโรงพยาบาล";
+  }
   if (status === "PENDING") {
-    return "รอทีมปลายทางรับเคส — คุณสามารถติดตามจากหมุดด้านล่างได้";
+    return "รอทีมปลายทางรับเคส";
   }
   if (status === "ACCEPTED") {
     return "ทีมปลายทางรับเคสแล้ว และกำลังดูแลต่อ";
   }
-  return "เคสถูกปิดการติดตามแล้ว";
+  return closingMessage || "เคสถูกปิดการติดตามแล้ว";
 }
 
 /** ติดตามเคสส่งต่อ — การ์ดสถานะกรองรายการ ไม่มีหัวแถบจำนวนบนตาราง */
@@ -64,7 +78,7 @@ export function ReferralHistoryView({
 }: ReferralHistoryViewProps) {
   const detailTitleId = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<ReferralFilter>("PENDING");
+  const [activeFilter, setActiveFilter] = useState<ReferralFilter>("ALL");
   const [search, setSearch] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
 
@@ -123,16 +137,14 @@ export function ReferralHistoryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">ติดตามการส่งต่อ</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            กดการ์ดสถานะเพื่อกรองรายการ — กดแถวเพื่อดูรายละเอียดและหมุดเส้นทาง
+          <h1 className={UI_PAGE_TITLE}>ติดตามการส่งต่อ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
+            กดสถานะเพื่อกรอง กดรายชื่อเพื่อดูความคืบหน้า
           </p>
         </div>
-        {loadingReferrals ? (
-          <span className="loader h-3.5 w-3.5 text-blue-600" aria-label="กำลังโหลด" />
-        ) : null}
+        {loadingReferrals && referrals.length > 0 && <LoadingStatus />}
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะการส่งต่อ">
@@ -173,92 +185,98 @@ export function ReferralHistoryView({
           </>
         }
       >
-        <RosterTable
-          columns={[
-            { key: "student", label: "นักศึกษา", width: "32%" },
-            { key: "target", label: "ส่งถึง", width: "24%" },
-            { key: "date", label: "วันที่ส่ง", width: "20%" },
-            { key: "status", label: "สถานะ", width: "24%" },
-          ]}
-          emptyMessage={emptyLabel}
-        >
-          {pageItems.map((referral) => {
-            const status = referralStatusMap[referral.status];
-            const code = formatStudentIdDisplay(referral.studentCode);
-            return (
-              <RosterRow key={referral.id} onClick={() => setSelectedId(referral.id)}>
-                <RosterTd>
-                  <RosterPersonCell
-                    name={referral.studentName}
-                    meta={`${code} · ปี ${referral.year || "-"}`}
-                    avatarText={code}
-                  />
-                </RosterTd>
-                <RosterTd>
-                  <p className="truncate text-slate-600">{referralTargetMap[referral.target]}</p>
-                </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
-                  {formatThaiDateTime(referral.createdAt)}
-                </RosterTd>
-                <RosterTd>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`${STATUS_BADGE_COMPACT} ${status.className}`}>{status.label}</span>
-                    {referral.isUrgent ? (
-                      <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>SOS</span>
-                    ) : null}
-                  </div>
-                </RosterTd>
-              </RosterRow>
-            );
-          })}
-        </RosterTable>
+        {loadingReferrals && referrals.length === 0 ? (
+          <InlineLoader variant="table" label="กำลังโหลดประวัติการส่งต่อ" />
+        ) : (
+          <>
+            <RosterTable
+              columns={[
+                { key: "student", label: "นักศึกษา", width: "32%" },
+                { key: "target", label: "ส่งถึง", width: "24%" },
+                { key: "date", label: "วันที่ส่ง", width: "20%" },
+                { key: "status", label: "สถานะ", width: "24%" },
+              ]}
+              emptyMessage={emptyLabel}
+            >
+              {pageItems.map((referral) => {
+                const badge = referralBadge(referral, referralStatusMap[referral.status]);
+                const code = formatStudentIdDisplay(referral.studentCode);
+                return (
+                  <RosterRow key={referral.id} onClick={() => setSelectedId(referral.id)}>
+                    <RosterTd>
+                      <RosterPersonCell
+                        name={referral.studentName}
+                        meta={`${code} · ปี ${referral.year || "-"}`}
+                        avatarText={code}
+                      />
+                    </RosterTd>
+                    <RosterTd>
+                      <p className="truncate text-slate-600">{referralTargetMap[referral.target]}</p>
+                    </RosterTd>
+                    <RosterTd className="whitespace-nowrap text-slate-500">
+                      {formatThaiDateTime(referral.createdAt)}
+                    </RosterTd>
+                    <RosterTd>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={badge.className}>{badge.label}</span>
+                        {referral.isUrgent ? (
+                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
+                        ) : null}
+                      </div>
+                    </RosterTd>
+                  </RosterRow>
+                );
+              })}
+            </RosterTable>
 
-        <RosterMobileList emptyMessage={emptyLabel}>
-          {pageItems.map((referral) => {
-            const status = referralStatusMap[referral.status];
-            const code = formatStudentIdDisplay(referral.studentCode);
-            return (
-              <button
-                key={referral.id}
-                type="button"
-                onClick={() => setSelectedId(referral.id)}
-                className="w-full text-left"
-              >
-                <RosterMobileCard>
-                  <div className="flex items-start justify-between gap-3">
-                    <RosterPersonCell
-                      name={referral.studentName}
-                      meta={`${code} · ${referralTargetMap[referral.target]}`}
-                      avatarText={code}
-                    />
-                    <span className={`shrink-0 ${STATUS_BADGE_COMPACT} ${status.className}`}>
-                      {status.label}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
-                </RosterMobileCard>
-              </button>
-            );
-          })}
-        </RosterMobileList>
+            <RosterMobileList emptyMessage={emptyLabel}>
+              {pageItems.map((referral) => {
+                const badge = referralBadge(referral, referralStatusMap[referral.status]);
+                const code = formatStudentIdDisplay(referral.studentCode);
+                return (
+                  <button
+                    key={referral.id}
+                    type="button"
+                    onClick={() => setSelectedId(referral.id)}
+                    className="w-full text-left"
+                  >
+                    <RosterMobileCard>
+                      <div className="flex items-start justify-between gap-3">
+                        <RosterPersonCell
+                          name={referral.studentName}
+                          meta={`${code} · ${referralTargetMap[referral.target]}`}
+                          avatarText={code}
+                        />
+                        <span className={`shrink-0 ${badge.className}`}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
+                    </RosterMobileCard>
+                  </button>
+                );
+              })}
+            </RosterMobileList>
 
-        {pagination.total > 0 ? (
-          <ListPaginationFooter
-            total={pagination.total}
-            rangeStart={pagination.rangeStart}
-            rangeEnd={pagination.rangeEnd}
-            currentPage={pagination.currentPage}
-            canGoPrev={pagination.canGoPrev}
-            canGoNext={pagination.canGoNext}
-            onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
-          />
-        ) : null}
+            {pagination.total > 0 ? (
+              <ListPaginationFooter
+                total={pagination.total}
+                rangeStart={pagination.rangeStart}
+                rangeEnd={pagination.rangeEnd}
+                currentPage={pagination.currentPage}
+                canGoPrev={pagination.canGoPrev}
+                canGoNext={pagination.canGoNext}
+                onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
+                onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
+              />
+            ) : null}
+          </>
+        )}
       </RosterTableCard>
 
       {selected ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedId(null)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดการส่งต่อ
@@ -270,25 +288,31 @@ export function ReferralHistoryView({
             <button
               type="button"
               onClick={() => setSelectedId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิดรายละเอียด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-xs font-semibold text-slate-600">สถานะที่ติดตามได้</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className={`${STATUS_BADGE_COMPACT} ${referralStatusMap[selected.status].className}`}>
-                  {referralStatusMap[selected.status].label}
+                <span className={referralBadge(selected, referralStatusMap[selected.status]).className}>
+                  {referralBadge(selected, referralStatusMap[selected.status]).label}
                 </span>
                 {selected.isUrgent ? (
-                  <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต (SOS)</span>
+                  <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต</span>
                 ) : null}
               </div>
-              <p className="mt-2 text-sm text-slate-700">{statusHint(selected.status)}</p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]">{statusHint(selected)}</p>
+              {selected.status === "PENDING" ? null : (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <CareStatusBadge status={caseCareStatus(selected.status, selected.careLevel)} />
+                  {selected.status === "ACCEPTED" ? <FollowUpDueText dueAt={selected.followUpDueAt} /> : null}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

@@ -1,4 +1,13 @@
+import { localizeApiMessage } from "./api-error";
+
 export type ExpandableToastTone = "success" | "info" | "error" | "warning";
+
+const fallbackToastTitle: Record<ExpandableToastTone, string> = {
+  success: "เรียบร้อยแล้ว",
+  info: "แจ้งเตือน",
+  error: "ทำรายการไม่สำเร็จ",
+  warning: "โปรดตรวจสอบ",
+};
 
 /** ระยะแสดง toast มาตรฐานตามแบบ Expandable Notification (15 วินาที) */
 export const EXPANDABLE_TOAST_DURATION_MS = 15_000;
@@ -47,8 +56,10 @@ export function resolveExpandableToastContent(input: {
   hasDetail: boolean;
 } {
   const tone = input.tone || "info";
-  const title = input.title.trim() || "การแจ้งเตือน";
-  const rawDescription = input.description?.trim() || "";
+  const title = localizeApiMessage(input.title, fallbackToastTitle[tone]);
+  const rawDescription = tone === "error" || tone === "warning"
+    ? localizeApiMessage(input.description ?? "", "")
+    : input.description?.trim() ?? "";
   // ไม่โชว์ body ซ้ำถ้าเหมือนหัวข้อเป๊ะ
   const description = rawDescription && rawDescription !== title ? rawDescription : "";
   return {
@@ -114,18 +125,21 @@ export function resolveActionToastPresentation(input: {
   tone: ExpandableToastTone;
 } {
   const tone = input.tone || "success";
-  const message = input.message.trim();
+  const message = localizeApiMessage(input.message, "");
 
   if (tone === "error") {
+    if (!input.errorTitle?.trim()) {
+      return { ...splitToastTitleAndDetail(message || fallbackToastTitle.error), tone };
+    }
     return {
-      title: (input.errorTitle || "ดำเนินการไม่สำเร็จ").trim(),
+      title: localizeApiMessage(input.errorTitle, fallbackToastTitle.error),
       ...(message ? { description: message } : {}),
       tone,
     };
   }
 
   if (input.title?.trim()) {
-    const title = input.title.trim();
+    const title = localizeApiMessage(input.title, fallbackToastTitle[tone]);
     const description = input.description?.trim();
     return {
       title,
@@ -134,7 +148,7 @@ export function resolveActionToastPresentation(input: {
     };
   }
 
-  const split = splitToastTitleAndDetail(message || "ดำเนินการสำเร็จ");
+  const split = splitToastTitleAndDetail(message || fallbackToastTitle[tone]);
   return {
     title: split.title,
     ...(split.description ? { description: split.description } : {}),
@@ -154,7 +168,7 @@ export function consultationStatusToastMessage(status: string): string {
     case "CANCELLED":
       return "ยกเลิกคำขอปรึกษาแล้ว";
     case "CANCEL_REQUESTED":
-      return "รับคำขอยกเลิกจากนิสิตแล้ว";
+      return "รับคำขอยกเลิกจากนักศึกษาแล้ว";
     case "PENDING":
       return "ส่งคำขอปรึกษาแล้ว";
     default:

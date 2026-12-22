@@ -1,30 +1,32 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Plus, ShieldAlert, X } from "lucide-react";
+import { Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
+import { useAdminRoster } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
-import { AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { computeAdaptiveRowsPerPage, ROSTER_ROWS } from "@/lib/list-pagination";
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
 import {
   RosterSearchInput,
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_DIALOG_CANCEL,
-  UI_DIALOG_DANGER,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
+import { hasRole } from "@/lib/roles";
 
 type UserStatus = "active" | "inactive";
 type StaffRole = Exclude<Role, "STUDENT">;
@@ -43,14 +45,7 @@ type ManagedUser = {
   updatedAt: string;
 };
 
-type UsersResponse = {
-  users: ManagedUser[];
-  total: number;
-};
-
 type UserMutationResponse = {
-  message: string;
-  user: ManagedUser;
   temporaryPassword?: string;
 };
 
@@ -72,7 +67,7 @@ type FormErrors = {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const roleOptions: Array<{ label: string; value: StaffRole }> = [
-  { value: "STUDENT_DEVELOPMENT", label: "ฝ่ายพัฒนานักศึกษา" },
+  { value: "STUDENT_DEVELOPMENT", label: "งานพัฒนานักศึกษา" },
   { value: "ADVISOR", label: "อาจารย์ที่ปรึกษา" },
   { value: "MENTAL_HEALTH", label: "ผู้เชี่ยวชาญ" },
   { value: "EXECUTIVE", label: "ผู้บริหาร" },
@@ -89,27 +84,13 @@ const roleBadgeMap: Record<StaffRole, string> = {
 };
 
 const roleLabelMap: Record<StaffRole, string> = {
-  STUDENT_DEVELOPMENT: "ฝ่ายพัฒนานักศึกษา",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
   ADMIN: "ผู้ดูแลระบบ",
   ADVISOR: "อาจารย์ที่ปรึกษา",
   EXECUTIVE: "ผู้บริหาร",
   INSTRUCTOR: "อาจารย์ที่ปรึกษา",
   MENTAL_HEALTH: "ผู้เชี่ยวชาญ",
 };
-
-const roleEmployeeIdPrefixMap: Record<StaffRole, string> = {
-  STUDENT_DEVELOPMENT: "SDV",
-  ADMIN: "ADM",
-  ADVISOR: "ADV",
-  EXECUTIVE: "EXE",
-  INSTRUCTOR: "INS",
-  MENTAL_HEALTH: "MHT",
-};
-
-const EMPLOYEE_ID_SEQUENCE_PAD_LENGTH = 3;
-
-const buildPreviewEmployeeId = (prefix: string, sequence: number): string =>
-  `${prefix}${String(sequence).padStart(EMPLOYEE_ID_SEQUENCE_PAD_LENGTH, "0")}`;
 
 const emptyErrors: FormErrors = {
   email: "",
@@ -138,42 +119,24 @@ const areSameStaffRoles = (left: StaffRole[], right: StaffRole[]): boolean => {
   return normalizedLeft.length === normalizedRight.length && normalizedLeft.every((role, index) => normalizedRight[index] === role);
 };
 
-const getErrorMessage = (error: unknown): string => {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "response" in error &&
-    typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
-  ) {
-    return (error as { response?: { data?: { message?: string } } }).response?.data?.message || "เกิดข้อผิดพลาด";
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง";
-};
-
 export default function ManageStaffPage() {
   const router = useRouter();
   const { user, loading, logout } = useAuth();
 
-  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [searchKeyword, setSearchKeyword] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | UserStatus>("ALL");
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const [loadingUsers, setLoadingUsers] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
-  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingManagedUser, setEditingManagedUser] = useState<ManagedUser | null>(null);
+  const editingUserId = editingManagedUser?.id;
 
   const [formRoles, setFormRoles] = useState<StaffRole[]>(["ADVISOR"]);
   const [formEmployeeId, setFormEmployeeId] = useState("");
@@ -201,26 +164,12 @@ export default function ManageStaffPage() {
   useEffect(() => {
     router.prefetch("/admin");
     router.prefetch("/admin/manage-students");
-    router.prefetch("/admin/import-students");
-    router.prefetch("/admin/import-staff");
+    router.prefetch("/admin/import");
   }, [router]);
 
   useEffect(() => {
-    if (!loading && user?.role === "ADMIN") {
-      void fetchUsers();
-    }
-  }, [loading, user?.role]);
-
-  useEffect(() => {
     const updateRowsPerPage = () => {
-      const viewportHeight = window.innerHeight;
-      const isMobileViewport = window.innerWidth < 768;
-      const reservedHeight = isMobileViewport ? 520 : 340;
-      const estimatedRowHeight = isMobileViewport ? 152 : 56;
-      const minRows = isMobileViewport ? 3 : 8;
-      const maxRows = isMobileViewport ? 8 : 16;
-      const computedRows = Math.max(minRows, Math.floor((viewportHeight - reservedHeight) / estimatedRowHeight));
-      setRowsPerPage(Math.min(maxRows, computedRows));
+      setRowsPerPage(computeAdaptiveRowsPerPage(window.innerHeight, window.innerWidth, ROSTER_ROWS));
     };
 
     updateRowsPerPage();
@@ -228,116 +177,16 @@ export default function ManageStaffPage() {
     return () => window.removeEventListener("resize", updateRowsPerPage);
   }, []);
 
-  const isAdmin = useMemo(() => user?.role === "ADMIN", [user]);
+  const isAdmin = useMemo(() => hasRole(user, "ADMIN"), [user]);
 
-  const usersForEmployeeIdPreview = useMemo(() => {
-    if (!user || user.role === "STUDENT") {
-      return users;
-    }
-
-    const alreadyIncluded = users.some((managedUser) => managedUser.id === user.id);
-    if (alreadyIncluded) {
-      return users;
-    }
-
-    return [
-      ...users,
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        studentId: user.studentId,
-        employeeId: user.employeeId,
-        role: user.role,
-        roles: (user.roles || [user.role]).filter((role): role is StaffRole => role !== "STUDENT"),
-        status: "active" as const,
-        createdAt: user.createdAt,
-        updatedAt: user.updatedAt,
-      },
-    ];
-  }, [user, users]);
-
-  const generatedEmployeeId = useMemo(() => {
-    const prefix = roleEmployeeIdPrefixMap[primaryFormRole];
-    let maxSequence = 0;
-
-    for (const managedUser of usersForEmployeeIdPreview) {
-      if (managedUser.role !== primaryFormRole) {
-        continue;
-      }
-
-      const normalizedEmployeeId = managedUser.employeeId?.trim().toUpperCase() || "";
-      const match = new RegExp(`^${prefix}(\\d+)$`).exec(normalizedEmployeeId);
-      if (!match) {
-        continue;
-      }
-
-      const sequence = Number.parseInt(match[1], 10);
-      if (Number.isFinite(sequence)) {
-        maxSequence = Math.max(maxSequence, sequence);
-      }
-    }
-
-    return buildPreviewEmployeeId(prefix, maxSequence + 1);
-  }, [primaryFormRole, usersForEmployeeIdPreview]);
-
-  const filteredUsers = useMemo(() => {
-    const keyword = searchKeyword.trim().toLowerCase();
-
-    return users.filter((managedUser) => {
-      if (managedUser.role === "STUDENT") {
-        return false;
-      }
-
-      const matchesRole = roleFilter === "ALL" || managedUser.roles.includes(roleFilter);
-      if (!matchesRole) {
-        return false;
-      }
-      if (statusFilter !== "ALL" && managedUser.status !== statusFilter) {
-        return false;
-      }
-
-      if (!keyword) {
-        return true;
-      }
-
-      const roleKeywords = managedUser.roles.map((role) => roleLabelMap[role]).join(" ");
-
-      return [managedUser.name, managedUser.email || "", managedUser.employeeId || "", roleKeywords]
-        .join(" ")
-        .toLowerCase()
-        .includes(keyword);
-    });
-  }, [roleFilter, searchKeyword, statusFilter, users]);
-
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(filteredUsers.length / rowsPerPage)), [filteredUsers.length, rowsPerPage]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [roleFilter, searchKeyword, statusFilter]);
-
-  useEffect(() => {
-    setCurrentPage((prev) => Math.min(prev, totalPages));
-  }, [totalPages]);
-
-  useEffect(() => {
-    if (modalMode !== "add") {
-      return;
-    }
-
-    setFormEmployeeId(generatedEmployeeId);
-    setFormErrors((current) => ({ ...current, employeeId: "" }));
-  }, [generatedEmployeeId, modalMode]);
-
-  const paginatedUsers = useMemo(() => {
-    const start = (currentPage - 1) * rowsPerPage;
-    return filteredUsers.slice(start, start + rowsPerPage);
-  }, [currentPage, filteredUsers, rowsPerPage]);
-
-  const startItemIndex = filteredUsers.length === 0 ? 0 : (currentPage - 1) * rowsPerPage;
-  const endItemIndex = filteredUsers.length === 0 ? 0 : Math.min(startItemIndex + paginatedUsers.length, filteredUsers.length);
-  const canGoPrev = currentPage > 1;
-  const canGoNext = currentPage < totalPages;
+  const {
+    users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,
+    endIndex: endItemIndex, loading: loadingUsers, hasRequestedPage, error: rosterError, refresh: refreshRoster,
+  } = useAdminRoster<ManagedUser>(!loading && isAdmin, {
+    directory: "staff", search: searchKeyword, status: statusFilter, role: roleFilter,
+  }, currentPage, rowsPerPage);
+  const canGoPrev = visiblePage > 1;
+  const canGoNext = visiblePage < totalPages;
 
   const canSubmit = useMemo(() => {
     const trimmedName = formName.trim();
@@ -345,7 +194,7 @@ export default function ManageStaffPage() {
     const trimmedEmployeeId = formEmployeeId.trim();
     const normalizedRoles = normalizeStaffRoles(formRoles);
 
-    if (!trimmedName || !trimmedEmployeeId || !trimmedEmail || normalizedRoles.length === 0) {
+    if (!trimmedName || (modalMode === "edit" && !trimmedEmployeeId) || !trimmedEmail || normalizedRoles.length === 0) {
       return false;
     }
 
@@ -370,20 +219,6 @@ export default function ManageStaffPage() {
     );
   }, [formEmail, formEmployeeId, formName, formRoles, formStatus, initialFormSnapshot, modalMode]);
 
-  const fetchUsers = async () => {
-    setLoadingUsers(true);
-    setServerError("");
-
-    try {
-      const response = await api.get<UsersResponse>("/api/admin/users");
-      setUsers(response.data.users);
-    } catch (error) {
-      setServerError(getErrorMessage(error));
-    } finally {
-      setLoadingUsers(false);
-    }
-  };
-
   const handleLogout = async () => {
     await logout();
     router.replace(UNAUTHENTICATED_PATH);
@@ -400,7 +235,7 @@ export default function ManageStaffPage() {
 
   const openAddModal = () => {
     setModalMode("add");
-    setEditingUserId(null);
+    setEditingManagedUser(null);
     setInitialFormSnapshot(null);
     resetForm(["ADVISOR"]);
     setModalOpen(true);
@@ -412,7 +247,7 @@ export default function ManageStaffPage() {
     }
 
     setModalMode("edit");
-    setEditingUserId(managedUser.id);
+    setEditingManagedUser(managedUser);
     setFormRoles(normalizeStaffRoles(managedUser.roles));
     setFormEmployeeId(managedUser.employeeId || "");
     setFormName(managedUser.name);
@@ -460,7 +295,7 @@ export default function ManageStaffPage() {
       nextErrors.roles = "กรุณาเลือกอย่างน้อย 1 role";
     }
 
-    if (!trimmedEmployeeId) {
+    if (modalMode === "edit" && !trimmedEmployeeId) {
       nextErrors.employeeId = "กรุณาระบุรหัสพนักงาน/บุคลากร";
     }
 
@@ -503,30 +338,23 @@ export default function ManageStaffPage() {
     try {
       if (modalMode === "add") {
         const response = await api.post<UserMutationResponse>("/api/admin/users", payload);
-        showSuccess(response.data.message || "เพิ่มผู้ใช้งานสำเร็จ", response.data.temporaryPassword || "");
+        showSuccess("เพิ่มบัญชีบุคลากรแล้ว", response.data.temporaryPassword);
       } else {
         if (!editingUserId) {
           setServerError("ไม่พบข้อมูลที่ต้องการแก้ไข");
           return;
         }
 
-        const response = await api.put<UserMutationResponse>(`/api/admin/users/${editingUserId}`, payload);
-        showSuccess(response.data.message || "อัปเดตข้อมูลสำเร็จ");
+        await api.put(`/api/admin/users/${editingUserId}`, payload);
+        showSuccess("บันทึกข้อมูลบุคลากรแล้ว");
       }
 
       setPendingGrantAdmin(false);
       setAdminGrantConfirmText("");
       closeModal();
-      await fetchUsers();
+      refreshRoster();
     } catch (error) {
-      const message = getErrorMessage(error);
-      if (message.toLowerCase().includes("employee id")) {
-        setFormErrors((current) => ({ ...current, employeeId: "รหัสพนักงานซ้ำในระบบ" }));
-      } else if (message.toLowerCase().includes("email")) {
-        setFormErrors((current) => ({ ...current, email: "อีเมลซ้ำในระบบ" }));
-      } else {
-        setServerError(message);
-      }
+      setServerError(getApiErrorMessage(error, "บันทึกข้อมูลบุคลากรไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
       setSubmitting(false);
     }
@@ -563,10 +391,7 @@ export default function ManageStaffPage() {
     setPendingDeleteUser(managedUser);
   };
 
-  const editingManagedUser = useMemo(
-    () => users.find((managedUser) => managedUser.id === editingUserId) ?? null,
-    [editingUserId, users]
-  );
+
 
   const confirmDeleteUser = async () => {
     if (!pendingDeleteUser) {
@@ -578,22 +403,20 @@ export default function ManageStaffPage() {
 
     try {
       await api.delete(`/api/admin/users/${pendingDeleteUser.id}`);
-      showSuccess("ลบข้อมูลสำเร็จ");
-      await fetchUsers();
+      showSuccess("ลบบัญชีบุคลากรแล้ว");
+      refreshRoster();
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "ลบบัญชีบุคลากรไม่สำเร็จ ลองใหม่อีกครั้ง"));
     } finally {
       setDeletingId(null);
       setPendingDeleteUser(null);
     }
   };
 
+  const showRosterPreview = loadingUsers && !hasRequestedPage;
+
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -628,9 +451,7 @@ export default function ManageStaffPage() {
         open={showSuccessPopup}
         title={successMessage}
         description={
-          successTemporaryPassword
-            ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}`
-            : "ระบบบันทึกการเปลี่ยนแปลงข้อมูลบุคลากรเรียบร้อยแล้ว"
+          successTemporaryPassword ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}` : undefined
         }
         tone="success"
         onClose={() => {
@@ -643,13 +464,13 @@ export default function ManageStaffPage() {
         open={Boolean(pendingDeleteUser)}
         loading={Boolean(pendingDeleteUser && deletingId === pendingDeleteUser.id)}
         placement="admin-content"
-        title="ยืนยันการลบผู้ใช้งาน"
+        title="ลบบัญชีบุคลากร?"
         description={
           pendingDeleteUser
-            ? `คุณแน่ใจหรือไม่ว่าต้องการลบผู้ใช้ ${pendingDeleteUser.name} (${pendingDeleteUser.employeeId || pendingDeleteUser.email || pendingDeleteUser.id})`
+            ? `${pendingDeleteUser.name} (${pendingDeleteUser.employeeId || pendingDeleteUser.email || pendingDeleteUser.id}) จะถูกลบถาวรและกู้คืนไม่ได้`
             : ""
         }
-        confirmLabel="ลบข้อมูล"
+        confirmLabel="ลบถาวร"
         cancelLabel="ยกเลิก"
         onCancel={() => {
           if (!deletingId) {
@@ -667,7 +488,7 @@ export default function ManageStaffPage() {
           describedBy="grant-admin-description"
           panelClassName="max-w-md"
           zIndexClassName="z-[10001]"
-          onBackdropClick={
+          onEscape={
             submitting
               ? undefined
               : () => {
@@ -681,7 +502,7 @@ export default function ManageStaffPage() {
               ยืนยันมอบสิทธิ์ผู้ดูแลระบบ
             </h2>
             <p id="grant-admin-description" className="mt-3 text-sm leading-6 text-slate-600">
-              บัญชีนี้จะจัดการผู้ใช้ แบบสอบถาม และตั้งค่าระบบได้ทั้งหมด พิมพ์{" "}
+              บัญชีนี้จะจัดการผู้ใช้และตั้งค่าระบบได้ พิมพ์{" "}
               <span className="font-semibold text-slate-900">ADMIN</span> เพื่อยืนยัน
             </p>
             <input
@@ -720,14 +541,14 @@ export default function ManageStaffPage() {
       ) : null}
 
       <div className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h2 className="text-2xl font-bold text-slate-800">จัดการบุคลากร</h2>
-            <p className="mt-1 text-sm text-slate-500">ดูแลบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ แยกจากบัญชีนักศึกษาอย่างชัดเจน</p>
+            <h1 className={UI_PAGE_TITLE}>จัดการบุคลากร</h1>
+            <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ แยกจากบัญชีนักศึกษาอย่างชัดเจน</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <Link
-              href="/admin/import-staff"
+              href="/admin/import"
               className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
             >
               นำเข้าบุคลากร
@@ -744,19 +565,24 @@ export default function ManageStaffPage() {
         </div>
 
         {serverError ? <InlineAlert className="p-4">{serverError}</InlineAlert> : null}
+        {rosterError ? (
+          <InlineAlert className="p-4">
+            {rosterError} <button type="button" className="font-semibold underline" onClick={refreshRoster}>ลองใหม่</button>
+          </InlineAlert>
+        ) : null}
 
         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
             <RosterSearchInput
               value={searchKeyword}
-              onChange={setSearchKeyword}
+              onChange={(value) => { setSearchKeyword(value); setCurrentPage(1); }}
               placeholder="ค้นหาชื่อ, อีเมล, หรือรหัสพนักงาน..."
               aria-label="ค้นหาบุคลากร"
             />
             <RosterToolbarEnd>
               <RosterSelectFilter
                 value={roleFilter}
-                onChange={(value) => setRoleFilter(value as RoleFilter)}
+                onChange={(value) => { setRoleFilter(value as RoleFilter); setCurrentPage(1); }}
                 aria-label="กรองบทบาท"
               >
                 <option value="ALL">ทุกบทบาท</option>
@@ -768,7 +594,7 @@ export default function ManageStaffPage() {
               </RosterSelectFilter>
               <RosterSelectFilter
                 value={statusFilter}
-                onChange={(value) => setStatusFilter(value as "ALL" | UserStatus)}
+                onChange={(value) => { setStatusFilter(value as "ALL" | UserStatus); setCurrentPage(1); }}
                 aria-label="กรองสถานะ"
               >
                 <option value="ALL">ทุกสถานะ</option>
@@ -778,133 +604,87 @@ export default function ManageStaffPage() {
             </RosterToolbarEnd>
           </div>
 
-          <div className="overflow-hidden">
-            <div className="divide-y divide-slate-100 md:hidden">
-              {paginatedUsers.length === 0 && (
-                <div className="flex items-center justify-center gap-2 px-5 py-10 text-center text-sm text-slate-500">
-                  {loadingUsers ? (
-                    <>
-                      <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                      กำลังโหลดข้อมูลบุคลากร...
-                    </>
-                  ) : (
-                    "ไม่พบบุคลากร"
-                  )}
-                </div>
-              )}
-              {!loadingUsers && paginatedUsers.map((managedUser, index) => {
-                return (
-                  <div key={managedUser.id} className="min-h-[152px] space-y-3 px-4 py-4">
-                    <div className="flex items-center justify-between">
-                      <div className="min-w-0">
-                        <p className="text-xs text-slate-500">ลำดับที่ {startItemIndex + index + 1}</p>
-                        <p className="mt-0.5 font-medium text-slate-900">{managedUser.name}</p>
-                      </div>
-                      <div className="flex flex-wrap justify-end gap-1">
-                        {managedUser.roles.map((role) => (
-                          <span key={role} className={`rounded-md px-2.5 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
-                            {roleLabelMap[role]}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 text-sm">
-                      <div>
-                        <p className="text-xs text-slate-500">รหัสพนักงาน</p>
-                        <p className="mt-0.5 font-mono text-sm text-slate-700">{managedUser.employeeId || "-"}</p>
-                      </div>
-                      <div>
-                        <p className="text-xs text-slate-500">อีเมล</p>
-                        <p className="mt-0.5 truncate text-slate-700">{managedUser.email || "-"}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                        <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
+          {loadingUsers && hasRequestedPage && <LoadingStatus />}
+          <div className="relative overflow-hidden" aria-busy={loadingUsers && hasRequestedPage || undefined}>
+            {showRosterPreview ? (
+              <InlineLoader variant="table" label="กำลังโหลดข้อมูลบุคลากร" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+            ) : !rosterError && paginatedUsers.length === 0 ? (
+              <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบบุคลากร</p>
+            ) : null}
+            {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
+              {paginatedUsers.map((managedUser) => (
+                <div key={managedUser.id} className="flex items-start gap-3 px-4 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      <span className="font-mono">{managedUser.employeeId || "-"}</span>
+                      {managedUser.email ? ` · ${managedUser.email}` : ""}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {managedUser.roles.map((role) => (
+                        <span key={role} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${roleBadgeMap[role]}`}>
+                          {roleLabelMap[role]}
+                        </span>
+                      ))}
+                      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+                        <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                         {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(managedUser)}
-                        className={UI_ACTION_PRIMARY_COMPACT}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        แก้ไข
-                      </button>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+                  <button type="button" onClick={() => openEditModal(managedUser)} className={`${UI_ACTION_PRIMARY_COMPACT} shrink-0`}>
+                    <Pencil className="h-3.5 w-3.5" />
+                    แก้ไข
+                  </button>
+                </div>
+              ))}
+            </div>}
 
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[1040px] table-fixed text-left text-sm">
-                <colgroup>
-                  <col className="w-20" />
-                  <col className="w-[20%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[20%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-44" />
-                </colgroup>
+            {paginatedUsers.length > 0 && <div role="region" aria-label="ตารางทะเบียนบุคลากร" tabIndex={0} className={`hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block ${showRosterPreview ? "invisible" : ""}`}>
+              <table className="w-full table-fixed text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="px-6 py-4 text-center font-medium">ลำดับ</th>
-                    <th className="px-6 py-4 font-medium">ชื่อ-นามสกุล</th>
-                    <th className="px-6 py-4 font-medium">บทบาท</th>
-                    <th className="px-6 py-4 font-medium">รหัสพนักงาน</th>
-                    <th className="px-6 py-4 font-medium">อีเมล</th>
-                    <th className="px-6 py-4 text-center font-medium">สถานะ</th>
-                    <th className="px-6 py-4 text-right font-medium">จัดการ</th>
+                    <th className="hidden xl:table-cell w-16 px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="w-[38%] px-4 py-4 font-medium xl:w-[21%]">ชื่อ-นามสกุล</th>
+                    <th className="w-[26%] px-4 py-4 font-medium xl:w-[17%]">บทบาท</th>
+                    <th className="hidden xl:table-cell w-[12%] px-4 py-4 font-medium">รหัสพนักงาน</th>
+                    <th className="hidden xl:table-cell w-[19%] px-4 py-4 font-medium">อีเมล</th>
+                    <th className="w-[16%] px-4 py-4 text-center font-medium xl:w-[11%]">สถานะ</th>
+                    <th className="w-[20%] px-4 py-4 text-right font-medium xl:w-28">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {paginatedUsers.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="px-6 py-10 text-center text-slate-500">
-                        {loadingUsers ? (
-                          <span className="inline-flex items-center justify-center gap-2">
-                            <span className="loader h-4 w-4 text-blue-600" aria-hidden />
-                            กำลังโหลดข้อมูลบุคลากร...
-                          </span>
-                        ) : (
-                          "ไม่พบบุคลากร"
-                        )}
-                      </td>
-                    </tr>
-                  )}
-
-                  {!loadingUsers &&
-                    paginatedUsers.map((managedUser, index) => {
+                  {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="px-6 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
-                        <td className="px-6 py-4 font-medium text-slate-900">
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
+                          <p className="mt-1 truncate text-xs font-normal text-slate-500 xl:hidden">
+                            <span className="font-mono">{managedUser.employeeId || "-"}</span>
+                            {managedUser.email ? ` · ${managedUser.email}` : ""}
+                          </p>
                         </td>
-                        <td className="px-6 py-4">
+                        <td className="px-4 py-4">
                           <div className="flex flex-wrap gap-1">
                             {managedUser.roles.map((role) => (
-                              <span key={role} className={`inline-flex max-w-full truncate rounded-md px-2.5 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
+                              <span key={role} className={`inline-flex max-w-full rounded-md px-2 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
                                 {roleLabelMap[role]}
                               </span>
                             ))}
                           </div>
                         </td>
-                        <td className="px-6 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.employeeId || "-"}</td>
-                        <td className="px-6 py-4 text-slate-500">
+                        <td className="hidden xl:table-cell px-4 py-4 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-slate-500">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
-                        <td className="px-6 py-4 text-center">
-                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
+                        <td className="px-4 py-4 text-center">
+                          <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
                             <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
                             {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-right">
+                        <td className="whitespace-nowrap px-4 py-4 text-right">
                           <button
                             type="button"
                             onClick={() => openEditModal(managedUser)}
@@ -919,47 +699,38 @@ export default function ManageStaffPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
           </div>
 
           <ListPaginationFooter
-            total={filteredUsers.length}
-            rangeStart={filteredUsers.length === 0 ? 0 : startItemIndex + 1}
+            total={total}
+            rangeStart={startItemIndex + 1}
             rangeEnd={endItemIndex}
-            currentPage={currentPage}
+            currentPage={visiblePage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
+            pending={loadingUsers}
             canGoPrev={canGoPrev}
             canGoNext={canGoNext}
-            onPrev={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+            onPrev={() => setCurrentPage(Math.max(1, visiblePage - 1))}
+            onNext={() => setCurrentPage(Math.min(totalPages, visiblePage + 1))}
           />
         </div>
       </div>
 
-      <div
-        className={`fixed inset-0 z-[220] bg-slate-900/40 transition-opacity duration-200 ${
-          modalOpen ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
-        onClick={closeModal}
-      />
-      <div className={`fixed inset-0 z-[230] flex items-center justify-center overflow-hidden p-3 sm:p-4 ${modalOpen ? "" : "pointer-events-none"}`}>
-        <div
-          className={`flex min-h-0 max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-xl transition-all duration-200 sm:max-h-[calc(100dvh-2rem)] ${
-            modalOpen ? "scale-100 opacity-100" : "scale-95 opacity-0"
-          }`}
-        >
-          <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/50 px-6 py-4">
-            <h3 className="text-lg font-semibold text-gray-800">{modalMode === "add" ? "เพิ่มบุคลากรใหม่" : "แก้ไขข้อมูลบุคลากร"}</h3>
-            <button type="button" onClick={closeModal} className="text-gray-400 transition-colors hover:text-gray-600">
-              <X className="h-6 w-6" />
-            </button>
-          </div>
+      {modalOpen && (
+        <AppDialogShell labelledBy="staff-account-title" onEscape={closeModal} panelClassName="max-w-4xl">
+          <AppDialogHeader titleId="staff-account-title" title={modalMode === "add" ? "เพิ่มบุคลากรใหม่" : "แก้ไขข้อมูลบุคลากร"}
+            closeLabel="ปิดฟอร์มบุคลากร" onClose={closeModal} />
 
-          <form className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-5 sm:p-6 lg:grid-cols-2" onSubmit={saveUser}>
+          <form className="flex min-h-0 flex-1 flex-col" onSubmit={saveUser}>
+            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-5 sm:p-6 lg:grid-cols-2">
             <div className="lg:col-span-2">
-              <label className="mb-1 block text-sm font-medium text-gray-700">
+              <label htmlFor="staff-account-primary-role" className="mb-1 block text-sm font-medium text-gray-700">
                 บทบาท (Role) <span className="text-red-500">*</span>
               </label>
               <select
+                id="staff-account-primary-role"
                 value={primaryFormRole}
                 onChange={() => undefined}
                 disabled
@@ -971,8 +742,8 @@ export default function ManageStaffPage() {
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-slate-500">Role เริ่มต้นหลัง login จะอิงจาก role ที่มีลำดับสูงสุดโดยอัตโนมัติ</p>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <p className="mt-1 text-xs text-slate-500">หลังเข้าสู่ระบบ ระบบจะเปิดหน้าของบทบาทที่สูงที่สุดก่อน สลับบทบาทได้จากเมนู</p>
+              <div role="group" aria-label="เลือกบทบาท" aria-describedby={formErrors.roles ? "staff-account-roles-error" : undefined} className="mt-3 grid gap-2 sm:grid-cols-2">
                 {roleOptions.map((option) => {
                   const checked = formRoles.includes(option.value);
 
@@ -983,8 +754,7 @@ export default function ManageStaffPage() {
                         checked ? "border-slate-900 bg-slate-50" : "border-slate-200 hover:bg-slate-50"
                       }`}
                     >
-                      <input
-                        type="checkbox"
+                      <AnimatedCheckbox
                         checked={checked}
                         onChange={(event) => {
                           setFormRoles((current) => {
@@ -996,22 +766,24 @@ export default function ManageStaffPage() {
                           });
                           setFormErrors((current) => ({ ...current, roles: "" }));
                         }}
-                        className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                       />
                       <span className="text-sm text-slate-700">{option.label}</span>
                     </label>
                   );
                 })}
               </div>
-              {formErrors.roles && <p className="mt-1 text-xs text-red-500">{formErrors.roles}</p>}
-              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-500">ล็อก role ไว้เพื่อไม่ให้กระทบสิทธิ์และความสัมพันธ์ของข้อมูลเดิม</p>}
+              {formErrors.roles && <p id="staff-account-roles-error" className="mt-1 text-xs text-red-600">{formErrors.roles}</p>}
+              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-500">แก้บทบาทหลักไม่ได้ เพื่อไม่ให้กระทบสิทธิ์และข้อมูลเดิม</p>}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
+              <label htmlFor="staff-account-employee-id" className="mb-1 block text-sm font-medium text-gray-700">
                 รหัสพนักงาน / บุคลากร <span className="text-red-500">*</span>
               </label>
               <input
+                id="staff-account-employee-id"
+                aria-invalid={Boolean(formErrors.employeeId)}
+                aria-describedby={formErrors.employeeId ? "staff-account-employee-error" : undefined}
                 type="text"
                 value={formEmployeeId}
                 onChange={(event) => {
@@ -1030,17 +802,20 @@ export default function ManageStaffPage() {
               />
               {modalMode === "add" ? (
                 <p className="mt-1 text-xs text-slate-500">
-                  ระบบจะสร้างรหัสอัตโนมัติตาม role ที่เลือก เช่น <span className="font-mono text-slate-700">{generatedEmployeeId}</span>
+                  ระบบจะสร้างรหัสตามบทบาทเมื่อบันทึก
                 </p>
               ) : null}
-              {formErrors.employeeId && <p className="mt-1 text-xs text-red-500">{formErrors.employeeId}</p>}
+              {formErrors.employeeId && <p id="staff-account-employee-error" className="mt-1 text-xs text-red-600">{formErrors.employeeId}</p>}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">
+              <label htmlFor="staff-account-name" className="mb-1 block text-sm font-medium text-gray-700">
                 ชื่อ-นามสกุล <span className="text-red-500">*</span>
               </label>
               <input
+                id="staff-account-name"
+                aria-invalid={Boolean(formErrors.name)}
+                aria-describedby={formErrors.name ? "staff-account-name-error" : undefined}
                 type="text"
                 value={formName}
                 onChange={(event) => {
@@ -1055,12 +830,15 @@ export default function ManageStaffPage() {
                 }`}
                 placeholder="เช่น สมศรี มั่นคง"
               />
-              {formErrors.name && <p className="mt-1 text-xs text-red-500">{formErrors.name}</p>}
+              {formErrors.name && <p id="staff-account-name-error" className="mt-1 text-xs text-red-600">{formErrors.name}</p>}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">อีเมล</label>
+              <label htmlFor="staff-account-email" className="mb-1 block text-sm font-medium text-gray-700">อีเมล</label>
               <input
+                id="staff-account-email"
+                aria-invalid={Boolean(formErrors.email)}
+                aria-describedby={formErrors.email ? "staff-account-email-error" : undefined}
                 type="email"
                 value={formEmail}
                 onChange={(event) => {
@@ -1075,13 +853,13 @@ export default function ManageStaffPage() {
                 }`}
                 placeholder="example@nucare.local"
               />
-              <p className="mt-1 text-xs text-slate-500">Default password: `Nu` + lowercase email</p>
-              {formErrors.email && <p className="mt-1 text-xs text-red-500">{formErrors.email}</p>}
+              {formErrors.email && <p id="staff-account-email-error" className="mt-1 text-xs text-red-600">{formErrors.email}</p>}
             </div>
 
             <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">สถานะ</label>
+              <label htmlFor="staff-account-status" className="mb-1 block text-sm font-medium text-gray-700">สถานะ</label>
               <select
+                id="staff-account-status"
                 value={formStatus}
                 onChange={(event) => setFormStatus(event.target.value as UserStatus)}
                 className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
@@ -1092,25 +870,25 @@ export default function ManageStaffPage() {
             </div>
 
             {modalMode === "edit" && editingManagedUser ? (
-              <div className="space-y-3 lg:col-span-2">
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
-                  <p className="text-sm font-semibold text-red-800">Danger Zone</p>
-                  <p className="mt-1 text-xs leading-5 text-red-700">
-                    ปุ่มลบถูกย้ายมาไว้ท้ายฟอร์ม เพื่อให้ตรวจข้อมูลให้ครบก่อนตัดสินใจลบบัญชีบุคลากร
-                  </p>
-                  <button
-                    type="button"
-                    disabled={deletingId === editingManagedUser.id}
-                    onClick={() => handleDeleteUser(editingManagedUser)}
-                    className="mt-4 inline-flex items-center justify-center rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีบุคลากร"}
-                  </button>
+              <section aria-labelledby="delete-account-heading" className="ui-split-row flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+                <div className="min-w-0">
+                  <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
                 </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={deletingId === editingManagedUser.id}
+                  onClick={() => handleDeleteUser(editingManagedUser)}
+                  className={`${UI_BUTTON_DANGER} w-full shrink-0 sm:w-auto`}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {deletingId === editingManagedUser.id ? "กำลังลบ..." : "ลบบัญชีบุคลากร"}
+                </button>
+              </section>
             ) : null}
 
-            <div className="flex justify-center gap-3 pt-2 lg:col-span-2">
+            </div>
+            <div className="flex shrink-0 flex-wrap justify-center gap-3 border-t border-gray-100 bg-white px-5 py-3">
               <button type="button" onClick={closeModal} className="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50">
                 ยกเลิก
               </button>
@@ -1125,8 +903,8 @@ export default function ManageStaffPage() {
               </button>
             </div>
           </form>
-        </div>
-      </div>
+        </AppDialogShell>
+      )}
 
       <style jsx>{`
         .checkmark {

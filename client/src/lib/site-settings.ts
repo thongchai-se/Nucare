@@ -10,8 +10,12 @@ import {
   facultyPhonePrimaryTel,
   universityName,
 } from "@/lib/brand";
+import type { PublicAnnouncement } from "@/lib/site-announcements";
 
 export type PublicSiteSettings = {
+  announcement: PublicAnnouncement | null;
+  executiveDetailsEnabled: boolean;
+  studentAiChatEnabled: boolean;
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
   facultyNameTh: string;
@@ -24,11 +28,18 @@ export type PublicSiteSettings = {
   contactFaxDisplay: string;
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
   updatedAt?: string;
 };
 
 /** ค่าสำรองเมื่อ API ยังไม่พร้อม — สอดคล้อง brand.ts */
 export const PUBLIC_SITE_SETTINGS_FALLBACK: PublicSiteSettings = {
+  announcement: null,
+  executiveDetailsEnabled: false,
+  studentAiChatEnabled: false,
   maintenanceEnabled: false,
   maintenanceMessage: "",
   facultyNameTh: facultyName,
@@ -41,4 +52,8 @@ export const PUBLIC_SITE_SETTINGS_FALLBACK: PublicSiteSettings = {
   contactFaxDisplay: facultyFaxDisplay,
   contactOfficeHoursLabel: facultyOfficeHoursLabel,
   contactOfficeHours: facultyOfficeHours,
+  chatEnabled: true,
+  chatDays: [1, 2, 3, 4, 5],
+  chatStart: "08:30",
+  chatEnd: "16:30",
 };

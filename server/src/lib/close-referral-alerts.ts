@@ -1,15 +1,10 @@
 import { AlertStatus, AlertType } from "@prisma/client";
 import { prisma } from "./prisma";
 
-/** ปิดแจ้งเตือน REFERRAL_RECEIVED ของทั้งทีมเมื่อเคสถูกรับหรือปิดแล้ว */
+/** ปิดแจ้งเตือนรอรับเคสของทั้งทีมและของผู้ส่งเมื่อเคสถูกรับหรือปิดแล้ว */
 export async function closeReferralReceivedAlerts(referralId: string): Promise<number> {
   const result = await prisma.alert.updateMany({
-    where: {
-      sourceType: "CaseReferral",
-      sourceId: referralId,
-      type: AlertType.REFERRAL_RECEIVED,
-      status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
-    },
+    where: buildCloseReferralAlertWhere(referralId),
     data: {
       status: AlertStatus.CLOSED,
       closedAt: new Date(),
@@ -18,12 +13,15 @@ export async function closeReferralReceivedAlerts(referralId: string): Promise<n
   return result.count;
 }
 
-/** กรองเงื่อนไขปิด alert สำหรับเทสหน่วย (ไม่แตะ DB) */
+/** เงื่อนไขแจ้งเตือนรอรับเคส ฝั่งผู้ส่งมีเฉพาะการเตือนซ้ำ ความคืบหน้าอื่นต้องไม่ถูกปิด */
 export function buildCloseReferralAlertWhere(referralId: string) {
   return {
     sourceType: "CaseReferral" as const,
     sourceId: referralId,
-    type: AlertType.REFERRAL_RECEIVED,
+    OR: [
+      { type: AlertType.REFERRAL_RECEIVED },
+      { type: AlertType.ADVISOR_FOLLOW_UP, isEscalation: true },
+    ],
     status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
   };
 }

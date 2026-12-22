@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { FileText, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CaseFollowUpPanel } from "@/components/case-follow-up-panel";
+import { caseCareStatus } from "@/lib/care-level";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -11,6 +14,7 @@ import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useListPagination } from "@/hooks/use-list-pagination";
+import { formatQueueWait } from "@/lib/format-queue-wait";
 import { getNameInitials } from "@/lib/name-prefix";
 import {
   referralStatusBadgeClass,
@@ -18,17 +22,11 @@ import {
   URGENT_BADGE_CLASS,
 } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-id";
-import {
-  UI_ACTION_PRIMARY_COMPACT,
-  UI_ACTION_SECONDARY_COMPACT,
-  UI_DIALOG_CANCEL,
-  UI_DIALOG_CLOSE,
-  UI_DIALOG_DANGER,
-} from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_CLOSE, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 /** ป้ายเจ้าของเคส — พื้นทึบ+ตัวอักษรขาว ให้คอนทราสต์ชัด ไม่กลืนพื้นหลัง */
 const OWNERSHIP_BADGE_CLASS = "bg-teal-700 text-white";
-import type { WelfareReferralStatus, WelfareTask } from "./types";
+import type { WelfareCaseOrigin, WelfareReferralStatus, WelfareTask } from "./types";
 import {
   filterWelfareTasks,
   summarizeAcceptedOwnership,
@@ -40,14 +38,16 @@ import {
 type WelfareViewProps = {
   welfareTasks: WelfareTask[];
   currentUserId?: string | null;
+  /** เคสที่กดมาจากหน้าอื่น เปิดให้เห็นทันที */
+  initialTaskId?: string | null;
   onUpdateStatus?: (
     referralId: string,
     status: WelfareReferralStatus,
-    extras?: { staffNote?: string; closedReason?: string }
-  ) => void | Promise<void>;
+    extras?: { staffNote?: string; closedReason?: string; advisorMessage?: string }
+  ) => Promise<boolean>;
   /** รับช่วงเคสที่เพื่อนร่วมทีมกำลังประสาน */
   onClaimOwnership?: (referralId: string) => void | Promise<void>;
-  onOpenChat?: (studentUserId: string) => void;
+  onFollowUpSaved?: () => void | Promise<void>;
 };
 
 type PendingAction =
@@ -56,33 +56,45 @@ type PendingAction =
   | { mode: "claim"; taskId: string };
 
 const FILTER_META: Array<{ id: WelfareFilter; label: string; empty: string }> = [
-  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อมายังงานพัฒนานิสิต" },
-  { id: "PENDING", label: "รอประสานงาน", empty: "ไม่มีเคสรอประสาน" },
-  { id: "ACCEPTED", label: "กำลังประสานงาน", empty: "ไม่มีเคสที่กำลังประสาน" },
+  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อมายังงานพัฒนานักศึกษา" },
+  { id: "PENDING", label: "รอรับเคส", empty: "ไม่มีเคสที่รอรับ" },
+  { id: "ACCEPTED", label: "กำลังดูแล", empty: "ไม่มีเคสที่กำลังดูแล" },
   { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
 ];
 
+const ORIGIN_LABEL: Record<WelfareCaseOrigin, string> = {
+  SCREENING: "มาจากผลแบบประเมิน",
+  INTAKE: "เจ้าหน้าที่เปิดเคส",
+  CONSULTATION: "มาจากคำขอปรึกษา",
+  DIRECT: "ส่งต่อโดยตรง",
+};
+
 const statusLabel = (status: WelfareReferralStatus): string => {
-  if (status === "PENDING") return "รอประสานงาน";
-  if (status === "ACCEPTED") return "กำลังประสานงาน";
+  if (status === "PENDING") return "รอรับเคส";
+  if (status === "ACCEPTED") return "กำลังดูแล";
   return "ปิดเคสแล้ว";
 };
 
-/** เวิร์กสเปซประสานสวัสดิการ — master–detail + ชิปสถานะ ให้ใกล้เคียงคิว MH / ติดตาม Advisor */
+/** แสดงคิวเคสที่ส่งให้งานพัฒนานิสิตรับประสาน */
 export function WelfareView({
   welfareTasks,
   currentUserId,
+  initialTaskId,
   onUpdateStatus,
   onClaimOwnership,
-  onOpenChat,
+  onFollowUpSaved = () => undefined,
 }: WelfareViewProps) {
+  const initialTask = initialTaskId ? welfareTasks.find(({ id }) => id === initialTaskId) : undefined;
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<WelfareFilter>("PENDING");
-  const [ownershipScope, setOwnershipScope] = useState<WelfareOwnershipScope>("mine");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeFilter, setActiveFilter] = useState<WelfareFilter>(initialTask?.referralStatus ?? "PENDING");
+  const [ownershipScope, setOwnershipScope] = useState<WelfareOwnershipScope>(
+    initialTask && initialTask.acceptedByUserId !== currentUserId ? "all" : "mine",
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialTask?.id ?? null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [closedReason, setClosedReason] = useState("");
   const [staffNote, setStaffNote] = useState("");
+  const [advisorMessage, setAdvisorMessage] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -97,6 +109,7 @@ export function WelfareView({
     }
     setClosedReason("");
     setStaffNote("");
+    setAdvisorMessage("");
     setFormError(null);
   }, [pendingAction]);
 
@@ -147,14 +160,19 @@ export function WelfareView({
   const runUpdate = async (
     taskId: string,
     status: WelfareReferralStatus,
-    extras?: { staffNote?: string; closedReason?: string }
+    extras?: { staffNote?: string; closedReason?: string; advisorMessage?: string }
   ) => {
     if (!onUpdateStatus) {
       return;
     }
     setBusyId(taskId);
     try {
-      await onUpdateStatus(taskId, status, extras);
+      // รับแล้วพาไปที่เคสนั้นต่อ ไม่ทิ้งไว้ที่รายการว่าง
+      if (await onUpdateStatus(taskId, status, extras) && status === "ACCEPTED") {
+        setActiveFilter("ACCEPTED");
+        setOwnershipScope("mine");
+        setSelectedId(taskId);
+      }
     } finally {
       setBusyId(null);
     }
@@ -186,16 +204,16 @@ export function WelfareView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900">ประสานงานสวัสดิการ</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            เลือกเคสทางซ้าย แล้วรับประสานหรือปิดเคสทางขวา — ลำดับ รอประสานงาน → กำลังประสานงาน → ปิดเคสแล้ว
+          <h1 className={UI_PAGE_TITLE}>เคสส่งต่อ</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
+            รับเคสที่ส่งมาและบันทึกผลการประสานดูแลนักศึกษา
           </p>
         </div>
         <div className="w-full sm:w-80">
           <label className="sr-only" htmlFor="sd-welfare-search">
-            ค้นหาเคสสวัสดิการ
+            ค้นหาเคสส่งต่อ
           </label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -211,7 +229,7 @@ export function WelfareView({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะการประสานงาน">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="tablist" aria-label="สถานะเคส">
         {FILTER_META.map((tab) => (
           <FilterSummaryChip
             key={tab.id}
@@ -264,7 +282,7 @@ export function WelfareView({
               </div>
             ) : null}
           </div>
-          <div className="max-h-[40rem] space-y-1 overflow-y-auto p-2">
+          <div className="space-y-1 p-2">
             {pageItems.map((task) => {
               const selected = selectedTask?.id === task.id;
               const code = formatStudentIdDisplay(task.studentCode);
@@ -283,10 +301,11 @@ export function WelfareView({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-slate-900">{task.studentName}</p>
                     <p className="mt-0.5 text-xs text-slate-600">
-                      {code} · ปี {task.year}
+                      {code}{task.year && task.year !== "-" ? ` · ปี ${task.year}` : ""}
                       {task.referralStatus === "ACCEPTED" && task.acceptedByName
                         ? ` · ${task.acceptedByName}`
                         : ""}
+                      {task.referralStatus === "PENDING" ? ` · ${formatQueueWait(task.createdAt)}` : ""}
                     </p>
                     {task.note ? (
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-700">{task.note}</p>
@@ -305,6 +324,10 @@ export function WelfareView({
                       task.acceptedByUserId === currentUserId ? (
                         <span className={`${STATUS_BADGE_COMPACT} ${OWNERSHIP_BADGE_CLASS}`}>ของฉัน</span>
                       ) : null}
+                      {task.referralStatus === "PENDING" ? null : (
+                        <CareStatusBadge status={caseCareStatus(task.referralStatus, task.careLevel)} />
+                      )}
+                      {task.referralStatus === "ACCEPTED" ? <FollowUpDueText dueAt={task.followUpDueAt} /> : null}
                     </div>
                   </div>
                 </button>
@@ -333,14 +356,14 @@ export function WelfareView({
             <p className="py-20 text-center text-sm text-slate-600">เลือกเคสทางซ้ายเพื่อดูรายละเอียดและดำเนินการ</p>
           ) : (
             <div className="space-y-5">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="flex min-w-0 items-start gap-3">
+              <div className="flex flex-wrap items-start gap-x-5 gap-y-3">
+                <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0057A8] text-lg font-bold text-white">
                     {getNameInitials(selectedTask.studentName, "นศ")}
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-lg font-bold text-slate-900">{selectedTask.studentName}</h3>
+                      <h3 className="min-w-0 break-words text-lg font-bold text-slate-900">{selectedTask.studentName}</h3>
                       {selectedTask.isUrgent ? (
                         <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                       ) : null}
@@ -352,28 +375,23 @@ export function WelfareView({
                         {statusLabel(selectedTask.referralStatus)}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {formatStudentIdDisplay(selectedTask.studentCode)} · ชั้นปี {selectedTask.year}
+                    <p className="mt-1 flex flex-wrap gap-x-1 text-sm text-slate-600">
+                      <span className="whitespace-nowrap">{formatStudentIdDisplay(selectedTask.studentCode)}</span>
+                      {selectedTask.year && selectedTask.year !== "-" ? <span className="whitespace-nowrap">· ชั้นปี {selectedTask.year}</span> : null}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       ส่งต่อโดย {selectedTask.owner}
-                      {selectedTask.acceptedByName ? ` · ผู้ประสาน ${selectedTask.acceptedByName}` : ""}
+                      {selectedTask.acceptedByName ? ` · ผู้รับเคส ${selectedTask.acceptedByName}` : ""}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">{selectedTask.updatedAt}</p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {ORIGIN_LABEL[selectedTask.origin]} · {selectedTask.referralStatus === "PENDING"
+                        ? formatQueueWait(selectedTask.createdAt)
+                        : selectedTask.updatedAt}
+                    </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2 lg:justify-end">
-                  {onOpenChat && selectedTask.studentUserId && selectedTask.referralStatus !== "CLOSED" ? (
-                    <button
-                      type="button"
-                      disabled={actionBusy}
-                      onClick={() => onOpenChat(selectedTask.studentUserId!)}
-                      className={UI_ACTION_SECONDARY_COMPACT}
-                    >
-                      คุยสั้น
-                    </button>
-                  ) : null}
+                <div className="flex max-w-full flex-wrap gap-2">
                   {onUpdateStatus && selectedTask.referralStatus === "PENDING" ? (
                     <button
                       type="button"
@@ -381,14 +399,14 @@ export function WelfareView({
                       onClick={() => setPendingAction({ mode: "accept", taskId: selectedTask.id })}
                       className={UI_ACTION_PRIMARY_COMPACT}
                     >
-                      <ConfirmSubmitLabel busy={busyId === selectedTask.id}>รับประสาน</ConfirmSubmitLabel>
+                      <ConfirmSubmitLabel busy={busyId === selectedTask.id}>รับเคส</ConfirmSubmitLabel>
                     </button>
                   ) : null}
                   {onUpdateStatus && selectedTask.referralStatus !== "CLOSED" ? (
                     ownedByOther ? (
-                      <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                      <div className="flex min-w-0 flex-col items-start gap-2">
                         <p className="text-xs text-slate-500">
-                          ผู้ประสานตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
+                          ผู้รับเคสตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
                           ปิดเคสได้เฉพาะผู้รับ
                         </p>
                         {onClaimOwnership ? (
@@ -411,13 +429,29 @@ export function WelfareView({
                         onClick={() => setPendingAction({ mode: "close", taskId: selectedTask.id })}
                         className={UI_ACTION_SECONDARY_COMPACT}
                       >
-                        ปิดเคส
+                        {selectedTask.referralStatus === "PENDING" ? "ปิดโดยไม่รับเคส" : "ปิดเคส"}
                       </button>
                     )
                   ) : null}
                 </div>
               </div>
 
+              {selectedTask.referralStatus === "ACCEPTED" && currentUserId && selectedTask.acceptedByUserId === currentUserId ? (
+                <CaseFollowUpPanel
+                  key={selectedTask.id}
+                  basePath="/api/student-development"
+                  item={{ ...selectedTask, referralId: selectedTask.id }}
+                  onSaved={onFollowUpSaved}
+                />
+              ) : null}
+
+              {selectedTask.acceptedByUserId !== currentUserId ? (
+                <InlineAlert tone="info">
+                  {selectedTask.referralStatus === "PENDING"
+                    ? "เพื่อปกป้องข้อมูลนักศึกษา เหตุผลที่ส่งต่อและเบอร์ติดต่อจะแสดงหลังกดรับเคส"
+                    : "เพื่อปกป้องข้อมูลนักศึกษา เหตุผลที่ส่งต่อและเบอร์ติดต่อแสดงเฉพาะผู้รับเคส"}
+                </InlineAlert>
+              ) : (<>
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="text-[10px] font-bold tracking-wide text-slate-600">เหตุผลที่ส่งต่อ</p>
                 <p className="mt-1 text-sm leading-6 text-slate-800">{selectedTask.note || "—"}</p>
@@ -428,6 +462,7 @@ export function WelfareView({
                 phone={selectedTask.phone}
                 guardianPhone={selectedTask.guardianPhone}
               />
+              </>)}
 
               {selectedTask.staffNote ? (
                 <div className="rounded-xl border border-slate-200 px-4 py-3">
@@ -447,25 +482,13 @@ export function WelfareView({
         </section>
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="text-base font-semibold text-slate-900">เอกสารที่ควรเตรียมไว้ล่วงหน้า</h3>
-        <div className="mt-3 grid gap-2 md:grid-cols-2">
-          {["แบบฟอร์มยืนยันการช่วยเหลือเบื้องต้น", "รายการเอกสารประกอบการขอรับทุน"].map((item) => (
-            <div key={item} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-3 text-sm font-medium text-slate-800">
-              <FileText className="h-4 w-4 shrink-0 text-slate-500" />
-              {item}
-            </div>
-          ))}
-        </div>
-      </section>
-
       <PromptDialog
         open={pendingAction?.mode === "accept"}
         optional
-        title="รับประสานเคส"
-        description="บันทึกสั้น ๆ ตอนรับประสานได้ถ้าต้องการ แล้วกดยืนยันเพื่อรับเคสเข้าประสาน"
-        placeholder="เช่น ติดต่อนิสิตภายในวันนี้..."
-        confirmLabel="รับประสาน"
+        title="รับเคส"
+        description="บันทึกสั้น ๆ ได้ถ้าต้องการ แล้วกดยืนยันเพื่อรับเคส"
+        placeholder="เช่น ติดต่อนักศึกษาภายในวันนี้..."
+        confirmLabel="รับเคส"
         cancelLabel="ยกเลิก"
         onCancel={closePending}
         onConfirm={(value) => {
@@ -486,8 +509,8 @@ export function WelfareView({
         title="รับช่วงเคส"
         description={
           selectedTask?.acceptedByName
-            ? `รับช่วงจาก ${selectedTask.acceptedByName} — คุณจะเป็นผู้ประสานและปิดเคสได้`
-            : "รับช่วงจากเพื่อนร่วมทีม — คุณจะเป็นผู้ประสานและปิดเคสได้"
+            ? `รับช่วงจาก ${selectedTask.acceptedByName} — คุณจะเป็นผู้รับเคสและปิดเคสได้`
+            : "รับช่วงจากเพื่อนร่วมทีม — คุณจะเป็นผู้รับเคสและปิดเคสได้"
         }
         placeholder="บันทึกสั้น ๆ ตอนรับช่วง (ไม่บังคับ)"
         confirmLabel="ยืนยันรับช่วง"
@@ -508,7 +531,7 @@ export function WelfareView({
           panelClassName="max-w-md"
           zIndexClassName="z-[10001]"
           labelledBy="welfare-close-title"
-          onBackdropClick={closePending}
+          onEscape={closePending}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-red-50 to-white" />
           <button type="button" onClick={closePending} className={UI_DIALOG_CLOSE} aria-label="ปิด">
@@ -549,6 +572,20 @@ export function WelfareView({
                   placeholder="รายละเอียดสั้น ๆ"
                 />
               </div>
+              <div className="space-y-1.5">
+                <label htmlFor="welfare-advisor-message" className="text-xs font-semibold text-slate-600">ฝากถึงอาจารย์ผู้ส่งต่อ (ไม่บังคับ)</label>
+                <textarea
+                  id="welfare-advisor-message"
+                  rows={2}
+                  maxLength={1000}
+                  value={advisorMessage}
+                  onChange={(event) => setAdvisorMessage(event.target.value)}
+                  aria-describedby="welfare-advisor-hint"
+                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-[#0057A8]/40 focus:ring-4 focus:ring-[#0057A8]/10"
+                  placeholder="เช่น ได้รับทุนแล้ว ดูแลการเรียนตามปกติ"
+                />
+                <p id="welfare-advisor-hint" className="text-xs text-slate-600">อาจารย์ที่ส่งเคสนี้จะเห็นข้อความ</p>
+              </div>
               {formError ? <InlineAlert className="py-2 text-xs">{formError}</InlineAlert> : null}
             </div>
           </div>
@@ -573,6 +610,7 @@ export function WelfareView({
                 void runUpdate(taskId, "CLOSED", {
                   closedReason: reason,
                   staffNote: staffNote.trim() || undefined,
+                  advisorMessage: advisorMessage.trim() || undefined,
                 });
               }}
               className={UI_DIALOG_DANGER}

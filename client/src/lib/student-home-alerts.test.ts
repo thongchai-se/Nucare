@@ -22,6 +22,23 @@ const sample = (
 });
 
 describe("student home alerts", () => {
+  it("เลือกเฉพาะรอบที่เซิร์ฟเวอร์อนุญาต และปิดป๊อปอัปได้โดยไม่รับทราบรายการที่ยังค้าง", () => {
+    const pendingSurveys = [
+      { id: "first", title: "First", waveId: "wave-1" },
+      { id: "second", title: "Second", waveId: "wave-2" },
+    ];
+    const selected = resolveAssessmentReminderPopup({
+      pendingSurveys, alerts: [], policy: { surveyMode: "selected", reminderWaveIds: ["wave-2", "other"] },
+    });
+    assert.deepEqual(selected, { show: true, pendingSurveys: [pendingSurveys[1]], alertsToAcknowledge: [] });
+    const muted = resolveAssessmentReminderPopup({
+      pendingSurveys,
+      alerts: [sample("legacy", { sourceType: "SurveyWave" })],
+      policy: { surveyMode: "off", reminderWaveIds: [] },
+    });
+    assert.deepEqual(muted, { show: false, pendingSurveys: [], alertsToAcknowledge: [] });
+  });
+
   it("SHA-01 จำแนก reminder แบบประเมินจาก sourceType หรือข้อความ", () => {
     assert.equal(
       isAssessmentReminderAlert(
@@ -38,6 +55,12 @@ describe("student home alerts", () => {
       true
     );
     assert.equal(isAssessmentReminderAlert(sample("4", { title: "นัดคุย" })), false);
+  });
+
+  it("SHA-07 ข้อความตอบกลับที่มีคำว่าสุขภาพจิตไม่ถือเป็นการเตือนทำแบบประเมิน", () => {
+    assert.equal(isAssessmentReminderAlert(
+      sample("5", { sourceType: "CaseReferral", title: "ทีมสุขภาพจิตรับคำขอแล้ว" }),
+    ), false);
   });
 
   it("SHA-02 เลือกเตือนแบบประเมิน OPEN ล่าสุด", () => {

@@ -32,7 +32,7 @@ describe("consultation schedule offers", () => {
         status: "PENDING",
         createdAt: new Date("2026-11-02T09:00:00.000Z"),
         proposedById: "stu-1",
-        proposedBy: { id: "stu-1", name: "นิสิต" },
+        proposedBy: { id: "stu-1", name: "นักศึกษา" },
       },
       "stu-1",
       "adv-1"

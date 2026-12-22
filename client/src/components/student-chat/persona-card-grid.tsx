@@ -2,12 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import type { StudentChatPersonaId } from "./types";
-
-const PERSONA_CARD_SRC: Record<StudentChatPersonaId, string> = {
-  "peer-male": "/student-chat/persona-peer-male.png",
-  "peer-female": "/student-chat/persona-peer-female.png",
-};
+import { STUDENT_CHAT_PORTRAITS, type StudentChatPersonaId } from "./types";
 
 export type PersonaCardItem = {
   id: StudentChatPersonaId;
@@ -75,7 +70,7 @@ export function PersonaCardGrid({
             }`}
           >
             <Image
-              src={PERSONA_CARD_SRC[item.id]}
+              src={STUDENT_CHAT_PORTRAITS[item.id]}
               alt=""
               fill
               sizes={
@@ -86,6 +81,9 @@ export function PersonaCardGrid({
               className="object-cover object-[center_12%]"
               priority={index === 0}
             />
+            <span className="absolute inset-x-0 bottom-0 bg-slate-950/75 px-3 py-2 text-center text-sm font-semibold text-white">
+              {item.label}
+            </span>
           </div>
         );
 

@@ -8,52 +8,45 @@ import {
 } from "@/lib/site-media-cache";
 import { fetchPublicSiteMedia, type SiteMediaItemDto, type SiteMediaSlot } from "@/lib/site-media-api";
 
-export type PublicSiteMediaStatus = "loading" | "ready";
+const EMPTY_SITE_MEDIA_ITEMS: SiteMediaItemDto[] = [];
 
-export type PublicSiteMediaState = {
-  items: SiteMediaItemDto[];
-  status: PublicSiteMediaStatus;
-  isLoading: boolean;
-};
-
-/** ดึงสื่อสาธารณะพร้อมแคช — ไม่โชว์ placeholder ว่างตอนโหลด และรีเฟรชแล้วยังมีรูปเดิมทันที */
-export function usePublicSiteMedia(slot: SiteMediaSlot): PublicSiteMediaState {
-  const [items, setItems] = useState<SiteMediaItemDto[]>([]);
-  const [status, setStatus] = useState<PublicSiteMediaStatus>("loading");
+/** ใช้แคชของช่องที่เปิดอยู่ และคงสื่อชุดนั้นไว้ระหว่างอัปเดต */
+export function usePublicSiteMedia(slot: SiteMediaSlot, homePreview = false) {
+  const key = `${slot}:${homePreview}`;
+  const [result, setResult] = useState<{ key: string; items: SiteMediaItemDto[] }>();
 
   useLayoutEffect(() => {
-    const cached = readSiteMediaCache(slot);
+    const cached = readSiteMediaCache(slot, homePreview);
     if (!cached) {
       return;
     }
-    setItems(cached);
-    setStatus("ready");
-  }, [slot]);
+    setResult({ key, items: cached });
+  }, [key, slot, homePreview]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const fresh = await fetchPublicSiteMedia(slot);
+      const fresh = await fetchPublicSiteMedia(slot, homePreview);
       if (cancelled) {
         return;
       }
-      writeSiteMediaCache(slot, fresh);
-      setItems(fresh);
-      setStatus("ready");
+      if (fresh) {
+        writeSiteMediaCache(slot, fresh, homePreview);
+        setResult({ key, items: fresh });
+      } else {
+        setResult((previous) => previous?.key === key ? previous : { key, items: [] });
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [slot]);
+  }, [key, slot, homePreview]);
 
-  return {
-    items,
-    status,
-    isLoading: status === "loading",
-  };
+  const current = result?.key === key ? result : undefined;
+  return { items: current?.items ?? EMPTY_SITE_MEDIA_ITEMS, isLoading: !current };
 }
 
-/** ล้างแคชหลังแอดมิน/กองพัฒแก้สื่อ เพื่อไม่ให้หน้าสาธารณะค้างรูปเก่า */
+/** ล้างแคชเมื่อฝ่ายพัฒนานักศึกษาแก้สื่อ เพื่อให้หน้าสาธารณะแสดงข้อมูลล่าสุด */
 export function invalidatePublicSiteMediaCache(slot?: SiteMediaSlot): void {
   clearSiteMediaCache(slot);
 }

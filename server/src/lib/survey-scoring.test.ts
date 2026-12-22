@@ -2,20 +2,66 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RiskLevel, SurveyInstrumentCode, SurveyQuestionType } from "@prisma/client";
 import {
+  hasHelpRequest,
+  isHelpRequestAnswer,
+  readSymptomCount,
+  hasSurveyRiskResult,
+  CRITICAL_ANSWER_LABEL,
+  hasCriticalGhq28Answer,
   buildStudentFacingSurveyResult,
   calculateSurveyMaxScore,
   calculateSurveyResponseScore,
   enrichSurveyResponseScores,
+  findSurveyScoreBand,
   getGhq28DistressLevel,
   getGhq28OptionScore,
   getGhq28RiskLevel,
   getSurveyRiskLevel,
   GHQ28_MAX_SCORE,
+  needsLegacySurveyScore,
   parseSurveyScoringRules,
   resolveRiskCutoffs,
+  surveyScoringRulesSchema,
 } from "./survey-scoring";
 
 const ghq28Title = "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28";
+
+it("combines choice points and fixed answer points, including a zero-point choice", () => {
+  const questions = [
+    { id: "choice", type: SurveyQuestionType.SINGLE_CHOICE, minValue: null, maxValue: null,
+      options: [{ label: "A", value: "a", score: 0 }, { label: "B", value: "b", score: 5 }] },
+    { id: "text", type: SurveyQuestionType.TEXT, minValue: null, maxValue: null, options: null, pointsWhenAnswered: 2 },
+  ];
+  assert.equal(calculateSurveyResponseScore(questions, [{ questionId: "choice", value: "a" }]), 0);
+  assert.equal(calculateSurveyResponseScore(questions, [{ questionId: "choice", value: "b" }, { questionId: "text", value: "answer" }]), 7);
+  assert.equal(calculateSurveyMaxScore(questions), 7);
+});
+
+it("matches both ends of score bands, rejects overlap, and leaves gaps to the existing cutoffs", () => {
+  const scoreBands = [
+    { min: 0, max: 4, label: "ช่วงแรก", riskLevel: RiskLevel.NORMAL },
+    { min: 6, max: 10, label: "ช่วงถัดไป", riskLevel: RiskLevel.HIGH },
+  ];
+  const rules = { scoreBands };
+  assert.equal(findSurveyScoreBand(0, rules)?.label, "ช่วงแรก");
+  assert.equal(findSurveyScoreBand(4, rules)?.label, "ช่วงแรก");
+  assert.equal(findSurveyScoreBand(6, rules)?.label, "ช่วงถัดไป");
+  assert.equal(findSurveyScoreBand(10, rules)?.label, "ช่วงถัดไป");
+  assert.equal(findSurveyScoreBand(5, rules), null);
+  assert.equal(getSurveyRiskLevel("Custom", 6, 10, rules), RiskLevel.HIGH);
+  assert.equal(getSurveyRiskLevel("Custom", 5, 10, rules), RiskLevel.MEDIUM);
+  assert.equal(getSurveyRiskLevel(ghq28Title, 6, 84, rules), RiskLevel.HIGH);
+  assert.equal(getSurveyRiskLevel(ghq28Title, 5, 84, rules), RiskLevel.NORMAL);
+  assert.equal(surveyScoringRulesSchema.safeParse({ scoreBands: [scoreBands[0], { ...scoreBands[1], min: 4 }] }).success, false);
+  assert.equal(surveyScoringRulesSchema.safeParse({ scoreBands: [{ ...scoreBands[0], min: 8 }] }).success, false);
+});
+
+it("keeps the saved zero score for an unscored questionnaire while recovering legacy results", () => {
+  const scored = { totalScore: 0, maxScore: 0, scoredAt: new Date() };
+  assert.equal(needsLegacySurveyScore(scored), false);
+  assert.equal(needsLegacySurveyScore({ ...scored, scoredAt: null }), true);
+  assert.equal(needsLegacySurveyScore({ ...scored, totalScore: null, maxScore: 10 }), true);
+});
 
 const createGhq28Question = (id: string, order: number) => ({
   id,
@@ -34,6 +80,75 @@ const ghq28Questions = Array.from({ length: 28 }, (_, index) =>
   createGhq28Question(`q-${index + 1}`, index + 1)
 );
 
+it("uses the GHQ-28 version's matching band and keeps the standard fallback outside it", () => {
+  const scoringRules = { scoreBands: [{ min: 2, max: 2, label: "ติดตามผล", riskLevel: RiskLevel.MEDIUM }] };
+  const options = { scoringRules, instrumentCode: SurveyInstrumentCode.GHQ28 };
+  const matched = enrichSurveyResponseScores(ghq28Title, ghq28Questions, [{ questionId: "q-1", value: "q1_3" }], options);
+  assert.equal(matched.totalScore, 2);
+  assert.equal(matched.maxScore, 84);
+  assert.equal(matched.resultLabel, "ติดตามผล");
+  assert.equal(matched.distressLevel, null);
+  assert.equal(matched.riskLevel, RiskLevel.MEDIUM);
+
+  const fallback = enrichSurveyResponseScores(ghq28Title, ghq28Questions, [{ questionId: "q-1", value: "q1_4" }], options);
+  assert.equal(fallback.totalScore, 3);
+  assert.equal(fallback.resultLabel, null);
+  assert.equal(fallback.distressLevel, "NORMAL");
+  assert.equal(fallback.riskLevel, RiskLevel.NORMAL);
+});
+
+describe("GHQ-28 symptom cutoff", () => {
+  const score = (choices: number[]) => enrichSurveyResponseScores(ghq28Title, ghq28Questions,
+    ghq28Questions.map(({ id }, index) => ({ questionId: id, value: `q${index + 1}_${(choices[index] ?? 0) + 1}` })),
+    { instrumentCode: SurveyInstrumentCode.GHQ28 });
+  const fill = (count: number, choice: number) => Array.from({ length: count }, () => choice);
+
+  it("does not flag a student who answers the same as usual on every item", () => {
+    const result = score(fill(26, 1));
+    assert.equal(result.totalScore, 26);
+    assert.equal(result.symptomCount, 0);
+    assert.equal(result.riskLevel, RiskLevel.NORMAL);
+    assert.equal(result.distressLevel, "NORMAL");
+  });
+
+  it("flags six symptoms even when the total is below the old cutoff, and not five", () => {
+    const six = score(fill(6, 2));
+    assert.equal(six.totalScore, 12);
+    assert.equal(six.symptomCount, 6);
+    assert.equal(six.riskLevel, RiskLevel.MEDIUM);
+    assert.equal(six.distressLevel, "MILD");
+    assert.equal(score(fill(5, 3)).riskLevel, RiskLevel.NORMAL);
+  });
+
+  it("keeps the shown level consistent with the risk level", () => {
+    assert.equal(score([...fill(10, 3)]).distressLevel, "MODERATE");
+    const severe = score(fill(15, 3));
+    assert.equal(severe.totalScore, 45);
+    assert.equal(severe.riskLevel, RiskLevel.HIGH);
+    assert.equal(severe.distressLevel, "SEVERE");
+  });
+
+  it("reads the frozen count and help request, and tolerates older snapshots", () => {
+    assert.equal(readSymptomCount({ symptomCount: 7 }), 7);
+    assert.equal(readSymptomCount({}), null);
+    assert.equal(readSymptomCount(null), null);
+    assert.equal(hasHelpRequest({ helpRequested: true }), true);
+    assert.equal(hasHelpRequest({}), false);
+  });
+
+  it("treats only a real request as a help request", () => {
+    const question = { type: SurveyQuestionType.TEXTAREA };
+    for (const value of ["อยากคุยกับอาจารย์เรื่องเงิน", "ไม่มีใครให้คุยเลย", "ไม่ไหวแล้ว"]) {
+      assert.equal(isHelpRequestAnswer(question, value), true, value);
+    }
+    for (const value of ["", " - ", "ไม่", "ไม่มีค่ะ", "ไม่ต้องการ", "None"]) {
+      assert.equal(isHelpRequestAnswer(question, value), false, value);
+    }
+    assert.equal(isHelpRequestAnswer({ type: SurveyQuestionType.SINGLE_CHOICE }, "q1_1"), false);
+  });
+});
+
+// ช่วงคะแนนรวมเดิม ใช้เมื่อไม่มีคำตอบรายข้อให้นับอาการ
 describe("GHQ-28 Likert scoring", () => {
   it("SC-01 score 0 is NORMAL", () => {
     assert.equal(getGhq28DistressLevel(0)?.level, "NORMAL");
@@ -105,7 +220,7 @@ describe("GHQ-28 Likert scoring", () => {
 });
 
 describe("buildStudentFacingSurveyResult", () => {
-  it("ส่งคะแนนและป้ายผลให้นิสิตหลังทำแบบ", () => {
+  it("ส่งคะแนนและป้ายผลให้นักศึกษาหลังทำแบบ", () => {
     const result = buildStudentFacingSurveyResult({
       id: "resp-1",
       submittedAt: new Date("2026-11-05T03:00:00.000Z"),
@@ -120,7 +235,7 @@ describe("buildStudentFacingSurveyResult", () => {
     assert.match(String(result.distressLabel), /น้อย|Mild/);
   });
 
-  it("CUSTOM แสดงคะแนนและป้ายระดับจาก riskLevel ให้นิสิต", () => {
+  it("CUSTOM แสดงคะแนนและป้ายระดับจาก riskLevel ให้นักศึกษา", () => {
     const result = buildStudentFacingSurveyResult({
       id: "resp-2",
       submittedAt: "2026-11-12T08:00:00.000Z",
@@ -211,5 +326,56 @@ describe("getSurveyRiskLevel — CUSTOM scoring rules", () => {
       instrumentCode: SurveyInstrumentCode.CUSTOM,
     });
     assert.equal(strict.riskLevel, RiskLevel.NORMAL);
+  });
+});
+
+describe("GHQ-28 answers about not wanting to live", () => {
+  const prompts = new Map([
+    [24, "รู้สึกไม่คุ้มค่าที่จะมีชีวิตอยู่ต่อไป"], [25, "คิดว่ามีความเป็นไปได้ที่อยากจบชีวิตตัวเอง"],
+    [27, "พบว่าตัวเองรู้สึกอยากตายไปให้พ้น ๆ"], [28, "พบว่ามีความรู้สึกที่อยากจะทำลายชีวิตตัวเองเข้ามาอยู่ในความคิดเสมอ"],
+  ]);
+  const questions = ghq28Questions.map((question, index) => ({ ...question, prompt: prompts.get(index + 1) ?? "ข้อทั่วไป" }));
+  const score = (choice: (order: number) => number, options?: Parameters<typeof enrichSurveyResponseScores>[3]) =>
+    enrichSurveyResponseScores(ghq28Title, questions, questions.map(({ id }, index) => ({
+      questionId: id, value: `q${index + 1}_${choice(index + 1) + 1}`,
+    })), options);
+
+  it("one such answer raises a low total to HIGH and never shows as normal", () => {
+    for (const order of prompts.keys()) {
+      const result = score((current) => current === order ? 2 : 0);
+      assert.equal(result.totalScore, 2);
+      assert.equal(result.riskLevel, RiskLevel.HIGH, `ข้อ ${order}`);
+      assert.deepEqual([result.distressLevel, result.distressLabel, result.resultLabel], [null, null, CRITICAL_ANSWER_LABEL]);
+    }
+  });
+
+  it("outranks a custom score band", () => {
+    const scoringRules = { scoreBands: [{ min: 0, max: 84, label: "ปกติ", riskLevel: RiskLevel.NORMAL }] };
+    const result = score((order) => order === 25 ? 3 : 0, { scoringRules, instrumentCode: SurveyInstrumentCode.GHQ28 });
+    assert.deepEqual([result.riskLevel, result.resultLabel], [RiskLevel.HIGH, CRITICAL_ANSWER_LABEL]);
+  });
+
+  it("leaves the first two choices, other questions and already high totals to the total score", () => {
+    assert.equal(score((order) => prompts.has(order) ? 1 : 0).riskLevel, RiskLevel.NORMAL);
+    assert.equal(score((order) => order === 23 ? 3 : 0).riskLevel, RiskLevel.NORMAL);
+    const severe = score(() => 3);
+    assert.deepEqual([severe.riskLevel, severe.distressLevel, severe.resultLabel], [RiskLevel.HIGH, "SEVERE", null]);
+    assert.equal(severe.urgent, true);
+    assert.equal(score((order) => order === 23 ? 3 : 0).urgent, false);
+  });
+
+  it("still recognises the standard questions after their wording changes", () => {
+    const standard = { ...questions[24], prompt: "ข้อความใหม่", options: [0, 1, 2, 3].map((index) => ({ label: `${index}`, score: index, value: `ghq28_q25_${index + 1}` })) };
+    assert.equal(hasCriticalGhq28Answer([standard], [{ questionId: standard.id, value: "ghq28_q25_3" }]), true);
+  });
+});
+
+describe("hasSurveyRiskResult", () => {
+  it("ไม่ถือว่าคำตอบที่ไม่มีคะแนนเป็นผลปกติ", () => {
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.NORMAL }), false);
+  });
+  it("คะแนน 0 และคำตอบที่ถูกยกระดับยังนับเป็นผลคัดกรอง", () => {
+    assert.equal(hasSurveyRiskResult({ totalScore: 0, riskLevel: RiskLevel.NORMAL }), true);
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.HIGH }), true);
   });
 });

@@ -27,11 +27,11 @@ describe("isActiveReferralStatus", () => {
     assert.match(activeReferralConflictMessage(ReferralStatus.ACCEPTED), /กำลังดูแล/);
     assert.match(
       activeReferralConflictMessage(ReferralStatus.PENDING, ReferralTarget.STUDENT_DEVELOPMENT),
-      /รอประสานงาน/
+      /รอรับเคส/
     );
     assert.match(
       activeReferralConflictMessage(ReferralStatus.ACCEPTED, ReferralTarget.STUDENT_DEVELOPMENT),
-      /กำลังประสานงาน/
+      /กำลังดูแล/
     );
   });
 });

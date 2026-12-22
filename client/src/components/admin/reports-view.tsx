@@ -1,8 +1,11 @@
 "use client";
 
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import { RISK_LABELS } from "@/lib/risk-labels";
 
 export type AdminReportsSummary = {
   generatedAt: string;
@@ -15,6 +18,7 @@ export type AdminReportsSummary = {
       MILD: number;
       MODERATE: number;
       SEVERE: number;
+      otherTool: number;
       unscreened: number;
     };
     riskCounts: {
@@ -43,30 +47,29 @@ type ReportsViewProps = {
 export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsViewProps) {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">สถิติและรายงาน</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            สรุปภาพรวมแบบไม่ระบุตัวตน เชื่อมกับ audit export และหน้าแบบประเมิน
+          <h1 className={UI_PAGE_TITLE}>สถิติและรายงาน</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
+            สรุปภาพรวมแบบไม่ระบุตัวตน
           </p>
         </div>
       </div>
 
       {error ? <InlineAlert className="rounded-2xl">{error}</InlineAlert> : null}
+      {loading && summary && <LoadingStatus />}
 
       {loading && !summary ? (
-        <div className="flex min-h-40 items-center justify-center rounded-2xl border border-slate-200 bg-white">
-          <span className="loader h-6 w-6 text-blue-600" />
-        </div>
+        <InlineLoader variant="dashboard" label="กำลังโหลดรายงานระบบ" />
       ) : null}
 
       {summary ? (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <MetricCard label="นิสิตทั้งหมด" value={summary.overall.totalStudents} />
+          <div className={`grid gap-4 ${summary.operations.openSos > 0 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
+            <MetricCard label="นักศึกษาทั้งหมด" value={summary.overall.totalStudents} />
             <MetricCard label="คัดกรองแล้ว" value={summary.overall.screenedCount} />
-            <MetricCard label="referral เปิดอยู่" value={summary.operations.openReferrals} />
-            <MetricCard label="SOS เปิดอยู่" value={summary.operations.openSos} />
+            <MetricCard label="เคสส่งต่อที่เปิดอยู่" value={summary.operations.openReferrals} />
+            {summary.operations.openSos > 0 ? <MetricCard label="ขอความช่วยเหลือด่วนที่ยังไม่ปิด" value={summary.operations.openSos} /> : null}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -79,7 +82,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
                 <li className="flex justify-between"><span>ปกติ</span><span className="font-bold text-slate-900">{summary.overall.riskCounts.NORMAL}</span></li>
                 <li className="flex justify-between"><span>ปานกลาง</span><span className="font-bold text-amber-700">{summary.overall.riskCounts.MEDIUM}</span></li>
                 <li className="flex justify-between"><span>สูง</span><span className="font-bold text-red-700">{summary.overall.riskCounts.HIGH}</span></li>
-                <li className="flex justify-between"><span>ยังไม่คัดกรอง</span><span className="font-bold text-slate-500">{summary.overall.riskCounts.unscreened}</span></li>
+                <li className="flex justify-between"><span>{RISK_LABELS.none}</span><span className="font-bold text-slate-500">{summary.overall.riskCounts.unscreened}</span></li>
               </ul>
               <p className="mt-4 text-xs text-slate-400">
                 แบบประเมินที่ใช้งาน: {summary.activeSurvey?.title ?? "ยังไม่มีแบบประเมินเปิดอยู่"}
@@ -118,7 +121,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
           <FileSpreadsheet className="h-5 w-5 text-slate-700" />
           <h3 className="font-bold text-slate-800">ส่งออกและเครื่องมือที่เกี่ยวข้อง</h3>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2">
           <button
             type="button"
             onClick={onOpenAudit}
@@ -127,13 +130,6 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
             <p className="text-sm font-bold text-slate-800">บันทึกตรวจสอบ (Audit)</p>
             <p className="mt-1 text-xs text-slate-500">ดูและส่งออก CSV จากหน้า audit</p>
           </button>
-          <Link
-            href="/admin/surveys"
-            className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"
-          >
-            <p className="text-sm font-bold text-slate-800">แบบประเมินและผลตอบ</p>
-            <p className="mt-1 text-xs text-slate-500">จัดการแบบสอบถามและส่งออกผล</p>
-          </Link>
           <Link
             href="/executive?view=reports"
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"

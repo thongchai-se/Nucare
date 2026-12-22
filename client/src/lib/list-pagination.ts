@@ -26,11 +26,14 @@ const DEFAULT_ADAPTIVE: Required<AdaptiveRowsOptions> = {
   reservedHeightDesktop: 340,
   estimatedRowHeightMobile: 152,
   estimatedRowHeightDesktop: 56,
-  minRowsMobile: 3,
+  minRowsMobile: 8,
   minRowsDesktop: 8,
-  maxRowsMobile: 8,
+  maxRowsMobile: 10,
   maxRowsDesktop: 16,
 };
+
+/** รายชื่อทั้งคณะมีหลายร้อยคน แสดงอย่างน้อย 10 คนต่อหน้าทุกขนาดจอ */
+export const ROSTER_ROWS: AdaptiveRowsOptions = { minRowsMobile: 10, maxRowsMobile: 10, minRowsDesktop: 10, maxRowsDesktop: 20 };
 
 /** คำนวณจำนวนแถวต่อหน้าจากขนาดจอ — แนวเดียวกับหน้าจัดการนิสิตของ admin */
 export function computeAdaptiveRowsPerPage(

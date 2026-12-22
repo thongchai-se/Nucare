@@ -17,7 +17,7 @@ export const roleHomePathMap: Record<Role, string> = {
 export const roleLabelMap: Record<Role, string> = {
   ADMIN: "ผู้ดูแลระบบ",
   EXECUTIVE: "ผู้บริหาร",
-  STUDENT_DEVELOPMENT: "ฝ่ายพัฒนานักศึกษา",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
   MENTAL_HEALTH: "ทีมสุขภาพจิต / ผู้เชี่ยวชาญ",
   ADVISOR: "อาจารย์ที่ปรึกษา",
   INSTRUCTOR: "อาจารย์ที่ปรึกษา",

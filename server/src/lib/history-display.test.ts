@@ -28,7 +28,7 @@ describe("history-display", () => {
       stripSeedMarkers("[MH-DEMO] [WALKTHROUGH] ส่งต่อเร่งด่วนจากที่ปรึกษา (peer) — นอนไม่หลับ"),
       "ส่งต่อเร่งด่วนจากที่ปรึกษา — นอนไม่หลับ"
     );
-    assert.equal(stripSeedMarkers("[FULL-SEED] คำขอจากนิสิต"), "คำขอจากนิสิต");
+    assert.equal(stripSeedMarkers("[FULL-SEED] คำขอจากนักศึกษา"), "คำขอจากนักศึกษา");
   });
 
   it("HD-02 ป้ายสถานะ/ความเร่งด่วนเป็นภาษาไทย", () => {
@@ -43,11 +43,11 @@ describe("history-display", () => {
   it("HD-03 จัดรูปคำขอปรึกษาให้อ่านง่าย ไม่โชว์ ISO", () => {
     const action = formatConsultationHistoryAction({
       channelLabel: "ออนไซต์",
-      note: "[WALKTHROUGH] นิสิตขอเปลี่ยนนัด — รออาจารย์ตอบ",
+      note: "[WALKTHROUGH] นักศึกษาขอเปลี่ยนนัด — รออาจารย์ตอบ",
     });
     assert.match(action, /ช่องทาง: ออนไซต์/);
     assert.doesNotMatch(action, /WALKTHROUGH/);
-    assert.match(action, /นิสิตขอเปลี่ยนนัด/);
+    assert.match(action, /นักศึกษาขอเปลี่ยนนัด/);
 
     const when = new Date("2026-11-12T09:09:21.835Z");
     const outcome = formatConsultationHistoryOutcome({

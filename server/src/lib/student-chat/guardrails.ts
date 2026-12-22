@@ -1,30 +1,16 @@
+import type { StudentChatMessage, StudentChatReply } from "./types";
+import { detectWellnessTrendSignals, hasStudentChatCrisisSignal } from "./wellness-signals";
+
 const HOMEWORK_PATTERNS: RegExp[] = [
-  /การบ้าน/,
-  /ข้อสอบ/,
-  /เฉลย/,
-  /แบบฝึกหัด/,
-  /รายงาน(?:วิจัย|วิชา|ส่ง)?/,
-  /เขียน(?:โค้ด|code|โปรแกรม|รายงาน)/i,
-  /ช่วย(?:ทำ|เขียน|ส่ง|แก้|ตรวจ).{0,24}(?:การบ้าน|รายงาน|โค้ด|โจทย์|โปรแกรม|บั๊ก|bug)/i,
-  /แปล(?:ให้|ทั้งบท|ทั้งตอน|ภาษาอังกฤษ|อังกฤษ)/,
+  /(?:ขอ|ช่วย|บอก).{0,12}(?:เฉลย|คำตอบ).{0,15}(?:ข้อสอบ|แบบฝึกหัด|โจทย์|การบ้าน)|^(?:ขอ|ช่วย)เฉลย/,
+  /(?:ช่วย|ขอให้)\s*(?:ทำ|เขียน|ส่ง|แก้|ตรวจ).{0,24}(?:การบ้าน|ข้อสอบ|รายงาน|โค้ด|โจทย์|โปรแกรม|บั๊ก|bug)/i,
+  /(?:ทำการบ้าน|ทำข้อสอบ|แก้โจทย์|เขียน(?:โค้ด|code|โปรแกรม|รายงาน)).{0,24}(?:ให้หน่อย|ให้ที|ให้ฉัน|ให้ผม)/i,
+  /(?:ช่วย|ขอให้)\s*แปล(?:ให้|ทั้งบท|ทั้งตอน|ภาษาอังกฤษ|อังกฤษ)/,
   /solve\s+(this|the)\s+(problem|homework|exam)/i,
   /write\s+(my|the)\s+(essay|code|report|homework)/i,
   /do\s+my\s+homework/i,
-  /midterm|final\s*exam|assignment\b/i,
   /debug\s+(this|my|ให้)/i,
-  /refactor\b/i,
-  /จง(?:หา|เขียน|คำนวณ|แสดง|พิสูจน์)/,
-  /เขียนโปรแกรม/,
-  /ส่ง(?:โค้ด|code|โจทย์)/i,
-];
-
-const CRISIS_PATTERNS: RegExp[] = [
-  /ฆ่าตัวตาย/,
-  /อยากตาย/,
-  /ทำร้ายตัวเอง/,
-  /ไม่มีแรงจะมีชีวิตอยู่/,
-  /\bsuicid/i,
-  /self[-\s]?harm/i,
+  /^จง(?:หา|เขียน|คำนวณ|แสดง|พิสูจน์)/,
 ];
 
 const CODE_LINE_PATTERNS: RegExp[] = [
@@ -36,10 +22,6 @@ const CODE_LINE_PATTERNS: RegExp[] = [
   /^\s*#include\b/,
   /^\s*SELECT\s+.+\s+FROM\b/i,
 ];
-
-export type ChatGuardrailResult =
-  | { blocked: false; crisis: boolean }
-  | { blocked: true; reason: "homework"; crisis: boolean };
 
 /** ตรวจว่าข้อความคล้ายโค้ด/โจทย์ที่แปะมาให้ทำให้หรือไม่ */
 export function looksLikeCodeOrHomeworkDump(content: string): boolean {
@@ -87,16 +69,28 @@ export function looksLikeCodeSolution(content: string): boolean {
   return codeLikeCount >= 4 || (normalized.length >= 400 && codeLikeCount >= 2);
 }
 
-/** ตรวจข้อความว่าขอทำการบ้าน/วิชาการหรือมีสัญญาณวิกฤตหรือไม่ */
-export const evaluateStudentChatGuardrails = (content: string): ChatGuardrailResult => {
+/** ข้อสังเกตจากคำในข้อความ ใช้กำกับคำตอบของ AI และเป็นเกณฑ์ขั้นต่ำของการแจ้งเรื่องวิกฤต */
+export const readStudentChatHints = (content: string): { homework: boolean; crisis: boolean } => {
   const normalized = content.trim();
-  const crisis = CRISIS_PATTERNS.some((pattern) => pattern.test(normalized));
-  const homework =
-    HOMEWORK_PATTERNS.some((pattern) => pattern.test(normalized)) || looksLikeCodeOrHomeworkDump(normalized);
-
-  if (homework) {
-    return { blocked: true, reason: "homework", crisis };
-  }
-
-  return { blocked: false, crisis };
+  return {
+    homework: HOMEWORK_PATTERNS.some((pattern) => pattern.test(normalized)) || looksLikeCodeOrHomeworkDump(normalized),
+    crisis: hasStudentChatCrisisSignal(normalized),
+  };
 };
+
+const CRISIS_FALLBACKS = [
+  "พี่ยังฟังอยู่นะ เรื่องนี้หนักเกินกว่าจะแบกคนเดียว\nตอนนี้มีใครอยู่ด้วยไหม ถ้าไม่มี โทรหาคนที่ไว้ใจให้มาอยู่ด้วยก่อนนะ\nหรือโทร 1323 คุยกับคนจริงได้ตลอด 24 ชั่วโมง ถ้าใกล้จะลงมือหรือทำอะไรไปแล้ว โทร 1669 หรือไปห้องฉุกเฉินเดี๋ยวนี้เลย",
+  "ขอถามตรง ๆ นะ ตอนนี้ปลอดภัยอยู่ไหม\nถ้ามีอะไรใกล้ตัวที่อาจใช้ทำร้ายตัวเอง วางให้ห่างก่อน แล้วไปอยู่กับใครสักคน\n1323 มีคนรับสายตลอด 24 ชั่วโมง ส่วน 1669 ใช้ตอนที่อันตรายหรือเจ็บอยู่แล้ว โทรได้เลยไม่ต้องเกรงใจ",
+  "ไม่ต้องเล่าให้ครบก็ได้ เอาแค่ตอนนี้ก่อน\nบอกคนใกล้ตัวสั้น ๆ ว่าตอนนี้ไม่ไหว ขอให้มาอยู่ด้วยหน่อย\nถ้ายังไม่รู้จะโทรหาใคร โทร 1323 ได้เลย แต่ถ้าตอนนี้อันตราย ให้โทร 1669 นะ",
+];
+
+/** คำตอบเรื่องวิกฤตเมื่อใช้คำตอบของ AI ไม่ได้ เลือกข้อความที่ยังไม่เคยใช้ในห้องนี้ก่อน */
+export function crisisFallbackReply(content: string, history: readonly StudentChatMessage[]): StudentChatReply {
+  const used = new Set(history.map((message) => message.content));
+  return {
+    content: CRISIS_FALLBACKS.find((text) => !used.has(text)) ?? CRISIS_FALLBACKS[history.length % CRISIS_FALLBACKS.length]!,
+    blockedReason: null,
+    crisisSuggested: true,
+    wellnessSignals: [...new Set([...detectWellnessTrendSignals(content), "SELF_HARM_CRISIS" as const])],
+  };
+}

@@ -1,5 +1,5 @@
 import {
-  EmergencyCaseStatus,
+  type EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
   ReferralStatus,
   ReferralTarget,
@@ -16,16 +16,19 @@ import {
   type ExecutiveDossierActivityItem,
 } from "./executive-student-dossier";
 import {
+  mentalHealthReferralQueueScope,
   resolveMentalHealthStudentAccess,
   type MentalHealthAccessLevel,
 } from "./mental-health-access";
+import { visibleEmergencySummary } from "./mental-health-emergency-ownership";
 import { serializeMentalHealthAppointment } from "./mental-health-appointments";
 import {
   getSensitiveStudentCard,
   loadSensitiveStudentCardById,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { normalizeRiskLevel } from "./user-format";
+import { hasSurveyRiskResult } from "./survey-scoring";
+import { normalizeLatestRiskLevel } from "./user-format";
 import {
   buildStudentAssessmentTimeline,
   type StudentAssessmentTimelineEntry,
@@ -67,21 +70,49 @@ export type MentalHealthStudentHistoryPayload = {
   consultationByTeacher: ExecutiveConsultationByTeacher[];
   consultationTotal: number;
   referrals: ReturnType<typeof summarizeReferrals>;
-  emergencies: ReturnType<typeof summarizeEmergencies>;
+  emergencies: ReturnType<typeof buildMentalHealthEmergencyHistory>["emergencies"];
   assessments: Array<{
     assessedAt: string;
     score: number | null;
     instrument: string;
-    riskLevel: ReturnType<typeof normalizeRiskLevel>;
+    riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
   }>;
   assessmentTimeline: StudentAssessmentTimelineEntry[];
   activity: MentalHealthHistoryActivityItem[];
 };
 
+/** แสดงสรุป SOS ในรายการล่าสุดและไทม์ไลน์เฉพาะผู้รับผิดชอบเคสนั้น */
+export function buildMentalHealthEmergencyHistory(
+  rows: { id: string; ownerUserId: string | null; summary: string; status: EmergencyCaseStatus;
+    openedAt: Date; resolvedAt: Date | null }[],
+  activity: ExecutiveDossierActivityItem[],
+  actorUserId: string,
+) {
+  const summaryById = new Map(rows.map((row) => [row.id, visibleEmergencySummary(row, actorUserId)]));
+  const counts = summarizeEmergencies(rows);
+  return {
+    emergencies: {
+      ...counts,
+      recent: counts.recent.map((row) => ({ ...row, summary: summaryById.get(row.id) ?? null })),
+    },
+    activity: activity.map((item): MentalHealthHistoryActivityItem => {
+      if (item.kind !== "EMERGENCY") return item;
+      const detail = summaryById.get(item.id.slice("emergency:".length)) ?? null;
+      return {
+        ...item,
+        topic: detail === null ? item.topic : (stripSeedMarkers(detail) || detail).slice(0, 120),
+        detail,
+      };
+    }),
+  };
+}
+
 const appointmentStatusLabel = (status: MentalHealthAppointmentStatus): string => {
   switch (status) {
     case MentalHealthAppointmentStatus.SCHEDULED:
       return "นัดหมายแล้ว";
+    case MentalHealthAppointmentStatus.AWAITING_OUTCOME:
+      return "รอบันทึกผล";
     case MentalHealthAppointmentStatus.COMPLETED:
       return "พบแล้ว";
     case MentalHealthAppointmentStatus.CANCELLED:
@@ -137,6 +168,23 @@ export function mergeMentalHealthHistoryActivity(input: {
     .slice(0, limit);
 }
 
+/** นับเคสในขอบเขตสิทธิ์จากผลรวมของฐานข้อมูล โดยไม่อิงขนาดรายการกิจกรรมล่าสุด */
+export function summarizeMentalHealthReferralCounts(
+  groups: readonly { status: ReferralStatus; isUrgent: boolean; _count: { _all: number } }[],
+) {
+  const counts = { total: 0, open: 0, closed: 0, urgentOpen: 0 };
+  for (const { status, isUrgent, _count } of groups) {
+    counts.total += _count._all;
+    if (status === ReferralStatus.CLOSED) {
+      counts.closed += _count._all;
+    } else {
+      counts.open += _count._all;
+      if (isUrgent) counts.urgentOpen += _count._all;
+    }
+  }
+  return counts;
+}
+
 type MentalHealthHistoryOptions = {
   /** บังคับระดับสิทธิ์เมื่อโหลดผ่าน referral ที่ตรวจแล้ว */
   accessLevel?: MentalHealthAccessLevel;
@@ -165,7 +213,7 @@ export function shapeTriageStudentCard(card: SensitiveStudentCard): SensitiveStu
   };
 }
 
-/** โหลดประวัติจาก referral ของศูนย์ให้คำปรึกษา — คิวยังไม่รับ = triage, รับเอง = clinical */
+/** โหลดประวัติจาก referral ของทีมสุขภาพจิต — คิวยังไม่รับ = triage, รับเอง = clinical */
 export async function getMentalHealthStudentHistoryByReferral(
   db: PrismaClient,
   actorUserId: string,
@@ -175,6 +223,7 @@ export async function getMentalHealthStudentHistoryByReferral(
     where: {
       id: referralId,
       target: ReferralTarget.COUNSELING_CENTER,
+      ...mentalHealthReferralQueueScope(actorUserId),
     },
     select: {
       id: true,
@@ -237,6 +286,8 @@ export async function getMentalHealthStudentHistory(
     return card;
   }
 
+  const consultationScope = { studentId: studentUserId };
+  const referralScope = { studentId: studentUserId, ...mentalHealthReferralQueueScope(actorUserId) };
   const [
     specializedCare,
     appointments,
@@ -248,6 +299,8 @@ export async function getMentalHealthStudentHistory(
     surveyResponses,
     legacyAssessments,
     assessmentTimeline,
+    consultationTotal,
+    referralCounts,
   ] = await Promise.all([
     includesClinicalCareContent(accessLevel)
       ? db.specializedCareRecord.findMany({
@@ -284,7 +337,7 @@ export async function getMentalHealthStudentHistory(
       take: 40,
     }),
     db.consultationRequest.findMany({
-      where: { studentId: studentUserId },
+      where: consultationScope,
       select: {
         id: true,
         topic: true,
@@ -297,12 +350,13 @@ export async function getMentalHealthStudentHistory(
       take: 100,
     }),
     db.caseReferral.findMany({
-      where: { studentId: studentUserId },
+      where: referralScope,
       select: {
         id: true,
         target: true,
         status: true,
         isUrgent: true,
+        closedReason: true,
         createdAt: true,
         advisor: { select: { name: true } },
       },
@@ -338,6 +392,7 @@ export async function getMentalHealthStudentHistory(
       select: {
         id: true,
         status: true,
+        ownerUserId: true,
         summary: true,
         openedAt: true,
         resolvedAt: true,
@@ -371,6 +426,12 @@ export async function getMentalHealthStudentHistory(
       take: 8,
     }),
     buildStudentAssessmentTimeline({ studentId: studentUserId }, db),
+    db.consultationRequest.count({ where: consultationScope }),
+    db.caseReferral.groupBy({
+      by: ["status", "isUrgent"],
+      where: referralScope,
+      _count: { _all: true },
+    }),
   ]);
 
   const careSessions: MentalHealthCareSessionHistory[] = includesClinicalCareContent(accessLevel)
@@ -414,16 +475,8 @@ export async function getMentalHealthStudentHistory(
     target: row.target as ReferralTarget,
     status: row.status as ReferralStatus,
     isUrgent: row.isUrgent,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     createdAt: row.createdAt,
-  }));
-
-  const emergencyRows = emergencies.map((row) => ({
-    id: row.id,
-    status: row.status as EmergencyCaseStatus,
-    summary: includesClinicalCareContent(accessLevel) ? row.summary : "",
-    openedAt: row.openedAt,
-    resolvedAt: row.resolvedAt,
   }));
 
   const careRows = cares.map((row) => ({
@@ -431,7 +484,7 @@ export async function getMentalHealthStudentHistory(
     careDate: row.careDate,
     careType: row.careType,
     topic: row.topic,
-    advisorName: row.advisor.name,
+    advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
   }));
 
   const behaviorRows = behaviors.map((row) => ({
@@ -449,7 +502,7 @@ export async function getMentalHealthStudentHistory(
           assessedAt: row.submittedAt,
           score: row.totalScore,
           instrument: row.instrument || row.survey.title,
-          riskLevel: row.riskLevel,
+          riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
         })),
         ...legacyAssessments.map((row) => ({
           id: row.id,
@@ -470,28 +523,37 @@ export async function getMentalHealthStudentHistory(
     referrals: referralRows,
     cares: careRows,
     behaviors: behaviorRows,
-    emergencies: emergencyRows,
+    emergencies,
     assessments: assessmentRows,
     limit: 30,
   });
 
+  // ผู้รับช่วงดูแลต้องรู้ว่าเคสก่อนปิดเพราะอะไร คิวที่ยังไม่รับไม่เห็น
+  const closedReasonById = new Map<string, string>(includesClinicalCareContent(accessLevel)
+    ? referrals.flatMap((row) => row.target === ReferralTarget.COUNSELING_CENTER && row.closedReason
+      ? [[`referral:${row.id}`, row.closedReason] as const] : [])
+    : []);
+  const emergencyHistory = buildMentalHealthEmergencyHistory(emergencies, baseActivity, actorUserId);
   return {
     student: triageStudent,
     careSessions,
     appointments: appointmentItems,
     consultationByTeacher: aggregateConsultationsByTeacher(consultationRows),
-    consultationTotal: consultationRows.length,
-    referrals: summarizeReferrals(referralRows),
-    emergencies: summarizeEmergencies(emergencyRows),
+    consultationTotal,
+    referrals: { ...summarizeReferrals(referralRows), ...summarizeMentalHealthReferralCounts(referralCounts) },
+    emergencies: emergencyHistory.emergencies,
     assessments: assessmentRows.map((row) => ({
       assessedAt: row.assessedAt.toISOString(),
       score: row.score,
       instrument: row.instrument,
-      riskLevel: normalizeRiskLevel(row.riskLevel),
+      riskLevel: normalizeLatestRiskLevel(row.riskLevel),
     })),
     assessmentTimeline: includesScreeningHistory(accessLevel) ? assessmentTimeline : [],
     activity: mergeMentalHealthHistoryActivity({
-      baseActivity,
+      baseActivity: emergencyHistory.activity.map((item) => {
+        const reason = closedReasonById.get(item.id);
+        return reason ? { ...item, topic: `${item.topic} · เหตุผลที่ปิด: ${reason}` } : item;
+      }),
       careSessions,
       appointments: appointmentItems,
     }),

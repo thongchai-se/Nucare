@@ -1,26 +1,31 @@
 "use client";
 
+import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import {
   Fragment,
   useEffect,
+  useId,
   useMemo,
   useState,
   type Dispatch,
   type FormEvent,
+  type ReactNode,
   type SetStateAction,
 } from "react";
+import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { InlineLoader } from "@/components/ui/page-loader";
 import {
   AlertCircle,
   AlignLeft,
   ArrowDown,
   ArrowUp,
-  BarChart3,
   CalendarDays,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   ClipboardList,
   Copy,
-  Download,
   Eye,
   Hash,
   Layers,
@@ -33,7 +38,6 @@ import {
   X,
 } from "lucide-react";
 import type {
-  Ghq28DistressLevel,
   Survey,
   SurveyAssignmentRosterState,
   SurveyAssignmentRowStatus,
@@ -45,7 +49,6 @@ import type {
   SurveyQuestion,
   SurveyQuestionOption,
   SurveyQuestionType,
-  SurveyResponseRow,
   SurveyRiskLevel,
   SurveyScheduleUnit,
   SurveyStatus,
@@ -55,7 +58,27 @@ import type {
 } from "@/types/survey";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { pickLatestVersion } from "@/lib/survey-scoring-rules-input";
-import { buildNextWaveDraft, toDateTimeLocalValue } from "@/lib/survey-schedule";
+import { formatOfficialRecordCode } from "@/lib/official-ref";
+import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { RISK_LABELS } from "@/lib/risk-labels";
+
+function SurveyEditorSection({ id, title, openByDefault = false, children }: {
+  id?: string;
+  title: string;
+  openByDefault?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details id={id} open={openByDefault} className="group scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
+        <h3 className="text-base font-bold text-slate-900">{title}</h3>
+        <ChevronDown aria-hidden className="size-5 shrink-0 text-slate-600 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="p-4 sm:p-5">{children}</div>
+    </details>
+  );
+}
 
 export type SurveyQuestionForm = Omit<SurveyQuestion, "id" | "order"> & {
   clientId: string;
@@ -130,9 +153,9 @@ const wellnessSignalLabels: Record<WellnessTrendSignalCode, string> = {
 };
 
 const riskLevelLabels: Record<SurveyRiskLevel, string> = {
-  NORMAL: "ปกติ",
-  MEDIUM: "ปานกลาง",
-  HIGH: "สูง",
+  NORMAL: RISK_LABELS.normal,
+  MEDIUM: RISK_LABELS.medium,
+  HIGH: RISK_LABELS.high,
 };
 
 const questionTypeLabels: Record<SurveyQuestionType, string> = {
@@ -161,12 +184,10 @@ const questionTypeQuickActions = [
 
 type SurveyEditorViewProps = {
   editorOpen: boolean;
-  averageScore: number | null;
   form: SurveyFormState;
   setForm: Dispatch<SetStateAction<SurveyFormState>>;
   activeQuestion: SurveyQuestionForm | null;
   activeQuestionClientId: string | null;
-  responses: SurveyResponseRow[];
   loadingData: boolean;
   saving: boolean;
   serverError: string;
@@ -174,15 +195,8 @@ type SurveyEditorViewProps = {
   setEditorOpen: Dispatch<SetStateAction<boolean>>;
   setOpenMenuSurveyId: Dispatch<SetStateAction<string | null>>;
   isCurrentSurveyGhq28: boolean;
-  ghq28DistressCounts: Record<Ghq28DistressLevel, number>;
-  highRiskResponseCount: number;
   statusLabels: Record<SurveyStatus, string>;
-  surveyRiskMeta: Record<SurveyRiskLevel, { className: string; label: string }>;
-  ghq28DistressMeta: Record<Ghq28DistressLevel, { className: string; label: string }>;
   formatThaiDateTime: (value: string | null) => string;
-  formatSurveyScore: (response: SurveyResponseRow) => string;
-  formatSurveyPercent: (response: SurveyResponseRow) => string;
-  getResponseDistressLevel: (response: SurveyResponseRow) => Ghq28DistressLevel | null;
   focusQuestion: (clientId: string) => void;
   changeQuestionType: (clientId: string, type: SurveyQuestionType) => void;
   addQuestion: (type?: SurveyQuestionType, afterClientId?: string) => void;
@@ -198,25 +212,17 @@ type SurveyEditorViewProps = {
   removeQuestionOption: (questionClientId: string, optionIndex: number) => void;
   handleSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   handleRequestDeleteSurvey: (survey: Survey) => void | Promise<void>;
-  exportResponsesCsv: () => void;
   selectedSurvey: Survey | null;
   waves?: SurveyWaveSummary[];
   eligibilityPreviewCount?: number | null;
   eligibilityPreviewLoading?: boolean;
   waveActionLoading?: boolean;
   onPreviewEligibility?: () => void | Promise<void>;
-  onCreateWave?: (input: {
-    label: string;
-    openNow: boolean;
-    opensAt?: string | null;
-    closesAt?: string | null;
-    termKey?: string | null;
-    weekStart?: string | null;
-  }) => void | Promise<void>;
+  onRequestCreateWave?: () => void;
   onOpenWave?: (waveId: string) => void | Promise<void>;
-  onCloseWave?: (waveId: string) => void | Promise<void>;
+  onCloseWave?: (wave: SurveyWaveSummary) => void;
   onCancelWave?: (waveId: string) => void | Promise<void>;
-  onLoadAssignments?: (waveId: string, status: SurveyAssignmentStatusFilter) => void | Promise<void>;
+  onLoadAssignments?: (waveId: string, status: SurveyAssignmentStatusFilter, page?: number) => void | Promise<void>;
   assignmentRoster?: SurveyAssignmentRosterState | null;
   assignmentRosterLoading?: boolean;
   assignmentRosterError?: string;
@@ -225,18 +231,18 @@ type SurveyEditorViewProps = {
   onPreviewSurvey?: () => void | Promise<void>;
   onDuplicateSurvey?: (survey: Survey) => void | Promise<void>;
   onOpenPublishVersion?: () => void;
+  /** กางและเลื่อนไปยังส่วน "รอบเปิด" ทันทีเมื่อเปิดหน้าแก้ไขจากปุ่มดู/ปิดรอบ */
+  openWavesSection?: boolean;
 };
 
 export function SurveyEditorView(props: SurveyEditorViewProps) {
   const {
     editorOpen,
-    averageScore,
     form,
     setForm,
     activeQuestion,
     activeQuestionClientId,
     selectedSurvey,
-    responses,
     loadingData,
     saving,
     serverError,
@@ -249,7 +255,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     eligibilityPreviewLoading = false,
     waveActionLoading = false,
     onPreviewEligibility,
-    onCreateWave,
+    onRequestCreateWave,
     onOpenWave,
     onCloseWave,
     onCancelWave,
@@ -262,15 +268,9 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     onPreviewSurvey,
     onDuplicateSurvey,
     onOpenPublishVersion,
-    ghq28DistressCounts,
-    highRiskResponseCount,
+    openWavesSection = false,
     statusLabels,
-    surveyRiskMeta,
-    ghq28DistressMeta,
     formatThaiDateTime,
-    formatSurveyScore,
-    formatSurveyPercent,
-    getResponseDistressLevel,
     focusQuestion,
     changeQuestionType,
     addQuestion,
@@ -282,28 +282,20 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     removeQuestionOption,
     handleSave,
     handleRequestDeleteSurvey,
-    exportResponsesCsv,
   } = props;
-
-  const suggestedWave = useMemo(() => {
-    const lastOpensAt = waves[0]?.opensAt ? new Date(waves[0].opensAt) : null;
-    return buildNextWaveDraft({
-      frequency: form.frequency,
-      scheduleEvery: form.scheduleEvery,
-      scheduleUnit: form.scheduleUnit,
-      lastOpensAt,
-      termKey: waves[0]?.termKey || null,
-    });
-  }, [form.frequency, form.scheduleEvery, form.scheduleUnit, waves]);
-
-  const [waveLabel, setWaveLabel] = useState("");
-  const [waveOpensAt, setWaveOpensAt] = useState("");
-  const [waveClosesAt, setWaveClosesAt] = useState("");
-  const [waveTermKey, setWaveTermKey] = useState("");
-  const [waveOpenNow, setWaveOpenNow] = useState(true);
 
   const [rosterWaveId, setRosterWaveId] = useState<string | null>(null);
   const [rosterFilter, setRosterFilter] = useState<SurveyAssignmentStatusFilter>("all");
+  const [requestedRosterPage, setRequestedRosterPage] = useState(1);
+  const currentRoster = assignmentRoster?.waveId === rosterWaveId && assignmentRoster.status === rosterFilter
+    ? assignmentRoster : null;
+  const rosterTotal = currentRoster ? currentRoster.summary[rosterFilter === "all" ? "total" : rosterFilter] : 0;
+  const rosterOffset = currentRoster ? (currentRoster.page - 1) * currentRoster.pageSize : 0;
+
+  const loadRosterPage = (waveId: string, status: SurveyAssignmentStatusFilter, page = 1) => {
+    setRequestedRosterPage(page);
+    void onLoadAssignments?.(waveId, status, page);
+  };
   const [confirmCancelWaveId, setConfirmCancelWaveId] = useState<string | null>(null);
 
   // ปิดหน้าต่างหรือสลับไปแบบสอบถามอื่นต้องไม่ค้างแผงรายชื่อ/คำยืนยันยกเลิกของรอบเดิม
@@ -313,6 +305,16 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setConfirmCancelWaveId(null);
   }, [editorOpen, form.id]);
 
+  useEffect(() => {
+    if (!editorOpen || loadingData || !openWavesSection) return;
+    const timer = window.setTimeout(() => {
+      const section = document.getElementById("survey-waves");
+      if (section instanceof HTMLDetailsElement) section.open = true;
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [editorOpen, form.id, loadingData, openWavesSection]);
+
   /** เปิด/พับแผงรายชื่อมอบหมายของรอบ — เปิดแล้วโหลดแท็บ "ทั้งหมด" ใหม่ทุกครั้ง */
   const toggleRoster = (waveId: string) => {
     if (rosterWaveId === waveId) {
@@ -321,12 +323,12 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     }
     setRosterWaveId(waveId);
     setRosterFilter("all");
-    void onLoadAssignments?.(waveId, "all");
+    loadRosterPage(waveId, "all");
   };
 
   const changeRosterFilter = (waveId: string, status: SurveyAssignmentStatusFilter) => {
     setRosterFilter(status);
-    void onLoadAssignments?.(waveId, status);
+    loadRosterPage(waveId, status);
   };
 
   /** ยืนยันยกเลิกรอบแล้วพับแผงรายชื่อของรอบนั้น (ข้อมูลรายชื่อเปลี่ยนหลังยกเลิก) */
@@ -336,51 +338,23 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setRosterWaveId((current) => (current === waveId ? null : current));
   };
 
-  const applySuggestedWave = () => {
-    setWaveLabel(suggestedWave.label);
-    setWaveOpensAt(toDateTimeLocalValue(suggestedWave.opensAt));
-    setWaveClosesAt(toDateTimeLocalValue(suggestedWave.closesAt));
-    setWaveTermKey(suggestedWave.termKey || "");
-    setWaveOpenNow(true);
+  const usesGhqScoring = form.instrumentCode === "GHQ28" || isCurrentSurveyGhq28;
+  const latestVersion = useMemo(() => pickLatestVersion(versions), [versions]);
+  const titleId = useId();
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setOpenMenuSurveyId(null);
+    setServerError("");
   };
 
-  const showOptionScores = form.instrumentCode === "GHQ28" || isCurrentSurveyGhq28;
-  const latestVersion = useMemo(() => pickLatestVersion(versions), [versions]);
-
   return editorOpen ? (
-      <div
-        className="fixed inset-0 z-[220] !mt-0 flex items-center justify-center overflow-hidden bg-slate-950/35 p-3 sm:p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-label={form.id ? "แก้ไขแบบสอบถาม" : "สร้างแบบสอบถามใหม่"}
-      >
-        <div className="flex min-h-0 max-h-[calc(100dvh-1.5rem)] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/80 bg-slate-50 shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
-          <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 bg-white px-4 py-4 shadow-sm sm:px-6">
-            <div className="min-w-0">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                {form.id ? "แก้ไขแบบสอบถาม" : "สร้างแบบสอบถามใหม่"}
-              </p>
-              <h2 className="truncate text-base font-black text-slate-950 sm:text-lg">
-                {form.title.trim() || "สร้างแบบสอบถามใหม่"}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditorOpen(false);
-                setOpenMenuSurveyId(null);
-                setServerError("");
-              }}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
-              aria-label="ปิดหน้าต่างแก้ไขแบบสอบถาม"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+    <AppDialogShell labelledBy={titleId} panelClassName="max-w-6xl">
+          <AppDialogHeader titleId={titleId} title={form.id ? "แก้ไขแบบสอบถาม" : "สร้างแบบสอบถามใหม่"}
+            subtitle={form.title.trim()} onClose={closeEditor} closeLabel="ปิดหน้าต่างแก้ไขแบบสอบถาม" busy={saving} />
           {serverError ? (
             <div className="flex shrink-0 items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 sm:px-5">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-              <p className="flex-1 text-sm font-semibold text-red-700">{serverError}</p>
+              <p className="min-w-0 flex-1 text-sm font-semibold text-red-700 [overflow-wrap:anywhere]">{serverError}</p>
               <button
                 type="button"
                 onClick={() => setServerError("")}
@@ -391,20 +365,17 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
               </button>
             </div>
           ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-5">
             <div id="survey-workspace" className="mx-auto max-w-7xl space-y-6 pb-6">
       {loadingData ? (
-        <div className="flex min-h-[24rem] flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white">
-          <span className="loader h-7 w-7 text-blue-600" aria-hidden="true" />
-          <p className="text-sm font-medium text-slate-500">กำลังโหลดข้อมูล</p>
-        </div>
+        <InlineLoader variant="form" label="กำลังโหลดข้อมูลแบบสอบถาม" />
       ) : (
         <form id="admin-survey-form" onSubmit={handleSave} className="space-y-5 pb-10 lg:pb-6">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                  {form.id ? "Edit survey" : "New survey"}
+                  {form.id ? "แก้ไขแบบสอบถาม" : "แบบสอบถามใหม่"}
                 </p>
                 <p className="truncate text-sm font-black text-slate-900">
                   {form.questions.length.toLocaleString()} คำถาม
@@ -412,7 +383,9 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 </p>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
                   <p className="truncate text-xs font-medium text-slate-500">
-                    {form.id ? `ID: ${form.id}` : "ยังไม่ได้บันทึกลงฐานข้อมูล"}
+                    {form.id
+                      ? `เลขอ้างอิง ${formatOfficialRecordCode({ id: form.id, entityType: "Survey" })}`
+                      : "ยังไม่ได้บันทึก"}
                   </p>
                   {form.id && latestVersion ? (
                     <span
@@ -458,10 +431,10 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                       onClick={() => onOpenPublishVersion?.()}
                       disabled={!onOpenPublishVersion}
                       className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60"
-                      title="ตรึงคำถามที่บันทึกล่าสุดเป็นเวอร์ชันใหม่"
+                      title="ตั้งเกณฑ์คะแนนสำหรับรอบใหม่"
                     >
                       <Layers className="h-4 w-4" />
-                      เผยแพร่เวอร์ชัน
+                      เกณฑ์คะแนน
                     </button>
                   </>
                 ) : null}
@@ -490,14 +463,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
             </div>
           </div>
 
-          <section id="survey-settings" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4">
-              <h3 className="text-base font-black text-slate-900">รายละเอียดแบบสอบถาม</h3>
-              <p className="mt-1 text-sm text-slate-500">
-                ตั้งค่าชื่อ คำอธิบาย สถานะ และช่วงเวลาที่เปิดให้นักศึกษาทำแบบสอบถาม
-              </p>
-            </div>
-
+          <SurveyEditorSection id="survey-settings" title="รายละเอียดแบบสอบถาม" openByDefault={!form.id}>
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="lg:col-span-2">
                 <label htmlFor="survey-title" className="mb-2 block text-sm font-bold text-slate-700">
@@ -553,8 +519,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
 
               <div className="flex items-end">
                 <label className="flex min-h-[42px] w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-700">
-                  <input
-                    type="checkbox"
+                  <AnimatedCheckbox
                     checked={form.isActive}
                     onChange={(event) =>
                       setForm((current) => ({
@@ -563,7 +528,6 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         isActive: event.target.checked,
                       }))
                     }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
                   เปิดให้นักศึกษาทำแบบสอบถามนี้
                 </label>
@@ -727,8 +691,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         const checked = form.eligibilityRule.priorRiskLevels.includes(level);
                         return (
                           <label key={level} className="inline-flex items-center gap-2 text-sm text-slate-700">
-                            <input
-                              type="checkbox"
+                            <AnimatedCheckbox
                               checked={checked}
                               onChange={() =>
                                 setForm((current) => ({
@@ -756,8 +719,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         const checked = form.eligibilityRule.wellnessSignalCodes.includes(code);
                         return (
                           <label key={code} className="inline-flex items-center gap-2 text-sm text-slate-700">
-                            <input
-                              type="checkbox"
+                            <AnimatedCheckbox
                               checked={checked}
                               onChange={() =>
                                 setForm((current) => ({
@@ -802,7 +764,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         placeholder="1,2,3,4"
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
-                      <p className="mt-1.5 text-xs text-slate-500">ตรงกับชั้นปีในโปรไฟล์นิสิต</p>
+                      <p className="mt-1.5 text-xs text-slate-500">ตรงกับชั้นปีในโปรไฟล์นักศึกษา</p>
                     </div>
                     <div>
                       <label className="mb-2 block text-sm font-bold text-slate-700" htmlFor="rule-sections">
@@ -828,7 +790,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
                       <p className="mt-1.5 text-xs text-slate-500">
-                        คือเซค (section) ของนิสิตในระบบ เช่น A, B — ไม่ใช่ช่วงเวลาเรียน
+                        คือเซค (section) ของนักศึกษาในระบบ เช่น A, B — ไม่ใช่ช่วงเวลาเรียน
                       </p>
                     </div>
                   </div>
@@ -851,117 +813,32 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 </div>
               ) : null}
             </div>
-          </section>
+          </SurveyEditorSection>
 
           {form.id ? (
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-4">
-                <h3 className="text-base font-black text-slate-900">คลื่น / รอบเปิด</h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  ตั้งชื่อรอบ วันเปิด–ปิด และรหัสเทอมได้เอง กดเติมค่าแนะนำจากความถี่ได้ถ้าต้องการ
-                </p>
-              </div>
-
-              <div className="mb-4 space-y-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-slate-800">เปิดรอบใหม่</p>
-                  <button
-                    type="button"
-                    onClick={applySuggestedWave}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                  >
-                    เติมค่าแนะนำจากความถี่
-                  </button>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold text-slate-600">ชื่อรอบ</label>
-                    <input
-                      type="text"
-                      value={waveLabel}
-                      onChange={(event) => setWaveLabel(event.target.value)}
-                      placeholder={suggestedWave.label}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-600">วันเวลาเปิด</label>
-                    <input
-                      type="datetime-local"
-                      value={waveOpensAt}
-                      onChange={(event) => setWaveOpensAt(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-600">วันเวลาปิด (ว่างได้)</label>
-                    <input
-                      type="datetime-local"
-                      value={waveClosesAt}
-                      onChange={(event) => setWaveClosesAt(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-slate-600">รหัสเทอม / รอบ (เช่น 1/2569)</label>
-                    <input
-                      type="text"
-                      value={waveTermKey}
-                      onChange={(event) => setWaveTermKey(event.target.value)}
-                      placeholder="ใส่เมื่อเปิดตามเทอม"
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <label className="flex min-h-[42px] w-full cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={waveOpenNow}
-                        onChange={(event) => setWaveOpenNow(event.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                      />
-                      เปิดให้นักศึกษาทันที
-                    </label>
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={waveActionLoading || !onCreateWave || !(waveLabel.trim() || suggestedWave.label)}
-                    onClick={() =>
-                      void onCreateWave?.({
-                        label: waveLabel.trim() || suggestedWave.label,
-                        openNow: waveOpenNow,
-                        opensAt: waveOpensAt || toDateTimeLocalValue(suggestedWave.opensAt),
-                        closesAt: waveClosesAt || null,
-                        termKey: waveTermKey.trim() || suggestedWave.termKey,
-                        weekStart: suggestedWave.weekStart
-                          ? suggestedWave.weekStart.toISOString()
-                          : null,
-                      })
-                    }
-                    className="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-3 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-60"
-                  >
-                    {waveOpenNow ? "สร้างและเปิดรอบนี้" : "สร้างรอบ (ยังไม่เปิด)"}
-                  </button>
-                </div>
-              </div>
+            <SurveyEditorSection id="survey-waves" title="รอบเปิด" openByDefault={openWavesSection}>
+              <button type="button" onClick={onRequestCreateWave} disabled={!onRequestCreateWave || waveActionLoading}
+                className={`${UI_ACTION_SECONDARY_COMPACT} mb-4`}>
+                <Plus className="size-4" aria-hidden /> เปิดรอบใหม่
+              </button>
 
               {waves.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
-                  ยังไม่มีรอบ — บันทึกแบบสอบถามแล้วเปิดรอบด้านบน หรือติ๊ก “เปิดให้นักศึกษาทำ” ตอนบันทึก
+                  ยังไม่มีรอบ
                 </p>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-slate-200">
-                  <table className="min-w-full divide-y divide-slate-100 text-sm">
+                <div role="region" aria-label="ตารางรอบแบบสอบถาม" tabIndex={0}
+                  className="max-w-full overflow-x-auto rounded-xl border border-slate-200 [container-type:inline-size] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
+                  <p className="sticky start-0 border-b border-slate-200 px-3 py-2 text-xs text-slate-600 lg:hidden">เลื่อนตารางเพื่อดูวันเวลาและปุ่มจัดการ</p>
+                  <table className="w-full min-w-[41rem] divide-y divide-slate-100 text-sm [overflow-wrap:anywhere]">
                     <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
                       <tr>
                         <th className="px-3 py-2">ชื่อรอบ</th>
-                        <th className="px-3 py-2">สถานะ</th>
-                        <th className="px-3 py-2">เปิด</th>
-                        <th className="px-3 py-2">ปิด</th>
+                        <th className="whitespace-nowrap px-3 py-2">สถานะ</th>
+                        <th className="min-w-24 px-3 py-2">เปิด</th>
+                        <th className="min-w-24 px-3 py-2">ปิด</th>
                         <th className="px-3 py-2">เทอม</th>
-                        <th className="px-3 py-2">ส่งแล้ว</th>
+                        <th className="whitespace-nowrap px-3 py-2">ส่งแล้ว</th>
                         <th className="px-3 py-2">จัดการ</th>
                       </tr>
                     </thead>
@@ -969,26 +846,29 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                       {waves.map((wave) => (
                         <Fragment key={wave.id}>
                         <tr>
-                          <td className="px-3 py-2 font-semibold text-slate-900">{wave.label}</td>
-                          <td className="px-3 py-2 text-slate-600">
+                          <td className="min-w-36 max-w-60 px-3 py-2">
+                            <p className="font-semibold text-slate-900">{wave.label}</p>
+                            <p className="text-xs text-slate-600">{formatOfficialRecordCode({ id: wave.id, entityType: "SurveyWave" })}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-slate-600">
                             {waveStatusLabels[wave.status] || "ไม่ทราบสถานะ"}
                           </td>
-                          <td className="px-3 py-2 text-slate-600">{formatThaiDateTime(wave.opensAt)}</td>
-                          <td className="px-3 py-2 text-slate-600">{formatThaiDateTime(wave.closesAt)}</td>
-                          <td className="px-3 py-2 text-slate-600">{wave.termKey || "-"}</td>
+                          <td className="px-3 py-2 text-slate-600 [overflow-wrap:normal]">{formatThaiDateTime(wave.opensAt)}</td>
+                          <td className="px-3 py-2 text-slate-600 [overflow-wrap:normal]">{formatThaiDateTime(wave.closesAt)}</td>
+                          <td className="max-w-24 px-3 py-2 text-slate-600">{wave.termKey || "-"}</td>
                           <td className="px-3 py-2 text-slate-600">
                             {(wave.responseCount ?? 0).toLocaleString()} / {(wave.assignmentCount ?? 0).toLocaleString()}
                           </td>
                           <td className="px-3 py-2">
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex min-w-36 flex-wrap gap-2 [&>button]:whitespace-nowrap">
                               {wave.status === "OPEN" ? (
                                 <button
                                   type="button"
                                   disabled={waveActionLoading}
-                                  onClick={() => void onCloseWave?.(wave.id)}
+                                  onClick={() => onCloseWave?.(wave)}
                                   className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-60"
                                 >
-                                  ปิด
+                                  ปิดรอบ
                                 </button>
                               ) : wave.status !== "CANCELLED" ? (
                                 <button
@@ -1050,7 +930,8 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         </tr>
                         {rosterWaveId === wave.id ? (
                           <tr>
-                            <td colSpan={7} className="bg-slate-50/70 px-3 py-3">
+                            <td colSpan={7} className="bg-slate-50/70 p-0">
+                              <div className="sticky start-0 w-[100cqw] max-w-full p-3">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="กรองรายชื่อตามสถานะ">
                                   {rosterFilterTabs.map((tab) => {
@@ -1089,21 +970,15 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                               </div>
 
                               {assignmentRosterError ? (
-                                <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-                                  {assignmentRosterError}
-                                </p>
+                                <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                                  {assignmentRosterError}{" "}
+                                  <button type="button" className="font-semibold underline" onClick={() => loadRosterPage(wave.id, rosterFilter, requestedRosterPage)}>ลองใหม่</button>
+                                </div>
                               ) : null}
 
-                              {assignmentRosterLoading ||
-                              (!assignmentRosterError &&
-                                !(assignmentRoster?.waveId === wave.id && assignmentRoster.status === rosterFilter)) ? (
-                                <div className="mt-3 flex items-center gap-2 py-4 text-sm font-medium text-slate-500">
-                                  <span className="loader h-4 w-4 text-blue-600" aria-hidden="true" />
-                                  กำลังโหลดรายชื่อ
-                                </div>
-                              ) : assignmentRoster?.waveId === wave.id && assignmentRoster.status === rosterFilter ? (
-                                <div className="mt-3 max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white">
-                                  <table className="min-w-full divide-y divide-slate-100 text-xs">
+                              {assignmentRosterLoading ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อ" /> : currentRoster && !assignmentRosterError ? (
+                                <div role="region" aria-label="ตารางรายชื่อมอบหมาย" tabIndex={0} className="mt-3 max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
+                                  <table className="min-w-full divide-y divide-slate-100 text-xs [overflow-wrap:anywhere]">
                                     <thead className="sticky top-0 bg-slate-50 text-left font-bold text-slate-500">
                                       <tr>
                                         <th className="px-3 py-2">ชื่อ</th>
@@ -1113,14 +988,14 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                                       </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100">
-                                      {assignmentRoster.rows.length === 0 ? (
+                                      {currentRoster.rows.length === 0 ? (
                                         <tr>
                                           <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
                                             ไม่มีรายชื่อในสถานะนี้
                                           </td>
                                         </tr>
                                       ) : (
-                                        assignmentRoster.rows.map((row) => {
+                                        currentRoster.rows.map((row) => {
                                           const meta = rosterStatusMeta[row.status] ?? rosterStatusMeta.pending;
                                           return (
                                             <tr key={row.id}>
@@ -1144,6 +1019,21 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                                   </table>
                                 </div>
                               ) : null}
+                              {currentRoster && rosterTotal > currentRoster.pageSize ? (
+                                <ListPaginationFooter
+                                  className="mt-2"
+                                  total={rosterTotal}
+                                  rangeStart={rosterOffset + 1}
+                                  rangeEnd={rosterOffset + currentRoster.rows.length}
+                                  currentPage={currentRoster.page}
+                                  canGoPrev={currentRoster.page > 1}
+                                  canGoNext={rosterOffset + currentRoster.pageSize < rosterTotal}
+                                  pending={assignmentRosterLoading}
+                                  onPrev={() => loadRosterPage(wave.id, rosterFilter, currentRoster.page - 1)}
+                                  onNext={() => loadRosterPage(wave.id, rosterFilter, currentRoster.page + 1)}
+                                />
+                              ) : null}
+                              </div>
                             </td>
                           </tr>
                         ) : null}
@@ -1153,11 +1043,11 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   </table>
                 </div>
               )}
-            </section>
+            </SurveyEditorSection>
           ) : (
-            <section className="rounded-2xl border border-dashed border-blue-200 bg-blue-50/40 p-4 text-sm font-medium text-blue-900">
-              บันทึกแบบสอบถามก่อน แล้วค่อยเปิดรอบให้นักศึกษา — หรือติ๊ก “เปิดให้นักศึกษาทำ” ตอนบันทึกครั้งแรกก็ได้
-            </section>
+            <SurveyEditorSection title="รอบเปิด">
+              <p className="text-sm text-slate-600">บันทึกแบบสอบถามก่อนสร้างรอบ</p>
+            </SurveyEditorSection>
           )}
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid lg:min-h-[34rem] lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
@@ -1232,7 +1122,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                           ) : null}
                         </span>
                         <span
-                          className={`line-clamp-2 text-sm leading-5 ${
+                          className={`line-clamp-2 text-sm leading-5 [overflow-wrap:anywhere] ${
                             isActiveQuestion
                               ? "font-black text-blue-800"
                               : "font-semibold text-slate-800"
@@ -1279,7 +1169,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
             <div id="survey-question-editor" className="min-w-0 bg-slate-50/60 p-4 sm:p-5 lg:max-h-[38rem] lg:overflow-y-auto lg:p-6 xl:max-h-[42rem]">
               {activeQuestion ? (
                 <div className="mx-auto max-w-2xl space-y-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <span className="inline-flex items-center gap-2 rounded-full bg-blue-100 px-3 py-1 text-xs font-black text-blue-700">
                         <ClipboardList className="h-3.5 w-3.5" />
@@ -1370,21 +1260,45 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         </div>
                       </div>
 
-                      <label className="inline-flex w-fit cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={activeQuestion.isRequired}
-                          onChange={(event) => updateQuestion(activeQuestion.clientId, { isRequired: event.target.checked })}
-                          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        จำเป็นต้องตอบ
-                      </label>
+                      {!usesGhqScoring && activeQuestion.type !== "SINGLE_CHOICE" && activeQuestion.type !== "MULTIPLE_CHOICE" ? (
+                        <div className="max-w-xs">
+                          <label className="block text-sm font-semibold text-slate-700">
+                            คะแนนคงที่เมื่อตอบ
+                            <input type="number" min={-100000} max={100000} step={1}
+                              value={activeQuestion.pointsWhenAnswered ?? ""}
+                              onChange={(event) => updateQuestion(activeQuestion.clientId, { pointsWhenAnswered: event.target.value === "" ? null : Number(event.target.value) })}
+                              className="mt-2 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                            />
+                          </label>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {activeQuestion.type === "SCALE" || (activeQuestion.type === "NUMBER" && (activeQuestion.maxValue ?? 0) > 0)
+                              ? "เว้นว่างเพื่อใช้ตัวเลขที่ตอบเป็นคะแนน"
+                              : "เว้นว่างหากข้อนี้ไม่มีคะแนน"}
+                          </p>
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2">
+                        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-700">
+                          <AnimatedCheckbox
+                            checked={activeQuestion.isRequired}
+                            onChange={(event) => updateQuestion(activeQuestion.clientId, { isRequired: event.target.checked })}
+                          />
+                          จำเป็นต้องตอบ
+                        </label>
+                        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-700">
+                          <AnimatedCheckbox
+                            checked={activeQuestion.retainAnswer ?? false}
+                            onChange={(event) => updateQuestion(activeQuestion.clientId, { retainAnswer: event.target.checked })}
+                          />
+                          เก็บคำตอบข้อนี้
+                        </label>
+                      </div>
                     </div>
                   </div>
 
                   {activeQuestion.type === "SINGLE_CHOICE" || activeQuestion.type === "MULTIPLE_CHOICE" ? (
                     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="ui-split-row flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <h4 className="text-sm font-black text-slate-900">ตัวเลือกคำตอบ</h4>
                           <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -1405,59 +1319,29 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         {activeQuestion.options.map((option, optionIndex) => (
                           <div
                             key={`${activeQuestion.clientId}-${optionIndex}`}
-                            className={`grid gap-2 rounded-xl border border-slate-100 bg-white p-2 ${
-                              showOptionScores
-                                ? "sm:grid-cols-[minmax(0,1fr)_minmax(7rem,10rem)_7rem_2.5rem]"
-                                : "sm:grid-cols-[minmax(0,1fr)_2.5rem]"
-                            }`}
+                            className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-end gap-2 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_2.75rem]"
                           >
-                            <input
-                              type="text"
-                              value={option.label}
-                              onChange={(event) => {
-                                const label = event.target.value;
-                                updateQuestionOption(activeQuestion.clientId, optionIndex, {
-                                  label,
-                                  value: showOptionScores
-                                    ? option.value
-                                    : label.trim() || `option_${optionIndex + 1}`,
-                                });
-                              }}
-                              placeholder="ข้อความตัวเลือก"
-                              className="min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                            />
-                            {showOptionScores ? (
-                              <>
-                                <input
-                                  type="text"
-                                  value={option.value}
-                                  onChange={(event) =>
-                                    updateQuestionOption(activeQuestion.clientId, optionIndex, {
-                                      value: event.target.value,
-                                    })
-                                  }
-                                  placeholder="ค่าในระบบ"
-                                  className="min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                                />
-                                <input
-                                  type="number"
-                                  value={option.score ?? ""}
-                                  onChange={(event) =>
-                                    updateQuestionOption(activeQuestion.clientId, optionIndex, {
-                                      score: event.target.value === "" ? null : Number(event.target.value),
-                                    })
-                                  }
-                                  placeholder="คะแนน"
-                                  className="min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                                />
-                              </>
-                            ) : null}
+                            <label className="col-span-2 min-w-0 text-xs font-semibold text-slate-700 sm:col-span-1">
+                              ตัวเลือก {optionIndex + 1}
+                              <input type="text" value={option.label}
+                                onChange={(event) => updateQuestionOption(activeQuestion.clientId, optionIndex, { label: event.target.value })}
+                                className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                              />
+                            </label>
+                            <label className="min-w-0 text-xs font-semibold text-slate-700">
+                              <span aria-hidden>คะแนน</span>
+                              <input type="number" aria-label={`คะแนนตัวเลือก ${optionIndex + 1}`} min={-100000} max={100000} step={1}
+                                readOnly={usesGhqScoring} value={usesGhqScoring ? optionIndex : option.score ?? ""}
+                                onChange={(event) => updateQuestionOption(activeQuestion.clientId, optionIndex, { score: event.target.value === "" ? null : Number(event.target.value) })}
+                                className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 read-only:bg-slate-50"
+                              />
+                            </label>
                             <button
                               type="button"
                               onClick={() => removeQuestionOption(activeQuestion.clientId, optionIndex)}
                               disabled={activeQuestion.options.length <= 2}
-                              className="inline-flex h-10 items-center justify-center rounded-lg border border-red-200 text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 sm:h-auto"
-                              title="ลบตัวเลือก"
+                              className="inline-flex size-11 items-center justify-center rounded-lg border border-red-200 text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                              aria-label={`ลบตัวเลือก ${optionIndex + 1}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1469,11 +1353,8 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
 
                   {activeQuestion.type === "SCALE" || activeQuestion.type === "NUMBER" ? (
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <h4 className="text-sm font-black text-slate-900">ช่วงค่าคะแนน</h4>
-                      <p className="mb-4 mt-1 text-xs leading-5 text-slate-500">
-                        ค่านี้ใช้สำหรับคำนวณผลให้ทีมดูแลที่มีสิทธิ์ ไม่แสดงผลคะแนนในหน้าผู้ดูแลระบบ
-                      </p>
-                      <div className="grid gap-4 sm:grid-cols-2">
+                      <h4 className="text-sm font-black text-slate-900">ช่วงตัวเลขที่ตอบได้</h4>
+                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
                         <div>
                           <label className="mb-2 block text-sm font-bold text-slate-700">
                             ค่าต่ำสุด
@@ -1500,24 +1381,14 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <button
-                      type="button"
-                      onClick={() => addQuestion("TEXT", activeQuestion.clientId)}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
-                    >
-                      <Plus className="h-4 w-4" />
-                      เพิ่มคำถามต่อจากข้อนี้
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addQuestion("SINGLE_CHOICE", activeQuestion.clientId)}
-                      className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      เพิ่มข้อเลือกตอบต่อจากข้อนี้
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => addQuestion("TEXT", activeQuestion.clientId)}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 sm:w-auto"
+                  >
+                    <Plus className="h-4 w-4" />
+                    เพิ่มคำถามต่อจากข้อนี้
+                  </button>
                 </div>
               ) : (
                 <div className="flex min-h-[24rem] items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm font-medium text-slate-500">
@@ -1532,191 +1403,8 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
         </form>
       )}
 
-      {form.id ? (
-        <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="flex items-center gap-2 text-lg font-black text-slate-900">
-                <BarChart3 className="h-5 w-5 text-blue-600" />
-                สรุปการทำแบบสอบถาม
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                เก็บผลสรุปที่จำเป็น: ใครทำแล้ว คะแนนรวม ระดับคัดกรอง และเวลาส่ง โดยไม่แสดงคำตอบรายข้อ
-              </p>
-              <p className="mt-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-                ไฟล์ CSV มีข้อมูลส่วนบุคคล (ชื่อ-นามสกุล) — สำหรับผู้ดูแลระบบเท่านั้น ห้ามแชร์นอกองค์กรหรือใช้เสนอที่ประชุมคณะ
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={exportResponsesCsv}
-              disabled={responses.length === 0}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-            >
-              <Download className="h-4 w-4" />
-              Export CSV
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 border-b border-slate-100 p-5 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="flex items-center gap-2 text-xs font-bold text-slate-500">
-                <Users className="h-4 w-4" />
-                นักศึกษาที่ทำแล้ว
-              </p>
-              <p className="mt-2 text-2xl font-black text-slate-950">{responses.length.toLocaleString()}</p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-500">คะแนนเฉลี่ย</p>
-              <p className="mt-2 text-2xl font-black text-slate-950">
-                {averageScore === null ? "-" : averageScore.toFixed(1)}
-              </p>
-            </div>
-            <div className="rounded-xl border border-red-100 bg-red-50 p-4">
-              <p className="text-xs font-bold text-red-700">
-                {isCurrentSurveyGhq28 ? "ระดับรุนแรง (Severe)" : "คัดกรองสูง"}
-              </p>
-              <p className="mt-2 text-2xl font-black text-red-800">
-                {(isCurrentSurveyGhq28 ? ghq28DistressCounts.SEVERE : highRiskResponseCount).toLocaleString()}
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-500">ส่งล่าสุด</p>
-              <p className="mt-2 text-lg font-black text-slate-950">
-                {responses[0]?.submittedAt ? formatThaiDateTime(responses[0].submittedAt) : "-"}
-              </p>
             </div>
           </div>
-
-          {isCurrentSurveyGhq28 ? (
-            <div className="grid grid-cols-2 gap-3 border-b border-slate-100 p-5 sm:grid-cols-4">
-              {(Object.keys(ghq28DistressMeta) as Ghq28DistressLevel[]).map((level) => {
-                const meta = ghq28DistressMeta[level];
-                return (
-                  <div key={level} className={`rounded-xl border p-3 ${meta.className}`}>
-                    <p className="text-xs font-bold leading-5">{meta.label}</p>
-                    <p className="mt-2 text-xl font-black">{ghq28DistressCounts[level].toLocaleString()}</p>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-
-          <div className="max-h-[32rem] space-y-3 overflow-y-auto p-3 md:hidden">
-            {responses.map((response) => {
-              const distressLevel = getResponseDistressLevel(response);
-              const distressMeta = distressLevel ? ghq28DistressMeta[distressLevel] : null;
-              const riskMeta = surveyRiskMeta[response.riskLevel];
-
-              return (
-                <article key={`mobile-response-${response.id}`} className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-black text-slate-950">{response.student.name}</h3>
-                      <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1.5">
-                      {isCurrentSurveyGhq28 && distressMeta ? (
-                        <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${distressMeta.className}`}>
-                          {response.distressLabel ?? distressMeta.label}
-                        </span>
-                      ) : (
-                        <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${riskMeta.className}`}>
-                          {riskMeta.label}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <p className="text-xs font-bold text-slate-500">คะแนน</p>
-                      <p className="mt-1 font-black text-slate-950">{formatSurveyScore(response)}</p>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <p className="text-xs font-bold text-slate-500">เปอร์เซ็นต์</p>
-                      <p className="mt-1 font-black text-slate-950">{formatSurveyPercent(response)}</p>
-                    </div>
-                    <div className="rounded-xl bg-slate-50 p-3 sm:col-span-2">
-                      <p className="text-xs font-bold text-slate-500">ชั้นปี/Section</p>
-                      <p className="mt-1 font-black text-slate-950">
-                        ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
-                      </p>
-                    </div>
-                  </div>
-                  <p className="mt-3 text-xs font-medium text-slate-500">
-                    ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}
-                  </p>
-                </article>
-              );
-            })}
-            {responses.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">
-                ยังไม่มีคำตอบสำหรับแบบสอบถามนี้
-              </div>
-            ) : null}
-          </div>
-
-          <div className="hidden max-h-[30rem] overflow-auto md:block">
-            <table className="w-full min-w-[980px] text-left text-sm">
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
-                <tr>
-                  <th className="px-4 py-3">ส่งเมื่อ</th>
-                  <th className="px-4 py-3">นักศึกษา</th>
-                  <th className="px-4 py-3">ชั้นปี/Section</th>
-                  <th className="px-4 py-3">แบบประเมิน</th>
-                  <th className="px-4 py-3">คะแนน</th>
-                  <th className="px-4 py-3">เปอร์เซ็นต์</th>
-                  <th className="px-4 py-3">{isCurrentSurveyGhq28 ? "ความรุนแรง" : "สถานะ"}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {responses.map((response) => {
-                  const distressLevel = getResponseDistressLevel(response);
-                  const distressMeta = distressLevel ? ghq28DistressMeta[distressLevel] : null;
-                  const riskMeta = surveyRiskMeta[response.riskLevel];
-
-                  return (
-                    <tr key={response.id}>
-                      <td className="px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
-                      <td className="px-4 py-4">
-                        <p className="font-bold text-slate-900">{response.student.name}</p>
-                        <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
-                      </td>
-                      <td className="px-4 py-4 text-slate-600">
-                        ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
-                      </td>
-                      <td className="px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
-                      <td className="px-4 py-4 font-bold text-slate-900">{formatSurveyScore(response)}</td>
-                      <td className="px-4 py-4 text-slate-600">{formatSurveyPercent(response)}</td>
-                      <td className="px-4 py-4">
-                        {isCurrentSurveyGhq28 && distressMeta ? (
-                          <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${distressMeta.className}`}>
-                            {response.distressLabel ?? distressMeta.label}
-                          </span>
-                        ) : (
-                          <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${riskMeta.className}`}>
-                            {riskMeta.label}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {responses.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
-                      ยังไม่มีคำตอบสำหรับแบบสอบถามนี้
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
-            </div>
-          </div>
-        </div>
-      </div>
+    </AppDialogShell>
   ) : null;
 }

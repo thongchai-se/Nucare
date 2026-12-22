@@ -4,11 +4,11 @@
  */
 
 const SECTION_MAP: Array<{ pattern: RegExp; label: string }> = [
-  { pattern: /^S:\s*/i, label: "นิสิตเล่า" },
+  { pattern: /^S:\s*/i, label: "นักศึกษาเล่า" },
   { pattern: /^O:\s*/i, label: "สิ่งที่สังเกต" },
   { pattern: /^A:\s*/i, label: "ประเมิน" },
   { pattern: /^P:\s*/i, label: "แผนการดูแล" },
-  { pattern: /^นิสิตเล่า:\s*/u, label: "นิสิตเล่า" },
+  { pattern: /^(นักศึกษา|นิสิต)เล่า:\s*/u, label: "นักศึกษาเล่า" },
   { pattern: /^สิ่งที่สังเกต:\s*/u, label: "สิ่งที่สังเกต" },
   { pattern: /^ประเมิน:\s*/u, label: "ประเมิน" },
   { pattern: /^แผน(การดูแล)?:\s*/u, label: "แผนการดูแล" },
@@ -45,11 +45,19 @@ export function formatSoapNotePayload(input: {
   objective: string;
   assessment: string;
   plan: string;
-}): { topic: string; action: string; outcome: string } {
+}): { topic: string; action: string; outcome?: string } {
+  // ช่องเพิ่มเติมไม่บังคับ: ข้ามหัวข้อที่ว่าง แต่ action ต้องไม่ว่างตามที่เซิร์ฟเวอร์กำหนด
+  const objective = input.objective.trim();
+  const assessment = input.assessment.trim();
+  const plan = input.plan.trim();
+  const actionLines = [
+    objective ? `สิ่งที่สังเกต: ${objective}` : "",
+    assessment ? `ประเมิน: ${assessment}` : "",
+  ].filter(Boolean);
   return {
-    topic: `นิสิตเล่า: ${input.subjective.trim()}`,
-    action: `สิ่งที่สังเกต: ${input.objective.trim()}\nประเมิน: ${input.assessment.trim()}`,
-    outcome: `แผนการดูแล: ${input.plan.trim()}`,
+    topic: `นักศึกษาเล่า: ${input.subjective.trim()}`,
+    action: actionLines.length > 0 ? actionLines.join("\n") : "พูดคุยติดตาม",
+    ...(plan ? { outcome: `แผนการดูแล: ${plan}` } : {}),
   };
 }
 
@@ -62,7 +70,7 @@ export function formatMhCareNotePayload(input: {
 }): { summary: string; interventionPlan: string } {
   return {
     summary: [
-      `นิสิตเล่า: ${input.subjective.trim()}`,
+      `นักศึกษาเล่า: ${input.subjective.trim()}`,
       `สิ่งที่สังเกต: ${input.objective.trim()}`,
       `ประเมิน: ${input.assessment.trim()}`,
     ].join("\n\n"),

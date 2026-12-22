@@ -13,8 +13,10 @@ const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "refe
   studentCode: "681100001-1",
   year: "1",
   owner: "อาจารย์ A",
-  status: "รอประสานงาน",
+  status: "รอรับเคส",
   updatedAt: "อัปเดต",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  origin: "DIRECT",
   note: "ต้องการความช่วยเหลือด้านที่พัก",
   ...overrides,
 });
@@ -22,8 +24,8 @@ const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "refe
 describe("welfare queue filter", () => {
   it("WQ-01 นับสถานะและกรอง PENDING", () => {
     const tasks = [
-      sample({ id: "1", referralStatus: "PENDING", status: "รอประสานงาน" }),
-      sample({ id: "2", referralStatus: "ACCEPTED", status: "กำลังประสานงาน", studentName: "นิสิต B" }),
+      sample({ id: "1", referralStatus: "PENDING", status: "รอรับเคส" }),
+      sample({ id: "2", referralStatus: "ACCEPTED", status: "กำลังดูแล", studentName: "นักศึกษา B" }),
       sample({ id: "3", referralStatus: "CLOSED", status: "ปิดเคสแล้ว" }),
     ];
     assert.deepEqual(summarizeWelfareTasks(tasks), {
@@ -33,7 +35,7 @@ describe("welfare queue filter", () => {
       CLOSED: 1,
     });
     assert.equal(filterWelfareTasks(tasks, "PENDING", "").length, 1);
-    assert.equal(filterWelfareTasks(tasks, "ALL", "นิสิต B").length, 1);
+    assert.equal(filterWelfareTasks(tasks, "ALL", "นักศึกษา B").length, 1);
   });
 
   it("WQ-02 คำค้นว่างและสถานะ ALL คืนครบ", () => {
@@ -46,17 +48,17 @@ describe("welfare queue filter", () => {
       sample({
         id: "mine",
         referralStatus: "ACCEPTED",
-        status: "กำลังประสานงาน",
+        status: "กำลังดูแล",
         acceptedByUserId: "sd-1",
         acceptedByName: "ฉัน",
       }),
       sample({
         id: "other",
         referralStatus: "ACCEPTED",
-        status: "กำลังประสานงาน",
+        status: "กำลังดูแล",
         acceptedByUserId: "sd-2",
         acceptedByName: "เพื่อน",
-        studentName: "นิสิตอื่น",
+        studentName: "นักศึกษาอื่น",
       }),
     ];
     assert.deepEqual(summarizeAcceptedOwnership(tasks, "sd-1"), { mine: 1, all: 2 });

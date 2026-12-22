@@ -1,10 +1,12 @@
-export type StudentRiskLevel = "high" | "medium" | "normal";
+import type { CareLevel } from "@/lib/care-level";
+export type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 export type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 export type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
 export type ConsultationRequestStatus =
   | "PENDING"
   | "ACCEPTED"
   | "SCHEDULED"
+  | "AWAITING_OUTCOME"
   | "CANCEL_REQUESTED"
   | "CLOSED"
   | "CANCELLED";
@@ -22,6 +24,14 @@ export type WellnessSignalItem = {
   occurrenceCount: number;
   firstDetectedAt: string;
   lastDetectedAt: string;
+};
+
+/** เคสที่ยังไม่ปิดซึ่งเจ้าหน้าที่คนอื่นเป็นผู้ส่ง */
+export type OtherActiveReferral = {
+  id: string;
+  target: ReferralTarget;
+  status: ReferralStatus;
+  senderName: string;
 };
 
 export type AdvisorStudent = {
@@ -42,6 +52,7 @@ export type AdvisorStudent = {
   latestInstrument: string | null;
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
+  otherActiveReferrals?: OtherActiveReferral[];
 };
 
 export type ReferralRoadmapStep = {
@@ -63,10 +74,19 @@ export type AdvisorReferralItem = {
   reason: string;
   isUrgent: boolean;
   status: ReferralStatus;
+  hospitalReferredAt?: string | null;
+  /** สิ่งที่ผู้รับเคสฝากให้ทำต่อหลังปิดเคส */
+  closingMessage?: string | null;
+  /** ผลหลังส่งโรงพยาบาล ว่าง = ผู้เชี่ยวชาญยังไม่บันทึก */
+  hospitalOutcome?: string | null;
+  /** ผู้เชี่ยวชาญยังต้องติดตามผลจากโรงพยาบาลต่อ */
+  hospitalOpen?: boolean;
   createdAt: string;
   updatedAt: string;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
+  careLevel?: CareLevel | null;
+  followUpDueAt?: string | null;
   careSessionCount: number;
   latestCareSessionAt: string | null;
   roadmap?: ReferralRoadmapStep[];
@@ -85,10 +105,11 @@ export type ConsultationScheduleOfferItem = {
   waitingOn: "ADVISOR" | "STUDENT" | null;
 };
 
-export type ConsultationTab = "pending" | "accepted" | "scheduled" | "closed";
+export type ConsultationTab = "awaiting" | "pending" | "accepted" | "scheduled" | "closed";
 
 export type AdvisorConsultationRequestItem = {
   id: string;
+  teacherKind?: "ADVISOR" | "INSTRUCTOR" | null;
   studentId: string;
   studentName: string;
   studentCode: string | null;
@@ -123,6 +144,10 @@ export type AdvisorAlertItem = {
   studentId: string | null;
   createdAt: string;
 };
+
+/** แชท AI พบข้อความอันตรายของนักศึกษาในความดูแล */
+export const isCrisisSignal = (alert: Pick<AdvisorAlertItem, "type" | "sourceType" | "priority">): boolean =>
+  alert.type === "ADVISOR_FOLLOW_UP" && alert.sourceType === "StudentWellnessTrend" && alert.priority === "CRITICAL";
 
 export type AdvisorHistoryItem = {
   id: string;

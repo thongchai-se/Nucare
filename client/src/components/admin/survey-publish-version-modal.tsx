@@ -1,273 +1,135 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertCircle, Loader2, X } from "lucide-react";
-import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import {
-  buildScoringRulesFromInputs,
-  convertCutoffInput,
-  DEFAULT_SYSTEM_RISK_RATIOS,
-  SCORING_NOTE_MAX_LENGTH,
-  type CutoffInputMode,
-} from "@/lib/survey-scoring-rules-input";
+import { useEffect, useId, useRef, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
+import { UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import { buildSurveyScoreBands, type ScoreBandInput } from "@/lib/survey-scoring-rules-input";
 import type { SurveyScoringRules, SurveyVersionSummary } from "@/types/survey";
 
 type SurveyPublishVersionModalProps = {
   open: boolean;
-  /** true เมื่อเครื่องมือเป็น CUSTOM (GHQ-28 ใช้คะแนนคงที่ จึงไม่แสดงช่องเกณฑ์) */
-  isCustomInstrument: boolean;
+  isGhq28: boolean;
   publishing: boolean;
   latestVersion: SurveyVersionSummary | null;
   onCancel: () => void;
-  /** คืนข้อความ error เมื่อเผยแพร่ไม่สำเร็จ หรือ null เมื่อสำเร็จ */
-  onConfirm: (scoringRules: SurveyScoringRules | undefined) => Promise<string | null>;
+  onConfirm: (rules: SurveyScoringRules | undefined) => Promise<string | null>;
 };
 
-const inputClass =
-  "w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100 disabled:opacity-60";
+type BandRow = ScoreBandInput & { id: number };
+const MAX_BANDS = 20;
+const riskOptions = { NORMAL: "ปกติ", MEDIUM: "ควรติดตาม", HIGH: "ควรขอคำปรึกษา" } as const;
+const fieldClass = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-normal text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700";
 
-const modeOptions: Array<{ value: CutoffInputMode; label: string }> = [
-  { value: "ratio", label: "สัดส่วน 0–1" },
-  { value: "percent", label: "เปอร์เซ็นต์" },
-];
-
-/**
- * Modal ยืนยันเผยแพร่เวอร์ชันใหม่ของแบบสอบถาม; CUSTOM กรอกเกณฑ์ medium/high (ไม่บังคับ) ได้
- * ยกเลิกด้วยปุ่ม X / ยกเลิก / Escape (ปิดไม่ได้ระหว่างกำลังส่ง)
- */
 export function SurveyPublishVersionModal({
-  open,
-  isCustomInstrument,
-  publishing,
-  latestVersion,
-  onCancel,
-  onConfirm,
+  open, isGhq28, publishing, latestVersion, onCancel, onConfirm,
 }: SurveyPublishVersionModalProps) {
-  const [mode, setMode] = useState<CutoffInputMode>("ratio");
-  const [medium, setMedium] = useState("");
-  const [high, setHigh] = useState("");
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-
-  // เปิดใหม่ทุกครั้งเริ่มจากฟอร์มว่าง ไม่ค้างค่าจากครั้งก่อนที่ยกเลิก
-  useEffect(() => {
-    if (open) {
-      setMode("ratio");
-      setMedium("");
-      setHigh("");
-      setNote("");
-      setError("");
-    }
-  }, [open]);
+  const headingId = useId();
+  const nextId = useRef(0);
+  const [rows, setRows] = useState<BandRow[]>([]);
+  const [error, setError] = useState<{ message: string; index?: number } | null>(null);
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !publishing) {
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onCancel, open, publishing]);
+    if (!open) return;
+    const rules = latestVersion?.scoringRules;
+    setRows((rules?.scoreBands ?? []).map((band, id) => ({ ...band, id, min: String(band.min), max: String(band.max) })));
+    nextId.current = rules?.scoreBands?.length ?? 0;
+    setError(null);
+  }, [open, latestVersion]);
 
-  if (!open) {
-    return null;
-  }
+  if (!open) return null;
 
-  const switchMode = (next: CutoffInputMode) => {
-    if (next === mode) {
-      return;
-    }
-    setMedium((current) => convertCutoffInput(current, mode, next));
-    setHigh((current) => convertCutoffInput(current, mode, next));
-    setMode(next);
-    setError("");
+  const updateRow = (id: number, change: Partial<ScoreBandInput>) => {
+    setRows((current) => current.map((row) => row.id === id ? { ...row, ...change } : row));
+    setError(null);
   };
 
   const handleConfirm = async () => {
-    let scoringRules: SurveyScoringRules | undefined;
-    if (isCustomInstrument) {
-      const built = buildScoringRulesFromInputs({ medium, high, note, mode });
-      if (!built.ok) {
-        setError(built.error);
-        return;
+    setError(null);
+    const bands = buildSurveyScoreBands(rows);
+    if ("error" in bands) {
+      setError({ message: bands.error, index: bands.index });
+      const rowId = `${headingId}-band-${rows[bands.index].id}`;
+      window.requestAnimationFrame(() => document.getElementById(rowId)?.focus());
+      return;
+    }
+    const existing = latestVersion?.scoringRules;
+    // คงค่าเดิมของเวอร์ชันไว้เมื่อแก้เฉพาะช่วงคะแนน
+    const scoringRules = bands.bands.length || existing
+      ? {
+        maxScore: existing?.maxScore,
+        riskCutoffs: isGhq28 ? undefined : existing?.riskCutoffs,
+        note: existing?.note,
+        scoreBands: bands.bands,
       }
-      scoringRules = built.scoringRules;
-    }
-
-    setError("");
+      : undefined;
     const failure = await onConfirm(scoringRules);
-    if (failure) {
-      setError(failure);
-    }
+    if (failure) setError({ message: failure });
   };
 
-  const latestCutoffs = latestVersion?.scoringRules?.riskCutoffs ?? null;
-  const placeholders =
-    mode === "percent"
-      ? {
-          medium: String(Math.round(DEFAULT_SYSTEM_RISK_RATIOS.medium * 100)),
-          high: String(Math.round(DEFAULT_SYSTEM_RISK_RATIOS.high * 100)),
-        }
-      : { medium: String(DEFAULT_SYSTEM_RISK_RATIOS.medium), high: String(DEFAULT_SYSTEM_RISK_RATIOS.high) };
-
   return (
-    <StaffModalOverlay panelClassName="max-w-xl">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="เผยแพร่เวอร์ชันใหม่"
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 bg-gradient-to-b from-sky-50/80 to-white p-5 sm:p-6">
-          <div className="min-w-0 pr-2">
-            <h3 className="text-lg font-bold tracking-tight text-slate-900">เผยแพร่เวอร์ชันใหม่</h3>
-            <p className="mt-1 text-sm leading-6 text-slate-600">
-              บันทึกคำถามที่บันทึกไว้ล่าสุดเป็นเวอร์ชันที่ตรึงไว้ — การแก้ไขที่ยังไม่ได้บันทึกจะไม่ถูกรวม
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={publishing}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
-            aria-label="ปิด"
-          >
-            <X className="h-4 w-4" strokeWidth={2} />
-          </button>
-        </div>
+    <AppDialogShell labelledBy={headingId} panelClassName="max-w-2xl" onEscape={publishing ? undefined : onCancel}>
+      <AppDialogHeader titleId={headingId} title="เกณฑ์คะแนน" subtitle="เผยแพร่เกณฑ์สำหรับรอบใหม่"
+        onClose={onCancel} busy={publishing} />
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-          {isCustomInstrument ? (
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-bold text-slate-800">เกณฑ์ระดับคัดกรอง (ไม่บังคับ)</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    เว้นว่าง = ใช้กฎของเวอร์ชันก่อนหน้า (ถ้ามี) หรือค่าเริ่มต้นของระบบ
-                  </p>
-                </div>
-                <div className="inline-flex gap-1 rounded-lg border border-slate-200 bg-white p-1" role="group" aria-label="หน่วยของเกณฑ์">
-                  {modeOptions.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      disabled={publishing}
-                      aria-pressed={mode === option.value}
-                      onClick={() => switchMode(option.value)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors ${
-                        mode === option.value
-                          ? "bg-blue-700 text-white"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {option.label}
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+          <fieldset disabled={publishing} className="min-w-0 space-y-3">
+            <legend className="text-sm font-semibold text-slate-950">เกณฑ์ตามคะแนนรวม</legend>
+            <p className="text-sm text-slate-600">
+              คะแนนนอกช่วงใช้เกณฑ์เดิม{isGhq28 ? "ของ GHQ-28" : ""}
+            </p>
+            <div className="divide-y divide-slate-200">
+              {rows.map((row, index) => (
+                <div key={row.id} id={`${headingId}-band-${row.id}`} tabIndex={-1} role="group" aria-label={`ช่วงคะแนนที่ ${index + 1}`} className="space-y-2 py-3 first:pt-1">
+                  <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_4.25rem_4.25rem_8rem_2.75rem]">
+                    <label className="col-span-3 min-w-0 text-xs font-semibold text-slate-700 sm:col-span-1">
+                      ชื่อผล
+                      <input className={fieldClass} maxLength={120} value={row.label} onChange={(event) => updateRow(row.id, { label: event.target.value })} />
+                    </label>
+                    <label className="min-w-0 text-xs font-semibold text-slate-700">
+                      จาก
+                      <input type="number" step={1} className={fieldClass} value={row.min} onChange={(event) => updateRow(row.id, { min: event.target.value })} />
+                    </label>
+                    <label className="min-w-0 text-xs font-semibold text-slate-700">
+                      ถึง
+                      <input type="number" step={1} className={fieldClass} value={row.max} onChange={(event) => updateRow(row.id, { max: event.target.value })} />
+                    </label>
+                    <label className="order-last col-span-3 min-w-0 text-xs font-semibold text-slate-700 sm:order-none sm:col-span-1">
+                      ระดับติดตาม
+                      <select className={fieldClass} value={row.riskLevel}
+                        onChange={(event) => updateRow(row.id, { riskLevel: event.target.value as ScoreBandInput["riskLevel"] })}>
+                        {Object.entries(riskOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className="grid size-11 place-items-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-700 focus-visible:outline focus-visible:outline-2"
+                      aria-label={`ลบช่วงคะแนนที่ ${index + 1}`} onClick={() => { setRows((current) => current.filter(({ id }) => id !== row.id)); setError(null); }}>
+                      <Trash2 className="size-4" aria-hidden />
                     </button>
-                  ))}
+                  </div>
+                  {error?.index === index ? <InlineAlert>{error.message}</InlineAlert> : null}
                 </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="publish-cutoff-medium" className="mb-1.5 block text-xs font-bold text-slate-600">
-                    เกณฑ์เฝ้าระวัง (medium){mode === "percent" ? " %" : ""}
-                  </label>
-                  <input
-                    id="publish-cutoff-medium"
-                    type="text"
-                    inputMode="decimal"
-                    value={medium}
-                    disabled={publishing}
-                    onChange={(event) => setMedium(event.target.value)}
-                    placeholder={placeholders.medium}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="publish-cutoff-high" className="mb-1.5 block text-xs font-bold text-slate-600">
-                    เกณฑ์คัดกรองสูง (high){mode === "percent" ? " %" : ""}
-                  </label>
-                  <input
-                    id="publish-cutoff-high"
-                    type="text"
-                    inputMode="decimal"
-                    value={high}
-                    disabled={publishing}
-                    onChange={(event) => setHigh(event.target.value)}
-                    placeholder={placeholders.high}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-              <p className="text-xs text-slate-500">
-                ค่าที่จางในช่องคือค่าเริ่มต้นของระบบ (สัดส่วนจากคะแนนเต็ม {DEFAULT_SYSTEM_RISK_RATIOS.medium} /{" "}
-                {DEFAULT_SYSTEM_RISK_RATIOS.high}) แสดงเป็นตัวอย่างเท่านั้น ไม่ใช่เกณฑ์ที่อนุมัติ
-              </p>
-
-              <div>
-                <label htmlFor="publish-scoring-note" className="mb-1.5 block text-xs font-bold text-slate-600">
-                  หมายเหตุอ้างอิงเกณฑ์ (ไม่บังคับ)
-                </label>
-                <input
-                  id="publish-scoring-note"
-                  type="text"
-                  value={note}
-                  disabled={publishing}
-                  maxLength={SCORING_NOTE_MAX_LENGTH}
-                  onChange={(event) => setNote(event.target.value)}
-                  placeholder="เช่น เอกสารเกณฑ์ที่ได้รับอนุมัติ ฉบับ/วันที่"
-                  className={inputClass}
-                />
-              </div>
-
-              {latestCutoffs ? (
-                <p className="text-xs text-slate-500">
-                  เวอร์ชัน {latestVersion?.version} ใช้เกณฑ์เฝ้าระวัง {latestCutoffs.medium} · คัดกรองสูง {latestCutoffs.high}
-                </p>
-              ) : null}
-
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
-                เกณฑ์ต้องมาจากเกณฑ์ที่ผ่านการอนุมัติของหน่วยงานหรือผู้เชี่ยวชาญ ผลระดับคัดกรองใช้ประกอบการดูแลเท่านั้น
-                ไม่ใช่การวินิจฉัย
-              </p>
+              ))}
             </div>
-          ) : (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-              GHQ-28 ใช้เกณฑ์คะแนนคงที่ของแบบประเมิน จึงไม่มีช่องกำหนดเกณฑ์เอง
-            </p>
-          )}
-
-          {error ? (
-            <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-              <p className="text-sm font-semibold text-red-700">{error}</p>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 p-4 sm:flex-row sm:justify-center">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={publishing}
-            className="inline-flex h-10 items-center justify-center rounded-xl border border-slate-200 bg-white px-5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-          >
-            ยกเลิก
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleConfirm()}
-            disabled={publishing}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            {publishing ? "กำลังเผยแพร่" : "เผยแพร่เวอร์ชัน"}
-          </button>
-        </div>
+            <button type="button" className={`${UI_BUTTON_SECONDARY} min-h-11`} disabled={rows.length >= MAX_BANDS}
+              onClick={() => {
+                const id = nextId.current++;
+                setRows((current) => [...current, { id, label: "", min: "", max: "", riskLevel: "NORMAL" }]);
+                setError(null);
+              }}>
+              <Plus className="size-4" aria-hidden /> เพิ่มช่วงคะแนน
+            </button>
+          </fieldset>
+        {error && error.index === undefined ? <div className="mt-3"><InlineAlert>{error.message}</InlineAlert></div> : null}
       </div>
-    </StaffModalOverlay>
+
+      <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-4 sm:px-6">
+        <button type="button" className={UI_DIALOG_CANCEL} onClick={onCancel} disabled={publishing}>ยกเลิก</button>
+        <button type="button" className={UI_DIALOG_PRIMARY} onClick={() => void handleConfirm()} disabled={publishing}>
+          <ConfirmSubmitLabel busy={publishing}>บันทึกและเผยแพร่</ConfirmSubmitLabel>
+        </button>
+      </footer>
+    </AppDialogShell>
   );
 }

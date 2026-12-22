@@ -3,28 +3,31 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePublicSiteMedia } from "@/hooks/use-public-site-media";
+import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import {
   studentDevelopmentBoard,
   type StudentDevBoardItem,
 } from "@/lib/student-development-board";
 import { resolveMediaHref } from "@/lib/media-href";
+import styles from "./student-dev-carousel.module.css";
+
+function SlideImage({ slide, decorative = false }: { slide: StudentDevBoardItem; decorative?: boolean }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- รูปจาก /api/uploads ที่แอดมินจัดการ
+    <img src={slide.imageSrc} alt={decorative ? "" : slide.imageAlt} className="absolute inset-0 h-full w-full bg-[#112f55] object-contain" />
+  );
+}
 
 function slidesFromBoard(): StudentDevBoardItem[] {
   const board = studentDevelopmentBoard;
-  return [board.featured, ...board.items];
+  return [board.featured, ...board.items].filter((item) => item.imageSrc);
 }
 
 function StudentDevCarouselSkeleton() {
   return (
-    <section
-      aria-busy="true"
-      aria-label="กำลังโหลดประชาสัมพันธ์"
-      className="overflow-hidden"
-    >
-      <div className="relative min-h-[18rem] overflow-hidden rounded-[1.35rem] bg-slate-200 sm:min-h-[16rem] sm:aspect-[16/9] lg:min-h-0 lg:aspect-[21/9]">
-        <div className="absolute inset-0 animate-pulse bg-[radial-gradient(ellipse_at_70%_20%,rgba(56,189,248,0.18),transparent_48%),linear-gradient(145deg,#0b1f3a_0%,#163a5f_48%,#0c4a6e_100%)]" />
-      </div>
-    </section>
+    <SkeletonRegion label="กำลังโหลดประชาสัมพันธ์">
+      <SkeletonBlock className="aspect-video rounded-2xl lg:aspect-[21/9]" />
+    </SkeletonRegion>
   );
 }
 
@@ -32,7 +35,10 @@ function StudentDevCarouselSkeleton() {
 export function StudentDevCarousel() {
   const { items, isLoading } = usePublicSiteMedia("STUDENT_ACTIVITY");
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [request, setRequest] = useState({ index: 0, backward: false });
+  const [previous, setPrevious] = useState<{ slide: StudentDevBoardItem; backward: boolean } | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
   const slides = useMemo<StudentDevBoardItem[]>(() => {
@@ -40,7 +46,7 @@ export function StudentDevCarousel() {
       return [];
     }
     if (items.length > 0) {
-      return items.map((item) => ({
+      return items.filter((item) => item.imageUrl).map((item) => ({
         id: item.id,
         title: item.title,
         summary: item.summary || item.title,
@@ -56,6 +62,8 @@ export function StudentDevCarousel() {
 
   useEffect(() => {
     setIndex(0);
+    setRequest({ index: 0, backward: false });
+    setPrevious(null);
   }, [slides]);
 
   useEffect(() => {
@@ -67,14 +75,35 @@ export function StudentDevCarousel() {
   }, []);
 
   useEffect(() => {
-    if (slides.length <= 1 || paused || reduceMotion) {
+    if (slides.length <= 1 || hovered || focused || reduceMotion || previous || request.index !== index) {
       return;
     }
-    const timer = window.setInterval(() => {
-      setIndex((current) => (current + 1) % slides.length);
+    const timer = window.setTimeout(() => {
+      setRequest({ index: (index + 1) % slides.length, backward: false });
     }, 5200);
-    return () => window.clearInterval(timer);
-  }, [paused, reduceMotion, slides.length]);
+    return () => window.clearTimeout(timer);
+  }, [focused, hovered, index, previous, reduceMotion, request.index, slides.length]);
+
+  useEffect(() => {
+    const next = slides[request.index];
+    if (!next || index === request.index || previous) return;
+
+    let cancelled = false;
+    const reveal = () => {
+      if (cancelled) return;
+      const current = slides[index];
+      if (current && !reduceMotion) {
+        setPrevious({ slide: current, backward: request.backward });
+      }
+      setIndex(request.index);
+    };
+
+    // เก็บภาพเดิมไว้จนกว่าภาพเป้าหมายจะพร้อม และทิ้งผลโหลดของปุ่มที่กดก่อนหน้า
+    const image = new window.Image();
+    image.src = next.imageSrc;
+    void image.decode().then(reveal, reveal);
+    return () => { cancelled = true; };
+  }, [index, previous, reduceMotion, request, slides]);
 
   if (isLoading) {
     return <StudentDevCarouselSkeleton />;
@@ -86,83 +115,69 @@ export function StudentDevCarousel() {
   }
 
   const link = resolveMediaHref(slide.href);
-
-  const body = (
-    <div className="relative min-h-[18rem] overflow-hidden rounded-[1.35rem] sm:min-h-[16rem] sm:aspect-[16/9] lg:min-h-0 lg:aspect-[21/9]">
-      {slide.imageSrc ? (
-        // eslint-disable-next-line @next/next/no-img-element -- รูปจาก /api/uploads ที่แอดมินจัดการ
-        <img
-          src={slide.imageSrc}
-          alt={slide.imageAlt}
-          className="absolute inset-0 h-full w-full object-cover object-center"
-        />
-      ) : (
-        <div
-          className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_20%,rgba(56,189,248,0.28),transparent_48%),linear-gradient(145deg,#0b1f3a_0%,#163a5f_48%,#0c4a6e_100%)]"
-          aria-hidden="true"
-        />
-      )}
-
-      {slides.length > 1 ? (
-        <div className="absolute inset-x-0 bottom-2.5 z-10 flex items-center justify-center gap-2 px-4">
-          {slides.map((item, slideIndex) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-label={`ไปสไลด์ ${slideIndex + 1}`}
-              aria-current={slideIndex === index ? "true" : undefined}
-              onClick={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setIndex(slideIndex);
-              }}
-              className={`h-2 rounded-full transition-all ${
-                slideIndex === index ? "w-6 bg-white shadow-sm" : "w-2 bg-white/55 hover:bg-white/80"
-              }`}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
+  const linkLabel = slide.imageAlt || slide.title || "เปิดลิงก์ประชาสัมพันธ์";
+  const linkClass = "absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-blue-500";
 
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="ประชาสัมพันธ์"
-      className="overflow-hidden"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocusCapture={() => setPaused(true)}
+      aria-labelledby="student-news"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setPaused(false);
+          setFocused(false);
         }
       }}
     >
-      {link ? (
-        link.external ? (
-          <a
-            href={link.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-            aria-label={slide.imageAlt || slide.title || "เปิดลิงก์ประชาสัมพันธ์"}
+      <h2 id="student-news" className="mb-3 font-display text-lg font-medium text-slate-950">ข่าวจากงานพัฒนานักศึกษา</h2>
+      <div data-backward={previous?.backward} className={`${styles.stage} relative aspect-video overflow-hidden rounded-2xl lg:aspect-[21/9]`}>
+        <div className={`absolute inset-0 ${previous ? styles.entering : ""}`}>
+          {link ? (
+            link.external ? (
+              <a href={link.href} target="_blank" rel="noopener noreferrer" className={linkClass} aria-label={linkLabel}>
+                <SlideImage slide={slide} />
+              </a>
+            ) : (
+              <Link href={link.href} className={linkClass} aria-label={linkLabel}>
+                <SlideImage slide={slide} />
+              </Link>
+            )
+          ) : (
+            <SlideImage slide={slide} />
+          )}
+        </div>
+
+        {previous ? (
+          <div
+            className={`${styles.leaving} absolute inset-0 z-[1]`}
+            aria-hidden="true"
+            onAnimationEnd={() => setPrevious(null)}
           >
-            {body}
-          </a>
-        ) : (
-          <Link
-            href={link.href}
-            className="block outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-            aria-label={slide.imageAlt || slide.title || "เปิดลิงก์ประชาสัมพันธ์"}
-          >
-            {body}
-          </Link>
-        )
-      ) : (
-        body
-      )}
+            <SlideImage slide={previous.slide} decorative />
+          </div>
+        ) : null}
+
+        {slides.length > 1 ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-1 z-10 flex items-center justify-center px-4">
+            {slides.map((item, slideIndex) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={`ไปสไลด์ ${slideIndex + 1}`}
+                aria-current={slideIndex === index ? "true" : undefined}
+                onClick={() => setRequest({ index: slideIndex, backward: slideIndex < index })}
+                className="pointer-events-auto grid min-h-8 min-w-8 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <span aria-hidden="true" className={`h-2 rounded-full shadow-sm ring-1 ring-slate-900/30 ${
+                  slideIndex === index ? "w-5 bg-white" : "w-2 bg-white/70"
+                }`} />
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

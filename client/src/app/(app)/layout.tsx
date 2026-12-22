@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { createPageMetadata } from "@/lib/site-metadata";
 import { DashboardToastProvider } from "@/context/dashboard-toast.context";
 import { MaintenanceGate } from "@/components/maintenance-gate";
+import { CredentialGate } from "@/components/credential-gate";
+import { ServiceEvaluationPopup } from "@/components/service-evaluation/evaluation-popup";
 
 export const metadata: Metadata = createPageMetadata({
   title: "Workspace",
@@ -14,7 +16,9 @@ export const metadata: Metadata = createPageMetadata({
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <DashboardToastProvider>
-      <MaintenanceGate>{children}</MaintenanceGate>
+      <MaintenanceGate>
+        <CredentialGate><ServiceEvaluationPopup>{children}</ServiceEvaluationPopup></CredentialGate>
+      </MaintenanceGate>
     </DashboardToastProvider>
   );
 }

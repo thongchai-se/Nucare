@@ -13,11 +13,12 @@ import {
   RosterTable,
   RosterTableCard,
   RosterTd,
+  RosterWideFallback,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { MentalHealthCase, MentalHealthReferral, RiskClasses } from "./types";
 
 type ReferralsViewProps = {
@@ -125,9 +126,9 @@ export function ReferralsView({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-slate-900">รายการส่งต่อ</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          ดูประวัติที่คิวรอรับเคสก่อนกดรับ นิสิตมีเคสเปิดได้ทีละ 1
+        <h1 className={UI_PAGE_TITLE}>รายการส่งต่อ</h1>
+        <p className={UI_PAGE_DESCRIPTION}>
+          ดูประวัติที่คิวรอรับเคสก่อนกดรับ นักศึกษามีเคสเปิดได้ทีละ 1
         </p>
       </div>
 
@@ -137,7 +138,7 @@ export function ReferralsView({
             <RosterSearchInput
               value={searchQuery}
               onChange={setSearchQuery}
-              placeholder="ค้นหา referral, ผู้ส่งต่อ..."
+              placeholder="ค้นหาชื่อนักศึกษา หรือผู้ส่งต่อ"
               aria-label="ค้นหารายการส่งต่อ"
             />
             <RosterToolbarEnd>
@@ -159,8 +160,8 @@ export function ReferralsView({
           columns={[
             { key: "student", label: "นักศึกษา", width: "30%" },
             { key: "risk", label: "ความเสี่ยง", width: "14%" },
-            { key: "advisor", label: "ผู้ส่งต่อ", width: "18%" },
-            { key: "date", label: "วันที่ส่งเรื่อง", width: "16%" },
+            { key: "advisor", label: "ผู้ส่งต่อ", width: "20%" },
+            { key: "date", label: "วันที่ส่งเรื่อง", width: "14%", wideOnly: true },
             { key: "actions", label: "จัดการ", align: "center", width: "22%" },
           ]}
           emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา"
@@ -188,8 +189,9 @@ export function ReferralsView({
                   {item.currentOwnerName ? (
                     <p className="mt-1 truncate text-xs text-slate-500">ผู้รับเคส: {item.currentOwnerName}</p>
                   ) : null}
+                  <RosterWideFallback>{formatThaiDateTime(item.createdAt)}</RosterWideFallback>
                 </RosterTd>
-                <RosterTd className="whitespace-nowrap text-slate-500">
+                <RosterTd wideOnly className="whitespace-nowrap text-slate-500">
                   {formatThaiDateTime(item.createdAt)}
                 </RosterTd>
                 <RosterTd align="center">

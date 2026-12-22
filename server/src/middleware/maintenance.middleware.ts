@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { readEnv } from "../lib/env";
+import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
 import { getMaintenanceSnapshot, shouldBlockForMaintenance } from "../lib/site-settings";
@@ -87,7 +88,7 @@ export const maintenanceMiddleware = async (
       maintenance: true,
     });
   } catch (error) {
-    console.error("Maintenance middleware error:", error);
+    logger.error("maintenance.middleware_error", { err: error });
     next();
   }
 };

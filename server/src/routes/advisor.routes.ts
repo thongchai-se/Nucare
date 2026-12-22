@@ -12,16 +12,13 @@ import {
   searchObservationStudents,
   updateAdvisorConsultationRequest,
 } from "../controllers/advisor.controller";
-import {
-  acceptConsultationScheduleOffer,
-  createConsultationScheduleOffer,
-} from "../controllers/consultation-schedule.controller";
 import { getAdvisorAssessmentHistory } from "../controllers/assessment-history.controller";
 import {
   makeAcknowledgeScreeningReview,
   makeCreateReferralFromScreening,
   makeGetScreeningReviewDetail,
   makeListScreeningReviews,
+  makeRecordScreeningFollowUp,
 } from "../controllers/screening-review.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 
@@ -36,6 +33,7 @@ router.use(
 router.get("/screening-reviews", makeListScreeningReviews("advisor"));
 router.get("/screening-reviews/:responseId", makeGetScreeningReviewDetail("advisor"));
 router.post("/screening-reviews/:responseId/acknowledge", makeAcknowledgeScreeningReview("advisor"));
+router.post("/screening-reviews/:responseId/follow-up", makeRecordScreeningFollowUp("advisor"));
 router.post(
   "/screening-reviews/:responseId/referrals",
   makeCreateReferralFromScreening("advisor")
@@ -45,11 +43,7 @@ router.get("/students", listAdvisorStudents);
 router.get("/referrals", listAdvisorReferrals);
 router.get("/consultation-requests", listAdvisorConsultationRequests);
 router.patch("/consultation-requests/:requestId", updateAdvisorConsultationRequest);
-router.post("/consultation-requests/:requestId/schedule-offers", createConsultationScheduleOffer);
-router.post(
-  "/consultation-requests/:requestId/schedule-offers/:offerId/accept",
-  acceptConsultationScheduleOffer
-);
+router.post("/consultation-requests/:requestId/referrals", createReferral);
 router.get("/students/:studentUserId/history", getStudentHistory);
 router.get("/students/:studentUserId/assessment-history", getAdvisorAssessmentHistory);
 router.post("/students/:studentUserId/care-records", createCareRecord);

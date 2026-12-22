@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE "SiteSettings" ADD COLUMN     "chatEnabled" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN     "chatDays" INTEGER[] NOT NULL DEFAULT ARRAY[1, 2, 3, 4, 5]::INTEGER[],
+ADD COLUMN     "chatStart" TEXT NOT NULL DEFAULT '08:30',
+ADD COLUMN     "chatEnd" TEXT NOT NULL DEFAULT '16:30';

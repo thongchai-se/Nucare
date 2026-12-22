@@ -1,3 +1,6 @@
+import type { CareLevel } from "@/lib/care-level";
+import type { StudentRequestChannel } from "@/lib/student-dashboard";
+
 export type MentalHealthCareSession = {
   id: string;
   sessionDate: string;
@@ -15,6 +18,7 @@ export type MentalHealthReferral = {
   createdAt: string;
   updatedAt: string;
   advisorName: string;
+  openedBySelf?: boolean;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
   careSessionCount: number;
@@ -25,7 +29,7 @@ export type MentalHealthReferral = {
     studentId: string | null;
     name: string;
     year: string;
-    riskLevel: "high" | "medium" | "normal";
+    riskLevel: "high" | "medium" | "normal" | "none";
     latestAssessment: {
       totalScore: number | null;
       instrument: string;
@@ -40,13 +44,27 @@ export type MentalHealthAlert = {
   priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   title: string;
   message: string;
+  sourceId?: string | null;
   status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
   createdAt: string;
 };
 
+/** นักศึกษาที่แชท AI พบข้อความอันตราย ต้องติดต่อโดยเร็ว */
+export type CrisisSignal = {
+  id: string;
+  createdAt: string;
+  student: { id: string; name: string; studentId: string | null; year: number | string | null; phone: string | null; guardianPhone: string | null };
+  hasOpenCase: boolean;
+  caseOwnerName: string | null;
+  acknowledgedBy: string[];
+};
+
 export type MentalHealthEmergencyCase = {
   id: string;
-  summary: string;
+  summary: string | null;
+  detailRestricted: boolean;
+  /** เบอร์ติดต่อที่เซิร์ฟเวอร์ส่งให้เฉพาะผู้รับเรื่อง */
+  contact?: { phone: string | null; guardianPhone: string | null } | null;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
   openedAt: string;
   student: {
@@ -77,11 +95,17 @@ export type MentalHealthCase = {
   name: string;
   maskedStudentId: string;
   year: string;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   advisorName: string;
+  openedBySelf?: boolean;
   reason: string;
+  preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   lastUpdatedAt: string;
   currentOwnerName: string | null;
@@ -93,10 +117,42 @@ export type MentalHealthCase = {
   latestPendingScheduleOffer?: MentalHealthScheduleOffer | null;
 };
 
-export type MentalHealthAppointmentStatus = "SCHEDULED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+/** ข้อมูลขั้นต่ำของเคสที่คนอื่นในทีมดูแล */
+export type TeamCase = {
+  referralId: string;
+  stage: "CARE" | "HOSPITAL";
+  studentName: string;
+  studentCode: string | null;
+  year: string;
+  ownerId: string | null;
+  ownerName: string | null;
+  ownerAvailable: boolean;
+  lastActivityAt: string;
+  careLevel: CareLevel | null;
+  followUpDueAt: string | null;
+};
+
+export type HospitalOutcome = "ARRIVED" | "NOT_ARRIVED" | "UNREACHABLE" | "STOPPED";
+
+export type HospitalFollowUp = {
+  referralId: string;
+  studentName: string;
+  studentCode: string | null;
+  year: string;
+  phone: string | null;
+  guardianPhone: string | null;
+  hospitalReferredAt: string;
+  latest: string | null;
+  note: string | null;
+};
+
+export type MentalHealthAppointmentStatus = "SCHEDULED" | "AWAITING_OUTCOME" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+
+export type MentalHealthAppointmentOutcome = Exclude<MentalHealthAppointmentStatus, "SCHEDULED" | "AWAITING_OUTCOME">;
 
 export type MentalHealthAppointment = {
   id: string;
+  referralId?: string | null;
   studentId: string;
   studentName: string;
   date: string;

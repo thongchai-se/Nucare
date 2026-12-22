@@ -1,10 +1,12 @@
 "use client";
 
+import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { ArrowLeft, ChevronRight, ClipboardList, Flag, Send } from "lucide-react";
 import { AssessmentTimelinePanel } from "@/components/assessment/assessment-timeline-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { presentClinicalNote } from "@/lib/clinical-note-display";
 import { presentHistoryText, stripSeedMarkers } from "@/lib/history-display";
+import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import {
   UI_ACTION_PRIMARY_COMPACT,
@@ -31,6 +33,7 @@ type AdviseeQueueSummary = {
 };
 
 type AdviseeDetailViewProps = {
+  backLabel: string;
   student: AdvisorStudent;
   historyItems: AdvisorHistoryItem[];
   loadingHistory: boolean;
@@ -67,6 +70,7 @@ function historyKindClass(kind: AdvisorHistoryItem["kind"]): string {
 
 /** หน้ารายละเอียดนิสิต — ฮับสรุปคิวของคนนี้ + ประวัติติดตาม */
 export function AdviseeDetailView({
+  backLabel,
   student,
   historyItems,
   loadingHistory,
@@ -90,10 +94,12 @@ export function AdviseeDetailView({
   const visibleHistory = historyItems.slice(0, HISTORY_VISIBLE_LIMIT);
   const hiddenCount = Math.max(0, historyItems.length - visibleHistory.length);
   const activeReferral = latestReferral && latestReferral.status !== "CLOSED" ? latestReferral : null;
+  const otherReferrals = student.otherActiveReferrals ?? [];
   const hasQueue =
     queueSummary.openConsultationCount > 0 ||
     queueSummary.pendingSignalCount > 0 ||
-    Boolean(activeReferral);
+    Boolean(activeReferral) ||
+    otherReferrals.length > 0;
 
   return (
     <div className="w-full space-y-4">
@@ -102,20 +108,21 @@ export function AdviseeDetailView({
         onClick={onBack}
         className="inline-flex min-h-10 items-center gap-2 rounded-xl px-1 text-sm font-bold text-slate-600 transition-colors hover:text-[#0057A8]"
       >
-        <ArrowLeft className="h-4 w-4" />
-        กลับรายชื่อ
+        <ArrowLeft className="h-4 w-4" aria-hidden />
+        {backLabel}
       </button>
 
       <div className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-slate-100 p-4 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+        <div className="flex flex-wrap items-start gap-4 border-b border-slate-100 p-4 sm:p-6">
+          <div className="flex min-w-0 flex-[1_1_18rem] items-start gap-3 sm:gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#278ACA]/15 text-base font-bold text-[#0057A8] sm:h-14 sm:w-14 sm:text-lg">
               {student.image}
             </div>
             <div className="min-w-0">
               <h2 className="break-words text-lg font-bold text-slate-800 sm:text-xl">{student.name}</h2>
-              <p className="mt-0.5 text-sm text-slate-500">
-                รหัส {formatStudentIdDisplay(student.studentId)} • ชั้นปีที่ {student.year || "-"}
+              <p className="mt-0.5 flex flex-wrap gap-x-1 text-sm text-slate-500">
+                <span className="whitespace-nowrap">รหัส {formatStudentIdDisplay(student.studentId)}</span>
+                <span className="whitespace-nowrap">• ชั้นปีที่ {student.year || "-"}</span>
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${studentRiskMeta.badgeClassName}`}>
@@ -132,7 +139,7 @@ export function AdviseeDetailView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 lg:w-80 lg:shrink-0">
+          <div className="flex max-w-full flex-wrap gap-2">
             <button type="button" onClick={onOpenSoap} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:text-sm`}>
               บันทึกดูแล
             </button>
@@ -164,8 +171,8 @@ export function AdviseeDetailView({
         </div>
 
         <div className="border-b border-slate-100 p-4 sm:p-6">
-          <h3 className="text-sm font-bold text-slate-800">คิวของนิสิตคนนี้</h3>
-          <p className="mt-1 text-xs text-slate-500">สรุปงานค้างที่เกี่ยวข้อง — กดเพื่อไปจัดการต่อ</p>
+          <h3 className="text-sm font-bold text-slate-800">คิวของนักศึกษาคนนี้</h3>
+          <p className="mt-1 text-xs text-slate-500">งานที่ยังไม่ปิดของนักศึกษาคนนี้</p>
           {hasQueue ? (
             <ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
               {queueSummary.openConsultationCount > 0 ? (
@@ -196,9 +203,9 @@ export function AdviseeDetailView({
                     <Flag className="h-4 w-4 shrink-0 text-amber-600" />
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold text-slate-800">
-                        สัญญาณเข้าค้าง {queueSummary.pendingSignalCount} รายการ
+                        เรื่องที่แจ้งเข้ามาและยังไม่ปิด {queueSummary.pendingSignalCount} รายการ
                       </span>
-                      <span className="text-xs text-slate-500">ไปที่สัญญาณเข้า</span>
+                      <span className="text-xs text-slate-500">ดูเรื่องที่แจ้งเข้ามา</span>
                     </span>
                     <ChevronRight className="h-4 w-4 text-slate-400" />
                   </button>
@@ -222,6 +229,17 @@ export function AdviseeDetailView({
                   </button>
                 </li>
               ) : null}
+              {otherReferrals.map((referral) => (
+                <li key={referral.id} className="flex items-center gap-3 px-4 py-3">
+                  <Send className="h-4 w-4 shrink-0 text-[#C24712]" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-slate-800">
+                      ส่งต่อ{REFERRAL_TARGET_LABEL[referral.target]}: {referralStatusMap[referral.status].label}
+                    </span>
+                    <span className="text-xs text-slate-500">ส่งโดย {referral.senderName}</span>
+                  </span>
+                </li>
+              ))}
             </ul>
           ) : (
             <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
@@ -230,7 +248,7 @@ export function AdviseeDetailView({
           )}
         </div>
 
-        <div className="grid gap-3 border-b border-slate-100 p-4 sm:grid-cols-3 sm:p-6">
+        <div className="grid gap-3 border-b border-slate-100 p-4 sm:p-6 md:grid-cols-3">
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
             <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">ผลประเมินล่าสุด</p>
             <p className="mt-2 text-sm font-bold text-slate-800">{formatAssessmentSummary(student)}</p>
@@ -250,6 +268,7 @@ export function AdviseeDetailView({
 
         <div className="space-y-4 p-4 sm:p-6">
           <AssessmentTimelinePanel
+            key={student.id}
             endpoint={`/api/advisor/students/${student.id}/assessment-history`}
             formatThaiDate={formatThaiDate}
           />
@@ -288,12 +307,12 @@ export function AdviseeDetailView({
                 <ClipboardList className="h-4 w-4 text-[#0057A8]" />
                 ประวัติการติดตามล่าสุด
               </h3>
-              {loadingHistory ? (
-                <span className="loader h-3.5 w-3.5 text-blue-600" aria-label="กำลังโหลด" />
-              ) : null}
+              {loadingHistory && historyItems.length > 0 && <LoadingStatus />}
             </div>
 
-            {visibleHistory.length > 0 ? (
+            {loadingHistory && historyItems.length === 0 ? (
+              <InlineLoader label="กำลังโหลดประวัติการติดตาม" />
+            ) : visibleHistory.length > 0 ? (
               <div className="max-h-[min(28rem,60vh)] space-y-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
                 {visibleHistory.map((item) => {
                   const topicRaw = stripSeedMarkers(item.topic) || item.topic;

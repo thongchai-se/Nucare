@@ -1,9 +1,25 @@
-import type { SiteSettings } from "@prisma/client";
+import type { Prisma, SiteSettings } from "@prisma/client";
 import { prisma } from "./prisma";
+import { readPilotFeatures } from "./pilot-features";
+import { readPublicAnnouncement, toPublicAnnouncementDto } from "./site-announcements";
+import { parseChatTimeMinutes } from "../validators/site-settings";
 
 export const SITE_SETTINGS_ID = "default";
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
 
-/** ค่าเริ่มต้นแบรนด์/ติดต่อคณะ (สอดคล้อง client/src/lib/brand.ts) */
+export type ChatHoursSettings = {
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
+};
+
+export type ChatHoursStatus = {
+  open: boolean;
+  nextOpensAt: string | null;
+};
+
+/** ค่าเริ่มต้นแบรนด์/ติดต่อคณะและเวลาทำการแชท (สอดคล้อง client/src/lib/brand.ts) */
 export const SITE_SETTINGS_DEFAULTS = {
   maintenanceEnabled: false,
   maintenanceMessage: "",
@@ -17,9 +33,16 @@ export const SITE_SETTINGS_DEFAULTS = {
   contactFaxDisplay: "043-424-809",
   contactOfficeHoursLabel: "วัน-เวลา ปฏิบัติงาน",
   contactOfficeHours: "วันจันทร์ – ศุกร์ เวลา 08.30น. – 16.30น.",
+  chatEnabled: true,
+  chatDays: [1, 2, 3, 4, 5] as readonly number[],
+  chatStart: "08:30",
+  chatEnd: "16:30",
 } as const;
 
 export type SiteSettingsPublicDto = {
+  announcement: ReturnType<typeof toPublicAnnouncementDto>;
+  executiveDetailsEnabled: boolean;
+  studentAiChatEnabled: boolean;
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
   facultyNameTh: string;
@@ -32,6 +55,10 @@ export type SiteSettingsPublicDto = {
   contactFaxDisplay: string;
   contactOfficeHoursLabel: string;
   contactOfficeHours: string;
+  chatEnabled: boolean;
+  chatDays: number[];
+  chatStart: string;
+  chatEnd: string;
   updatedAt: string;
 };
 
@@ -51,7 +78,82 @@ export type SiteSettingsPatchInput = {
   contactFaxDisplay?: string;
   contactOfficeHoursLabel?: string;
   contactOfficeHours?: string;
+  chatEnabled?: boolean;
+  chatDays?: number[];
+  chatStart?: string;
+  chatEnd?: string;
 };
+
+/** จัดเรียงและตัดค่าซ้ำของวันเปิดทำการแชทให้อยู่ในช่วง 1..7 (จันทร์..อาทิตย์) */
+export function normalizeChatDays(days: readonly number[] | null | undefined): number[] {
+  if (!Array.isArray(days)) {
+    return [...SITE_SETTINGS_DEFAULTS.chatDays];
+  }
+  return Array.from(
+    new Set(days.filter((day) => Number.isInteger(day) && day >= 1 && day <= 7))
+  ).sort((left, right) => left - right);
+}
+
+/** คำนวณสถานะเปิดให้บริการแชทและเวลาเปิดครั้งถัดไปตามเขตเวลา Asia/Bangkok */
+export function evaluateChatHours(
+  settings: Pick<ChatHoursSettings, "chatEnabled" | "chatStart" | "chatEnd"> & {
+    chatDays: readonly number[];
+  },
+  now: Date = new Date()
+): ChatHoursStatus {
+  if (!settings.chatEnabled || Number.isNaN(now.getTime())) {
+    return { open: false, nextOpensAt: null };
+  }
+
+  const startMinutes = parseChatTimeMinutes(settings.chatStart);
+  const endMinutes = parseChatTimeMinutes(settings.chatEnd);
+  if (startMinutes === null || endMinutes === null || startMinutes >= endMinutes) {
+    return { open: false, nextOpensAt: null };
+  }
+
+  const daySet = new Set(
+    settings.chatDays.filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
+  );
+  if (daySet.size === 0) {
+    return { open: false, nextOpensAt: null };
+  }
+
+  const bangkok = new Date(now.getTime() + BANGKOK_OFFSET_MS);
+  const year = bangkok.getUTCFullYear();
+  const month = bangkok.getUTCMonth();
+  const dayOfMonth = bangkok.getUTCDate();
+  const utcDay = bangkok.getUTCDay();
+  const isoDay = utcDay === 0 ? 7 : utcDay;
+  const currentMsOfDay =
+    ((bangkok.getUTCHours() * 60 + bangkok.getUTCMinutes()) * 60 + bangkok.getUTCSeconds()) *
+      1000 +
+    bangkok.getUTCMilliseconds();
+  const startMs = startMinutes * 60_000;
+  const endMs = endMinutes * 60_000;
+
+  if (daySet.has(isoDay) && currentMsOfDay >= startMs && currentMsOfDay < endMs) {
+    return { open: true, nextOpensAt: null };
+  }
+
+  const startOffset = daySet.has(isoDay) && currentMsOfDay < startMs ? 0 : 1;
+  const startHour = Math.floor(startMinutes / 60);
+  const startMinute = startMinutes % 60;
+
+  for (let offsetDays = startOffset; offsetDays <= 7; offsetDays += 1) {
+    const candidateIsoDay = ((isoDay - 1 + offsetDays) % 7) + 1;
+    if (daySet.has(candidateIsoDay)) {
+      const shiftedOpen = new Date(
+        Date.UTC(year, month, dayOfMonth + offsetDays, startHour, startMinute, 0, 0)
+      );
+      return {
+        open: false,
+        nextOpensAt: `${shiftedOpen.toISOString().slice(0, 19)}+07:00`,
+      };
+    }
+  }
+
+  return { open: false, nextOpensAt: null };
+}
 
 /** สร้างชื่ออังกฤษเต็มจากแบนเนอร์ (ตัด comma แล้วเว้นวรรค) */
 export function deriveFacultyEnglishFullName(banner: string): string {
@@ -71,6 +173,8 @@ export function deriveFacultyEnglishFullName(banner: string): string {
 /** แปลงแถว SiteSettings เป็น DTO สาธารณะ (ไม่มี secrets) */
 export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDto {
   return {
+    ...readPilotFeatures(),
+    announcement: toPublicAnnouncementDto(readPublicAnnouncement(row.publicAnnouncement)),
     maintenanceEnabled: row.maintenanceEnabled,
     maintenanceMessage: row.maintenanceMessage,
     facultyNameTh: row.facultyNameTh,
@@ -83,6 +187,10 @@ export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDt
     contactFaxDisplay: row.contactFaxDisplay,
     contactOfficeHoursLabel: row.contactOfficeHoursLabel,
     contactOfficeHours: row.contactOfficeHours,
+    chatEnabled: row.chatEnabled ?? SITE_SETTINGS_DEFAULTS.chatEnabled,
+    chatDays: normalizeChatDays(row.chatDays),
+    chatStart: row.chatStart ?? SITE_SETTINGS_DEFAULTS.chatStart,
+    chatEnd: row.chatEnd ?? SITE_SETTINGS_DEFAULTS.chatEnd,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -147,6 +255,25 @@ export function buildSiteSettingsUpdateData(
   ) {
     next.contactOfficeHours = patch.contactOfficeHours;
   }
+  if (patch.chatEnabled !== undefined && patch.chatEnabled !== current.chatEnabled) {
+    next.chatEnabled = patch.chatEnabled;
+  }
+  if (patch.chatDays !== undefined) {
+    const nextDays = normalizeChatDays(patch.chatDays);
+    const currentDays = normalizeChatDays(current.chatDays);
+    if (
+      nextDays.length !== currentDays.length ||
+      nextDays.some((day, index) => day !== currentDays[index])
+    ) {
+      next.chatDays = nextDays;
+    }
+  }
+  if (patch.chatStart !== undefined && patch.chatStart !== current.chatStart) {
+    next.chatStart = patch.chatStart;
+  }
+  if (patch.chatEnd !== undefined && patch.chatEnd !== current.chatEnd) {
+    next.chatEnd = patch.chatEnd;
+  }
 
   return next;
 }
@@ -157,12 +284,19 @@ type MaintenanceSnapshot = {
   maintenanceMessage: string;
 };
 
+type ChatHoursSnapshot = {
+  at: number;
+  hours: ChatHoursSettings;
+};
+
 let maintenanceSnapshotCache: MaintenanceSnapshot | null = null;
+let chatHoursSnapshotCache: ChatHoursSnapshot | null = null;
 const MAINTENANCE_CACHE_MS = 5_000;
 
-/** ล้างแคชโหมดปิดปรับปรุงหลังแอดมินบันทึก */
+/** ล้างแคชโหมดปิดปรับปรุงและเวลาทำการแชทหลังแอดมินบันทึก */
 export function invalidateSiteSettingsCache(): void {
   maintenanceSnapshotCache = null;
+  chatHoursSnapshotCache = null;
 }
 
 /** ดึงแถวตั้งค่า — สร้างด้วยค่าเริ่มต้นถ้ายังไม่มี */
@@ -178,11 +312,41 @@ export async function getOrCreateSiteSettings(): Promise<SiteSettings> {
     data: {
       id: SITE_SETTINGS_ID,
       ...SITE_SETTINGS_DEFAULTS,
+      chatDays: [...SITE_SETTINGS_DEFAULTS.chatDays],
     },
   });
 }
 
-/** อ่านสถานะโหมดปิดปรับปรุงแบบแคชสั้น ๆ สำหรับ middleware */
+/** อ่านเวลาทำการแชทจากฐานข้อมูลหรือค่าเริ่มต้น พร้อมแคชระยะสั้นสำหรับหน้าห้องสนทนา */
+export async function getChatHoursSnapshot(
+  db: Pick<Prisma.TransactionClient, "siteSettings"> = prisma,
+  options: { bypassCache?: boolean } = {}
+): Promise<ChatHoursSettings> {
+  const useCache = db === prisma && !options.bypassCache;
+  if (useCache && chatHoursSnapshotCache && Date.now() - chatHoursSnapshotCache.at < MAINTENANCE_CACHE_MS) {
+    return {
+      ...chatHoursSnapshotCache.hours,
+      chatDays: [...chatHoursSnapshotCache.hours.chatDays],
+    };
+  }
+
+  const row = await db.siteSettings.findUnique({
+    where: { id: SITE_SETTINGS_ID },
+    select: { chatEnabled: true, chatDays: true, chatStart: true, chatEnd: true },
+  });
+  const hours: ChatHoursSettings = {
+    chatEnabled: row?.chatEnabled ?? SITE_SETTINGS_DEFAULTS.chatEnabled,
+    chatDays: row ? normalizeChatDays(row.chatDays) : [...SITE_SETTINGS_DEFAULTS.chatDays],
+    chatStart: row?.chatStart ?? SITE_SETTINGS_DEFAULTS.chatStart,
+    chatEnd: row?.chatEnd ?? SITE_SETTINGS_DEFAULTS.chatEnd,
+  };
+  if (useCache) {
+    chatHoursSnapshotCache = { at: Date.now(), hours };
+  }
+  return { ...hours, chatDays: [...hours.chatDays] };
+}
+
+/** อ่านเฉพาะสถานะปิดปรับปรุงสำหรับ middleware และแคชผลช่วงสั้น */
 export async function getMaintenanceSnapshot(): Promise<{
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
@@ -197,16 +361,16 @@ export async function getMaintenanceSnapshot(): Promise<{
     };
   }
 
-  const row = await getOrCreateSiteSettings();
-  maintenanceSnapshotCache = {
-    at: Date.now(),
-    maintenanceEnabled: row.maintenanceEnabled,
-    maintenanceMessage: row.maintenanceMessage,
+  const row = await prisma.siteSettings.findUnique({
+    where: { id: SITE_SETTINGS_ID },
+    select: { maintenanceEnabled: true, maintenanceMessage: true },
+  });
+  const snapshot = {
+    maintenanceEnabled: row?.maintenanceEnabled ?? SITE_SETTINGS_DEFAULTS.maintenanceEnabled,
+    maintenanceMessage: row?.maintenanceMessage ?? SITE_SETTINGS_DEFAULTS.maintenanceMessage,
   };
-  return {
-    maintenanceEnabled: row.maintenanceEnabled,
-    maintenanceMessage: row.maintenanceMessage,
-  };
+  maintenanceSnapshotCache = { at: Date.now(), ...snapshot };
+  return snapshot;
 }
 
 /** ตรวจว่า path ของ request ควรข้ามโหมดปิดปรับปรุงหรือไม่ */
@@ -214,7 +378,7 @@ export function isMaintenanceExemptPath(method: string, path: string): boolean {
   const normalized = path.replace(/\/+$/, "") || "/";
   const upperMethod = method.toUpperCase();
 
-  if (normalized === "/api/health" || normalized === "/health") {
+  if (normalized === "/api/health" || normalized === "/api/health/ready" || normalized === "/health") {
     return true;
   }
   if (normalized === "/" || normalized === "/api") {
@@ -228,9 +392,6 @@ export function isMaintenanceExemptPath(method: string, path: string): boolean {
   }
   // แอดมินต้องอ่าน/ปิดโหมดได้แม้ระบบอยู่ใน maintenance
   if (normalized.startsWith("/api/admin/system")) {
-    return true;
-  }
-  if (normalized.startsWith("/api/admin/external-directory")) {
     return true;
   }
 
@@ -254,16 +415,4 @@ export function shouldBlockForMaintenance(input: {
     return false;
   }
   return true;
-}
-
-/** ดึง hostname จาก URL ของ directory โดยไม่เปิดเผย key */
-export function directoryHostFromUrl(url: string | null | undefined): string | null {
-  if (!url?.trim()) {
-    return null;
-  }
-  try {
-    return new URL(url.trim()).host || null;
-  } catch {
-    return null;
-  }
 }

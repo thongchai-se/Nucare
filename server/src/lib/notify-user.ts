@@ -1,9 +1,6 @@
-import {
-  AlertPriority,
-  AlertType,
-  Prisma,
-} from "@prisma/client";
+import type { AlertPriority, AlertType, Prisma } from "@prisma/client";
 import { sendAppEmail } from "./email";
+import { logger } from "./logger";
 import { prisma } from "./prisma";
 
 export type NotifyUserChannels = {
@@ -20,6 +17,10 @@ export type NotifyUserAlertInput = {
   message: string;
   sourceType?: string | null;
   sourceId?: string | null;
+  dueAt?: Date | null;
+  escalationCount?: number;
+  lastEscalatedAt?: Date | null;
+  isEscalation?: boolean;
 };
 
 export type NotifyUserEmailInput = {
@@ -52,15 +53,8 @@ export async function notifyUser(input: {
   if (wantInApp && input.alert) {
     const created = await db.alert.create({
       data: {
+        ...input.alert,
         recipientUserId: input.recipientUserId,
-        actorUserId: input.alert.actorUserId ?? null,
-        studentId: input.alert.studentId ?? null,
-        type: input.alert.type,
-        priority: input.alert.priority ?? AlertPriority.MEDIUM,
-        title: input.alert.title,
-        message: input.alert.message,
-        sourceType: input.alert.sourceType ?? null,
-        sourceId: input.alert.sourceId ?? null,
       },
       select: { id: true },
     });
@@ -79,7 +73,7 @@ export async function notifyUser(input: {
     emailSent = result.ok;
     emailSkipped = Boolean(result.skipped) || !result.ok;
     if (!result.ok && !result.skipped) {
-      console.error("[notifyUser:email]", result.error);
+      logger.error("notifyUser.email_failed");
     }
   }
 

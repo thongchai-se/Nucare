@@ -1,0 +1,54 @@
+.label {
+  position: relative;
+  display: inline-block;
+}
+
+.menuIcon path {
+  transform-origin: 12px 12px;
+}
+
+[aria-expanded="true"] .menuIcon path:first-child {
+  transform: rotate(45deg) translateY(6px);
+}
+
+[aria-expanded="true"] .menuIcon path:nth-child(2) {
+  opacity: 0;
+}
+
+[aria-expanded="true"] .menuIcon path:last-child {
+  transform: rotate(-45deg) translateY(-6px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .menuIcon path {
+    transition: transform 160ms var(--ease-ui-out), opacity 120ms ease;
+  }
+}
+
+.label::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: -0.25rem;
+  height: 2px;
+  border-radius: 1px;
+  background-color: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+a[aria-current="page"] .label::after {
+  transform: scaleX(1);
+}
+
+@media (hover: hover) {
+  a:hover .label::after {
+    transform: scaleX(1);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  a:not([aria-current="page"]) .label::after {
+    transition: transform 220ms cubic-bezier(0.2, 0.7, 0.25, 1);
+  }
+}

@@ -1,47 +1,58 @@
 "use client";
 
+import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
+import { useAppointmentDay } from "@/hooks/use-appointment-day";
+import { useConsultationPolling } from "@/hooks/use-consultation-polling";
+import type { PageExitRequest } from "@/hooks/use-page-exit-guard";
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { z } from "zod";
 import {
   ArrowRightLeft,
-  CalendarDays,
   LayoutDashboard,
-  MessageCircle,
+  MessageSquare,
   Users,
-  X,
 } from "lucide-react";
+import { CaseIntakeDialog } from "@/components/case-intake-dialog";
+import { CloseCaseDialog } from "@/components/mental-health/close-case-dialog";
 import { useAuth } from "@/context/auth.context";
-import { AppBrand } from "@/components/app-brand";
-import { EphemeralChatPanel } from "@/components/ephemeral-chat/ephemeral-chat-panel";
-import { StaffMessagesView } from "@/components/ephemeral-chat/staff-messages-view";
-import { AppointmentsView } from "@/components/mental-health/appointments-view";
-import { CasesView } from "@/components/mental-health/cases-view";
+import { formatAppointmentWhen, getAppointmentsByReferral } from "@/components/mental-health/case-appointments";
+import { AppointmentRow, CasesView } from "@/components/mental-health/cases-view";
 import { DashboardView } from "@/components/mental-health/dashboard-view";
-import type { MentalHealthCase } from "@/components/mental-health/types";
+import { OpenConsultationWorkspace } from "@/components/open-consultation-workspace";
+import roomLayout from "@/components/student/chat-room-layout.module.css";
+import type {
+  CrisisSignal,
+  MentalHealthAlert,
+  MentalHealthAppointment,
+  MentalHealthAppointmentOutcome,
+  MentalHealthCase,
+  MentalHealthEmergencyCase,
+} from "@/components/mental-health/types";
 import { RoleToast } from "@/components/role-toast";
 import { resolveActionToastPresentation } from "@/lib/expandable-toast";
-import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
+import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
-import { useEphemeralChatUnread } from "@/hooks/use-ephemeral-chat-unread";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { InlineAlert } from "@/components/ui/inline-alert";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
+import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { describeFollowUpDue, type CareLevel } from "@/lib/care-level";
 import { formatMhCareNotePayload } from "@/lib/clinical-note-display";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
-import { scheduleDateInputMin } from "@/lib/schedule-datetime";
+import { HospitalFollowUps, HospitalOutcomeDialog, TeamCases } from "@/components/mental-health/team-cases";
+import type { HospitalFollowUp, TeamCase } from "@/components/mental-health/types";
+import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type StudentRequestChannel } from "@/lib/student-dashboard";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
-import {
-  STAFF_SIDEBAR_ASIDE,
-  STAFF_SIDEBAR_HEADER,
-  STAFF_SIDEBAR_MOBILE_HEADER,
-  STAFF_SIDEBAR_MOBILE_NAV_SCROLL,
-  STAFF_SIDEBAR_NAV_SCROLL,
-} from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import { compareCaseQueue, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
 
 type CareSession = {
   id: string;
@@ -52,42 +63,34 @@ type CareSession = {
   createdAt: string;
 };
 
-type ScheduleOfferDto = {
-  id: string;
-  referralId: string;
-  proposedAt: string;
-  location: string;
-  note: string | null;
-  status: string;
-  createdAt: string;
-  proposedById: string;
-  proposedByName: string;
-  proposedByRole: "MENTAL_HEALTH" | "STUDENT";
-  waitingOn: "MENTAL_HEALTH" | "STUDENT" | null;
-};
 
 type DashboardReferral = {
   id: string;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   reason: string;
+  preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   updatedAt: string;
   advisorName: string;
+  openedBySelf?: boolean;
+  hasAdvisor?: boolean;
   acceptedByUserId?: string | null;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
   careSessionCount: number;
   latestCareSessionAt: string | null;
-  latestPendingScheduleOffer?: ScheduleOfferDto | null;
-  scheduleOffers?: ScheduleOfferDto[];
   recentCareSessions?: CareSession[];
   student: {
     id: string;
     studentId: string | null;
     name: string;
     year: string;
-    riskLevel: "high" | "medium" | "normal";
+    riskLevel: "high" | "medium" | "normal" | "none";
     latestAssessment: {
       totalScore: number | null;
       instrument: string;
@@ -96,37 +99,14 @@ type DashboardReferral = {
   };
 };
 
-type DashboardAlert = {
-  id: string;
-  type: string;
-  priority: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-  title: string;
-  message: string;
-  status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
-  createdAt: string;
-};
-
-type DashboardEmergencyCase = {
-  id: string;
-  summary: string;
-  status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
-  openedAt: string;
-  student: {
-    id: string;
-    name: string;
-    studentId: string | null;
-    year: string;
-  };
-};
-
-type ActiveView = "dashboard" | "queue" | "cases" | "appointments" | "messages";
+type ActiveView = "dashboard" | "queue" | "cases" | "consultation-room" | "profile";
 
 const isMentalHealthView = (value: string | null): value is ActiveView =>
   value === "dashboard" ||
   value === "queue" ||
   value === "cases" ||
-  value === "appointments" ||
-  value === "messages";
+  value === "consultation-room" ||
+  value === "profile";
 
 type ActiveCase = {
   referralId: string;
@@ -134,12 +114,18 @@ type ActiveCase = {
   name: string;
   maskedStudentId: string;
   year: string;
-  riskLevel: "high" | "medium" | "normal";
+  riskLevel: "high" | "medium" | "normal" | "none";
   advisorName: string;
+  openedBySelf?: boolean;
   reason: string;
+  preferredChannel?: StudentRequestChannel | null;
+  openedToTeamAt?: string | null;
   isUrgent: boolean;
   status: "PENDING" | "ACCEPTED" | "CLOSED";
   acceptedByUserId: string | null;
+  careLevel?: CareLevel | null;
+  followUpDays?: number | null;
+  followUpDueAt?: string | null;
   createdAt: string;
   lastUpdatedAt: string;
   currentOwnerName: string | null;
@@ -148,17 +134,23 @@ type ActiveCase = {
   latestCareSessionAt: string | null;
   recentCareSessions: CareSession[];
   latestAssessment: DashboardReferral["student"]["latestAssessment"];
-  latestPendingScheduleOffer: ScheduleOfferDto | null;
 };
+
+const isFollowUpDue = (item: ActiveCase) => Boolean(describeFollowUpDue(item.followUpDueAt)?.due);
 
 const sortWorkspaceCases = (items: ActiveCase[]) =>
   [...items].sort((left, right) => {
-    const riskRank = { high: 0, medium: 1, normal: 2 };
+    // เคสที่ครบกำหนดติดตามขึ้นก่อน
+    const dueDiff = Number(isFollowUpDue(right)) - Number(isFollowUpDue(left));
+    if (dueDiff !== 0) return dueDiff;
+    const riskRank = { high: 0, medium: 1, none: 2, normal: 3 };
     const riskDiff = riskRank[left.riskLevel] - riskRank[right.riskLevel];
     if (riskDiff !== 0) {
       return riskDiff;
     }
-    return new Date(right.lastUpdatedAt).getTime() - new Date(left.lastUpdatedAt).getTime();
+    // ใกล้ครบรอบก่อน เคสที่ไม่มีกำหนดอยู่ท้าย
+    const dueAt = (item: ActiveCase) => item.followUpDueAt ? Date.parse(item.followUpDueAt) : Number.MAX_SAFE_INTEGER;
+    return dueAt(left) - dueAt(right) || Date.parse(right.lastUpdatedAt) - Date.parse(left.lastUpdatedAt);
   });
 
 type CareModalState = {
@@ -170,25 +162,14 @@ type CareModalState = {
   confidentialNotes: string;
 };
 
-type AppointmentDraft = {
-  id: string;
-  studentId: string;
-  studentName: string;
-  date: string;
-  time: string;
-  location: string;
-  note: string;
-  status?: "SCHEDULED" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
-  providerName?: string;
-};
+const appointmentFormSchema = z.strictObject({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "กรุณาระบุวันที่นัด"),
+  time: z.string().regex(/^\d{2}:\d{2}$/, "กรุณาระบุเวลานัด"),
+  location: z.string().trim().min(1, "กรุณาระบุสถานที่หรือลิงก์นัด").max(2048, "สถานที่หรือลิงก์นัดต้องไม่เกิน 2,048 ตัวอักษร"),
+  note: z.string().trim().max(1200, "หมายเหตุต้องไม่เกิน 1,200 ตัวอักษร"),
+});
 
-type AppointmentModalState = {
-  studentId: string;
-  date: string;
-  time: string;
-  location: string;
-  note: string;
-};
+type AppointmentModalState = z.input<typeof appointmentFormSchema>;
 
 type Notice = {
   tone: "success" | "error" | "info";
@@ -197,8 +178,8 @@ type Notice = {
   description?: string;
 } | null;
 
-const emptyCareModalState = (): CareModalState => ({
-  sessionDate: new Date().toISOString().slice(0, 10),
+const emptyCareModalState = (sessionDate = ""): CareModalState => ({
+  sessionDate,
   subjective: "",
   objective: "",
   assessment: "",
@@ -206,9 +187,8 @@ const emptyCareModalState = (): CareModalState => ({
   confidentialNotes: "",
 });
 
-const emptyAppointmentModalState = (): AppointmentModalState => ({
-  studentId: "",
-  date: new Date().toISOString().slice(0, 10),
+const emptyAppointmentModalState = (date: string): AppointmentModalState => ({
+  date,
   time: "",
   location: "",
   note: "",
@@ -237,112 +217,103 @@ const formatThaiDateTime = (value: string): string => {
   }).format(date);
 };
 
-const formatTime = (value: string): string => (value ? `${value} น.` : "-");
-
-
 const getRiskClasses = (riskLevel: ActiveCase["riskLevel"] | DashboardReferral["student"]["riskLevel"]) => {
   if (riskLevel === "high") {
     return {
-      badge: "bg-red-700 text-white",
-      chip: "bg-red-700 text-white",
+      badge: RISK_BADGE_CLASS.high,
+      chip: RISK_BADGE_CLASS.high,
       text: "text-red-800",
-      label: "เสี่ยงสูง",
+      label: RISK_LABELS.high,
     };
   }
 
   if (riskLevel === "medium") {
     return {
-      badge: "bg-amber-700 text-white",
-      chip: "bg-amber-700 text-white",
+      badge: RISK_BADGE_CLASS.medium,
+      chip: RISK_BADGE_CLASS.medium,
       text: "text-amber-900",
-      label: "เสี่ยงปานกลาง",
+      label: RISK_LABELS.medium,
     };
   }
 
+  if (riskLevel === "none") {
+    return { badge: RISK_BADGE_CLASS.none, chip: RISK_BADGE_CLASS.none, text: "text-slate-700", label: RISK_LABELS.none };
+  }
+
   return {
-    badge: "bg-emerald-700 text-white",
-    chip: "bg-emerald-700 text-white",
+    badge: RISK_BADGE_CLASS.normal,
+    chip: RISK_BADGE_CLASS.normal,
     text: "text-emerald-900",
-    label: "ปกติ",
+    label: RISK_LABELS.normal,
   };
 };
 
-const formatLatestAssessment = (assessment: ActiveCase["latestAssessment"]): string => {
-  if (!assessment) {
-    return "ยังไม่มีข้อมูล";
-  }
-
-  return assessment.totalScore === null
-    ? assessment.instrument
-    : `${assessment.instrument} คะแนน ${assessment.totalScore}`;
-};
-
-const ModalShell = ({
-  children,
-  onClose,
-}: {
-  children: React.ReactNode;
-  onClose: () => void;
-}) => (
-  <div className="fixed inset-0 z-[220] flex items-center justify-center overflow-hidden p-4 sm:p-6">
-    <button
-      type="button"
-      onClick={onClose}
-      className="absolute inset-0 bg-slate-900/45"
-      aria-label="ปิดพื้นหลัง"
-    />
-    <div
-      className="relative flex min-h-0 max-h-[calc(100dvh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-20px_rgba(15,23,42,0.35),0_8px_16px_-8px_rgba(15,23,42,0.12)]"
-      style={{ animation: "toast-enter 420ms cubic-bezier(0.16, 1, 0.3, 1) both" }}
-    >
-      {children}
-    </div>
-  </div>
-);
-
 function MentalHealthDashboardContent() {
   const router = useRouter();
+  const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
   const mainContentRef = useRef<HTMLElement | null>(null);
+  const [closingReferralId, setClosingReferralId] = useState<string | null>(null);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [intakeStudent, setIntakeStudent] = useState<CrisisSignal["student"] | null>(null);
+  const [crisisSignals, setCrisisSignals] = useState<CrisisSignal[]>([]);
+  const exitGuard = useRef<PageExitRequest | null>(null);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [referrals, setReferrals] = useState<DashboardReferral[]>([]);
-  const [alerts, setAlerts] = useState<DashboardAlert[]>([]);
-  const [emergencyCases, setEmergencyCases] = useState<DashboardEmergencyCase[]>([]);
-  const [appointments, setAppointments] = useState<AppointmentDraft[]>([]);
+  const [alerts, setAlerts] = useState<MentalHealthAlert[]>([]);
+  const [emergencyCases, setEmergencyCases] = useState<MentalHealthEmergencyCase[]>([]);
+  const [appointments, setAppointments] = useState<MentalHealthAppointment[]>([]);
+  const [teamCases, setTeamCases] = useState<TeamCase[]>([]);
+  const [hospitalFollowUps, setHospitalFollowUps] = useState<HospitalFollowUp[]>([]);
+  const [hospitalTarget, setHospitalTarget] = useState<HospitalFollowUp | null>(null);
+  const [savingAppointment, setSavingAppointment] = useState(false);
+  const [busyAppointmentId, setBusyAppointmentId] = useState<string | null>(null);
+  const [appointmentError, setAppointmentError] = useState("");
+  const [initialDashboardReady, setInitialDashboardReady] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [dashboardError, setDashboardError] = useState(false);
+  const [consultationQueue, setConsultationQueue] = useState<{ accountId: string; count: number } | null>(null);
   const [busyReferralId, setBusyReferralId] = useState<string | null>(null);
-  const [busyScheduleOfferId, setBusyScheduleOfferId] = useState<string | null>(null);
   const [busyEmergencyCaseId, setBusyEmergencyCaseId] = useState<string | null>(null);
-  const [chatPeerId, setChatPeerId] = useState<string | null>(null);
-  const { unreadCount: chatUnreadCount, refreshUnreadCount } = useEphemeralChatUnread(
-    Boolean(user && isAuthenticated)
-  );
   const [notice, setNotice] = useState<Notice>(null);
   const [showCareModal, setShowCareModal] = useState(false);
   const [showAppointmentModal, setShowAppointmentModal] = useState(false);
   const [selectedCase, setSelectedCase] = useState<MentalHealthCase | null>(null);
-  const [careForm, setCareForm] = useState<CareModalState>(emptyCareModalState);
-  const [appointmentForm, setAppointmentForm] = useState<AppointmentModalState>(emptyAppointmentModalState);
+  const [careForm, setCareForm] = useState<CareModalState>(() => emptyCareModalState());
+  const [savingCare, setSavingCare] = useState(false);
+  const [careError, setCareError] = useState("");
+  const [confirmDiscardCare, setConfirmDiscardCare] = useState(false);
+  const careSubmitting = useRef(false);
+  const dashboardRequest = useRef(0);
+  const [appointmentForm, setAppointmentForm] = useState(() => emptyAppointmentModalState(appointmentDay));
   const [pendingConfirm, setPendingConfirm] = useState<
     | {
-        kind: "referral-close";
+        kind: "referral-close" | "hospital-referral";
         referralId: string;
         title: string;
         description: string;
         confirmLabel: string;
       }
+    | { kind: "take-over"; item: TeamCase; title: string; description: string; confirmLabel: string }
     | {
         kind: "emergency";
         caseId: string;
-        status: DashboardEmergencyCase["status"];
+        status: MentalHealthEmergencyCase["status"];
         title: string;
         description: string;
         confirmLabel: string;
         tone: "danger" | "primary";
+      }
+    | {
+        kind: "appointment";
+        appointmentId: string;
+        status: "CANCELLED" | "NO_SHOW";
+        title: string;
+        description: string;
+        confirmLabel: string;
       }
     | null
   >(null);
@@ -358,42 +329,68 @@ function MentalHealthDashboardContent() {
     }
   }, [isAuthenticated, loading, router, user]);
 
-  const loadDashboard = useCallback(async () => {
-    setLoadingData(true);
+  /** โหลดงานทั้งหมดใหม่ โดยใช้ผลของคำขอล่าสุดเท่านั้น โหมดเบื้องหลังไม่แตะข้อความแจ้งผลที่แสดงอยู่ */
+  const loadDashboard = useCallback(async (background?: AbortSignal): Promise<boolean> => {
+    const request = ++dashboardRequest.current;
+    if (!background) setLoadingData(true);
 
     try {
       const response = await api.get<{
         referrals: DashboardReferral[];
-        alerts: DashboardAlert[];
-        emergencyCases?: DashboardEmergencyCase[];
-        appointments?: AppointmentDraft[];
-      }>("/api/mental-health/dashboard");
+        alerts: MentalHealthAlert[];
+        emergencyCases?: MentalHealthEmergencyCase[];
+        appointments?: MentalHealthAppointment[];
+        teamCases?: TeamCase[];
+        hospitalFollowUps?: HospitalFollowUp[];
+        crisisSignals?: CrisisSignal[];
+      }>("/api/mental-health/dashboard", { signal: background });
+      if (request !== dashboardRequest.current || background?.aborted) return true;
 
       setReferrals(response.data.referrals);
       setAlerts(response.data.alerts);
       setEmergencyCases(response.data.emergencyCases ?? []);
-      setAppointments(response.data.appointments ?? []);
+      setTeamCases(response.data.teamCases ?? []);
+      setHospitalFollowUps(response.data.hospitalFollowUps ?? []);
+      setCrisisSignals(response.data.crisisSignals ?? []);
+      setAppointments((response.data.appointments ?? []).map((item) => ({
+        ...item,
+        status: item.status ?? "SCHEDULED",
+      })));
       setDashboardError(false);
-      setNotice(null);
+      if (!background) setNotice(null);
+      return true;
     } catch (error) {
+      if (background || request !== dashboardRequest.current) return false;
       setDashboardError(true);
       setNotice({
         tone: "error",
         message: getApiErrorMessage(error, "ไม่สามารถโหลดข้อมูลของทีมนักจิตได้"),
       });
+      return false;
     } finally {
-      setLoadingData(false);
+      if (!background) {
+        setLoadingData(false);
+        setInitialDashboardReady(true);
+      }
     }
   }, []);
 
+  const viewParam = searchParams.get("view");
+  const requestedView = viewParam === "profile" && hasRole(user, "ADMIN") ? null : viewParam;
+  const profileView = requestedView === "profile";
+
   useEffect(() => {
-    if (!loading && hasRole(user, "MENTAL_HEALTH")) {
+    if (!loading && !profileView && hasRole(user, "MENTAL_HEALTH")) {
       void loadDashboard();
     }
-  }, [loadDashboard, loading, user]);
+  }, [appointmentDay, loadDashboard, loading, profileView, user]);
 
   const pendingReferrals = useMemo(
-    () => referrals.filter((item) => item.status === "PENDING"),
+    // ด่วนก่อน → เสี่ยงสูงก่อน → รอนานที่สุดก่อน
+    () =>
+      referrals
+        .filter((item) => item.status === "PENDING")
+        .sort((left, right) => compareCaseQueue({ ...left, riskLevel: left.student.riskLevel }, { ...right, riskLevel: right.student.riskLevel })),
     [referrals]
   );
 
@@ -406,10 +403,16 @@ function MentalHealthDashboardContent() {
       year: referral.student.year,
       riskLevel: referral.student.riskLevel,
       advisorName: referral.advisorName,
+      openedBySelf: referral.openedBySelf,
       reason: referral.reason,
+      preferredChannel: referral.preferredChannel,
+      openedToTeamAt: referral.openedToTeamAt,
       isUrgent: referral.isUrgent,
       status: referral.status,
       acceptedByUserId: referral.acceptedByUserId ?? null,
+      careLevel: referral.careLevel,
+      followUpDays: referral.followUpDays,
+      followUpDueAt: referral.followUpDueAt,
       createdAt: referral.createdAt,
       lastUpdatedAt: referral.latestCareSessionAt || referral.updatedAt || referral.createdAt,
       currentOwnerName: referral.currentOwnerName,
@@ -418,16 +421,17 @@ function MentalHealthDashboardContent() {
       latestCareSessionAt: referral.latestCareSessionAt,
       recentCareSessions: referral.recentCareSessions ?? [],
       latestAssessment: referral.student.latestAssessment,
-      latestPendingScheduleOffer: referral.latestPendingScheduleOffer ?? null,
     };
   }, []);
 
   /** คิวส่งต่อที่ยังไม่รับเข้าดูแล */
   const queueCases = useMemo<ActiveCase[]>(
     () =>
-      sortWorkspaceCases(
-        referrals.filter((item) => item.status === "PENDING").map(mapReferralToCase)
-      ),
+      // คิวรอรับ: ด่วนก่อน → เสี่ยงสูงก่อน → รอนานที่สุดก่อน
+      referrals
+        .filter((item) => item.status === "PENDING")
+        .map(mapReferralToCase)
+        .sort(compareCaseQueue),
     [mapReferralToCase, referrals]
   );
 
@@ -447,53 +451,26 @@ function MentalHealthDashboardContent() {
     [mapReferralToCase, referrals, user?.id]
   );
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-
-  const normalizedAppointments = useMemo(
-    () =>
-      appointments.map((item) => ({
-        ...item,
-        status: item.status ?? "SCHEDULED",
-      })),
-    [appointments]
+  const scheduledAppointmentsByReferral = useMemo(
+    () => getAppointmentsByReferral(activeCases, appointments),
+    [activeCases, appointments]
+  );
+  const awaitingAppointmentsByReferral = useMemo(
+    () => getAppointmentsByReferral(activeCases, appointments, "AWAITING_OUTCOME"),
+    [activeCases, appointments]
   );
 
-  const scheduledAppointments = useMemo(
-    () => normalizedAppointments.filter((item) => item.status === "SCHEDULED"),
-    [normalizedAppointments]
+  const awaitingOutcomes = useMemo(
+    () => appointments.filter(({ status }) => status === "AWAITING_OUTCOME"),
+    [appointments]
   );
 
   const todayAppointments = useMemo(
     () =>
-      scheduledAppointments
-        .filter((item) => item.date === todayIso)
+      appointments
+        .filter((item) => item.status === "SCHEDULED" && item.date === appointmentDay)
         .sort((left, right) => left.time.localeCompare(right.time)),
-    [scheduledAppointments, todayIso]
-  );
-
-  const upcomingAppointments = useMemo(
-    () =>
-      [...scheduledAppointments].sort((left, right) => {
-        const leftValue = `${left.date}T${left.time || "00:00"}`;
-        const rightValue = `${right.date}T${right.time || "00:00"}`;
-        return new Date(leftValue).getTime() - new Date(rightValue).getTime();
-      }),
-    [scheduledAppointments]
-  );
-
-  const casesWithoutAppointments = useMemo(
-    () =>
-      activeCases.filter((item) => {
-        if (scheduledAppointments.some((appointment) => appointment.studentId === item.studentId)) {
-          return false;
-        }
-        // มีข้อเสนอรอนิสิตแล้ว ไม่จัดเป็น “ยังไม่มีนัด” ที่กดสร้างซ้ำได้
-        if (item.latestPendingScheduleOffer?.waitingOn === "STUDENT") {
-          return false;
-        }
-        return true;
-      }),
-    [activeCases, scheduledAppointments]
+    [appointmentDay, appointments]
   );
 
   const filterCaseList = useCallback(
@@ -516,160 +493,135 @@ function MentalHealthDashboardContent() {
   const filteredQueueCases = useMemo(() => filterCaseList(queueCases), [filterCaseList, queueCases]);
   const filteredActiveCases = useMemo(() => filterCaseList(activeCases), [activeCases, filterCaseList]);
 
-  const filteredAppointments = useMemo(() => {
-    const sorted = [...normalizedAppointments].sort((left, right) => {
-      const leftValue = `${left.date}T${left.time || "00:00"}`;
-      const rightValue = `${right.date}T${right.time || "00:00"}`;
-      return new Date(rightValue).getTime() - new Date(leftValue).getTime();
-    });
-    const normalized = searchQuery.trim().toLowerCase();
-    if (!normalized) {
-      return sorted;
-    }
-
-    return sorted.filter((item) =>
-      [item.studentName, item.location, item.note, item.date, item.time, item.status, item.providerName || ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalized)
-    );
-  }, [normalizedAppointments, searchQuery]);
-
-  const requestedView = searchParams.get("view");
-  // ลิงก์เก่า ?view=referrals → คิวรอรับเคส
+  // พาลิงก์เมนูเดิมไปยังหน้าที่ทำรายการได้
   const activeView: ActiveView =
     requestedView === "referrals"
       ? "queue"
-      : isMentalHealthView(requestedView)
-        ? requestedView
-        : "dashboard";
+      : requestedView === "appointments"
+        ? "cases"
+        : isMentalHealthView(requestedView)
+          ? requestedView
+          : "dashboard";
+
+  const queueAccountId = activeView !== "consultation-room" && user && hasRole(user, "MENTAL_HEALTH") ? user.id : null;
+  const pollConsultationQueue = useCallback(async (signal: AbortSignal) => {
+    if (!queueAccountId) return false;
+    const { data } = await api.get<{ count: number }>("/api/mental-health/consultation-room/queue-status", { signal });
+    if (signal.aborted) return false;
+    setConsultationQueue((previous) => previous?.accountId === queueAccountId && previous.count === data.count
+      ? previous
+      : { accountId: queueAccountId, count: data.count });
+    return true;
+  }, [queueAccountId]);
+  useConsultationPolling(pollConsultationQueue, queueAccountId ? 30_000 : null, true);
+  const waitingConsultationCount = consultationQueue?.accountId === queueAccountId ? consultationQueue.count : 0;
+
+  // ดึงคำขอด่วนและคิวใหม่เข้าหน้าหลักเองทุกนาที เว้นช่วงที่กำลังบันทึกรายการ
+  const refreshesInBackground = activeView === "dashboard" && initialDashboardReady && !dashboardError
+    && !loadingData && !busyReferralId && !busyEmergencyCaseId && !busyAppointmentId && !savingCare;
+  useConsultationPolling(loadDashboard, refreshesInBackground ? 60_000 : null);
 
   const navigateTo = (view: ActiveView, referralId?: string) => {
-    setIsMobileMenuOpen(false);
-    setSearchQuery("");
-    const params = new URLSearchParams();
-    if (view !== "dashboard") {
-      params.set("view", view);
-    }
-    if (referralId) {
-      params.set("referral", referralId);
-    }
-    const query = params.toString();
-    router.replace(query ? `/mental-health?${query}` : "/mental-health");
-    window.requestAnimationFrame(() => {
-      mainContentRef.current?.scrollTo({ top: 0, behavior: "auto" });
-    });
+    const navigate = () => {
+      if (view === "consultation-room") setConsultationQueue(null);
+      setIsMobileMenuOpen(false);
+      setSearchQuery("");
+      const params = new URLSearchParams();
+      if (view !== "dashboard") params.set("view", view);
+      if (referralId) params.set("referral", referralId);
+      const query = params.toString();
+      router.replace(query ? `/mental-health?${query}` : "/mental-health");
+      window.requestAnimationFrame(() => {
+        mainContentRef.current?.scrollTo({ top: 0, behavior: "auto" });
+      });
+    };
+    if (view !== "consultation-room" && exitGuard.current) exitGuard.current(navigate);
+    else navigate();
   };
 
   const focusReferralId = searchParams.get("referral");
 
+  /** บอกขั้นต่อไปของเคส: รอรับ รอบันทึกผล วันนัดถัดไป หรือยังไม่มีนัด */
   const getCaseStatusLabel = useCallback(
     (item: MentalHealthCase): string => {
-      if (item.status === "PENDING") {
-        return "รอรับเคส";
-      }
-
-      if (item.riskLevel === "high" || item.isUrgent) {
-        return "ติดตามใกล้ชิด";
-      }
-
-      if (scheduledAppointments.some((appointment) => appointment.studentId === item.studentId)) {
-        return "มีนัดหมายแล้ว";
-      }
-
-      if (item.latestPendingScheduleOffer?.waitingOn === "STUDENT") {
-        return "รอนิสิตตอบนัด";
-      }
-      if (item.latestPendingScheduleOffer?.waitingOn === "MENTAL_HEALTH") {
-        return "รอคุณตอบนัด";
-      }
-
-      return "กำลังดูแล";
+      if (item.status === "PENDING") return item.openedToTeamAt ? "เปิดให้ทีมรับแล้ว" : "รอรับเคส";
+      if (awaitingAppointmentsByReferral.has(item.referralId)) return "รอบันทึกผลนัด";
+      const next = scheduledAppointmentsByReferral.get(item.referralId);
+      return next ? `นัด ${formatAppointmentWhen(next)}` : "ยังไม่มีนัดหมาย";
     },
-    [scheduledAppointments]
+    [awaitingAppointmentsByReferral, scheduledAppointmentsByReferral]
   );
 
-  const getNextAppointmentLabel = useCallback(
-    (studentId: string): string => {
-      const nextAppointment = upcomingAppointments.find((item) => item.studentId === studentId);
-      if (nextAppointment) {
-        return `${formatThaiDate(nextAppointment.date)} • ${formatTime(nextAppointment.time)}`;
-      }
-
-      const pendingCase = activeCases.find((item) => item.studentId === studentId);
-      const pending = pendingCase?.latestPendingScheduleOffer ?? null;
-      if (pending?.waitingOn === "STUDENT") {
-        return `รอนิสิตตอบ · ${formatThaiDateTime(pending.proposedAt)}`;
-      }
-      if (pending?.waitingOn === "MENTAL_HEALTH") {
-        return `รอคุณตอบ · ${formatThaiDateTime(pending.proposedAt)}`;
-      }
-
-      return "ยังไม่มีนัดหมาย";
-    },
-    [activeCases, upcomingAppointments]
-  );
+  /** หาเคสที่ยังดูแลอยู่ของนัด รวมนัดเก่าที่ไม่มีรหัสส่งต่อ */
+  const findAppointmentCase = (appointment: MentalHealthAppointment): ActiveCase | undefined =>
+    activeCases.find((item) => appointment.referralId
+      ? item.referralId === appointment.referralId
+      : item.studentId === appointment.studentId);
 
   const openCareModal = (item: MentalHealthCase) => {
     if (item.status !== "ACCEPTED") {
       setNotice({
         tone: "info",
-        message: "รับเคสก่อน จึงจะบันทึกผลการปรึกษาได้",
+        message: "รับเคสก่อน จึงจะบันทึกหลังพบได้",
       });
       return;
     }
     setSelectedCase(item);
-    setCareForm({
-      ...emptyCareModalState(),
-      sessionDate: new Date().toISOString().slice(0, 10),
-    });
+    setCareForm(emptyCareModalState(appointmentDay));
+    setCareError("");
     setShowCareModal(true);
   };
 
-  const openAppointmentModal = (item?: MentalHealthCase) => {
-    if (item && item.status !== "ACCEPTED") {
-      setNotice({
-        tone: "info",
-        message: "รับเคสก่อน จึงจะสร้างนัดหมายได้",
-      });
-      return;
-    }
-    if (item?.latestPendingScheduleOffer?.waitingOn === "STUDENT") {
-      setNotice({
-        tone: "info",
-        message: "มีข้อเสนอรอนิสิตตอบอยู่แล้ว — ยกเลิกข้อเสนอเดิมก่อนจึงเสนอใหม่ได้",
-      });
-      return;
-    }
-    // ไม่เลือกให้อัตโนมัติ — ต้องเลือกนิสิตเองถ้าไม่ได้กดจากเคส
-    setSelectedCase(item ?? null);
-    setAppointmentForm({
-      ...emptyAppointmentModalState(),
-      studentId: item?.studentId || "",
-    });
+  const openAppointmentModal = (item: MentalHealthCase) => {
+    if (item.status !== "ACCEPTED" || scheduledAppointmentsByReferral.has(item.referralId)) return;
+    setSelectedCase(item);
+    setAppointmentForm(emptyAppointmentModalState(appointmentDay));
+    setAppointmentError("");
     setShowAppointmentModal(true);
   };
 
   const closeCareModal = () => {
+    setConfirmDiscardCare(false);
     setShowCareModal(false);
     setSelectedCase(null);
     setCareForm(emptyCareModalState());
   };
 
+  /** ปิดแบบบันทึก โดยถามก่อนหากมีข้อความที่ยังไม่บันทึก */
+  const requestCloseCareModal = () => {
+    if (savingCare) return;
+    const { subjective, objective, assessment, plan, confidentialNotes } = careForm;
+    if ([subjective, objective, assessment, plan, confidentialNotes].some((value) => value.trim())) {
+      setConfirmDiscardCare(true);
+      return;
+    }
+    closeCareModal();
+  };
+
   const closeAppointmentModal = () => {
     setShowAppointmentModal(false);
     setSelectedCase(null);
-    setAppointmentForm(emptyAppointmentModalState());
   };
 
-  const handleLogout = async () => {
-    await logout();
-    router.replace(UNAUTHENTICATED_PATH);
+  const handleLogout = () => {
+    const leave = async () => {
+      await logout();
+      router.replace(UNAUTHENTICATED_PATH);
+    };
+    if (exitGuard.current) {
+      exitGuard.current(() => leave().catch(() => {
+        setNotice({ tone: "error", title: "ออกจากระบบไม่สำเร็จ", message: "กรุณาลองอีกครั้ง" });
+      }));
+      return;
+    }
+    return leave();
   };
 
   const executeReferralStatusUpdate = async (
     referralId: string,
-    status: DashboardReferral["status"]
+    status: DashboardReferral["status"],
+    hospital = false,
+    closing?: { closedReason: string; advisorMessage?: string },
   ) => {
     if (busyReferralId) {
       return;
@@ -677,12 +629,31 @@ function MentalHealthDashboardContent() {
 
     setBusyReferralId(referralId);
     try {
-      const response = await api.patch<{
+      const response = hospital
+        ? await api.post<{ message?: string; declineOnly?: boolean; returnedToQueue?: boolean }>(`/api/mental-health/referrals/${referralId}/hospital-referral`, {})
+        : await api.patch<{
         message?: string;
         declineOnly?: boolean;
-      }>(`/api/mental-health/referrals/${referralId}/status`, { status });
+        returnedToQueue?: boolean;
+      }>(`/api/mental-health/referrals/${referralId}/status`, { status, ...closing });
       await loadDashboard();
+      if (hospital) {
+        const message = "ส่งต่อโรงพยาบาลแล้ว";
+        setNotice({ tone: "success", title: message, message, description: "กลับมาบันทึกผลได้ที่เคสที่ดูแล" });
+        return;
+      }
+      if (response.data?.returnedToQueue) {
+        const message = "เคสยังอยู่ในคิว";
+        setNotice({
+          tone: "info", title: message, message,
+          description: "ไม่มีผู้เชี่ยวชาญท่านอื่นรับได้ แจ้งทีมที่เกี่ยวข้องให้ช่วยประสานแล้ว",
+        });
+        return;
+      }
       const declineOnly = Boolean(response.data?.declineOnly);
+      // ปิดเคสอาจยกเลิกนัดไปด้วย จึงใช้ข้อความที่เซิร์ฟเวอร์นับจำนวนนัดมาให้
+      const closedTitle = response.data?.message ?? "ปิดเคสแล้ว";
+      const closedHasAdvisor = referrals.some((item) => item.id === referralId && item.hasAdvisor && !item.openedBySelf);
       setNotice({
         tone: "success",
         title:
@@ -690,28 +661,28 @@ function MentalHealthDashboardContent() {
             ? "รับเคสสำเร็จ"
             : status === "CLOSED"
               ? declineOnly
-                ? "ซ่อนคิวแล้ว"
-                : "ปฏิเสธคิวสำเร็จ"
+                ? "นำออกจากคิวของคุณแล้ว"
+                : closedTitle
               : "บันทึกแล้ว",
         description:
           status === "ACCEPTED"
-            ? "ไปเมนูเคสที่ดูแลเพื่อนัดหรือบันทึกผล"
+            ? "นัดหมายครั้งแรกได้จากเคสนี้"
             : status === "CLOSED"
               ? declineOnly
                 ? "รอผู้เชี่ยวชาญท่านอื่น"
-                : "ที่ปรึกษาได้รับการแจ้งแล้ว"
+                : closedHasAdvisor ? "ที่ปรึกษาได้รับการแจ้งแล้ว" : undefined
               : undefined,
         message:
           status === "ACCEPTED"
             ? "รับเคสสำเร็จ"
             : status === "CLOSED"
               ? declineOnly
-                ? "ซ่อนคิวแล้ว"
-                : "ปฏิเสธคิวสำเร็จ"
+                ? "นำออกจากคิวของคุณแล้ว"
+                : closedTitle
               : "บันทึกแล้ว",
       });
       if (status === "ACCEPTED") {
-        navigateTo("cases");
+        navigateTo("cases", referralId);
       }
     } catch (error) {
       await loadDashboard();
@@ -719,6 +690,25 @@ function MentalHealthDashboardContent() {
         tone: "error",
         message: getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะเคสได้"),
       });
+    } finally {
+      setBusyReferralId(null);
+      setPendingConfirm(null);
+      setClosingReferralId(null);
+    }
+  };
+
+  /** ยืนยันรับช่วง โดยส่งผู้ดูแลที่เห็นบนหน้าจอไปตรวจว่าเคสยังไม่เปลี่ยนมือ */
+  const executeTakeOver = async (item: TeamCase) => {
+    if (busyReferralId) return;
+    setBusyReferralId(item.referralId);
+    try {
+      await api.post(`/api/mental-health/referrals/${item.referralId}/take-over`, { currentOwnerId: item.ownerId });
+      await loadDashboard();
+      setNotice({ tone: "success", title: "รับช่วงเคสแล้ว", message: "รับช่วงเคสแล้ว", description: item.studentName });
+      if (item.stage === "CARE") navigateTo("cases", item.referralId);
+    } catch (error) {
+      await loadDashboard();
+      setNotice({ tone: "error", message: getApiErrorMessage(error, "รับช่วงเคสไม่สำเร็จ กรุณาลองใหม่") });
     } finally {
       setBusyReferralId(null);
       setPendingConfirm(null);
@@ -732,15 +722,16 @@ function MentalHealthDashboardContent() {
 
     if (status === "CLOSED") {
       const current = referrals.find((item) => item.id === referralId);
-      const isQueueReject = current?.status === "PENDING";
+      if (current?.status !== "PENDING") {
+        setClosingReferralId(referralId);
+        return;
+      }
       setPendingConfirm({
         kind: "referral-close",
         referralId,
-        title: isQueueReject ? "ปฏิเสธคิว" : "ปิดเคส",
-        description: isQueueReject
-          ? "ปฏิเสธคิวนี้หรือไม่? คิวจะถูกซ่อนจากคุณก่อน — ถ้าผู้เชี่ยวชาญทุกคนปฏิเสธ ค่อยยกเลิกกลับไปแจ้งที่ปรึกษา"
-          : "ปิดเคสนี้หรือไม่? จะออกจากรายการกำลังดูแล และไม่สามารถย้อนกลับได้",
-        confirmLabel: isQueueReject ? "ปฏิเสธคิว" : "ปิดเคส",
+        title: "ไม่รับเคสนี้",
+        description: "ผู้เชี่ยวชาญคนอื่นในทีมยังรับได้ ถ้าไม่มีใครรับ เคสจะกลับเข้าคิวและแจ้งทีมให้ช่วยประสาน",
+        confirmLabel: "ไม่รับเคสนี้",
       });
       return;
     }
@@ -750,7 +741,7 @@ function MentalHealthDashboardContent() {
 
   const executeEmergencyCaseUpdate = async (
     caseId: string,
-    status: DashboardEmergencyCase["status"]
+    status: MentalHealthEmergencyCase["status"]
   ) => {
     if (busyEmergencyCaseId) {
       return;
@@ -759,20 +750,15 @@ function MentalHealthDashboardContent() {
     setBusyEmergencyCaseId(caseId);
     try {
       await api.patch(`/api/mental-health/emergency-cases/${caseId}/status`, { status });
+      await loadDashboard();
       setNotice({
         tone: "success",
-        message:
-          status === "IN_PROGRESS"
-            ? "รับดำเนินการเคสช่วยเหลือด่วนแล้ว"
-            : status === "RESOLVED"
-              ? "ปิดเคสช่วยเหลือด่วนแล้ว"
-              : "บันทึกสถานะเคสช่วยเหลือด่วนแล้ว",
+        message: status === "RESOLVED" ? "ปิดเรื่องขอความช่วยเหลือด่วนแล้ว" : "รับเรื่องแล้ว",
       });
-      await loadDashboard();
     } catch (error) {
       setNotice({
         tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถบันทึกเคสช่วยเหลือด่วนได้"),
+        message: getApiErrorMessage(error, "ไม่สามารถบันทึกคำขอช่วยเหลือด่วนได้"),
       });
     } finally {
       setBusyEmergencyCaseId(null);
@@ -782,32 +768,29 @@ function MentalHealthDashboardContent() {
 
   const handleUpdateEmergencyCase = async (
     caseId: string,
-    status: DashboardEmergencyCase["status"]
+    status: MentalHealthEmergencyCase["status"]
   ) => {
     if (busyEmergencyCaseId) {
       return;
     }
 
+    const resolving = status === "RESOLVED";
     setPendingConfirm({
       kind: "emergency",
       caseId,
       status,
-      title:
-        status === "IN_PROGRESS"
-          ? "รับดำเนินการ"
-          : status === "RESOLVED"
-            ? "ปิดเคสช่วยเหลือด่วน"
-            : "ยืนยันการดำเนินการ",
-      description:
-        status === "IN_PROGRESS"
-          ? "รับดำเนินการเคสช่วยเหลือด่วนนี้หรือไม่?"
-          : status === "RESOLVED"
-            ? "ปิดเคสช่วยเหลือด่วนนี้หรือไม่?"
-            : "ดำเนินการกับเคสนี้หรือไม่?",
-      confirmLabel:
-        status === "IN_PROGRESS" ? "รับดำเนินการ" : status === "RESOLVED" ? "ปิดเคส" : "ยืนยัน",
-      tone: status === "RESOLVED" ? "danger" : "primary",
+      title: resolving ? "ปิดเรื่องขอความช่วยเหลือด่วน" : "รับเรื่องขอความช่วยเหลือด่วน",
+      description: resolving
+        ? "ใช้เมื่อช่วยเหลือแล้ว เรื่องจะออกจากรายการและระบบจะแจ้งนักศึกษา"
+        : "คุณจะเป็นผู้ดูแลเรื่องนี้ เห็นรายละเอียดและเบอร์ติดต่อ และระบบจะแจ้งนักศึกษา",
+      confirmLabel: resolving ? "ปิดเรื่อง" : "รับเรื่อง",
+      tone: resolving ? "danger" : "primary",
     });
+  };
+
+  const closeIntake = () => {
+    setIntakeOpen(false);
+    setIntakeStudent(null);
   };
 
   const handleAcknowledgeAlert = async (alertId: string) => {
@@ -826,44 +809,73 @@ function MentalHealthDashboardContent() {
     }
   };
 
-  const handleUpdateAppointmentStatus = async (
+  /** บันทึกผลนัดที่เลือกและปรับปุ่มของเคสจากสถานะที่เซิร์ฟเวอร์ยืนยัน */
+  const executeAppointmentStatusUpdate = async (
     appointmentId: string,
-    status: "COMPLETED" | "CANCELLED" | "NO_SHOW"
+    status: MentalHealthAppointmentOutcome,
+    careTarget?: MentalHealthCase
   ) => {
+    if (busyAppointmentId) return;
+    setBusyAppointmentId(appointmentId);
     try {
-      const targetAppointment = appointments.find((item) => item.id === appointmentId);
-      const careTarget =
-        status === "COMPLETED" && targetAppointment
-          ? activeCases.find((item) => item.studentId === targetAppointment.studentId) ?? null
-          : null;
-      await api.patch(`/api/mental-health/appointments/${appointmentId}/status`, { status });
-      await loadDashboard();
+      const { data } = await api.patch<{ appointment: MentalHealthAppointment }>(
+        `/api/mental-health/appointments/${appointmentId}/status`,
+        { status }
+      );
+      setAppointments((current) => current.map((item) => item.id === appointmentId ? data.appointment : item));
       setNotice({
         tone: "success",
         message:
           status === "COMPLETED"
-            ? "บันทึกว่าพบตามนัดแล้ว — เปิดฟอร์มบันทึกผลได้เลย"
+            ? "บันทึกว่าพบตามนัดแล้ว"
             : status === "NO_SHOW"
               ? "บันทึกว่าไม่มาตามนัดแล้ว"
               : "ยกเลิกนัดหมายแล้ว",
       });
-      if (careTarget) {
-        openCareModal(careTarget);
-      }
+      if (status === "COMPLETED" && careTarget) openCareModal(careTarget);
     } catch (error) {
+      await loadDashboard();
       setNotice({
         tone: "error",
         message: getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะนัดหมายได้"),
       });
+    } finally {
+      setBusyAppointmentId(null);
+      setPendingConfirm(null);
     }
+  };
+
+  /** บันทึกผลนัด โดยถามยืนยันก่อนเมื่อผลนั้นแจ้งนักศึกษาและแก้กลับไม่ได้ */
+  const selectAppointmentOutcome = (
+    appointment: MentalHealthAppointment,
+    status: MentalHealthAppointmentOutcome,
+  ) => {
+    if (busyAppointmentId) return;
+    if (status === "COMPLETED") {
+      void executeAppointmentStatusUpdate(appointment.id, status, findAppointmentCase(appointment));
+      return;
+    }
+    const cancelling = status === "CANCELLED";
+    setPendingConfirm({
+      kind: "appointment",
+      appointmentId: appointment.id,
+      status,
+      title: cancelling ? "ยกเลิกนัดหมาย" : "บันทึกว่าไม่มาตามนัด",
+      description: `นัดของ ${appointment.studentName} ${formatAppointmentWhen(appointment)} ระบบจะแจ้งนักศึกษา และแก้กลับไม่ได้`,
+      confirmLabel: cancelling ? "ยืนยันยกเลิกนัด" : "ไม่มาตามนัด",
+    });
   };
 
   const handleSubmitCareRecord = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedCase) {
+    if (!selectedCase || careSubmitting.current) {
       return;
     }
 
+    // กันกดส่งซ้ำก่อนปุ่มถูกปิด ซึ่งจะได้บันทึกซ้ำสองรายการ
+    careSubmitting.current = true;
+    setCareError("");
+    setSavingCare(true);
     try {
       const note = formatMhCareNotePayload({
         subjective: careForm.subjective,
@@ -884,140 +896,63 @@ function MentalHealthDashboardContent() {
       await loadDashboard();
       setNotice({
         tone: "success",
-        title: "บันทึกผลสำเร็จ",
-        description: "บันทึกการดูแลของนิสิตแล้ว",
-        message: "บันทึกผลสำเร็จ",
+        message: "บันทึกหลังพบแล้ว",
       });
     } catch (error) {
-      setNotice({
-        tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถบันทึกข้อมูลการดูแลได้"),
-      });
+      setCareError(getApiErrorMessage(error, "บันทึกไม่สำเร็จ ข้อความยังอยู่ครบ กรุณาลองอีกครั้ง"));
+    } finally {
+      careSubmitting.current = false;
+      setSavingCare(false);
     }
   };
 
   const handleCreateAppointment = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const targetCase = activeCases.find((item) => item.studentId === appointmentForm.studentId);
-    if (!targetCase) {
-      setNotice({
-        tone: "error",
-        message: "กรุณาเลือกนักศึกษาก่อนเสนอนัด",
-      });
+    if (savingAppointment) return;
+    const targetCase = activeCases.find((item) => item.referralId === selectedCase?.referralId);
+    if (!targetCase || scheduledAppointmentsByReferral.has(targetCase.referralId)) {
+      setAppointmentError("สถานะเคสเปลี่ยนแล้ว กรุณาปิดฟอร์มและตรวจสอบนัดในเคส");
       return;
     }
 
-    if (targetCase.latestPendingScheduleOffer?.waitingOn === "STUDENT") {
-      setNotice({
-        tone: "info",
-        message: "มีข้อเสนอรอนิสิตตอบอยู่แล้ว — ยกเลิกข้อเสนอเดิมก่อนจึงเสนอใหม่ได้",
-      });
+    const parsed = appointmentFormSchema.safeParse(appointmentForm);
+    if (!parsed.success) {
+      setAppointmentError(parsed.error.issues[0]?.message ?? "กรุณาตรวจสอบข้อมูลนัดหมาย");
       return;
     }
 
-    const location = appointmentForm.location.trim();
-    if (!location) {
-      setNotice({
-        tone: "error",
-        message: "กรุณาระบุสถานที่นัด",
-      });
-      return;
-    }
-
-    const proposedAt = new Date(`${appointmentForm.date}T${appointmentForm.time}`);
-    if (Number.isNaN(proposedAt.getTime())) {
-      setNotice({
-        tone: "error",
-        message: "วันเวลานัดไม่ถูกต้อง",
-      });
-      return;
-    }
-
+    setAppointmentError("");
+    setSavingAppointment(true);
     try {
-      await api.post(`/api/mental-health/referrals/${targetCase.referralId}/schedule-offers`, {
-        proposedAt: proposedAt.toISOString(),
-        location,
-        note: appointmentForm.note.trim() || undefined,
+      const { data } = await api.post<{ appointment: MentalHealthAppointment }>("/api/mental-health/appointments", {
+        referralId: targetCase.referralId,
+        studentId: targetCase.studentId,
+        ...parsed.data,
+        note: parsed.data.note || undefined,
       });
 
+      setAppointments((current) => [data.appointment, ...current]);
       closeAppointmentModal();
-      await loadDashboard();
       setNotice({
         tone: "success",
-        title: "เสนอนัดแล้ว",
-        description: "รอนิสิตยอมรับหรือขอเปลี่ยน",
-        message: "รอนิสิตยอมรับหรือขอเปลี่ยน",
+        message: "นัดหมายแล้ว",
       });
     } catch (error) {
-      setNotice({
-        tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถเสนอนัดได้"),
-      });
-    }
-  };
-
-  const handleAcceptStudentScheduleOffer = async (referralId: string, offerId: string) => {
-    if (busyScheduleOfferId) {
-      return;
-    }
-    setBusyScheduleOfferId(offerId);
-    try {
-      await api.post(`/api/mental-health/referrals/${referralId}/schedule-offers/${offerId}/accept`);
-      await loadDashboard();
-      setNotice({
-        tone: "success",
-        title: "ยืนยันนัดแล้ว",
-        description: "นัดถูกยืนยันแล้ว",
-        message: "ยืนยันนัดแล้ว",
-      });
-    } catch (error) {
-      setNotice({
-        tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถยอมรับข้อเสนอได้"),
-      });
+      setAppointmentError(getApiErrorMessage(error, "ไม่สามารถนัดหมายได้"));
     } finally {
-      setBusyScheduleOfferId(null);
-    }
-  };
-
-  /** ยกเลิกข้อเสนอที่รอนิสิต — เปิดทางเสนอนัดใหม่ได้ */
-  const handleCancelScheduleOffer = async (referralId: string, offerId: string) => {
-    if (busyScheduleOfferId) {
-      return;
-    }
-    setBusyScheduleOfferId(offerId);
-    try {
-      await api.post(`/api/mental-health/referrals/${referralId}/schedule-offers/${offerId}/cancel`);
-      await loadDashboard();
-      setNotice({
-        tone: "success",
-        title: "ยกเลิกข้อเสนอแล้ว",
-        description: "สามารถเสนอนัดใหม่ได้เมื่อพร้อม",
-        message: "ยกเลิกข้อเสนอแล้ว",
-      });
-    } catch (error) {
-      setNotice({
-        tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถยกเลิกข้อเสนอได้"),
-      });
-    } finally {
-      setBusyScheduleOfferId(null);
+      setSavingAppointment(false);
     }
   };
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
-        <span className="loader h-7 w-7 text-blue-600"></span>
-      </main>
-    );
+    return <PageLoader />;
   }
 
   if (!user || !hasRole(user, "MENTAL_HEALTH")) {
     return null;
   }
 
-  const NavSections = () => (
+  const navSections = (
     <>
       <StaffSidebarSection title="งานหลัก">
         <StaffSidebarNavButton
@@ -1038,27 +973,20 @@ function MentalHealthDashboardContent() {
         />
         <StaffSidebarNavButton
           active={activeView === "cases"}
+          badge={awaitingOutcomes.length + hospitalFollowUps.length || undefined}
           icon={<Users size={20} />}
           label="เคสที่ดูแล"
           onClick={() => navigateTo("cases")}
         />
         <StaffSidebarNavButton
-          active={activeView === "appointments"}
-          icon={<CalendarDays size={20} />}
-          label="นัดหมาย"
-          onClick={() => navigateTo("appointments")}
+          active={activeView === "consultation-room"}
+          icon={<MessageSquare size={20} />}
+          badge={waitingConsultationCount || undefined}
+          label="ห้องสนทนา"
+          onClick={() => navigateTo("consultation-room")}
         />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="ติดต่อ">
-        <StaffSidebarNavButton
-          active={activeView === "messages"}
-          badge={chatUnreadCount || undefined}
-          icon={<MessageCircle size={20} />}
-          label="ข้อความ"
-          onClick={() => navigateTo("messages")}
-        />
-      </StaffSidebarSection>
     </>
   );
 
@@ -1085,19 +1013,22 @@ function MentalHealthDashboardContent() {
       <ConfirmDialog
         open={Boolean(pendingConfirm)}
         loading={
-          pendingConfirm?.kind === "referral-close"
+          pendingConfirm?.kind === "referral-close" || pendingConfirm?.kind === "hospital-referral"
             ? busyReferralId === pendingConfirm.referralId
+            : pendingConfirm?.kind === "take-over"
+            ? busyReferralId === pendingConfirm.item.referralId
             : pendingConfirm?.kind === "emergency"
               ? busyEmergencyCaseId === pendingConfirm.caseId
-              : false
+              : pendingConfirm?.kind === "appointment" && busyAppointmentId === pendingConfirm.appointmentId
         }
-        tone={pendingConfirm?.kind === "emergency" ? pendingConfirm.tone : "danger"}
+        tone={pendingConfirm?.kind === "emergency" ? pendingConfirm.tone : pendingConfirm?.kind === "take-over" ? "primary" : "danger"}
         title={pendingConfirm?.title || ""}
         description={pendingConfirm?.description || ""}
         confirmLabel={pendingConfirm?.confirmLabel || "ยืนยัน"}
-        cancelLabel="ยกเลิก"
+        cancelLabel={pendingConfirm?.kind === "appointment" ? "กลับ" : "ยกเลิก"}
+        focusCancel={pendingConfirm?.kind === "appointment"}
         onCancel={() => {
-          if (!busyReferralId && !busyEmergencyCaseId) {
+          if (!busyReferralId && !busyEmergencyCaseId && !busyAppointmentId) {
             setPendingConfirm(null);
           }
         }}
@@ -1105,8 +1036,16 @@ function MentalHealthDashboardContent() {
           if (!pendingConfirm) {
             return;
           }
-          if (pendingConfirm.kind === "referral-close") {
-            void executeReferralStatusUpdate(pendingConfirm.referralId, "CLOSED");
+          if ("referralId" in pendingConfirm) {
+            void executeReferralStatusUpdate(pendingConfirm.referralId, "CLOSED", pendingConfirm.kind === "hospital-referral");
+            return;
+          }
+          if (pendingConfirm.kind === "take-over") {
+            void executeTakeOver(pendingConfirm.item);
+            return;
+          }
+          if (pendingConfirm.kind === "appointment") {
+            void executeAppointmentStatusUpdate(pendingConfirm.appointmentId, pendingConfirm.status);
             return;
           }
           void executeEmergencyCaseUpdate(pendingConfirm.caseId, pendingConfirm.status);
@@ -1114,44 +1053,18 @@ function MentalHealthDashboardContent() {
       />
 
       <div className="flex min-h-screen">
-        <aside className={STAFF_SIDEBAR_ASIDE}>
-          <div className={STAFF_SIDEBAR_HEADER}>
-            <Link href="/">
-              <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-            </Link>
-          </div>
+        <StaffSidebar
+          brandHref="/"
+          mobileOpen={isMobileMenuOpen}
+          onMobileOpenChange={setIsMobileMenuOpen}
+          onLogout={handleLogout}
+          profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
+        >
+          {navSections}
+        </StaffSidebar>
 
-          <div className={STAFF_SIDEBAR_NAV_SCROLL}>
-            <NavSections />
-          </div>
-
-          <StaffSidebarFooter onLogout={handleLogout} />
-        </aside>
-
-        {isMobileMenuOpen ? (
-          <div className="fixed inset-0 z-40 bg-slate-950/45 lg:hidden" onClick={() => setIsMobileMenuOpen(false)}>
-            <div className="flex h-full w-72 flex-col bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
-              <div className={STAFF_SIDEBAR_MOBILE_HEADER}>
-                <AppBrand subtitle="คณะพยาบาลศาสตร์" size="compact" />
-                <button type="button" onClick={() => setIsMobileMenuOpen(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className={STAFF_SIDEBAR_MOBILE_NAV_SCROLL}>
-                <NavSections />
-              </div>
-
-              <StaffSidebarFooter
-                onLogout={handleLogout}
-                onRoleSelect={() => setIsMobileMenuOpen(false)}
-              />
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <StaffTopBar onOpenMenu={() => setIsMobileMenuOpen((current) => !current)} />
+        <div className={`flex min-w-0 flex-1 flex-col ${roomLayout.canvas}`}>
+          <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
           <main
             ref={mainContentRef}
@@ -1159,7 +1072,19 @@ function MentalHealthDashboardContent() {
             style={{ scrollbarGutter: "stable" }}
           >
             <div className="mx-auto max-w-7xl">
-              {dashboardError && !loadingData ? (
+              {profileView ? <AccountProfileSettings /> : null}
+              {!profileView && waitingConsultationCount > 0 ? (
+                <div className="ui-split-row mb-5 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900" role="status">
+                    <MessageSquare className="size-4 shrink-0 text-[#0057a8]" aria-hidden="true" />
+                    มีนักศึกษากำลังรอคุยกับผู้เชี่ยวชาญ
+                  </div>
+                  <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => navigateTo("consultation-room")}>
+                    ไปที่ห้องสนทนา
+                  </button>
+                </div>
+              ) : null}
+              {!profileView && dashboardError && !loadingData && activeView !== "consultation-room" ? (
                 <div className="mb-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-6 py-10 text-center">
                   <p className="text-sm font-medium text-rose-800">โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่</p>
                   <button
@@ -1172,28 +1097,38 @@ function MentalHealthDashboardContent() {
                 </div>
               ) : null}
 
-              {activeView === "dashboard" ? (
+              {activeView === "consultation-room" ? <OpenConsultationWorkspace key={user.id} audience="SPECIALIST" exitGuardRef={exitGuard} /> : null}
+
+              {!profileView && activeView !== "consultation-room" && !initialDashboardReady && (
+                <InlineLoader variant={activeView === "dashboard" ? "dashboard" : "table"} label="กำลังโหลดข้อมูลทีมสุขภาพจิต" />
+              )}
+              {initialDashboardReady && activeView === "dashboard" ? (
                 <DashboardView
                   activeCases={activeCases}
+                  unattendedCaseCount={teamCases.filter(({ ownerAvailable }) => !ownerAvailable).length}
+                  hospitalFollowUpCount={hospitalFollowUps.length}
                   alerts={alerts}
+                  crisisSignals={crisisSignals}
+                  onOpenCrisisCase={setIntakeStudent}
                   busyEmergencyCaseId={busyEmergencyCaseId}
                   emergencyCases={emergencyCases}
-                  formatLatestAssessment={formatLatestAssessment}
                   formatThaiDateTime={formatThaiDateTime}
+                  getAppointmentReferralId={(appointment) => findAppointmentCase(appointment)?.referralId}
                   getCaseStatusLabel={getCaseStatusLabel}
-                  getNextAppointmentLabel={getNextAppointmentLabel}
                   getRiskClasses={getRiskClasses}
                   handleAcknowledgeAlert={handleAcknowledgeAlert}
                   navigateTo={navigateTo}
                   onUpdateEmergencyCase={handleUpdateEmergencyCase}
-                  openAppointmentModal={openAppointmentModal}
-                  openCareModal={openCareModal}
                   pendingReferrals={pendingReferrals}
                   todayAppointments={todayAppointments}
+                  awaitingAppointments={awaitingOutcomes}
+                  onUpdateAppointmentStatus={selectAppointmentOutcome}
+                  today={appointmentDay}
+                  updatingAppointment={Boolean(busyAppointmentId)}
                 />
               ) : null}
 
-              {activeView === "queue" ? (
+              {initialDashboardReady && activeView === "queue" ? (
                 <CasesView
                   busyReferralId={busyReferralId}
                   filteredActiveCases={filteredQueueCases}
@@ -1201,106 +1136,166 @@ function MentalHealthDashboardContent() {
                   formatThaiDate={formatThaiDate}
                   formatThaiDateTime={formatThaiDateTime}
                   getCaseStatusLabel={getCaseStatusLabel}
-                  getNextAppointmentLabel={getNextAppointmentLabel}
                   getRiskClasses={getRiskClasses}
                   initialReferralId={focusReferralId}
                   mode="queue"
                   onAcceptCase={(referralId) => void handleUpdateReferral(referralId, "ACCEPTED")}
                   onCloseCase={(referralId) => void handleUpdateReferral(referralId, "CLOSED")}
-                  onOpenChat={(studentId) => setChatPeerId(studentId)}
-                  openAppointmentModal={openAppointmentModal}
                   openCareModal={openCareModal}
+                  openAppointmentModal={openAppointmentModal}
+                  onUpdateAppointmentStatus={selectAppointmentOutcome}
+                  awaitingAppointmentsByReferral={awaitingAppointmentsByReferral}
+                  today={appointmentDay}
+                  scheduledAppointmentsByReferral={scheduledAppointmentsByReferral}
+                  updatingAppointment={Boolean(busyAppointmentId)}
                   searchQuery={searchQuery}
                   setSearchQuery={setSearchQuery}
                 />
               ) : null}
 
-              {activeView === "cases" ? (
+              {initialDashboardReady && activeView === "cases" ? (
                 <CasesView
                   busyReferralId={busyReferralId}
-                  busyScheduleOfferId={busyScheduleOfferId}
                   filteredActiveCases={filteredActiveCases}
                   formatQueueWait={formatQueueWait}
                   formatThaiDate={formatThaiDate}
                   formatThaiDateTime={formatThaiDateTime}
                   getCaseStatusLabel={getCaseStatusLabel}
-                  getNextAppointmentLabel={getNextAppointmentLabel}
                   getRiskClasses={getRiskClasses}
                   initialReferralId={focusReferralId}
                   mode="cases"
+                  action={<button type="button" className={`${UI_BUTTON_PRIMARY} shrink-0 whitespace-nowrap`} onClick={() => setIntakeOpen(true)}>เปิดเคส</button>}
+                  footer={
+                    <TeamCases
+                      items={teamCases}
+                      busy={Boolean(busyReferralId)}
+                      formatThaiDate={formatThaiDate}
+                      onTakeOver={(item) => setPendingConfirm({
+                        kind: "take-over",
+                        item,
+                        title: `รับช่วงดูแล ${item.studentName}`,
+                        description: item.stage === "CARE"
+                          ? "คุณจะเห็นประวัติและเป็นผู้ดูแลเคสนี้แทน นัดเดิมที่ยังไม่ถึงจะถูกยกเลิก และระบบจะแจ้งผู้เกี่ยวข้อง"
+                          : "คุณจะเป็นผู้ติดตามผลจากโรงพยาบาลแทน และระบบจะแจ้งผู้เกี่ยวข้อง",
+                        confirmLabel: "รับช่วงเคส",
+                      })}
+                    />
+                  }
+                  banner={awaitingOutcomes.length > 0 || hospitalFollowUps.length > 0 ? (
+                    <div className="space-y-4">
+                    {awaitingOutcomes.length > 0 ? (
+                    <section aria-labelledby="mh-awaiting-title" className="rounded-2xl border border-slate-200 bg-white">
+                      <h2 id="mh-awaiting-title" className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">
+                        นัดที่รอบันทึกผล ({awaitingOutcomes.length})
+                      </h2>
+                      <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+                        {awaitingOutcomes.map((appointment) => (
+                          <li key={appointment.id} className="p-4">
+                            <AppointmentRow
+                              title={appointment.studentName}
+                              appointment={appointment}
+                              today={appointmentDay}
+                              disabled={Boolean(busyAppointmentId)}
+                              onSelect={selectAppointmentOutcome}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                    ) : null}
+                    <HospitalFollowUps items={hospitalFollowUps} formatThaiDate={formatThaiDate} onRecord={setHospitalTarget} />
+                    </div>
+                  ) : null}
+                  onFollowUpSaved={async () => {
+                    await loadDashboard();
+                    setNotice({ tone: "success", message: "บันทึกการติดตามแล้ว" });
+                  }}
+                  onReferHospital={(referralId) => setPendingConfirm({
+                    kind: "hospital-referral", referralId,
+                    title: "ส่งต่อโรงพยาบาลและปิดเคส",
+                    description: "ระบบจะปิดเคส ยกเลิกนัดที่ยังไม่ถึง และแจ้งอาจารย์ผู้ส่งต่อ คุณกลับมาบันทึกผลได้ที่เคสที่ดูแล",
+                    confirmLabel: "บันทึกการส่งต่อ",
+                  })}
                   onAcceptCase={(referralId) => void handleUpdateReferral(referralId, "ACCEPTED")}
-                  onAcceptScheduleOffer={(referralId, offerId) =>
-                    void handleAcceptStudentScheduleOffer(referralId, offerId)
-                  }
-                  onCancelScheduleOffer={(referralId, offerId) =>
-                    void handleCancelScheduleOffer(referralId, offerId)
-                  }
                   onCloseCase={(referralId) => void handleUpdateReferral(referralId, "CLOSED")}
-                  onOpenChat={(studentId) => setChatPeerId(studentId)}
-                  openAppointmentModal={openAppointmentModal}
                   openCareModal={openCareModal}
+                  openAppointmentModal={openAppointmentModal}
+                  onUpdateAppointmentStatus={selectAppointmentOutcome}
+                  awaitingAppointmentsByReferral={awaitingAppointmentsByReferral}
+                  today={appointmentDay}
+                  scheduledAppointmentsByReferral={scheduledAppointmentsByReferral}
+                  updatingAppointment={Boolean(busyAppointmentId)}
                   searchQuery={searchQuery}
                   setSearchQuery={setSearchQuery}
                 />
               ) : null}
 
-              {activeView === "appointments" ? (
-                <AppointmentsView
-                  casesWithoutAppointments={casesWithoutAppointments}
-                  filteredAppointments={filteredAppointments}
-                  formatThaiDate={formatThaiDate}
-                  formatTime={formatTime}
-                  getRiskClasses={getRiskClasses}
-                  onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
-                  openAppointmentModal={openAppointmentModal}
-                />
-              ) : null}
-
-              {activeView === "messages" ? (
-                <StaffMessagesView
-                  onOpenChat={(peerUserId) => setChatPeerId(peerUserId)}
-                  onUnreadCountChange={() => {
-                    void refreshUnreadCount();
-                  }}
-                />
-              ) : null}
-
-              {loadingData ? (
-                <div className="pointer-events-none fixed bottom-4 right-4 z-40 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-lg">
-                  <div className="flex items-center gap-2">
-                    <span className="loader h-4 w-4 text-blue-600"></span>
-                    กำลังโหลดข้อมูล...
-                  </div>
-                </div>
-              ) : null}
+              {initialDashboardReady && !profileView && loadingData && activeView !== "consultation-room" && <LoadingStatus />}
             </div>
           </main>
         </div>
       </div>
 
+      {closingReferralId ? (
+        <CloseCaseDialog
+          studentName={referrals.find(({ id }) => id === closingReferralId)?.student.name}
+          careLevel={referrals.find(({ id }) => id === closingReferralId)?.careLevel}
+          busy={busyReferralId === closingReferralId}
+          onClose={() => setClosingReferralId(null)}
+          advisorName={referrals.find(({ id, hasAdvisor, openedBySelf }) => id === closingReferralId && hasAdvisor && !openedBySelf)?.advisorName}
+          onConfirm={(closedReason, advisorMessage) => void executeReferralStatusUpdate(
+            closingReferralId, "CLOSED", false, { closedReason, ...(advisorMessage ? { advisorMessage } : {}) },
+          )}
+        />
+      ) : null}
+
+      {intakeOpen || intakeStudent ? (
+        <CaseIntakeDialog
+          source={{ kind: "specialist", studentId: intakeStudent?.id }}
+          studentName={intakeStudent?.name}
+          onClose={closeIntake}
+          onCreated={({ referralId }) => {
+            closeIntake();
+            void loadDashboard().then((ok) => {
+              if (!ok) return;
+              navigateTo("cases", referralId);
+              setNotice({ tone: "success", message: "เปิดเคสแล้ว" });
+            });
+          }}
+        />
+      ) : null}
+
+      {hospitalTarget ? (
+        <HospitalOutcomeDialog
+          item={hospitalTarget}
+          onClose={() => setHospitalTarget(null)}
+          onSaved={() => {
+            setHospitalTarget(null);
+            void loadDashboard().then((ok) => {
+              if (ok) setNotice({ tone: "success", message: "บันทึกผลจากโรงพยาบาลแล้ว" });
+            });
+          }}
+        />
+      ) : null}
+
       {showCareModal && selectedCase ? (
-        <ModalShell onClose={closeCareModal}>
-          <div className="border-b border-slate-100 bg-[#F4F7FB] p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-xl font-bold text-slate-800">บันทึกหลังพบ</h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  นิสิต: <span className="font-bold text-blue-700">{selectedCase.name}</span> ({selectedCase.maskedStudentId})
-                </p>
-              </div>
-              <button type="button" onClick={closeCareModal} className="rounded-full bg-white p-2 shadow-sm transition-colors hover:bg-slate-50">
-                <X className="h-5 w-5 text-slate-400" />
-              </button>
-            </div>
-          </div>
+        <AppDialogShell labelledBy="mh-care-title" onEscape={savingCare || confirmDiscardCare ? undefined : requestCloseCareModal} panelClassName="max-w-3xl">
+          <AppDialogHeader
+            titleId="mh-care-title"
+            title="บันทึกหลังพบ"
+            subtitle={selectedCase.name}
+            onClose={requestCloseCareModal}
+            busy={savingCare}
+          />
 
           <form onSubmit={handleSubmitCareRecord} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">วันที่พบ</label>
+                <label htmlFor="care-sessionDate" className="text-sm font-bold text-slate-700">วันที่พบ</label>
                 <input
+                  id="care-sessionDate"
                   type="date"
-                  max={scheduleDateInputMin()}
+                  max={appointmentDay}
                   value={careForm.sessionDate}
                   onChange={(event) => setCareForm((current) => ({ ...current, sessionDate: event.target.value }))}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
@@ -1309,8 +1304,9 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">นิสิตเล่าอะไร</label>
+                <label htmlFor="care-subjective" className="text-sm font-bold text-slate-700">นักศึกษาเล่าอะไร</label>
                 <textarea
+                  id="care-subjective"
                   rows={3}
                   value={careForm.subjective}
                   onChange={(event) => setCareForm((current) => ({ ...current, subjective: event.target.value }))}
@@ -1321,8 +1317,9 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">สิ่งที่สังเกต</label>
+                <label htmlFor="care-objective" className="text-sm font-bold text-slate-700">สิ่งที่คุณสังเกต</label>
                 <textarea
+                  id="care-objective"
                   rows={3}
                   value={careForm.objective}
                   onChange={(event) => setCareForm((current) => ({ ...current, objective: event.target.value }))}
@@ -1333,8 +1330,9 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">สรุปของคุณ</label>
+                <label htmlFor="care-assessment" className="text-sm font-bold text-slate-700">สรุปของคุณ</label>
                 <textarea
+                  id="care-assessment"
                   rows={3}
                   value={careForm.assessment}
                   onChange={(event) => setCareForm((current) => ({ ...current, assessment: event.target.value }))}
@@ -1345,8 +1343,9 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">แผนต่อไป</label>
+                <label htmlFor="care-plan" className="text-sm font-bold text-slate-700">แผนต่อไป</label>
                 <textarea
+                  id="care-plan"
                   rows={3}
                   value={careForm.plan}
                   onChange={(event) => setCareForm((current) => ({ ...current, plan: event.target.value }))}
@@ -1357,109 +1356,69 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-sm font-bold text-slate-700">บันทึกภายใน (ไม่บังคับ)</label>
+                <label htmlFor="care-confidentialNotes" className="text-sm font-bold text-slate-700">บันทึกลับ (ไม่บังคับ)</label>
                 <textarea
+                  id="care-confidentialNotes"
                   rows={2}
                   value={careForm.confidentialNotes}
                   onChange={(event) => setCareForm((current) => ({ ...current, confidentialNotes: event.target.value }))}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="ข้อความที่เห็นได้เฉพาะคุณ"
+                  placeholder="เห็นเฉพาะผู้เชี่ยวชาญที่ดูแลเคสนี้"
                 />
               </div>
             </div>
 
+            {careError ? <div className="shrink-0 px-6 pb-3"><InlineAlert>{careError}</InlineAlert></div> : null}
             <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-100 bg-slate-50 p-6 sm:flex-row">
               <button
                 type="button"
-                onClick={closeCareModal}
-                className="w-full rounded-xl px-6 py-2.5 text-sm font-bold text-slate-500 transition-colors hover:bg-slate-200 sm:w-auto"
+                onClick={requestCloseCareModal}
+                disabled={savingCare}
+                className={UI_DIALOG_CANCEL}
               >
                 ยกเลิก
               </button>
-              <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-blue-700 sm:w-auto">
-                <ConfirmSubmitLabel>บันทึก</ConfirmSubmitLabel>
+              <button type="submit" disabled={savingCare} className={UI_DIALOG_PRIMARY}>
+                <ConfirmSubmitLabel busy={savingCare}>บันทึก</ConfirmSubmitLabel>
               </button>
             </div>
           </form>
-        </ModalShell>
+        </AppDialogShell>
       ) : null}
 
-      {showAppointmentModal ? (
-        <ModalShell onClose={closeAppointmentModal}>
-          <div className="border-b border-slate-100 bg-[#F4F7FB] p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="flex items-center gap-2 text-xl font-bold text-slate-800">
-                  <CalendarDays className="h-5 w-5 text-blue-600" />
-                  เสนอนัดหมาย
-                </h3>
-                <p className="mt-1 text-sm text-slate-500">เสนอวันเวลาและสถานที่ให้นิสิตยอมรับหรือขอเปลี่ยน</p>
-              </div>
-              <button type="button" onClick={closeAppointmentModal} className="rounded-full bg-white p-2 shadow-sm transition-colors hover:bg-slate-50">
-                <X className="h-5 w-5 text-slate-400" />
-              </button>
-            </div>
-          </div>
+      <ConfirmDialog
+        open={showCareModal && confirmDiscardCare}
+        title="ทิ้งข้อความที่เขียนไว้?"
+        description="ข้อความในแบบนี้ยังไม่ได้บันทึก หากออกตอนนี้จะหายไป"
+        confirmLabel="ทิ้งข้อความ"
+        cancelLabel="เขียนต่อ"
+        focusCancel
+        onCancel={() => setConfirmDiscardCare(false)}
+        onConfirm={closeCareModal}
+      />
+
+      {showAppointmentModal && selectedCase ? (
+        <AppDialogShell
+          labelledBy="mh-appointment-title"
+          onEscape={savingAppointment ? undefined : closeAppointmentModal}
+          panelClassName="max-w-3xl"
+        >
+          <AppDialogHeader
+            titleId="mh-appointment-title"
+            title="นัดหมาย"
+            subtitle={selectedCase.name}
+            onClose={closeAppointmentModal}
+            busy={savingAppointment}
+          />
 
           <form onSubmit={handleCreateAppointment} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
-              <div className="space-y-1">
-                <label className="text-xs font-bold uppercase text-slate-500">นักศึกษา</label>
-                <select
-                  value={appointmentForm.studentId}
-                  onChange={(event) => setAppointmentForm((current) => ({ ...current, studentId: event.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                >
-                  <option value="">-- เลือกนักศึกษาที่รับเคสแล้ว --</option>
-                  {activeCases.map((item) => (
-                    <option key={item.referralId} value={item.studentId}>
-                      {item.name} ({item.maskedStudentId})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {(() => {
-                const selected = activeCases.find((item) => item.studentId === appointmentForm.studentId);
-                const pending = selected?.latestPendingScheduleOffer;
-                if (pending?.waitingOn === "STUDENT") {
-                  return (
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                      <p className="font-semibold">มีข้อเสนอรอนิสิตตอบอยู่แล้ว</p>
-                      <p className="mt-1">
-                        {formatThaiDateTime(pending.proposedAt)} · {pending.location}
-                      </p>
-                      <p className="mt-1 text-xs">ปิดหน้าต่างนี้ แล้วกด “ยกเลิกข้อเสนอ” ก่อนเสนอใหม่</p>
-                    </div>
-                  );
-                }
-                if (!pending || pending.waitingOn !== "MENTAL_HEALTH") {
-                  return null;
-                }
-                return (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                    <p className="font-semibold">มีข้อเสนอจากนิสิตรอคุณ</p>
-                    <p className="mt-1">
-                      {formatThaiDateTime(pending.proposedAt)} · {pending.location}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleAcceptStudentScheduleOffer(selected.referralId, pending.id)}
-                      className="mt-3 inline-flex rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800"
-                    >
-                      ยอมรับข้อเสนอนี้
-                    </button>
-                  </div>
-                );
-              })()}
-
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase text-slate-500">วันที่</label>
-                  <input
+                  <label htmlFor="appointment-date" className="text-sm font-bold text-slate-700">วันที่</label>
+                  <input id="appointment-date"
                     type="date"
-                    min={scheduleDateInputMin()}
+                    min={appointmentDay}
                     value={appointmentForm.date}
                     onChange={(event) => setAppointmentForm((current) => ({ ...current, date: event.target.value }))}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
@@ -1467,8 +1426,8 @@ function MentalHealthDashboardContent() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase text-slate-500">เวลา</label>
-                  <input
+                  <label htmlFor="appointment-time" className="text-sm font-bold text-slate-700">เวลา</label>
+                  <input id="appointment-time"
                     type="time"
                     value={appointmentForm.time}
                     onChange={(event) => setAppointmentForm((current) => ({ ...current, time: event.target.value }))}
@@ -1479,67 +1438,57 @@ function MentalHealthDashboardContent() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase text-slate-500">สถานที่</label>
-                <input
+                <label htmlFor="appointment-location" className="text-sm font-bold text-slate-700">สถานที่หรือลิงก์นัด</label>
+                {selectedCase.preferredChannel ? (
+                  <p className="text-sm text-slate-600">รูปแบบที่นักศึกษาขอ · {resolvePreferredChannelLabel(selectedCase.preferredChannel)}</p>
+                ) : null}
+                <input id="appointment-location"
                   type="text"
                   value={appointmentForm.location}
                   onChange={(event) => setAppointmentForm((current) => ({ ...current, location: event.target.value }))}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="เช่น ห้อง 9525 หรือออนไลน์"
+                  placeholder={selectedCase.preferredChannel ? scheduleLocationPlaceholder(selectedCase.preferredChannel) : "เช่น ห้อง 9525 หรือลิงก์ประชุม HTTPS"}
                   required
-                  maxLength={200}
+                  maxLength={2048}
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase text-slate-500">หมายเหตุ</label>
-                <textarea
+                <label htmlFor="appointment-note" className="text-sm font-bold text-slate-700">ข้อความถึงนักศึกษา (ไม่บังคับ)</label>
+                <textarea id="appointment-note"
                   rows={3}
+                  maxLength={1200}
                   value={appointmentForm.note}
                   onChange={(event) => setAppointmentForm((current) => ({ ...current, note: event.target.value }))}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="ข้อความสั้นถึงนิสิต (ถ้ามี)"
+                  placeholder="เช่น สิ่งที่ควรเตรียมมา"
                 />
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                นิสิตจะเห็นข้อเสนอในหน้าแรก — เมื่อยอมรับจึงกลายเป็นนัดยืนยัน
-              </div>
             </div>
 
+            {appointmentError ? (
+              <div className="shrink-0 px-6 pb-3"><InlineAlert>{appointmentError}</InlineAlert></div>
+            ) : null}
             <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-100 bg-slate-50 p-6 sm:flex-row">
               <button
                 type="button"
                 onClick={closeAppointmentModal}
-                className="w-full rounded-xl px-6 py-2.5 text-sm font-bold text-slate-500 transition-colors hover:bg-slate-200 sm:w-auto"
+                disabled={savingAppointment}
+                className={UI_DIALOG_CANCEL}
               >
-                ปิด
+                ยกเลิก
               </button>
               <button
                 type="submit"
-                disabled={
-                  activeCases.find((item) => item.studentId === appointmentForm.studentId)
-                    ?.latestPendingScheduleOffer?.waitingOn === "STUDENT"
-                }
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-bold text-white shadow-md transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                disabled={savingAppointment}
+                className={UI_DIALOG_PRIMARY}
               >
-                <ConfirmSubmitLabel>ส่งข้อเสนอ</ConfirmSubmitLabel>
+                <ConfirmSubmitLabel busy={savingAppointment}>บันทึกนัด</ConfirmSubmitLabel>
               </button>
             </div>
           </form>
-        </ModalShell>
-      ) : null}
-
-      {user ? (
-        <EphemeralChatPanel
-          open={Boolean(chatPeerId)}
-          currentUserId={user.id}
-          peerUserId={chatPeerId}
-          onClose={() => {
-            setChatPeerId(null);
-            void refreshUnreadCount();
-          }}
-        />
+        </AppDialogShell>
       ) : null}
     </div>
   );
@@ -1547,13 +1496,7 @@ function MentalHealthDashboardContent() {
 
 export default function MentalHealthDashboardPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-100">
-          <span className="loader h-7 w-7 text-blue-600"></span>
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader />}>
       <MentalHealthDashboardContent />
     </Suspense>
   );

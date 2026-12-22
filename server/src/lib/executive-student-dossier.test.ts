@@ -89,14 +89,12 @@ describe("summarizeReferrals / summarizeEmergencies", () => {
       {
         id: "e1",
         status: EmergencyCaseStatus.OPEN,
-        summary: "ต้องการความช่วยเหลือ",
         openedAt: new Date("2026-05-01"),
         resolvedAt: null,
       },
       {
         id: "e2",
         status: EmergencyCaseStatus.RESOLVED,
-        summary: "ปิดแล้ว",
         openedAt: new Date("2026-04-01"),
         resolvedAt: new Date("2026-04-02"),
       },
@@ -105,6 +103,7 @@ describe("summarizeReferrals / summarizeEmergencies", () => {
     assert.equal(summary.total, 2);
     assert.equal(summary.open, 1);
     assert.equal(summary.resolved, 1);
+    assert.deepEqual(summary.recent.map(({ summary }) => summary), [null, null]);
   });
 });
 
@@ -128,7 +127,6 @@ describe("buildExecutiveActivityTimeline", () => {
         {
           id: "e1",
           status: EmergencyCaseStatus.OPEN,
-          summary: "SOS",
           openedAt: new Date("2026-02-10"),
           resolvedAt: null,
         },
@@ -150,5 +148,6 @@ describe("buildExecutiveActivityTimeline", () => {
     assert.equal(activity[0]?.status, "เสี่ยงสูง");
     assert.equal(activity[1]?.kind, "EMERGENCY");
     assert.equal(activity[1]?.status, "เปิด");
+    assert.equal(activity[1]?.topic, "คำขอช่วยเหลือด่วน");
   });
 });

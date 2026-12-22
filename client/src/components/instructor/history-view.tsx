@@ -5,6 +5,7 @@ import { AlertCircle, BookOpen, Calendar, ChevronRight, Users, X } from "lucide-
 import { ObservationRoadmap } from "@/components/advisor/observation-roadmap";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
+import { UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import {
   RosterSearchInput,
   RosterSelectFilter,
@@ -54,10 +55,10 @@ export function HistoryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-slate-800">ประวัติการแจ้งข้อสังเกต</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <h1 className={UI_PAGE_TITLE}>ประวัติการแจ้งข้อสังเกต</h1>
+          <p className={UI_PAGE_DESCRIPTION}>
             ติดตามได้ว่าที่ปรึกษารับเรื่อง ปิดพร้อมรายละเอียด หรือส่งต่อแล้ว — กดรายการเพื่อดูเส้นทาง
           </p>
         </div>
@@ -162,8 +163,8 @@ export function HistoryView({
       </RosterTableCard>
 
       {selectedRecord ? (
-        <StaffModalOverlay panelClassName="max-w-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-white p-5">
+        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedRecordId(null)}>
+          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
             <div className="min-w-0">
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 เส้นทางติดตามข้อสังเกต
@@ -175,13 +176,13 @@ export function HistoryView({
             <button
               type="button"
               onClick={() => setSelectedRecordId(null)}
-              className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+              className={UI_DIALOG_CLOSE}
               aria-label="ปิด"
             >
-              <X size={18} />
+              <X className="size-4" aria-hidden />
             </button>
           </div>
-          <div className="space-y-4 overflow-y-auto p-5" role="dialog" aria-labelledby={detailTitleId}>
+          <div className="space-y-4 overflow-y-auto p-5">
             <p className="whitespace-pre-wrap text-sm text-slate-800">{selectedRecord.details}</p>
             <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
               <p className="text-[11px] font-bold text-slate-500">เส้นทางติดตาม</p>
@@ -198,7 +199,7 @@ export function HistoryView({
                           label: "แจ้งข้อสังเกต",
                           at: selectedRecord.createdAt,
                           kind: "reported",
-                          detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนิสิตแล้ว",
+                          detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
                         },
                       ]
                 }
