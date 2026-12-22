@@ -653,13 +653,32 @@ function ExecutiveStudentDetail({
                 )}
               </Panel>
 
-              <Panel
-                title="ขอความช่วยเหลือด่วน"
-                icon={<MessageSquareWarning size={16} className="text-amber-600" />}
-              >
-                {dossier.emergencies.recent.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีเคสฉุกเฉิน</p>
+              <Panel title="สัญญาณจากแชท">
+                {detail.wellnessSignals.length === 0 ? (
+                  <p className="text-sm text-slate-500">ยังไม่มีสัญญาณ</p>
                 ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {detail.wellnessSignals.map((signal) => (
+                      <span
+                        key={signal.code}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                          signal.code === "SELF_HARM_CRISIS"
+                            ? "border-red-200 bg-red-50 text-red-800"
+                            : "border-slate-200 bg-white text-slate-700"
+                        }`}
+                      >
+                        {signal.shortLabelTh} ×{signal.occurrenceCount}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </Panel>
+
+              {dossier.emergencies.recent.length > 0 ? (
+                <Panel
+                  title="ขอความช่วยเหลือด่วน"
+                  icon={<MessageSquareWarning size={16} className="text-amber-600" />}
+                >
                   <ul className="space-y-2">
                     {dossier.emergencies.recent.map((row) => (
                       <li key={row.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2">
@@ -672,30 +691,9 @@ function ExecutiveStudentDetail({
                       </li>
                     ))}
                   </ul>
-                )}
-              </Panel>
+                </Panel>
+              ) : null}
             </div>
-
-            <Panel title="สัญญาณจากแชท">
-              {detail.wellnessSignals.length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีสัญญาณ</p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {detail.wellnessSignals.map((signal) => (
-                    <span
-                      key={signal.code}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                        signal.code === "SELF_HARM_CRISIS"
-                          ? "border-red-200 bg-red-50 text-red-800"
-                          : "border-slate-200 bg-white text-slate-700"
-                      }`}
-                    >
-                      {signal.shortLabelTh} ×{signal.occurrenceCount}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </Panel>
 
             <Panel
               title="บันทึกดูแลเฉพาะทาง"

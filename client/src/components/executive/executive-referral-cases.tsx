@@ -296,7 +296,7 @@ export function ExecutiveReferralCases({
           <ExecutiveStatCard
             label="ส่งต่อด่วน"
             value={stats.urgentOpen.toLocaleString()}
-            description="ยังไม่ปิด (ไม่รวมขอความช่วยเหลือด่วน)"
+            description="ยังไม่ปิด"
             icon={<ShieldAlert size={18} />}
             iconClassName="bg-red-50 text-red-800"
             valueClassName={stats.urgentOpen > 0 ? "text-red-700" : undefined}

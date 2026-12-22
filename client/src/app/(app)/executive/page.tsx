@@ -162,9 +162,14 @@ const formatHours = (hours: number | null): string => {
   return `${Math.round(hours).toLocaleString("th-TH")} ชั่วโมง`;
 };
 
+/** ระบบไม่รับเรื่องขอความช่วยเหลือด่วนใหม่แล้ว จึงแสดงเฉพาะเมื่อช่วงที่ดูยังมีเรื่องเดิม */
+const hasSosHistory = (bucket: StudyYearBucket, operations: ExecutiveOperationsStats): boolean =>
+  operations.openSos > 0 || bucket.trends.some(({ sos }) => sos > 0);
+
 const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: ExecutiveYearFilter) => {
   const bucket = getActiveBucket(dashboard, yearFilter);
   const operations = bucket.operations ?? dashboard.operations;
+  const showSos = hasSosHistory(bucket, operations);
   const rows: unknown[][] = [];
 
   rows.push(["Summary"]);
@@ -172,7 +177,8 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
   pushKeyValueRows(rows, [
     ["วันที่ส่งออก", localDateInputValue()],
     ["อัปเดตล่าสุด", formatGeneratedAt(dashboard.generatedAt)],
-    ["แบบประเมินหลัก", dashboard.activeSurvey?.title ?? "ไม่มี"],
+    ["แบบประเมินที่เปิดอยู่", dashboard.activeSurvey?.title ?? "ไม่มี"],
+    ["ที่มาของระดับความเสี่ยง", "ผลประเมินล่าสุดของแต่ละคน"],
     ["ช่วงข้อมูล", bucket.label],
     ["นักศึกษาทั้งหมด", bucket.totalStudents],
     ["ประเมินแล้ว", bucket.screenedCount],
@@ -190,7 +196,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     ["ความเสี่ยง: สูง", bucket.riskCounts.HIGH],
     ["ความเสี่ยง: ยังไม่ประเมิน", bucket.riskCounts.unscreened],
     ["เคสส่งต่อค้าง (ตามช่วง)", operations.openReferrals],
-    ["ขอความช่วยเหลือด่วนที่ยังไม่ปิด (ตามช่วง)", operations.openSos],
+    ...(showSos ? [["ขอความช่วยเหลือด่วนที่ยังไม่ปิด (ตามช่วง)", operations.openSos] as [string, unknown]] : []),
     ["อัตราปิดเคส (%)", operations.caseClosureRate === null ? "-" : operations.caseClosureRate],
     ["เวลาตอบปรึกษาเฉลี่ย", formatHours(operations.avgConsultationResponseHours)],
   ]);
@@ -254,14 +260,14 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     pushCsvSection(
       rows,
       "Trends",
-      ["เดือน", "ชื่อเดือน", "ประเมินแล้ว", "เสี่ยงสูง", "ส่งต่อ", "ขอความช่วยเหลือด่วน"],
+      ["เดือน", "ชื่อเดือน", "ประเมินแล้ว", "เสี่ยงสูง", "ส่งต่อ", ...(showSos ? ["ขอความช่วยเหลือด่วน"] : [])],
       bucket.trends.map((trend) => [
         trend.month,
         trend.label,
         trend.screened,
         trend.highRisk,
         trend.referrals,
-        trend.sos,
+        ...(showSos ? [trend.sos] : []),
       ])
     );
   }
@@ -377,6 +383,7 @@ function ExecutiveDashboardContent() {
   const highestWatchIndex = useMemo(() => getHighestWatchRowIndex(heatmapRows), [heatmapRows]);
   const hasGhq28Results = heatmapRows.some(({ distressCounts: c }) => c.NORMAL + c.MILD + c.MODERATE + c.SEVERE > 0);
   const activeOperations = activeBucket?.operations ?? dashboard?.operations ?? EMPTY_OPERATIONS;
+  const showSos = Boolean(activeBucket && hasSosHistory(activeBucket, activeOperations));
   const departmentSections = activeBucket?.sections ?? [];
 
   const runSummaryExport = () => {
@@ -495,7 +502,7 @@ function ExecutiveDashboardContent() {
         <div className="space-y-6">
           <ExecutivePageToolbar
             title="สรุปสำหรับผู้บริหาร"
-            subtitle={`${dashboard.activeSurvey ? `แบบประเมินหลัก: ${dashboard.activeSurvey.title}` : "ยังไม่มีแบบประเมินที่เปิดอยู่"} · อัปเดต ${formatGeneratedAt(dashboard.generatedAt)}`}
+            subtitle={`ระดับความเสี่ยงนับจากผลประเมินล่าสุดของแต่ละคน · อัปเดต ${formatGeneratedAt(dashboard.generatedAt)}`}
             bucketLabel={activeBucket.label}
             yearFilter={yearFilter}
             onYearFilterChange={setYearFilter}
@@ -526,7 +533,7 @@ function ExecutiveDashboardContent() {
                   ? "—"
                   : `${activeOperations.caseClosureRate}%`
               }
-              description="เคสส่งต่อ ปรึกษา และขอความช่วยเหลือด่วนที่ปิดแล้ว"
+              description={showSos ? "เคสส่งต่อ ปรึกษา และขอความช่วยเหลือด่วนที่ปิดแล้ว" : "เคสส่งต่อและคำขอปรึกษาที่ปิดแล้ว"}
               icon={<Target size={18} />}
               iconClassName="bg-slate-100 text-slate-600"
             />
@@ -556,7 +563,7 @@ function ExecutiveDashboardContent() {
           <ExecutiveSectionShell
             icon={<TrendingUp className="text-indigo-600" size={20} />}
             title="แนวโน้มรายเดือน"
-            subtitle="จำนวนการประเมิน กลุ่มเสี่ยงสูง การส่งต่อ และขอความช่วยเหลือด่วน ย้อนหลัง 6 เดือน"
+            subtitle="จำนวนการประเมิน กลุ่มเสี่ยงสูง และการส่งต่อ ย้อนหลัง 6 เดือน"
             className="w-full"
           >
             {(() => {
@@ -596,12 +603,12 @@ function ExecutiveDashboardContent() {
                       color: "#d97706",
                       values: trends.map((item) => item.referrals),
                     },
-                    {
+                    ...(showSos ? [{
                       id: "sos",
                       label: "ขอความช่วยเหลือด่วน",
                       color: "#7c3aed",
                       values: trends.map((item) => item.sos),
-                    },
+                    }] : []),
                   ]}
                   height={420}
                   yLabel="จำนวนรายเดือน"
@@ -616,8 +623,8 @@ function ExecutiveDashboardContent() {
                   <AlertTriangle size={16} className="text-amber-500" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
                 </h4>
                 <p className="text-sm leading-relaxed text-slate-600">
-                  เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ • ขอความช่วยเหลือด่วนที่ยังไม่ปิด{" "}
-                  {activeOperations.openSos.toLocaleString()} รายการ
+                  เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ
+                  {showSos ? ` • ขอความช่วยเหลือด่วนที่ยังไม่ปิด ${activeOperations.openSos.toLocaleString()} รายการ` : null}
                 </p>
               </div>
               {executiveDetailsEnabled && <button

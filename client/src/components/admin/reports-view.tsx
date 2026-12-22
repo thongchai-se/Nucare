@@ -65,11 +65,11 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
 
       {summary ? (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className={`grid gap-4 ${summary.operations.openSos > 0 ? "md:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
             <MetricCard label="นักศึกษาทั้งหมด" value={summary.overall.totalStudents} />
             <MetricCard label="คัดกรองแล้ว" value={summary.overall.screenedCount} />
             <MetricCard label="เคสส่งต่อที่เปิดอยู่" value={summary.operations.openReferrals} />
-            <MetricCard label="SOS เปิดอยู่" value={summary.operations.openSos} />
+            {summary.operations.openSos > 0 ? <MetricCard label="ขอความช่วยเหลือด่วนที่ยังไม่ปิด" value={summary.operations.openSos} /> : null}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">

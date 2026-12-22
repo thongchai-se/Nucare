@@ -151,15 +151,18 @@ export function DashboardView({
         </DashboardPanel>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
-        <MetricCard
-          tone="rose"
-          icon={AlertTriangle}
-          label="ขอความช่วยเหลือด่วน"
-          value={emergencyCases.length}
-          emphasized={emergencyCases.length > 0}
-          onClick={emergencyCases.length > 0 ? () => scrollTo("mh-sos") : undefined}
-        />
+      <div className={`grid gap-3 xl:gap-4 ${emergencyCases.length > 0 ? "grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
+        {/* ระบบไม่รับเรื่องใหม่ทางนี้แล้ว จึงแสดงเฉพาะเมื่อยังมีเรื่องเดิมค้างอยู่ */}
+        {emergencyCases.length > 0 ? (
+          <MetricCard
+            tone="rose"
+            icon={AlertTriangle}
+            label="ขอความช่วยเหลือด่วน"
+            value={emergencyCases.length}
+            emphasized
+            onClick={() => scrollTo("mh-sos")}
+          />
+        ) : null}
         <MetricCard
           tone="amber"
           icon={ClipboardList}
