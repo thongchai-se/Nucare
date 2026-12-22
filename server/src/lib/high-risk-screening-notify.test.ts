@@ -13,6 +13,7 @@ const now = new Date("2026-12-19T09:00:00Z");
 const source = { studentId: "student", sourceId: "result", sourceType: "SurveyResponse" } as const;
 const user = (id: string) => ({ id, email: id + "@example.invalid" });
 const original = {
+  title: "มีผลประเมินที่ต้องติดตาม",
   type: "HIGH_RISK_SCREENING" as "HIGH_RISK_SCREENING" | "ADVISOR_FOLLOW_UP",
   recipientUserId: "advisor", createdAt: new Date(+now - 24 * HOUR_MS), dueAt: now, lastEscalatedAt: null as Date | null,
   escalationCount: 0, isEscalation: false, acknowledgedAt: null as Date | null,
@@ -73,6 +74,18 @@ describe("escalationHours", () => {
   });
 });
 
+describe("help request", () => {
+  it("reaches student development without the answer, also when the score is normal", async () => {
+    const { tx, alerts } = fixture();
+    await createSurveyScreeningAlerts(tx, { studentId: "student", responseId: "result", riskLevel: "NORMAL", helpRequested: true });
+    assert.deepEqual(alerts.map(({ recipientUserId, sourceType, priority }) => [recipientUserId, sourceType, priority]),
+      [["sd", "SurveyHelpRequest", "HIGH"]]);
+    const none = fixture();
+    await createSurveyScreeningAlerts(none.tx, { studentId: "student", responseId: "result", riskLevel: "NORMAL", helpRequested: false });
+    assert.equal(none.alerts.length, 0);
+  });
+});
+
 describe("high-risk follow-up", () => {
   it("HRS-N01 deduplicates advisors and records a deadline without sensitive copy", async () => {
     const { tx, alerts } = fixture();
@@ -83,6 +96,22 @@ describe("high-risk follow-up", () => {
     assert.deepEqual(alerts[0].dueAt, new Date(+now + escalationHours().highRisk * HOUR_MS));
     assert.equal(alerts[0].title, "มีผลประเมินที่ต้องติดตาม");
     assert.equal(alerts[0].message, "กรุณาเข้าสู่ระบบ NUCare เพื่อติดตามผลประเมิน");
+  });
+
+  it("urgent answers reach the advisor and staff at once and stay urgent in reminders", async () => {
+    const first = fixture();
+    await recordHighRiskScreening(source, first.tx, now, true);
+    assert.deepEqual(first.alerts.map(a => a.recipientUserId), ["advisor", "sd"]);
+    assert.ok(first.alerts.every(a => a.title === "ติดต่อนักศึกษาโดยเร็ว"));
+    assert.deepEqual(first.alerts[0].dueAt, new Date(+now + escalationHours().urgentReferral * HOUR_MS));
+
+    const urgentRow = { ...original, title: "ติดต่อนักศึกษาโดยเร็ว" };
+    const later = fixture([urgentRow]);
+    assert.ok(await claimScreeningReminder(later.tx, source, now, 24 * HOUR_MS));
+    assert.ok(later.alerts.length && later.alerts.every(a => a.title === urgentRow.title));
+    const moved = fixture([{ ...urgentRow, recipientUserId: "former" }]);
+    assert.ok(await handOverScreening(moved.tx, source, now));
+    assert.deepEqual(moved.alerts.map(a => [a.recipientUserId, a.title]), [["advisor", urgentRow.title]]);
   });
 
   it("HRS-N02 uses development staff first, admin only if absent", async () => {

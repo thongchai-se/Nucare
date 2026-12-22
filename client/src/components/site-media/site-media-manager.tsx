@@ -395,7 +395,7 @@ export function SiteMediaManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>{heading}</h1>
           <p className={UI_PAGE_DESCRIPTION}>{groupedHint}</p>

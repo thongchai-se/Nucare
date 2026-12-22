@@ -213,3 +213,45 @@ describe("extractPairStep (ขั้นที่ 3)", () => {
     assert.equal(extractPairStep([advisorSheet]).issues.length, 1);
   });
 });
+
+describe("ชื่อกับนามสกุลแยกคอลัมน์", () => {
+  const sheet = (rows: string[][]) => [{ name: "ทะเบียน", rows }];
+
+  it("รวมคำนำหน้า ชื่อ และนามสกุล โดยเลขแถวยังตรงกับไฟล์", () => {
+    const step = extractStudentStep(sheet([
+      ["รายชื่อนักศึกษา"],
+      ["รหัสนักศึกษา", "คำนำหน้า", "ชื่อ", "นามสกุล", "ชั้นปี", "กลุ่ม"],
+      ["693060126-7", "นางสาว", "ใจดี", "ตัวอย่าง", "1", "2"],
+      ["693060127-5", "", "มานะ", "ทดสอบ", "1", "2"],
+    ]));
+    assert.deepEqual(step.issues, []);
+    assert.deepEqual(step.students.map(({ name, source }) => [name, source.row]), [["นางสาวใจดี ตัวอย่าง", 3], ["มานะ ทดสอบ", 4]]);
+  });
+
+  it("ไม่เติมคำนำหน้าซ้ำ และเก็บคำนำหน้าที่แยกจากชื่อเต็ม", () => {
+    const [first] = extractStudentStep(sheet([
+      ["รหัสนักศึกษา", "คำนำหน้าชื่อ", "ชื่อ", "สกุล", "ชั้นปี", "กลุ่ม"],
+      ["693060126-7", "นาย", "นายมานะ", "ทดสอบ", "1", "2"],
+    ])).students;
+    assert.equal(first.name, "นายมานะ ทดสอบ");
+    const [full] = extractStudentStep(sheet([
+      ["รหัสนักศึกษา", "คำนำหน้า", "ชื่อ-นามสกุล", "ชั้นปี", "กลุ่ม"],
+      ["693060126-7", "นาย", "มานะ ทดสอบ", "1", "2"],
+    ])).students;
+    assert.equal(full.name, "นายมานะ ทดสอบ");
+  });
+
+  it("บุคลากรใช้ได้เหมือนกันโดยคำนำหน้าไม่ซ้ำ", () => {
+    const step = extractStaffStep(sheet([
+      ["คำนำหน้า", "ชื่อ", "นามสกุล", "อีเมล"],
+      ["ผศ.ดร.", "สมใจ", "ตัวอย่าง", "somjai@uni.ac.th"],
+    ]));
+    assert.equal(step.staff[0].name, "ผศ.ดร.สมใจ ตัวอย่าง");
+  });
+
+  it("ยังแจ้งขาดคอลัมน์เมื่อมีแต่ชื่อไม่มีนามสกุล", () => {
+    const step = extractStudentStep(sheet([["รหัสนักศึกษา", "ชื่อ", "ชั้นปี", "กลุ่ม"], ["693060126-7", "ใจดี", "1", "2"]]));
+    assert.equal(step.students.length, 0);
+    assert.match(step.issues[0], /ชื่อ-นามสกุล/);
+  });
+});

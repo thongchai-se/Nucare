@@ -38,10 +38,13 @@ import {
 import { decideWelfareClaim } from "../lib/student-development-claim";
 import {
   auditWelfareDetailRead,
+  compareWelfareCases,
   serializeWelfareCaseForActor,
   WELFARE_REFERRAL_LABEL,
 } from "../lib/student-development-case-view";
+import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
+import { latestAdvisorAssignmentOrder } from "../lib/student-care";
 import { formatStudentIdForResponse, inferStudyYear } from "../lib/user-format";
 
 const createReminderSchema = z
@@ -64,11 +67,13 @@ const updateReferralStatusSchema = z
     status: z.nativeEnum(ReferralStatus),
     staffNote: z.string().trim().max(4000).optional(),
     closedReason: z.string().trim().max(2000).optional(),
+    advisorMessage: z.string().trim().max(1000).optional(),
   })
   .strict();
 
 const STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS = 2500;
 const STUDENT_DEVELOPMENT_REMINDER_LOG_MAX_RESULTS = 5000;
+const STUDENT_DEVELOPMENT_CASE_MAX_RESULTS = 500;
 
 const mapPendingStatus = (reminderAt: Date | null): string =>
   reminderAt ? "แจ้งเตือนแล้ว รอทำแบบประเมิน" : "ยังไม่พบผลประเมิน";
@@ -121,6 +126,7 @@ const pendingStudentSelect = (unfinished: Prisma.SurveyAssignmentWhereInput) => 
     where: {
       isActive: true,
     },
+    orderBy: latestAdvisorAssignmentOrder,
     take: 1,
     select: {
       advisor: {
@@ -163,6 +169,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           select: {
             id: true,
             reason: true,
+            sourceType: true,
             isUrgent: true,
             status: true,
             createdAt: true,
@@ -204,8 +211,9 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
               },
             },
           },
-          orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
-          take: 200,
+          // เรียงตามสถานะก่อน เมื่อเกินเพดานจึงตัดเฉพาะเคสที่ปิดนานแล้ว เคสที่รออยู่ไม่ตกหล่น
+          orderBy: [{ status: "asc" }, { updatedAt: "desc" }, { createdAt: "desc" }],
+          take: STUDENT_DEVELOPMENT_CASE_MAX_RESULTS,
         }),
         prisma.surveyWave.findFirst({
           where: where.wave,
@@ -328,25 +336,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
     // เคสที่ไม่ใช่ของตนเห็นเฉพาะข้อมูลขั้นต่ำ รายละเอียดอ่อนไหวเฉพาะผู้รับประสาน
     const supportCases = referrals
       .map((referral) => serializeWelfareCaseForActor(referral, userId))
-      .sort((left, right) => {
-        const statusRank: Record<ReferralStatus, number> = {
-          PENDING: 0,
-          ACCEPTED: 1,
-          CLOSED: 2,
-        };
-
-        const urgentDiff = Number(right.isUrgent) - Number(left.isUrgent);
-        if (urgentDiff !== 0) {
-          return urgentDiff;
-        }
-
-        const statusDiff = statusRank[left.status] - statusRank[right.status];
-        if (statusDiff !== 0) {
-          return statusDiff;
-        }
-
-        return new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime();
-      });
+      .sort(compareWelfareCases);
 
     // บันทึก audit เมื่อส่งรายละเอียดอ่อนไหวของเคสที่ตนเป็นเจ้าของ ก่อนตอบ (เขียนไม่ได้ = 500 ไม่ส่งข้อมูล)
     await auditWelfareDetailRead({
@@ -481,6 +471,8 @@ export const updateStudentDevelopmentReferralStatus = async (
         ? parsedBody.data.closedReason?.trim() || undefined
         : undefined;
 
+    const advisorMessage = parsedBody.data.advisorMessage;
+
     if (shouldRequireClosedReason(nextStatus, closedReason)) {
       res.status(400).json({ message: "กรุณาระบุเหตุผลสั้น ๆ เมื่อปิดเคส" });
       return;
@@ -492,7 +484,7 @@ export const updateStudentDevelopmentReferralStatus = async (
         status: nextStatus,
         ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
         ...(staffNote !== undefined ? { staffNote } : {}),
-        ...(closedReason !== undefined ? { closedReason } : {}),
+        ...(closedReason !== undefined ? { closedReason, advisorMessage: advisorMessage || null } : {}),
       },
     });
 
@@ -532,6 +524,9 @@ export const updateStudentDevelopmentReferralStatus = async (
           ? "งานพัฒนานักศึกษาปิด/ปฏิเสธคิวส่งต่อ"
           : "งานพัฒนานักศึกษาปิดเคสแล้ว";
 
+    const nextStep = nextStatus !== ReferralStatus.CLOSED ? null
+      : advisorMessage || (existingReferral.status === ReferralStatus.ACCEPTED ? DEFAULT_ADVISOR_MESSAGE : null);
+
     if (existingReferral.advisor && existingReferral.advisor.id !== userId) await notifyUser({
       recipientUserId: existingReferral.advisor.id,
       recipientEmail: existingReferral.advisor.email,
@@ -542,7 +537,7 @@ export const updateStudentDevelopmentReferralStatus = async (
         type: AlertType.ADVISOR_FOLLOW_UP,
         priority: AlertPriority.MEDIUM,
         title: statusLabel,
-        message: `${existingReferral.student.name} (${studentLabel})`,
+        message: `${existingReferral.student.name} (${studentLabel})${nextStep ? ` · ${nextStep.slice(0, 180)}` : ""}`,
         sourceType: "CaseReferral",
         sourceId: referral.id,
       },

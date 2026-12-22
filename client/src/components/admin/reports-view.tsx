@@ -47,7 +47,7 @@ type ReportsViewProps = {
 export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsViewProps) {
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>สถิติและรายงาน</h1>
           <p className={UI_PAGE_DESCRIPTION}>

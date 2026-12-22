@@ -305,7 +305,8 @@ describe("executive analytics", () => {
     assert.equal(sections.length, 1);
     assert.equal(sections[0]?.section, "A");
     assert.equal(sections[0]?.totalStudents, 2);
-    assert.equal(sections[0]?.highRiskPercent, 50);
+    assert.equal(sections[0]?.screenedPercent, 50);
+    assert.equal(sections[0]?.highRiskPercent, 100);
   });
 
   it("EA-10 createEmptyDistressCounts starts at zero", () => {

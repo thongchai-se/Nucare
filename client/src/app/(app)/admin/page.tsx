@@ -84,6 +84,7 @@ type AdminSystemHealthResponse = {
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
   backup?: BackupStatus | null;
+  email?: { enabled: boolean };
   timestamp: string;
 };
 
@@ -382,6 +383,7 @@ function AdminDashboardContent() {
     databaseOk: true,
     databaseLatencyMs: null as number | null,
     backup: null as BackupStatus | null,
+    emailEnabled: null as boolean | null,
   });
   const systemOnline = systemHealth.apiOk && systemHealth.databaseOk;
   const [initialDashboardReady, setInitialDashboardReady] = useState(false);
@@ -443,6 +445,7 @@ function AdminDashboardContent() {
           databaseOk: Boolean(healthResponse.data.database?.ok),
           databaseLatencyMs: healthResponse.data.database?.latencyMs ?? null,
           backup: healthResponse.data.backup ?? null,
+          emailEnabled: healthResponse.data.email?.enabled ?? null,
         });
       } catch (error) {
         setServerError(getErrorMessage(error));

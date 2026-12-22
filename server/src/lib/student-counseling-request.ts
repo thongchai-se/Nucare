@@ -26,7 +26,7 @@ export type StudentCounselingRequestPlan =
       isUrgent: boolean;
     };
 
-/** วางแผนคำขอนัดผู้เชี่ยวชาญจากนิสิต — สร้าง CaseReferral ไปศูนย์ให้คำปรึกษา */
+/** วางแผนคำขอนัดผู้เชี่ยวชาญจากนิสิต — สร้าง CaseReferral ไปทีมสุขภาพจิต */
 export function planStudentCounselingRequest(input: {
   assignedAdvisorId: string | null;
   hasActiveCounselingReferral: boolean;

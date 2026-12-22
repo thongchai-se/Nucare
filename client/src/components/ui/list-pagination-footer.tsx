@@ -14,6 +14,9 @@ type ListPaginationFooterProps = {
   onPrev: () => void;
   onNext: () => void;
   pending?: boolean;
+  /** ใส่คู่กันเมื่อรายการยาว จะเลือกข้ามไปหน้าที่ต้องการได้ */
+  totalPages?: number;
+  onPageChange?: (page: number) => void;
   /** ตารางปกติแสดงสรุปช่วงรายการ — แผงแคบ/ไซด์บาร์ปิดได้ */
   showSummary?: boolean;
   className?: string;
@@ -35,6 +38,8 @@ export function ListPaginationFooter({
   onPrev,
   onNext,
   pending = false,
+  totalPages = 0,
+  onPageChange,
   showSummary = true,
   className = "",
 }: ListPaginationFooterProps) {
@@ -117,14 +122,26 @@ export function ListPaginationFooter({
           ก่อนหน้า
         </button>
 
-        <span
+        {onPageChange && totalPages > 2 ? (
+          <span className="inline-flex items-center gap-1.5 px-1 text-sm tabular-nums text-slate-600">
+            <select
+              aria-label={`เลือกหน้า มีทั้งหมด ${totalPages} หน้า`}
+              value={currentPage}
+              onChange={(event) => { if (!pending) onPageChange(Number(event.target.value)); }}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-1.5 font-semibold text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40"
+            >
+              {Array.from({ length: totalPages }, (_, page) => <option key={page} value={page + 1}>{page + 1}</option>)}
+            </select>
+            จาก {totalPages}
+          </span>
+        ) : <span
           className="inline-flex h-8 min-w-10 items-center justify-center rounded-lg bg-[#0057A8] px-1 text-sm font-semibold tabular-nums text-white"
           aria-current="page"
           aria-label={`หน้า ${currentPage}`}
           aria-live="polite"
         >
           {currentPage}
-        </span>
+        </span>}
 
         <button
           type="button"

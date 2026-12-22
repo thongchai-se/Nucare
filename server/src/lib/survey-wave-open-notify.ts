@@ -1,5 +1,5 @@
 import { AlertPriority, AlertType, SurveyWaveStatus } from "@prisma/client";
-import { sendAppEmail } from "./email";
+import { resolveEmailProviderKind, sendAppEmail } from "./email";
 import { logger } from "./logger";
 import { chunkList } from "./notify-batch";
 import { prisma } from "./prisma";
@@ -53,6 +53,32 @@ export function acceptingWaveWhere(now: Date) {
   };
 }
 
+export type WaveNotifyResult = { notifiedCount: number; emailedCount: number };
+
+/** ส่งอีเมลเปิดรอบเมื่อระบบมีผู้ให้บริการที่ส่งออกจริง (โหมด console ไม่ส่ง) เว้นแต่คณะปิดไว้ด้วย EMAIL_NOTIFY_ON_WAVE_OPEN=false */
+export function shouldEmailOnWaveOpen(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.EMAIL_NOTIFY_ON_WAVE_OPEN?.trim().toLowerCase() !== "false" && ["smtp", "http"].includes(resolveEmailProviderKind(env));
+}
+
+/** ทยอยส่งเป็นชุดเล็กเพื่อไม่ให้เซิร์ฟเวอร์อีเมลของมหาวิทยาลัยปฏิเสธ และบันทึกเฉพาะจำนวน */
+async function emailWaveStudents(
+  students: ReadonlyArray<{ email: string | null; name: string }>,
+  wave: { surveyTitle: string; waveLabel: string },
+): Promise<void> {
+  if (!students.length) return;
+  const clientOrigin = getPrimaryClientOrigin();
+  let sent = 0;
+  for (const batch of chunkList([...students], EMAIL_BATCH)) {
+    const results = await Promise.allSettled(batch.map((student) => sendAppEmail({
+      to: student.email!,
+      subject: `NuCare: แบบประเมิน "${wave.surveyTitle}" เปิดแล้ว`,
+      text: `เรียน ${student.name}\n\nรอบ "${wave.waveLabel}" ของแบบประเมิน "${wave.surveyTitle}" เปิดให้ทำแล้ว\nเข้าสู่ระบบ: ${clientOrigin}/student/assessment`,
+    })));
+    sent += results.filter((item) => item.status === "fulfilled" && item.value.ok).length;
+  }
+  logger.info("survey-wave.email_done", { sent, unsent: students.length - sent });
+}
+
 /**
  * แจ้งนักศึกษาที่ยังไม่ทำรอบที่เปิดอยู่ เรียกซ้ำได้โดยไม่แจ้งคนเดิมซ้ำ
  * ล็อกต่อรอบเพื่อไม่ให้คำขอกับงานตามเวลาแจ้งซ้อนกัน และไม่ throw เพราะรอบเปิดไปแล้ว งานตามเวลาจะลองใหม่เอง
@@ -63,7 +89,7 @@ export async function notifyOpenWaveStudents(input: {
   now?: Date;
   /** ใช้เมื่อเจ้าหน้าที่เปิดรอบที่เคยปิดแล้วอีกครั้ง */
   notifyAgain?: boolean;
-}): Promise<number> {
+}): Promise<WaveNotifyResult> {
   try {
     const result = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`survey-wave-notify:${input.waveId}`}))`;
@@ -105,21 +131,14 @@ export async function notifyOpenWaveStudents(input: {
       }
       return { students, surveyTitle: wave.survey.title, waveLabel: wave.label };
     });
-    if (!result) return 0;
+    if (!result) return { notifiedCount: 0, emailedCount: 0 };
 
-    if (`${process.env.EMAIL_NOTIFY_ON_WAVE_OPEN || "false"}`.toLowerCase() === "true") {
-      const clientOrigin = getPrimaryClientOrigin();
-      for (const batch of chunkList(result.students.filter(({ email }) => Boolean(email)), EMAIL_BATCH)) {
-        await Promise.allSettled(batch.map((student) => sendAppEmail({
-          to: student.email!,
-          subject: `NuCare: แบบประเมิน "${result.surveyTitle}" เปิดแล้ว`,
-          text: `เรียน ${student.name}\n\nรอบ "${result.waveLabel}" ของแบบประเมิน "${result.surveyTitle}" เปิดให้ทำแล้ว\nเข้าสู่ระบบ: ${clientOrigin}/student/assessment`,
-        })));
-      }
-    }
-    return result.students.length;
+    const recipients = shouldEmailOnWaveOpen() ? result.students.filter(({ email }) => Boolean(email)) : [];
+    // ส่งเบื้องหลัง ทั้งคณะหลายร้อยฉบับใช้เวลาหลายนาที เจ้าหน้าที่ไม่ต้องรอ
+    void emailWaveStudents(recipients, result).catch(() => logger.error("survey-wave.email_failed", { waveId: input.waveId }));
+    return { notifiedCount: result.students.length, emailedCount: recipients.length };
   } catch (error) {
     logger.error("survey-wave.notify_failed", { waveId: input.waveId, err: error });
-    return 0;
+    return { notifiedCount: 0, emailedCount: 0 };
   }
 }

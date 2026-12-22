@@ -19,6 +19,8 @@ import { studentAppointmentPath, studentConsultationPath } from "@/lib/open-cons
 import { promptForHealthConsent } from "@/lib/student-privacy";
 import { getApiErrorMessage } from "@/lib/student-dashboard";
 import {
+  FOLLOW_UP_NOTICE,
+  SURVEY_AUDIENCE_NOTICE,
   hasStudentSurveyAnswer,
   prepareStudentSurveySubmission,
   STUDENT_ASSESSMENT_PATH,
@@ -139,6 +141,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
   const [issue, setIssue] = useState<{ index: number | null; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [supportRecommended, setSupportRecommended] = useState(false);
+  const [helpRequestSent, setHelpRequestSent] = useState(false);
   const [pendingExit, setPendingExit] = useState<PageExitAction | null>(null);
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const supportHeading = useRef<HTMLHeadingElement>(null);
@@ -212,15 +215,20 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     setIssue(null);
     setSubmitting(true);
     let showSupportOptions = false;
+    let helpRequested = false;
+    let followUpExpected = false;
     try {
-      const response = await api.post<{ supportRecommended?: boolean }>(
+      const response = await api.post<{ supportRecommended?: boolean; followUpExpected?: boolean; helpRequested?: boolean }>(
         `/api/student/surveys/${encodeURIComponent(survey.id)}/responses`,
         {
           ...submission.payload,
           ...(submission.payload.answers.some((answer) => answer.retainAnswer) ? { retainedAnswerAudience: "CARE_TEAM" } : {}),
         },
       );
-      showSupportOptions = response.data?.supportRecommended === true;
+      helpRequested = response.data?.helpRequested === true;
+      followUpExpected = response.data?.followUpExpected === true;
+      // คนที่เขียนขอความช่วยเหลือต้องเห็นช่องทางที่ติดต่อได้ทันทีด้วย ไม่ใช่แค่รอการติดต่อกลับ
+      showSupportOptions = response.data?.supportRecommended === true || helpRequested;
     } catch (error) {
       if (!promptForHealthConsent(error)) {
         setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
@@ -232,10 +240,15 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     setAnswers({});
     setSubmitting(false);
     if (showSupportOptions) {
+      setHelpRequestSent(helpRequested);
       setSupportRecommended(true);
       return;
     }
-    pushToast({ title: "ส่งแบบสอบถามสำเร็จ", tone: "success" });
+    pushToast({
+      title: "ส่งแบบสอบถามสำเร็จ",
+      ...(followUpExpected ? { description: FOLLOW_UP_NOTICE } : {}),
+      tone: "success",
+    });
     returnToList();
   };
 
@@ -269,7 +282,12 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
             ส่งคำตอบเรียบร้อยแล้ว
           </h2>
           <p className="mt-2 text-sm leading-6 text-slate-700 sm:text-base">
-            ระบบบันทึกคำตอบของคุณแล้ว หากตอนนี้รู้สึกหนักใจหรืออยากพูดคุยกับใครสักคน คุณสามารถคุยกับผู้เชี่ยวชาญหรือติดต่อสายด่วนได้ทันที
+            {helpRequestSent
+              ? "งานพัฒนานักศึกษาได้รับคำขอของคุณแล้ว และจะติดต่อกลับ"
+              : FOLLOW_UP_NOTICE}
+          </p>
+          <p className="mt-2 text-sm leading-6 text-slate-700 sm:text-base">
+            หากตอนนี้รู้สึกหนักใจหรืออยากพูดคุยกับใครสักคน โทรสายด่วนได้ทันทีตลอด 24 ชั่วโมง หรือแชทกับผู้เชี่ยวชาญในเวลาทำการ
           </p>
 
           <CrisisContacts className="mt-5" />
@@ -301,6 +319,8 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
           {survey.description ? (
             <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-6 text-slate-600 lg:mt-3">{survey.description}</p>
           ) : null}
+
+          {index === 0 ? <p className="mt-3 text-sm leading-6 text-slate-700">{SURVEY_AUDIENCE_NOTICE}</p> : null}
 
           {draft && hasDraft ? <p role="status" className="mt-3 text-sm font-semibold text-slate-800">เปิดคำตอบที่ทำค้างไว้แล้ว ทำต่อได้เลย</p> : null}
 

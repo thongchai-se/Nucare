@@ -12,6 +12,7 @@ type Ghq28Question = {
   description: string | null;
   isRequired: boolean;
   order: number;
+  retainAnswer?: boolean;
   options?: Array<{
     label: string;
     score: number;
@@ -217,6 +218,8 @@ export const ghq28Questions: Ghq28Question[] = [
     order: 29,
     minValue: null,
     maxValue: null,
+    // ต้องบันทึกไว้ ไม่เช่นนั้นไม่มีใครเห็นคำขอความช่วยเหลือ
+    retainAnswer: true,
   },
 ];
 

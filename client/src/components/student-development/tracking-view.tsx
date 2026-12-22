@@ -1,8 +1,6 @@
 "use client";
 
 import { Megaphone, Send } from "lucide-react";
-import { ReferralUpdates } from "@/components/referral-updates";
-import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import {
   RosterMobileCard,
@@ -18,7 +16,6 @@ import {
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
-import { OverdueWorkPanel } from "./overdue-work-panel";
 import type { PendingStudent } from "./types";
 
 type TrackingViewProps = {
@@ -29,7 +26,6 @@ type TrackingViewProps = {
   onSearchKeywordChange: (value: string) => void;
   onYearFilterChange: (value: "ALL" | string) => void;
   onOpenReminder: (student: PendingStudent | null) => void;
-  onCaseOpened: () => void;
 };
 
 export function TrackingView({
@@ -40,14 +36,13 @@ export function TrackingView({
   onSearchKeywordChange,
   onYearFilterChange,
   onOpenReminder,
-  onCaseOpened,
 }: TrackingViewProps) {
   const pagination = useListPagination(filteredPendingStudents, `${searchKeyword}:${yearFilter}`);
   const pageItems = pagination.pageItems;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>ติดตามการทำแบบประเมิน</h1>
           <p className={UI_PAGE_DESCRIPTION}>
@@ -58,22 +53,12 @@ export function TrackingView({
           type="button"
           onClick={() => onOpenReminder(null)}
           disabled={filteredPendingStudents.length === 0}
-          className={UI_BUTTON_PRIMARY}
+          className={`${UI_BUTTON_PRIMARY} whitespace-nowrap`}
         >
           <Megaphone className="h-4 w-4" />
           ส่งแจ้งเตือนทั้งหมด
         </button>
       </div>
-
-      <ReferralUpdates viewer="staff" onCaseOpened={onCaseOpened} />
-
-      <OverdueWorkPanel />
-
-      <ScreeningReviewQueue
-        basePath="/api/student-development/screening-reviews"
-        viewer="staff"
-        showAdvisorName
-      />
 
       <RosterTableCard
         toolbar={
@@ -139,8 +124,8 @@ export function TrackingView({
         <RosterMobileList emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
           {pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-[1_1_13rem]">
                   <p className="text-sm font-bold text-slate-900">{student.name}</p>
                   <p className="mt-1 text-xs text-slate-500">
                     {student.studentCode || student.id} • ชั้นปี {student.year}

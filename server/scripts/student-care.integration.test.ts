@@ -102,6 +102,11 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   assert.equal((await request(rosterPath, advisorCookie)).status, 403);
   assert.equal((await request(sendPath, studentCookie, "POST", {})).status, 403);
   assert.equal((await request(`${rosterPath}?page=0`, devCookie)).status, 400);
+  assert.equal((await request(`${rosterPath}?risk=unknown`, devCookie)).status, 400);
+  for (const [risk, id] of [["high", student.id], ["none", unassigned.id]]) {
+    const filtered = await (await request(`${rosterPath}?search=${fixtureKey}&risk=${risk}`, devCookie)).json();
+    assert.deepEqual(filtered.students.map((item: { id: string }) => item.id), [id]);
+  }
   const initial = await roster();
   assert.deepEqual(initial.students.map((item: { id: string }) => item.id), [student.id, unassigned.id]);
   assert.equal(initial.students[0].screening.level, "high");

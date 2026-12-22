@@ -2,6 +2,7 @@
 
 import {
   BrainCircuit,
+  Building2,
   Calendar,
   Cookie,
   FileText,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   type LucideIcon,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { type MouseEvent, useEffect, useMemo, useState } from "react";
@@ -428,6 +430,22 @@ export default function PrivacyPolicyPage() {
                           </p>
                           <p className="text-xs text-slate-600">
                             เข้าถึงข้อมูลเมื่อมีการส่งต่อเคสหรือมีเหตุผลเชิงวิชาชีพที่จำเป็นต่อการประเมินและดูแลเชิงลึก
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <p className="mb-1 text-sm font-bold text-slate-800">
+                            <Users className="mr-1 inline-block h-4 w-4 text-emerald-700" /> งานพัฒนานักศึกษา
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            เห็นผลแบบประเมินและคำขอความช่วยเหลือพร้อมชื่อของนักศึกษา เพื่อติดต่อและประสานความช่วยเหลือ
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <p className="mb-1 text-sm font-bold text-slate-800">
+                            <Building2 className="mr-1 inline-block h-4 w-4 text-slate-700" /> ผู้บริหารคณะ
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            เห็นภาพรวมของคณะ และเปิดดูผลรายบุคคลได้เฉพาะผู้ที่ได้รับสิทธิ์
                           </p>
                         </div>
                       </div>

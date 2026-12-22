@@ -21,6 +21,7 @@ import {
 import { canUpdateMentalHealthAppointmentStatus } from "../lib/mental-health-appointment-status";
 import {
   buildScheduledAt,
+  cancelOpenAppointments,
   serializeMentalHealthAppointment,
 } from "../lib/mental-health-appointments";
 import {
@@ -57,6 +58,7 @@ import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-re
 import { OVERDUE_WORK_SOURCE } from "../lib/overdue-work";
 import { advanceFollowUpAfterSession } from "../lib/case-follow-up";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
+import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { shouldRequireClosedReason } from "../lib/student-development-welfare-note";
 import { listCrisisSignals } from "../lib/student-chat/notify-advisors-of-wellness";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
@@ -81,6 +83,8 @@ export const updateReferralStatusSchema = z
   .object({
     status: z.nativeEnum(ReferralStatus),
     closedReason: z.string().trim().max(2000).optional(),
+    /** ฝากถึงอาจารย์ผู้ส่งต่อ แยกจากเหตุผลซึ่งเห็นเฉพาะทีมสุขภาพจิต */
+    advisorMessage: z.string().trim().max(1000).optional(),
   })
   .strict();
 
@@ -260,7 +264,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           status: { in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS] },
           OR: [{ ownerUserId: null }, { ownerUserId: userId }],
         },
-        orderBy: { openedAt: "desc" },
+        // เรื่องที่ยังไม่มีผู้รับและรอนานที่สุดขึ้นก่อน
+        orderBy: [{ ownerUserId: { sort: "asc", nulls: "first" } }, { openedAt: "asc" }],
         take: MENTAL_HEALTH_DASHBOARD_FEED_MAX_RESULTS,
         include: {
           student: {
@@ -380,6 +385,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           followUpDueAt: referral.followUpDueAt,
           advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           openedBySelf: referral.advisorId === userId,
+          hasAdvisor: Boolean(referral.advisorId),
           acceptedByUserId: referral.acceptedByUserId ?? null,
           currentOwnerName:
             referral.acceptedBy?.name ?? acceptedOwner?.actorName ?? null,
@@ -642,7 +648,7 @@ export const getMentalHealthReferralHistoryDetail = async (req: Request, res: Re
   }
 };
 
-/** สร้างนัดหมายศูนย์ให้คำปรึกษาให้นิสิตที่มี referral ที่รับแล้ว */
+/** สร้างนัดหมายทีมสุขภาพจิตให้นิสิตที่มี referral ที่รับแล้ว */
 export const createMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.MENTAL_HEALTH)) {
@@ -945,6 +951,8 @@ async function notifyReferralAdvisor(
   },
   actorUserId: string,
   statusLabel: string,
+  /** เมื่อปิดเคส บอกสิ่งที่อาจารย์ควรทำต่อแทนการทวนเหตุผลที่อาจารย์เขียนเอง */
+  nextStep?: string,
 ): Promise<void> {
   const { advisor, student } = referral;
   if (!advisor || advisor.id === actorUserId) return;
@@ -959,13 +967,13 @@ async function notifyReferralAdvisor(
       type: AlertType.ADVISOR_FOLLOW_UP,
       priority: AlertPriority.MEDIUM,
       title: statusLabel,
-      message: `${student.name} (${studentLabel}) · ${referral.reason.slice(0, 180)}`,
+      message: `${student.name} (${studentLabel}) · ${(nextStep ?? referral.reason).slice(0, 180)}`,
       sourceType: "CaseReferral",
       sourceId: referral.id,
     },
     email: {
       subject: `NuCare: ${statusLabel}`,
-      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\nเหตุผลส่งต่อ: ${referral.reason}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\n${nextStep ? "ดูสิ่งที่ควรทำต่อได้ในหน้าเคสส่งต่อ" : `เหตุผลส่งต่อ: ${referral.reason}`}\n\nเข้าสู่ระบบเพื่อติดตาม`,
     },
   });
 }
@@ -1184,9 +1192,9 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
     }
 
     // กันแข่งกดรับ/ปิดพร้อมกัน: อัปเดตเฉพาะเมื่อสถานะปัจจุบันยังตรงเงื่อนไข
-    const claimed = await prisma.$transaction(async (tx) => {
+    const { claimed, cancelledAppointments } = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${existingReferral.id} FOR UPDATE`;
-      return tx.caseReferral.updateMany({
+      const claimed = await tx.caseReferral.updateMany({
         where: {
           id: existingReferral.id,
           target: ReferralTarget.COUNSELING_CENTER,
@@ -1197,9 +1205,13 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         data: {
           status: nextStatus,
           ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
-          ...(closingOwnedCase ? { closedReason } : {}),
+          ...(closingOwnedCase ? { closedReason, advisorMessage: parsedBody.data.advisorMessage || null } : {}),
         },
       });
+      const cancelledAppointments = closingOwnedCase && claimed.count
+        ? await cancelOpenAppointments(tx, existingReferral.id, new Date())
+        : 0;
+      return { claimed, cancelledAppointments };
     });
 
     if (claimed.count === 0) {
@@ -1234,13 +1246,14 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"
         : "ผู้เชี่ยวชาญปิดเคสแล้ว";
 
-    await notifyReferralAdvisor(existingReferral, userId, statusLabel);
+    await notifyReferralAdvisor(existingReferral, userId, statusLabel,
+      closingOwnedCase ? parsedBody.data.advisorMessage || DEFAULT_ADVISOR_MESSAGE : undefined);
     await notifyStudent(existingReferral.student, {
       actorUserId: userId,
       title: statusLabel,
       message: nextStatus === ReferralStatus.ACCEPTED
         ? "ดูสถานะและนัดหมายได้ในหน้าขอคำปรึกษา"
-        : "หากต้องการความช่วยเหลือเพิ่ม ส่งคำขอใหม่ได้ในหน้าขอคำปรึกษา",
+        : `${cancelledAppointments ? "นัดที่ยังไม่ถึงของเคสนี้ถูกยกเลิกแล้ว " : ""}หากต้องการความช่วยเหลือเพิ่ม ส่งคำขอใหม่ได้ในหน้าขอคำปรึกษา`,
       sourceType: "CaseReferral",
       sourceId: referral.id,
     });
@@ -1252,7 +1265,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
       action: "mental-health.referral.update-status",
       entityType: "CaseReferral",
       entityId: referral.id,
-      description: formatAuditMetadata({ status: nextStatus }),
+      description: formatAuditMetadata({ status: nextStatus, cancelledAppointments: cancelledAppointments || undefined }),
       ipAddress: getRequestIpAddress(req),
     });
 
@@ -1261,7 +1274,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         nextStatus === ReferralStatus.ACCEPTED
           ? "รับเคสสำเร็จ"
           : nextStatus === ReferralStatus.CLOSED
-            ? "ปิดเคสสำเร็จ"
+            ? cancelledAppointments ? `ปิดเคสและยกเลิก ${cancelledAppointments} นัดแล้ว` : "ปิดเคสแล้ว"
             : "อัปเดตสถานะสำเร็จ",
       referral,
     });

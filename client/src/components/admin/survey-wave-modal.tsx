@@ -139,6 +139,7 @@ export function SurveyWaveModal({ survey, onClose, onCreate }: {
               </fieldset>
             </div>
           </fieldset>
+          <p className="text-sm text-slate-700">นักศึกษาในกลุ่มเป้าหมายจะได้รับแจ้งในแอป และทางอีเมลถ้าระบบเปิดส่งอีเมลไว้</p>
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </div>
         <footer className="flex shrink-0 flex-wrap justify-center gap-2 border-t border-slate-200 px-5 py-4 sm:px-6">

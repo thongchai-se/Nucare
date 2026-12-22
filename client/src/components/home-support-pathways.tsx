@@ -72,12 +72,12 @@ export function HomeSupportPathways({ onOpenAdvisor, onOpenChat, accountLoading,
             onOpen={onOpenAdvisor}
           />}
           {chatSettingLoading || (accountLoading && onOpenChat) ? (
-            <li><InlineLoader label="กำลังโหลดช่องทางแชต" rows={1} /></li>
+            <li><InlineLoader label="กำลังโหลดช่องทางแชท" rows={1} /></li>
           ) : onOpenChat ? (
             <SupportPathway
               icon={MessageCircle}
-              label="แชตกับผู้ช่วย AI"
-              description="พิมพ์เล่าเรื่องที่กังวลผ่านแชต"
+              label="แชทกับผู้ช่วย AI"
+              description="พิมพ์เล่าเรื่องที่กังวลผ่านแชท"
               onOpen={onOpenChat}
             />
           ) : null}

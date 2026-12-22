@@ -11,7 +11,7 @@ import { useAuth } from "@/context/auth.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { hasRole } from "@/lib/roles";
-import { evaluationResponseSchema, evaluationScoreLabels, getEvaluationPortalRole, type EvaluationRole, type PendingEvaluation } from "@/lib/service-evaluation";
+import { canPromptEvaluation, evaluationResponseSchema, evaluationScoreLabels, getEvaluationPortalRole, type EvaluationRole, type PendingEvaluation } from "@/lib/service-evaluation";
 import { UI_DIALOG_CLOSE, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 
 const EvaluationPopupContext = createContext(false);
@@ -35,7 +35,8 @@ type EvaluationPromptProps = {
 /** การกดปิดมีผลเฉพาะการเปิดหน้านี้ ส่วนการตอบแล้วใช้สถานะจากเซิร์ฟเวอร์ */
 export function ServiceEvaluationPopup({ children }: { children: ReactNode }) {
   const { user } = useAuth();
-  const role = getEvaluationPortalRole(usePathname());
+  const pathname = usePathname();
+  const role = getEvaluationPortalRole(pathname);
   const scope = user && role && hasRole(user, role) ? `${user.id}:${role}` : undefined;
   const [visit, setVisit] = useState({ scope, dismissed: false });
   const [attempt, setAttempt] = useState(0);
@@ -47,7 +48,7 @@ export function ServiceEvaluationPopup({ children }: { children: ReactNode }) {
     setResult(undefined);
   }
 
-  const eligible = Boolean(scope && !visit.dismissed);
+  const eligible = Boolean(scope && !visit.dismissed && canPromptEvaluation(pathname));
   const checked = result?.scope === scope && result?.attempt === attempt;
   const evaluation = eligible && checked ? result?.evaluation : null;
 

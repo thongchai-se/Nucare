@@ -177,7 +177,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     ["นักศึกษาทั้งหมด", bucket.totalStudents],
     ["ประเมินแล้ว", bucket.screenedCount],
     ["อัตราประเมิน (%)", bucket.screenedPercent],
-    ["กลุ่มเสี่ยงสูง (%)", bucket.highRiskPercent],
+    ["กลุ่มเสี่ยงสูง (% ของคนที่ประเมินแล้ว)", bucket.highRiskPercent],
     ["คะแนน GHQ-28 เฉลี่ย", bucket.avgGhq28Score === null ? "-" : bucket.avgGhq28Score],
     ["ความทุกข์: ปกติ", bucket.distressCounts.NORMAL],
     ["ความทุกข์: ระดับน้อย", bucket.distressCounts.MILD],
@@ -208,7 +208,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
         "นักศึกษาทั้งหมด",
         "ประเมินแล้ว",
         "อัตราประเมิน (%)",
-        "เสี่ยงสูง (%)",
+        "เสี่ยงสูง (% ของคนที่ประเมินแล้ว)",
         "คะแนน GHQ-28 เฉลี่ย",
         "ปกติ",
         "น้อย",
@@ -240,7 +240,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     pushCsvSection(
       rows,
       "BySection",
-      ["ตอน", "นักศึกษาทั้งหมด", "อัตราประเมิน (%)", "เสี่ยงสูง (%)"],
+      ["ตอน", "นักศึกษาทั้งหมด", "อัตราประเมิน (%)", "เสี่ยงสูง (% ของคนที่ประเมินแล้ว)"],
       bucket.sections.map((section) => [
         section.section,
         section.totalStudents,
@@ -472,7 +472,7 @@ function ExecutiveDashboardContent() {
       <div className="space-y-4">
         {dashboardError ? (
           <InlineAlert tone="warning" className="sm:items-center">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p>อัปเดตล่าสุดไม่สำเร็จ — กำลังแสดงข้อมูลที่โหลดไว้ก่อนหน้า</p>
               <button
                 type="button"
@@ -545,8 +545,8 @@ function ExecutiveDashboardContent() {
             />
             <ExecutiveStatCard
               label="ความเสี่ยงสูง"
-              value={`${activeBucket.highRiskPercent}%`}
-              description="ของนักศึกษาทั้งหมดในกลุ่มที่เลือก"
+              value={activeBucket.screenedCount > 0 ? `${activeBucket.highRiskPercent}%` : "—"}
+              description={`${activeBucket.riskCounts.HIGH.toLocaleString("th-TH")} จาก ${activeBucket.screenedCount.toLocaleString("th-TH")} คนที่ประเมินแล้ว`}
               icon={<Activity size={18} />}
               iconClassName="bg-red-50 text-red-800"
               valueClassName={activeBucket.highRiskPercent > 0 ? "text-red-700" : "text-slate-950"}
@@ -605,11 +605,12 @@ function ExecutiveDashboardContent() {
                   ]}
                   height={420}
                   yLabel="จำนวนรายเดือน"
+                  wholeNumberYAxis
                 />
               );
             })()}
 
-            <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div className="ui-split-row mt-5 flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div>
                 <h4 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-800">
                   <AlertTriangle size={16} className="text-amber-500" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
@@ -646,7 +647,7 @@ function ExecutiveDashboardContent() {
           <ExecutiveSectionShell
             icon={<Building2 className="text-blue-700" size={20} />}
             title="สถิติรายเซค"
-            subtitle="เปรียบเทียบสัดส่วนการประเมินและความเสี่ยงสูงตามเซค (section)"
+            subtitle="เปรียบเทียบการประเมินและความเสี่ยงสูงตามเซค ความเสี่ยงสูงคิดจากคนที่ประเมินแล้ว"
             action={<ExecutiveQuietExport disabled={!dashboard} onClick={runSummaryExport} />}
           >
             {departmentSections.length === 0 ? (
@@ -685,7 +686,7 @@ function ExecutiveDashboardContent() {
                                   : "text-slate-800"
                           }`}
                         >
-                          {section.highRiskPercent}%
+                          {section.screenedPercent > 0 ? `${section.highRiskPercent}%` : "—"}
                         </p>
                       </div>
                     </div>

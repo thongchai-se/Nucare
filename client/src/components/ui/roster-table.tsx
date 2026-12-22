@@ -302,12 +302,14 @@ export function RosterPersonCell({
 export function RosterMobileList({
   children,
   emptyMessage,
+  hiddenClass = "md:hidden",
 }: {
   children: ReactNode;
   emptyMessage?: ReactNode;
+  /** ช่วงจอที่ซ่อนรายการ ต้องสลับกับช่วงที่ RosterTable แสดง */
+  hiddenClass?: string;
 }) {
   const rowCount = Children.count(children);
-  const hiddenClass = "md:hidden";
   if (rowCount === 0 && emptyMessage) {
     return <div className={`px-5 py-10 text-center text-sm text-slate-500 ${hiddenClass}`}>{emptyMessage}</div>;
   }

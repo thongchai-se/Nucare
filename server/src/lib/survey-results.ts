@@ -7,6 +7,7 @@ import {
   getGhq28RiskLevel,
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
+  hasSurveyRiskResult,
   Ghq28DistressLevel,
   isGhq28SurveyTitle,
   needsLegacySurveyScore,
@@ -28,6 +29,7 @@ export type LatestActiveSurveyResult = {
 
 /**
  * ดึงผลแบบประเมินล่าสุดต่อนักศึกษาจากคลื่นที่เปิด หรือผลล่าสุดข้ามคลื่นถ้าไม่มีคลื่นเปิด
+ * ข้ามคำตอบของแบบสอบถามที่ไม่มีคะแนน เพื่อไม่ให้ทับผลคัดกรองจริงหรือขึ้นเป็นปกติ
  * ใช้คะแนนใน response เป็นหลัก — โหลด answers เฉพาะแถวที่ยังไม่มีคะแนน
  */
 export const getLatestActiveSurveyResultsForStudents = async (
@@ -61,6 +63,7 @@ export const getLatestActiveSurveyResultsForStudents = async (
     where: {
       studentId: { in: uniqueStudentIds },
       ...(openWave ? { waveId: openWave.id } : {}),
+      NOT: { scoredAt: { not: null }, totalScore: null, riskLevel: RiskLevel.NORMAL },
     },
     orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
     distinct: ["studentId"],
@@ -153,22 +156,23 @@ export const getLatestActiveSurveyResultsForStudents = async (
       totalScore = calculateSurveyResponseScore(questions, answers, surveyTitle);
     }
 
-    const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
-    const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle))
-      ? getGhq28DistressLevel(totalScore)
-      : null;
     const computedRiskLevel = isGhq28SurveyTitle(surveyTitle)
       ? getGhq28RiskLevel(totalScore)
       : getSurveyRiskLevel(surveyTitle, totalScore, responseMaxScore);
+
+    const riskLevel = needsRescore ? computedRiskLevel : response.riskLevel;
+    if (!hasSurveyRiskResult({ totalScore, riskLevel })) continue;
+
+    const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
+    const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle))
+      ? getGhq28DistressLevel(totalScore, riskLevel)
+      : null;
 
     results.set(response.studentId, {
       assessedAt: response.submittedAt,
       instrument: response.instrument ?? instrument,
       maxScore: responseMaxScore,
-      riskLevel:
-        needsRescore
-          ? computedRiskLevel
-          : response.riskLevel,
+      riskLevel,
       totalScore,
       distressLevel: distress?.level ?? null,
       distressLabel: resultLabel ?? distress?.labelTh ?? null,

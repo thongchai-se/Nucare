@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { computeAdaptiveRowsPerPage, slicePageItems } from "./list-pagination";
+import { computeAdaptiveRowsPerPage, ROSTER_ROWS, slicePageItems } from "./list-pagination";
 
 describe("computeAdaptiveRowsPerPage", () => {
   it("คืนแถวในช่วง min–max สำหรับจอเดสก์ท็อป", () => {
@@ -11,8 +11,14 @@ describe("computeAdaptiveRowsPerPage", () => {
 
   it("คืนแถวในช่วงมือถือเมื่อความกว้างน้อยกว่า 768", () => {
     const rows = computeAdaptiveRowsPerPage(700, 390);
-    assert.ok(rows >= 3);
-    assert.ok(rows <= 8);
+    assert.ok(rows >= 8);
+    assert.ok(rows <= 10);
+  });
+
+  it("รายชื่อทั้งคณะแสดงอย่างน้อย 10 คนทุกขนาดจอ", () => {
+    for (const [height, width] of [[640, 360], [700, 1024], [800, 1200], [900, 1440]]) {
+      assert.ok(computeAdaptiveRowsPerPage(height, width, ROSTER_ROWS) >= 10);
+    }
   });
 
   it("ไม่เกิน max แม้จอสูงมาก", () => {

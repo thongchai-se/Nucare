@@ -57,7 +57,8 @@ async function main() {
       return { id: user.id, email, cookie };
     };
     const staffFixtures = [
-      ...localTestAccounts.filter(({ role }) => role !== Role.ADMIN && role !== Role.STUDENT),
+      ...localTestAccounts.filter(({ role, additionalRoles }) =>
+        role !== Role.STUDENT && ![role, ...additionalRoles].includes(Role.ADMIN)),
       { name: "อาจารย์ผู้สอนเดิม ตัวอย่าง", role: Role.INSTRUCTOR, additionalRoles: [] },
     ];
     const titles = ["อ.ดร.", "ร.ศ.ดร.", "นาย", "นางสาว", "ผ.ศ.ดร.", "ดร.", "ศ.ดร."];

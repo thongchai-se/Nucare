@@ -275,7 +275,7 @@ async function reachOpenWaveStudents(now: Date): Promise<number> {
     } catch (error) {
       logger.error("survey-auto-schedule.sync_failed", { waveId: wave.id, err: error });
     }
-    notified += await notifyOpenWaveStudents({ waveId: wave.id, now });
+    notified += (await notifyOpenWaveStudents({ waveId: wave.id, now })).notifiedCount;
   }
   return notified;
 }

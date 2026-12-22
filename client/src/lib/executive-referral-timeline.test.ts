@@ -30,14 +30,14 @@ describe("buildTimelineSteps", () => {
           detail: "เคสถูกปิดการติดตามแล้ว",
         },
       ],
-      "ศูนย์ให้คำปรึกษา"
+      "ทีมสุขภาพจิต"
     );
 
     assert.deepEqual(
       steps.map((step) => step.kind),
       ["sent", "accepted", "closed"]
     );
-    assert.equal(steps[0]?.detail, "ส่งถึง ศูนย์ให้คำปรึกษา");
+    assert.equal(steps[0]?.detail, "ส่งถึง ทีมสุขภาพจิต");
     assert.equal(
       steps.some((step) => step.label.includes("ปฏิเสธ") || step.detail?.includes("ปฏิเสธ")),
       false

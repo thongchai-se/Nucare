@@ -4,6 +4,7 @@ import {
   acceptingWaveWhere,
   buildWaveOpenAlertCopy,
   pickIncompleteWaveAssignees,
+  shouldEmailOnWaveOpen,
 } from "./survey-wave-open-notify";
 
 describe("survey wave open notify", () => {
@@ -41,6 +42,14 @@ describe("survey wave open notify", () => {
     assert.deepEqual(acceptingWaveWhere(now), {
       status: "OPEN", opensAt: { lte: now }, OR: [{ closesAt: null }, { closesAt: { gt: now } }],
     });
+  });
+
+  it("SWON-06 ส่งอีเมลเป็นค่าเริ่มต้นเมื่อมีผู้ให้บริการอีเมล และปิดได้ด้วย env", () => {
+    const smtp = { NODE_ENV: "production", EMAIL_PROVIDER: "smtp" } as NodeJS.ProcessEnv;
+    assert.equal(shouldEmailOnWaveOpen(smtp), true);
+    assert.equal(shouldEmailOnWaveOpen({ ...smtp, EMAIL_NOTIFY_ON_WAVE_OPEN: "false" }), false);
+    assert.equal(shouldEmailOnWaveOpen({ ...smtp, EMAIL_PROVIDER: "disabled" }), false);
+    assert.equal(shouldEmailOnWaveOpen({ ...smtp, EMAIL_PROVIDER: "console" }), false);
   });
 
   it("SWON-03 ข้อความแจ้งระบุชื่อแบบประเมินและรอบ", () => {

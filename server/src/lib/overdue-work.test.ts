@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Role, type Prisma } from "@prisma/client";
 import { DAY_MS } from "./escalation-config";
-import { claimOverdueReminder, nextOverdueCount, type OverdueItem } from "./overdue-work";
+import { claimOverdueReminder, nextOverdueCount, ownCaseId, type OverdueItem } from "./overdue-work";
 
 const now = new Date("2026-12-20T09:00:00Z");
 const daysAgo = (days: number) => new Date(+now - days * DAY_MS);
@@ -30,6 +30,12 @@ function fixture(last: { escalationCount: number; lastEscalatedAt: Date } | null
 }
 
 describe("overdue work", () => {
+  it("links only to cases the staff team owns", () => {
+    assert.equal(ownCaseId({ kind: "CASE_IDLE", id: "case", team: Role.STUDENT_DEVELOPMENT }), "case");
+    assert.equal(ownCaseId({ kind: "CASE_IDLE", id: "case", team: Role.MENTAL_HEALTH }), null);
+    assert.equal(ownCaseId({ kind: "CONSULTATION_UNANSWERED", id: "request", team: Role.STUDENT_DEVELOPMENT }), null);
+  });
+
   it("reminds at once, then weekly, and starts over after progress", () => {
     const since = daysAgo(30);
     assert.equal(nextOverdueCount(since, null, now), 1);

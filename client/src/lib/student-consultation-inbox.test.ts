@@ -12,6 +12,7 @@ import {
   listAwaitingStudentResponses,
   listUpcomingConsultations,
   resolveAppointmentLocation,
+  resolveStudentHomePendingRequest,
   sanitizeStudentFacingNote,
 } from "./student-consultation-inbox";
 import type { StudentConsultationRequest } from "./student-dashboard";
@@ -340,6 +341,85 @@ describe("student-consultation-inbox", () => {
     assert.equal(
       hasOpenStudentConsultation([baseRequest({ id: "cancelled", status: "CANCELLED" })]),
       false
+    );
+  });
+
+  it("สรุปคำขอปรึกษาที่ยังไม่มีนัดยืนยันสำหรับหน้าแรกนักศึกษา", () => {
+    assert.deepEqual(
+      resolveStudentHomePendingRequest({
+        consultationRequests: [baseRequest({ id: "req-1", status: "PENDING" })],
+      }),
+      {
+        kind: "advisor",
+        recipientName: "อ.ดร. สุภาวดี",
+        summaryText: "ส่งคำขอถึง อ.ดร. สุภาวดี แล้ว",
+        statusLabel: "รออาจารย์รับคำขอ",
+        badgeClassName: "bg-slate-600 text-white",
+      }
+    );
+
+    assert.equal(
+      resolveStudentHomePendingRequest({
+        consultationRequests: [baseRequest({ id: "req-2", status: "ACCEPTED" })],
+      })?.statusLabel,
+      "อาจารย์รับคำขอแล้ว"
+    );
+
+    assert.equal(
+      resolveStudentHomePendingRequest({
+        consultationRequests: [
+          baseRequest({
+            id: "req-scheduled",
+            status: "SCHEDULED",
+            scheduledAt: "2026-12-25T09:00:00.000Z",
+          }),
+        ],
+      }),
+      null
+    );
+
+    assert.deepEqual(
+      resolveStudentHomePendingRequest({
+        openCounselingReferral: {
+          status: "PENDING",
+          provider: { id: "sp-1", name: "นักจิตวิทยา สมใจ" },
+        },
+        mentalHealthAppointments: [],
+      }),
+      {
+        kind: "specialist",
+        recipientName: "นักจิตวิทยา สมใจ",
+        summaryText: "ส่งคำขอถึง นักจิตวิทยา สมใจ แล้ว",
+        statusLabel: "รอผู้เชี่ยวชาญตอบรับ",
+        badgeClassName: "bg-slate-600 text-white",
+      }
+    );
+
+    assert.equal(
+      resolveStudentHomePendingRequest({
+        openCounselingReferral: {
+          status: "PENDING",
+          provider: null,
+          openedToTeamAt: "2026-12-20T10:00:00.000Z",
+        },
+      })?.statusLabel,
+      "เปิดให้ทีมรับแล้ว"
+    );
+
+    assert.equal(
+      resolveStudentHomePendingRequest({
+        openCounselingReferral: {
+          status: "ACCEPTED",
+          provider: { id: "sp-1", name: "นักจิตวิทยา สมใจ" },
+        },
+        mentalHealthAppointments: [
+          {
+            id: "mh-1",
+            scheduledAt: "2026-12-26T10:00:00.000Z",
+          },
+        ],
+      }),
+      null
     );
   });
 });

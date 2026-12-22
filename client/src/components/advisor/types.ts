@@ -26,6 +26,14 @@ export type WellnessSignalItem = {
   lastDetectedAt: string;
 };
 
+/** เคสที่ยังไม่ปิดซึ่งเจ้าหน้าที่คนอื่นเป็นผู้ส่ง */
+export type OtherActiveReferral = {
+  id: string;
+  target: ReferralTarget;
+  status: ReferralStatus;
+  senderName: string;
+};
+
 export type AdvisorStudent = {
   id: string;
   studentId: string | null;
@@ -44,6 +52,7 @@ export type AdvisorStudent = {
   latestInstrument: string | null;
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
+  otherActiveReferrals?: OtherActiveReferral[];
 };
 
 export type ReferralRoadmapStep = {
@@ -66,6 +75,8 @@ export type AdvisorReferralItem = {
   isUrgent: boolean;
   status: ReferralStatus;
   hospitalReferredAt?: string | null;
+  /** สิ่งที่ผู้รับเคสฝากให้ทำต่อหลังปิดเคส */
+  closingMessage?: string | null;
   /** ผลหลังส่งโรงพยาบาล ว่าง = ผู้เชี่ยวชาญยังไม่บันทึก */
   hospitalOutcome?: string | null;
   /** ผู้เชี่ยวชาญยังต้องติดตามผลจากโรงพยาบาลต่อ */

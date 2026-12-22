@@ -22,7 +22,7 @@ describe("referral-alert-portal-filter", () => {
     assert.equal(keep, false);
   });
 
-  it("RAPF-02 เคสศูนย์ให้คำปรึกษาโชว์บนพอร์ทัลทีมปรึกษา", () => {
+  it("RAPF-02 เคสทีมสุขภาพจิตโชว์บนพอร์ทัลทีมปรึกษา", () => {
     const keep = keepAlertForReferralPortal(
       {
         type: AlertType.REFERRAL_RECEIVED,

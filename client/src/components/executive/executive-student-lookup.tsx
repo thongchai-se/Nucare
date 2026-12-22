@@ -536,7 +536,7 @@ function ExecutiveStudentDetail({
           </div>
 
           <div className="border-b border-slate-100 p-4 sm:p-6">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
               <StatChip
                 icon={<ClipboardList size={14} />}
                 label="คะแนนล่าสุด"
@@ -557,7 +557,7 @@ function ExecutiveStudentDetail({
               />
               <StatChip
                 icon={<AlertTriangle size={14} />}
-                label="ขอความช่วยเหลือด่วน"
+                label="ขอช่วยเหลือด่วน"
                 value={String(dossier.emergencies.total)}
                 hint={`เปิด ${dossier.emergencies.open}`}
               />
@@ -613,7 +613,7 @@ function ExecutiveStudentDetail({
                           <p className="text-sm font-bold tabular-nums text-slate-900">
                             {row.score === null ? "—" : row.score}
                           </p>
-                          <p className="text-[11px] font-semibold text-slate-500">{riskLabel[row.riskLevel]}</p>
+                          <p className="text-[11px] font-semibold text-slate-500">{row.riskLevel === "none" ? "ไม่มีคะแนน" : riskLabel[row.riskLevel]}</p>
                         </div>
                       </li>
                     ))}
@@ -702,7 +702,7 @@ function ExecutiveStudentDetail({
               icon={<ClipboardList size={16} className="text-emerald-700" />}
             >
               {(dossier.specializedCareNotes ?? []).length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีบันทึกจากศูนย์ให้คำปรึกษา</p>
+                <p className="text-sm text-slate-500">ยังไม่มีบันทึกจากทีมสุขภาพจิต</p>
               ) : (
                 <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
                   {dossier.specializedCareNotes.map((note) => (

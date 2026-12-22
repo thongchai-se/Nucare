@@ -9,7 +9,7 @@ import {
   buildWaveAssignmentSummary,
   type ScreeningRoundAssignmentSummary,
 } from "./executive-screening-comparison";
-import { isGhq28SurveyTitle } from "./survey-scoring";
+import { hasSurveyRiskResult, isGhq28SurveyTitle } from "./survey-scoring";
 import { prisma } from "./prisma";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
@@ -141,7 +141,7 @@ export function buildScreeningOverviewRoundPoint(
       highRiskCount += 1;
     } else if (response.riskLevel === RiskLevel.MEDIUM) {
       mediumRiskCount += 1;
-    } else {
+    } else if (hasSurveyRiskResult(response)) {
       normalRiskCount += 1;
     }
   }

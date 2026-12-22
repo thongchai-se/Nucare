@@ -33,15 +33,15 @@ function ImageAnnouncementDialog({
 
   return (
     <AppDialogShell labelledBy={titleId} unframed onEscape={close}>
-      <div className="relative [--announcement-gutter:2rem] sm:[--announcement-gutter:3rem]">
+      <div className="relative overflow-hidden rounded-xl bg-white [--announcement-bar:3rem] [--announcement-gutter:2rem] sm:[--announcement-gutter:3rem]">
         <h2 id={titleId} className="sr-only">ประกาศ</h2>
         {/* eslint-disable-next-line @next/next/no-img-element -- รองรับรูปอัปโหลดและตัวอย่างจากไฟล์ */}
         <img
           src={imageUrl}
           alt={imageAlt || "ภาพประกาศ"}
-          className="block h-auto max-h-[calc(100dvh-var(--announcement-gutter))] max-w-[calc(100dvw-var(--announcement-gutter))] object-contain"
+          className="block h-auto max-h-[calc(100dvh-var(--announcement-gutter)-var(--announcement-bar))] max-w-[calc(100dvw-var(--announcement-gutter))] object-contain"
           style={aspectRatio ? {
-            width: `min(calc(100dvw - var(--announcement-gutter)), calc((100dvh - var(--announcement-gutter)) * ${aspectRatio}))`,
+            width: `min(calc(100dvw - var(--announcement-gutter)), calc((100dvh - var(--announcement-gutter) - var(--announcement-bar)) * ${aspectRatio}))`,
           } : undefined}
           onLoad={({ currentTarget }) => setAspectRatio(currentTarget.naturalWidth / currentTarget.naturalHeight)}
         />
@@ -49,11 +49,11 @@ function ImageAnnouncementDialog({
           type="button"
           onClick={close}
           aria-label="ปิดประกาศ"
-          className="absolute right-2 top-2 inline-flex size-11 items-center justify-center rounded-full text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:right-4 sm:top-4"
+          className="absolute right-2 top-2 inline-flex size-11 items-center justify-center rounded-full bg-slate-950/75 text-white hover:bg-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           <X className="size-5" aria-hidden />
         </button>
-        <label className="absolute bottom-2 right-2 inline-flex min-h-11 cursor-pointer items-center gap-2 px-2 py-2 text-sm font-semibold text-white sm:bottom-4 sm:right-4">
+        <label className="flex h-12 cursor-pointer items-center justify-center gap-2.5 px-4 text-sm font-medium text-slate-700">
           <AnimatedCheckbox checked={snoozeChecked} onChange={(event) => setSnoozeChecked(event.target.checked)} />
           <span>ไม่แสดงอีก {snoozeDays} วัน</span>
         </label>

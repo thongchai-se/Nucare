@@ -14,6 +14,7 @@ import {
   Images,
   Megaphone,
   Send,
+  ShieldAlert,
   SquarePen,
   Users,
   X,
@@ -43,19 +44,25 @@ import { DashboardView } from "@/components/student-development/dashboard-view";
 import { StudentCareView } from "@/components/student-development/student-care-view";
 import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { PublicityView } from "@/components/student-development/publicity-view";
+import { ReviewsView } from "@/components/student-development/reviews-view";
+import type { ScreeningReviewItem } from "@/components/screening-review/screening-review-queue";
+import { needsContactFirst } from "@/lib/screening-follow-up";
 import { TrackingView } from "@/components/student-development/tracking-view";
 import { WelfareView } from "@/components/student-development/welfare-view";
 import { WellnessView } from "@/components/student-development/wellness-view";
 import type {
   ActiveView,
   PendingStudent,
+  RiskGroup,
   RiskInsightCard,
   ScreeningMeta,
   ScreeningStats,
   StudentDevelopmentAlert,
+  WelfareCaseOrigin,
   WelfareReferralStatus,
   WelfareTask,
 } from "@/components/student-development/types";
+import { RISK_GROUPS } from "@/components/student-development/types";
 
 const SurveyManagementView = dynamic(
   () => import("@/components/student-development/survey-management-view").then((module) => module.SurveyManagementView),
@@ -97,6 +104,7 @@ type StudentDevelopmentDashboardResponse = {
     status: "PENDING" | "ACCEPTED" | "CLOSED";
     isUrgent: boolean;
     reason: string;
+    origin: WelfareCaseOrigin;
     createdAt: string;
     updatedAt: string;
     acceptedByUserId?: string | null;
@@ -132,6 +140,7 @@ type StudentDevelopmentDashboardResponse = {
 const isStudentDevelopmentView = (value: string | null): value is ActiveView =>
   value === "dashboard" ||
   value === "tracking" ||
+  value === "reviews" ||
   value === "wellness" ||
   value === "welfare" ||
   value === "care" ||
@@ -184,6 +193,7 @@ const formatThaiDateTime = (value: string | null | undefined): string => {
 function StudentDevelopmentDashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [careSearch, setCareSearch] = useState("");
   const { user, isAuthenticated, loading, logout } = useAuth();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -205,6 +215,8 @@ function StudentDevelopmentDashboardContent() {
     supportCases: [],
     alerts: [],
   });
+  const [contactFirst, setContactFirst] = useState<ScreeningReviewItem[]>([]);
+  const [reviewsFailed, setReviewsFailed] = useState(false);
   const [toast, setToast] = useState<ToastState>({ show: false, message: "", tone: "success" });
   const [sendViaAppNotification, setSendViaAppNotification] = useState(true);
   const [sendViaEmail, setSendViaEmail] = useState(false);
@@ -243,8 +255,28 @@ function StudentDevelopmentDashboardContent() {
   const requestedView = searchParams.get("view");
   const activeView: ActiveView = isStudentDevelopmentView(requestedView) && (requestedView !== "profile" || !hasRole(user, "ADMIN"))
     ? requestedView : "dashboard";
+  const requestedRisk = RISK_GROUPS.find((group) => group === searchParams.get("risk")) ?? null;
+  const requestedCaseId = searchParams.get("case");
   const evaluationView = activeView === "evaluations";
   const profileView = activeView === "profile";
+  const loadReviews = useCallback(async () => {
+    try {
+      const { data } = await api.get<{ items: ScreeningReviewItem[] }>("/api/student-development/screening-reviews", {
+        params: { status: "OPEN" },
+      });
+      setContactFirst(data.items.filter(needsContactFirst));
+      setReviewsFailed(false);
+    } catch {
+      setReviewsFailed(true);
+    }
+  }, []);
+
+  // ตัวเลขบนเมนูต้องมีทุกหน้า และโหลดใหม่เมื่อกลับมาหน้าหลัก
+  const onDashboard = activeView === "dashboard";
+  useEffect(() => {
+    if (!loading && hasRole(user, "STUDENT_DEVELOPMENT")) void loadReviews();
+  }, [onDashboard, loadReviews, loading, user]);
+
   const needsDashboard = activeView === "dashboard" || activeView === "tracking" ||
     activeView === "wellness" || activeView === "welfare";
 
@@ -307,6 +339,8 @@ function StudentDevelopmentDashboardContent() {
               : "ปิดเคสแล้ว",
         updatedAt: `อัปเดต ${formatThaiDateTime(caseItem.updatedAt)}`,
         updatedAtRaw: caseItem.updatedAt,
+        createdAt: caseItem.createdAt,
+        origin: caseItem.origin,
         // เคสที่ยังไม่ได้รับ เซิร์ฟเวอร์ส่งป้ายแทนเหตุผล ไม่ต้องแสดงซ้ำทุกแถว
         note: caseItem.detailRedacted ? "" : caseItem.reason,
         studentUserId: caseItem.student.id,
@@ -372,7 +406,20 @@ function StudentDevelopmentDashboardContent() {
 
   const navigateTo = (view: ActiveView) => {
     setIsMobileMenuOpen(false);
+    setCareSearch("");
     router.replace(view === "dashboard" ? "/student-development" : `/student-development?view=${view}`);
+  };
+
+  // เปิดรายละเอียดจากหน้าสรุปด้วย push เพื่อให้ปุ่มย้อนกลับพากลับมาหน้าเดิม
+  const openRiskGroup = (risk: RiskGroup) => {
+    setCareSearch("");
+    router.push(`/student-development?view=care&risk=${risk}`);
+  };
+  const openCase = (caseId: string) => router.push(`/student-development?view=welfare&case=${encodeURIComponent(caseId)}`);
+  // ชื่อนักศึกษาไม่ใส่ใน URL
+  const findStudent = (name: string) => {
+    setCareSearch(name);
+    router.push("/student-development?view=care");
   };
 
   const handleLogout = async () => {
@@ -433,7 +480,7 @@ function StudentDevelopmentDashboardContent() {
   const handleUpdateWelfareStatus = async (
     referralId: string,
     status: WelfareReferralStatus,
-    extras?: { staffNote?: string; closedReason?: string }
+    extras?: { staffNote?: string; closedReason?: string; advisorMessage?: string }
   ): Promise<boolean> => {
     if (isUpdatingWelfare) {
       return false;
@@ -447,6 +494,7 @@ function StudentDevelopmentDashboardContent() {
         status,
         ...(extras?.staffNote ? { staffNote: extras.staffNote } : {}),
         ...(extras?.closedReason ? { closedReason: extras.closedReason } : {}),
+        ...(extras?.advisorMessage ? { advisorMessage: extras.advisorMessage } : {}),
       });
       await loadDashboard();
       setToast({
@@ -535,6 +583,13 @@ function StudentDevelopmentDashboardContent() {
 
       <StaffSidebarSection title="ผลคัดกรองและเคสส่งต่อ">
         <StaffSidebarNavButton
+          active={activeView === "reviews"}
+          badge={contactFirst.length || undefined}
+          icon={<ShieldAlert size={20} />}
+          label="ผลที่ควรทบทวน"
+          onClick={() => navigateTo("reviews")}
+        />
+        <StaffSidebarNavButton
           active={activeView === "wellness"}
           icon={<ClipboardCheck size={20} />}
           label="สรุปกลุ่มเสี่ยง"
@@ -546,17 +601,17 @@ function StudentDevelopmentDashboardContent() {
           label="เคสส่งต่อ"
           onClick={() => navigateTo("welfare")}
         />
-        <StaffSidebarNavButton active={evaluationView} icon={<ClipboardList size={20} />}
-          label="แบบประเมินความพึงพอใจ" onClick={() => navigateTo("evaluations")} />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="เนื้อหาและสื่อ">
+      <StaffSidebarSection title="แบบสอบถามและสื่อ">
         <StaffSidebarNavButton
           active={activeView === "surveys"}
           icon={<SquarePen size={20} />}
           label="แบบสอบถาม"
           onClick={() => navigateTo("surveys")}
         />
+        <StaffSidebarNavButton active={evaluationView} icon={<ClipboardList size={20} />}
+          label="แบบประเมินความพึงพอใจ" onClick={() => navigateTo("evaluations")} />
         <StaffSidebarNavButton
           active={activeView === "publicity"}
           icon={<Images size={20} />}
@@ -597,7 +652,14 @@ function StudentDevelopmentDashboardContent() {
           <div className="mx-auto max-w-7xl pb-10">
             {serverError && needsDashboard ? <InlineAlert className="mb-6 rounded-2xl">{serverError}</InlineAlert> : null}
             {profileView ? <AccountProfileSettings /> : null}
-            {activeView === "care" ? <StudentCareView /> : null}
+            {activeView === "care" ? (
+              <StudentCareView
+                key={careSearch}
+                risk={requestedRisk}
+                initialSearch={careSearch}
+                onRiskChange={(risk) => router.replace(`/student-development?view=care${risk ? `&risk=${risk}` : ""}`)}
+              />
+            ) : null}
             {needsDashboard && !initialDashboardReady && (
               <InlineLoader variant={activeView === "dashboard" ? "dashboard-panels" : "table"} label="กำลังโหลดข้อมูลงานพัฒนานักศึกษา" />
             )}
@@ -605,21 +667,31 @@ function StudentDevelopmentDashboardContent() {
             {initialDashboardReady && activeView === "dashboard" && (
               <DashboardView
                 alerts={dashboardData.alerts ?? []}
+                contactFirst={contactFirst}
+                reviewsFailed={reviewsFailed}
                 pendingStudents={pendingStudents}
                 screeningMeta={screeningMeta}
                 screeningStats={screeningStats}
                 welfareTasks={welfareTasks}
                 wellnessActivities={riskInsightCards}
                 onNavigate={navigateTo}
+                onSelectRiskGroup={openRiskGroup}
+                onFindStudent={findStudent}
+                onOpenCase={openCase}
                 onOpenReminder={openReminderModal}
               />
             )}
-            {initialDashboardReady && activeView === "tracking" && (
-              <TrackingView
+            {activeView === "reviews" ? (
+              <ReviewsView
+                onChanged={() => void loadReviews()}
                 onCaseOpened={() => {
                   setToast({ show: true, message: "เปิดเคสแล้ว", tone: "success" });
-                  void loadDashboard();
+                  void loadReviews();
                 }}
+              />
+            ) : null}
+            {initialDashboardReady && activeView === "tracking" && (
+              <TrackingView
                 filteredPendingStudents={filteredPendingStudents}
                 searchKeyword={searchKeyword}
                 yearFilter={yearFilter}
@@ -629,9 +701,11 @@ function StudentDevelopmentDashboardContent() {
                 onYearFilterChange={setYearFilter}
               />
             )}
-            {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} unscreenedCount={screeningStats.unscreenedRiskCount} />}
+            {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} unscreenedCount={screeningStats.unscreenedRiskCount} onSelectGroup={openRiskGroup} />}
             {initialDashboardReady && activeView === "welfare" && (
               <WelfareView
+                key={requestedCaseId ?? "all"}
+                initialTaskId={requestedCaseId}
                 currentUserId={user.id}
                 welfareTasks={welfareTasks}
                 onUpdateStatus={handleUpdateWelfareStatus}

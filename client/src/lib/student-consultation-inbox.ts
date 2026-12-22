@@ -1,4 +1,9 @@
-import type { StudentConsultationRequest } from "@/lib/student-dashboard";
+import {
+  consultationStatusMeta,
+  type StudentConsultationRequest,
+  type StudentCounselingRequest,
+} from "@/lib/student-dashboard";
+import { UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 
 const DEFAULT_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 const PAST_GRACE_MS = 60 * 60 * 1000;
@@ -258,4 +263,75 @@ export function hasOpenStudentConsultation(
       request.status === "ACCEPTED" ||
       request.status === "SCHEDULED"
   );
+}
+
+export type StudentHomePendingRequest = {
+  kind: "advisor" | "specialist";
+  recipientName: string;
+  summaryText: string;
+  statusLabel: string;
+  badgeClassName: string;
+};
+
+/**
+ * คืนคำขอปรึกษาที่ยังเปิดอยู่และยังไม่มีนัดหมายยืนยัน สำหรับแสดงบนหน้าแรกของนักศึกษา
+ * ใช้ป้ายสถานะชุดเดียวกับหน้า /student/advisor และคืน null เมื่อมีนัดยืนยันแล้วหรือไม่มีคำขอค้าง
+ */
+export function resolveStudentHomePendingRequest(input: {
+  consultationRequests?: readonly Pick<
+    StudentConsultationRequest,
+    "status" | "scheduledAt" | "teacher"
+  >[];
+  openCounselingReferral?: Pick<
+    StudentCounselingRequest,
+    "status" | "provider" | "openedToTeamAt"
+  > | null;
+  mentalHealthAppointments?: readonly Pick<
+    StudentMentalHealthAppointmentPreview,
+    "id" | "scheduledAt"
+  >[];
+}): StudentHomePendingRequest | null {
+  const unconfirmedAdvisorRequest = input.consultationRequests?.find(
+    (request) =>
+      (request.status === "PENDING" || request.status === "ACCEPTED") &&
+      !request.scheduledAt
+  );
+  if (unconfirmedAdvisorRequest) {
+    const recipientName = unconfirmedAdvisorRequest.teacher.name.trim();
+    const accepted = unconfirmedAdvisorRequest.status === "ACCEPTED";
+    return {
+      kind: "advisor",
+      recipientName,
+      summaryText: recipientName ? `ส่งคำขอถึง ${recipientName} แล้ว` : "ส่งคำขอปรึกษาแล้ว",
+      statusLabel: accepted
+        ? consultationStatusMeta.ACCEPTED.label
+        : consultationStatusMeta.PENDING.label,
+      badgeClassName: accepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL,
+    };
+  }
+
+  const referral = input.openCounselingReferral;
+  const hasConfirmedSpecialistAppointment = (input.mentalHealthAppointments?.length ?? 0) > 0;
+  if (
+    referral &&
+    (referral.status === "PENDING" || referral.status === "ACCEPTED") &&
+    !hasConfirmedSpecialistAppointment
+  ) {
+    const providerName = referral.provider?.name.trim() || "";
+    const accepted = referral.status === "ACCEPTED";
+    const statusLabel = accepted
+      ? "ผู้เชี่ยวชาญรับคำขอแล้ว"
+      : referral.openedToTeamAt
+        ? "เปิดให้ทีมรับแล้ว"
+        : "รอผู้เชี่ยวชาญตอบรับ";
+    return {
+      kind: "specialist",
+      recipientName: providerName || "ทีมสุขภาพจิต",
+      summaryText: providerName ? `ส่งคำขอถึง ${providerName} แล้ว` : "ส่งคำขอถึงทีมสุขภาพจิตแล้ว",
+      statusLabel,
+      badgeClassName: accepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL,
+    };
+  }
+
+  return null;
 }

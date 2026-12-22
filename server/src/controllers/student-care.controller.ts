@@ -1,16 +1,17 @@
-import { AlertType, Prisma, RiskLevel } from "@prisma/client";
+import { AlertType, Prisma } from "@prisma/client";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { countStudentCare, STUDENT_CARE_STATUSES, summarizeStudentCare } from "../lib/care-level";
+import { loadStudentScreeningProfiles } from "../lib/executive-analytics";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
 import {
   activeCareStudentWhere,
   careAdvisorAssignment,
-  latestCareScreening,
   pendingCareReminder,
   STUDENT_CARE_ALERT_SOURCE,
+  summarizeCareScreening,
 } from "../lib/student-care";
 import { formatStudentIdForResponse } from "../lib/user-format";
 
@@ -18,6 +19,7 @@ const PAGE_SIZE = 10;
 const rosterQuery = z.object({
   search: z.string().trim().max(100).default(""),
   care: z.enum(STUDENT_CARE_STATUSES).optional(),
+  risk: z.enum(["high", "medium", "normal", "none"]).optional(),
   page: z.string().regex(/^[1-9]\d{0,5}$/).default("1").transform(Number),
 }).strict();
 const studentParam = z.object({ studentId: z.string().trim().min(1).max(120) }).strict();
@@ -30,21 +32,32 @@ const reminderBody = z.object({
 export async function listCareStudents(req: Request, res: Response): Promise<void> {
   const parsed = rosterQuery.safeParse(req.query);
   if (!parsed.success) {
-    res.status(400).json({ message: "คำค้นหรือเลขหน้าไม่ถูกต้อง" });
+    res.status(400).json({ message: "คำค้น ตัวกรอง หรือเลขหน้าไม่ถูกต้อง" });
     return;
   }
 
   try {
-    const { search, care: careFilter, page } = parsed.data;
-    const careByStudent = summarizeStudentCare(await prisma.caseReferral.findMany({
-      where: { student: activeCareStudentWhere },
-      select: { studentId: true, status: true, careLevel: true, followUpDueAt: true },
-    }));
+    const { search, care: careFilter, risk: riskFilter, page } = parsed.data;
+    const [careRows, { profiles }] = await Promise.all([
+      prisma.caseReferral.findMany({
+        where: { student: activeCareStudentWhere },
+        select: { studentId: true, status: true, careLevel: true, followUpDueAt: true },
+      }),
+      // แหล่งเดียวกับการ์ดสรุปกลุ่มเสี่ยง รายชื่อที่กรองแล้วจึงครบเท่ากับตัวเลขบนการ์ด
+      loadStudentScreeningProfiles(),
+    ]);
+    const careByStudent = summarizeStudentCare(careRows);
+    const screeningByStudent = summarizeCareScreening(profiles);
     const where: Prisma.UserWhereInput = {
       ...activeCareStudentWhere,
-      ...(careFilter ? {
-        id: { in: [...careByStudent].flatMap(([id, { status }]) => status === careFilter ? [id] : []) },
-      } : {}),
+      AND: [
+        ...(careFilter ? [{
+          id: { in: [...careByStudent].flatMap(([id, { status }]) => status === careFilter ? [id] : []) },
+        }] : []),
+        ...(riskFilter ? [{
+          id: { in: profiles.flatMap(({ id }) => (screeningByStudent.get(id)?.level ?? "none") === riskFilter ? [id] : []) },
+        }] : []),
+      ],
       ...(search ? {
         OR: [
           { name: { contains: search, mode: "insensitive" } },
@@ -64,17 +77,6 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
         name: true,
         studentId: true,
         studentAssignments: careAdvisorAssignment,
-        surveyResponses: {
-          where: { OR: [{ maxScore: { gt: 0 } }, { instrument: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }] },
-          orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-          take: 1,
-          select: { riskLevel: true, submittedAt: true },
-        },
-        studentAssessments: {
-          orderBy: [{ assessedAt: "desc" }, { id: "desc" }],
-          take: 1,
-          select: { riskLevel: true, assessedAt: true },
-        },
       },
     });
     const reminderPairs = students.flatMap((student) => {
@@ -94,22 +96,15 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
       page: currentPage,
       pageSize: PAGE_SIZE,
       careCounts: countStudentCare(careByStudent),
-      students: students.map((student) => {
-        const [survey] = student.surveyResponses;
-        const [assessment] = student.studentAssessments;
-        return {
-          id: student.id,
-          name: student.name,
-          studentCode: formatStudentIdForResponse(student.studentId),
-          advisor: student.studentAssignments[0]?.advisor ?? null,
-          screening: latestCareScreening(
-            survey && { riskLevel: survey.riskLevel, date: survey.submittedAt },
-            assessment && { riskLevel: assessment.riskLevel, date: assessment.assessedAt },
-          ),
-          care: careByStudent.get(student.id) ?? null,
-          reminder: remindersByStudent.get(student.id) ?? null,
-        };
-      }),
+      students: students.map((student) => ({
+        id: student.id,
+        name: student.name,
+        studentCode: formatStudentIdForResponse(student.studentId),
+        advisor: student.studentAssignments[0]?.advisor ?? null,
+        screening: screeningByStudent.get(student.id) ?? null,
+        care: careByStudent.get(student.id) ?? null,
+        reminder: remindersByStudent.get(student.id) ?? null,
+      })),
     });
   } catch {
     res.status(500).json({ message: "โหลดรายชื่อนักศึกษาไม่สำเร็จ กรุณาลองใหม่" });

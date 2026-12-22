@@ -268,6 +268,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             series={chartSeries}
             height={400}
             yLabel={overlayMode === "metrics" ? "เมตริกภาพรวม" : metricLabel}
+            wholeNumberYAxis={overlayMode === "byYear" && metric === "highRisk"}
             emptyMessage={
               (data?.rounds.length ?? 0) > 0
                 ? `แบบประเมินนี้ไม่มีข้อมูล${metricLabel} ลองเลือกตัวชี้วัดอื่น`

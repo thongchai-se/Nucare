@@ -36,6 +36,7 @@ import {
   listAuditLogsQuerySchema,
 } from "../validators/audit-logs";
 import { logger } from "../lib/logger";
+import { latestAdvisorAssignmentOrder } from "../lib/student-care";
 import { notifyOrphanedCases } from "../lib/case-takeover";
 
 const DEFAULT_IMPORT_BCRYPT_ROUNDS = 10;
@@ -805,6 +806,7 @@ const managedUserSelect = {
     where: {
       isActive: true,
     },
+    orderBy: latestAdvisorAssignmentOrder,
     take: 1,
     select: {
       advisor: {
@@ -1157,6 +1159,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
                 where: {
                   isActive: true,
                 },
+                orderBy: latestAdvisorAssignmentOrder,
                 take: 1,
                 select: {
                   advisor: {
@@ -1473,6 +1476,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
             where: {
               isActive: true,
             },
+            orderBy: latestAdvisorAssignmentOrder,
             take: 1,
             select: {
               advisor: {

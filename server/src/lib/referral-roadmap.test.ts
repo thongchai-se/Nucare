@@ -51,4 +51,13 @@ describe("buildReferralRoadmap", () => {
     });
     assert.equal(steps.at(-1)?.kind, "closed");
   });
+
+  it("CLOSED tells the advisor what the case owner asked them to do next", () => {
+    const steps = buildReferralRoadmap({
+      createdAt: new Date("2026-11-01T10:00:00.000Z"), status: "CLOSED", advisorName: "อ.ทดสอบ", targetLabel: "ทีมสุขภาพจิต",
+      reason: "ติดตามเครียด", isUrgent: false, closedAt: new Date("2026-11-03T08:00:00.000Z"), careSessionCount: 0,
+      closingMessage: "ดูการเข้าเรียนต่อ",
+    });
+    assert.ok(JSON.stringify(steps.at(-1)).includes("ดูการเข้าเรียนต่อ"));
+  });
 });

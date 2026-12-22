@@ -66,6 +66,7 @@ import {
   planStudentCounselingRequest,
 } from "../lib/student-counseling-request";
 import { parseStudentContactPhones } from "../lib/student-contact-phones";
+import { latestAdvisorAssignmentOrder } from "../lib/student-care";
 import { formatStudentIdForResponse, getUserInitials } from "../lib/user-format";
 import { logger } from "../lib/logger";
 
@@ -1381,7 +1382,7 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
       }),
       prisma.studentAdvisorAssignment.findFirst({
         where: { studentId: userId, isActive: true },
-        orderBy: { createdAt: "asc" },
+        orderBy: latestAdvisorAssignmentOrder,
         select: { advisorId: true },
       }),
     ]);

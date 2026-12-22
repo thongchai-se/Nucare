@@ -1,3 +1,6 @@
+/** ใช้เมื่อผู้รับเคสปิดเคสโดยไม่ได้ฝากข้อความ ไม่กล่าวแทนว่านักศึกษาดีขึ้นแล้ว */
+export const DEFAULT_ADVISOR_MESSAGE = "ผู้รับเคสไม่ได้ฝากข้อความไว้ หากยังกังวล สอบถามผู้รับเคสหรือส่งต่อใหม่ได้";
+
 export type ReferralRoadmapStepKind = "sent" | "accepted" | "care" | "closed";
 
 export type ReferralRoadmapStep = {
@@ -22,6 +25,8 @@ export type ReferralRoadmapInput = {
   careSessionCount: number;
   latestCareSessionAt?: Date | null;
   latestCareProviderName?: string | null;
+  /** สิ่งที่ผู้รับเคสฝากให้อาจารย์ทำต่อ มีเฉพาะเคสที่ปิดแล้ว */
+  closingMessage?: string | null;
   /** มีเมื่อปิดเคสด้วยการส่งโรงพยาบาล outcome ว่าง = รอผล */
   hospital?: { outcome: string | null; updatedAt: Date } | null;
 };
@@ -81,7 +86,7 @@ export function buildReferralRoadmap(input: ReferralRoadmapInput): ReferralRoadm
       label: input.hospital ? "ส่งต่อโรงพยาบาล" : "ปิดเคส",
       at: closedAt.toISOString(),
       kind: "closed",
-      detail: !input.hospital ? "เคสถูกปิดการติดตามแล้ว" : input.hospital.outcome ? undefined : "รอผู้เชี่ยวชาญบันทึกผล",
+      detail: !input.hospital ? input.closingMessage || "เคสถูกปิดการติดตามแล้ว" : input.hospital.outcome ? undefined : "รอผู้เชี่ยวชาญบันทึกผล",
     });
     if (input.hospital?.outcome) {
       steps.push({

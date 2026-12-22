@@ -105,7 +105,7 @@ export function AuditLogView(props: AuditLogViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>บันทึกระบบ</h1>
           <p className={UI_PAGE_DESCRIPTION}>
@@ -210,27 +210,17 @@ export function AuditLogView(props: AuditLogViewProps) {
           })}
         </RosterMobileList>
         <div role="region" aria-label="ตารางบันทึกระบบ" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
-          <table className="w-full min-w-[850px] table-fixed text-left text-sm">
-            <colgroup>
-              <col className="w-12" />
-              <col className="w-[6.5rem]" />
-              <col className="w-28" />
-              <col className="w-[16%]" />
-              <col className="w-[24%]" />
-              <col />
-              <col className="w-[6.5rem]" />
-              <col className="w-24" />
-            </colgroup>
+          <table className="w-full min-w-[640px] table-fixed text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                <th scope="col"><span className="sr-only">เลือกรายการ</span></th>
-                <th className="p-4 font-bold text-slate-600">เลขอ้างอิง</th>
-                <th className="p-4 font-bold text-slate-600">วัน/เวลา</th>
-                <th className="p-4 font-bold text-slate-600">ผู้ใช้งาน</th>
-                <th className="p-4 font-bold text-slate-600">กิจกรรม</th>
-                <th className="p-4 font-bold text-slate-600">เป้าหมาย</th>
-                <th className="p-4 font-bold text-slate-600">IP Address</th>
-                <th className="p-4 font-bold text-slate-600">สถานะ</th>
+                <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
+                <th scope="col" className="hidden 2xl:table-cell w-[10.5rem] whitespace-nowrap p-4 font-bold text-slate-600">เลขอ้างอิง</th>
+                <th scope="col" className="w-28 whitespace-nowrap p-4 font-bold text-slate-600">วัน/เวลา</th>
+                <th scope="col" className="w-[24%] 2xl:w-[17%] whitespace-nowrap p-4 font-bold text-slate-600">ผู้ใช้งาน</th>
+                <th scope="col" className="whitespace-nowrap p-4 font-bold text-slate-600">กิจกรรม</th>
+                <th scope="col" className="hidden 2xl:table-cell w-[15%] whitespace-nowrap p-4 font-bold text-slate-600">เป้าหมาย</th>
+                <th scope="col" className="hidden 2xl:table-cell w-32 whitespace-nowrap p-4 font-bold text-slate-600">IP Address</th>
+                <th scope="col" className="w-24 whitespace-nowrap p-4 font-bold text-slate-600">สถานะ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -246,8 +236,8 @@ export function AuditLogView(props: AuditLogViewProps) {
                         onChange={(event) => download.toggleRow(log.id, event.target.checked)}
                       />
                     </td>
-                    <td className="p-4 align-top">
-                      <p className="font-mono text-xs font-semibold tracking-wide text-slate-700">
+                    <td className="hidden p-4 align-top 2xl:table-cell">
+                      <p className="whitespace-nowrap font-mono text-xs font-semibold tracking-wide text-slate-700">
                         {getAuditLogRef(log)}
                       </p>
                     </td>
@@ -266,8 +256,11 @@ export function AuditLogView(props: AuditLogViewProps) {
                       <p className="mt-1 text-xs leading-5 text-slate-500">
                         {getResolvedAuditActionDetail(log)}
                       </p>
+                      <p className="mt-1 text-xs leading-5 text-slate-500 [overflow-wrap:anywhere] 2xl:hidden">
+                        {getAuditTargetLabel(log)} · IP {getAuditIpLabel(log)} · {getAuditLogRef(log)}
+                      </p>
                     </td>
-                    <td className="p-4 align-top text-slate-600">
+                    <td className="hidden p-4 align-top text-slate-600 2xl:table-cell">
                       <p className="font-medium text-slate-700">{getAuditTargetLabel(log)}</p>
                       {log.entityId ? (
                         <p className="mt-1 font-mono text-[11px] leading-5 tracking-wide text-slate-500">
@@ -275,14 +268,14 @@ export function AuditLogView(props: AuditLogViewProps) {
                         </p>
                       ) : null}
                     </td>
-                    <td className="p-4 align-top">
+                    <td className="hidden p-4 align-top 2xl:table-cell">
                       <p className="break-all text-xs leading-5 text-slate-600" title={log.ipAddress || undefined}>
                         {getAuditIpLabel(log)}
                       </p>
                     </td>
                     <td className="p-4 align-top">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${getAuditStatusClassName(status)}`}
+                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ${getAuditStatusClassName(status)}`}
                       >
                         {getAuditStatusLabel(status)}
                       </span>

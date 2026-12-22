@@ -353,7 +353,7 @@ export function CasesView({
 
   return (
     <div ref={workspaceRef} className="scroll-mt-20 space-y-6">
-      <div className={`${showDetail ? "hidden xl:flex" : "flex"} flex-col gap-4 sm:flex-row sm:items-end sm:justify-between`}>
+      <div className={`${showDetail ? "hidden xl:flex" : "flex"} ui-split-row flex-col gap-4 sm:flex-row sm:items-end sm:justify-between`}>
         <div>
           <h1 className={UI_PAGE_TITLE}>{copy.title}</h1>
           <p className={UI_PAGE_DESCRIPTION}>{copy.subtitle}</p>

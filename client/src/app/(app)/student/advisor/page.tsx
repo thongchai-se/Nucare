@@ -126,7 +126,7 @@ const consultationPathways = {
   },
   specialist: {
     chooseLabel: "ผู้เชี่ยวชาญ",
-    directoryLabel: "ดูรายชื่อทีมสุขภาพจิต",
+    directoryLabel: "ดูรายชื่อผู้เชี่ยวชาญ",
     emptyLabel: "ยังไม่มีผู้เชี่ยวชาญเปิดรับคำขอในระบบ",
     description: "เรื่องความเครียด ความรู้สึก และความสัมพันธ์",
     image: "/student-advisor/appointment-specialist.webp",
@@ -342,7 +342,7 @@ function StudentAdvisorContent() {
       return;
     }
     if (consultationBlocked) {
-      setServerError("กรุณาจบหรือยกเลิกเคสปรึกษาเดิมก่อนส่งคำขอใหม่");
+      setServerError("กรุณาจบหรือยกเลิกคำขอปรึกษาเดิมก่อนส่งคำขอใหม่");
       return;
     }
     openConsultationRequestModal("advisor", teacherFromQuery);
@@ -412,7 +412,7 @@ function StudentAdvisorContent() {
   const handleSubmitConsultationRequest = async () => {
     if (isSubmittingConsultation || !consultationDialog || consultationDialog.directoryOnly || !selectedProvider) return;
     if (consultationBlocked) {
-      setConsultationError("กรุณาจบหรือยกเลิกเคสปรึกษาเดิมก่อนส่งคำขอใหม่");
+      setConsultationError("กรุณาจบหรือยกเลิกคำขอปรึกษาเดิมก่อนส่งคำขอใหม่");
       return;
     }
 
@@ -501,10 +501,10 @@ function StudentAdvisorContent() {
       setPendingSpecialistCancelId(null);
       setSpecialistRequest(null);
       await loadAdvisorPage(false);
-      setToast({ open: true, tone: "success", title: "ยกเลิกเคสปรึกษาแล้ว", description: "" });
+      setToast({ open: true, tone: "success", title: "ยกเลิกคำขอปรึกษาแล้ว", description: "" });
     } catch (error) {
       setPendingSpecialistCancelId(null);
-      setServerError(getApiErrorMessage(error, "ไม่สามารถยกเลิกเคสปรึกษาได้"));
+      setServerError(getApiErrorMessage(error, "ไม่สามารถยกเลิกคำขอปรึกษาได้"));
       void loadAdvisorPage(false);
     } finally {
       setCancellingSpecialistRequest(false);
@@ -541,10 +541,10 @@ function StudentAdvisorContent() {
       <ConfirmDialog
         open={Boolean(pendingSpecialistCancelId)}
         loading={cancellingSpecialistRequest}
-        title="ยกเลิกเคสปรึกษาผู้เชี่ยวชาญ"
-        description="ระบบจะปิดเคสนี้และยกเลิกนัดที่ยังอยู่ในคิว จากนั้นคุณจะส่งคำขอใหม่ได้"
-        confirmLabel="ยืนยันยกเลิกเคส"
-        cancelLabel="เก็บเคสไว้"
+        title="ยกเลิกคำขอปรึกษาผู้เชี่ยวชาญ"
+        description="คำขอนี้และนัดที่ยังไม่ถึงจะถูกยกเลิก จากนั้นคุณจะส่งคำขอใหม่ได้"
+        confirmLabel="ยืนยันยกเลิกคำขอ"
+        cancelLabel="เก็บคำขอไว้"
         onCancel={() => setPendingSpecialistCancelId(null)}
         onConfirm={() => void cancelSpecialistRequest()}
       />
@@ -688,7 +688,7 @@ function StudentAdvisorContent() {
               </button>
               {specialistRequest?.canCancel ? (
                 <button type="button" onClick={() => setPendingSpecialistCancelId(specialistRequest.id)} className={`${styles.dangerAction} min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 text-left text-sm font-semibold min-[360px]:text-center sm:flex-none`}>
-                  ยกเลิกเคส
+                  ยกเลิกคำขอ
                 </button>
               ) : null}
             </div>
@@ -772,7 +772,7 @@ function StudentAdvisorContent() {
 
                   return (
                     <div key={request.id} id={`request-${request.id}`} className="p-4 sm:p-5">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0">
                           {(request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME") && request.scheduledAt ? (
                             <p className="text-sm font-bold tabular-nums">
@@ -870,7 +870,7 @@ function StudentAdvisorContent() {
         >
           <div className="relative shrink-0 border-b border-[var(--advisor-line)] p-5 pr-16">
             <h2 id="consultation-request-title" className="self-center font-display text-lg font-medium sm:text-2xl">
-              {directoryOnly ? `รายชื่อ${isSpecialistRequest ? "ทีมสุขภาพจิต" : providerLabel}` : `ขอนัด${providerLabel}`}
+              {directoryOnly ? `รายชื่อ${providerLabel}` : `ขอนัด${providerLabel}`}
             </h2>
             <button
               type="button"
@@ -979,6 +979,7 @@ function StudentAdvisorContent() {
                       onChange={(event) => setConsultationNote(event.target.value)}
                       maxLength={consultationNoteLimit}
                       rows={3}
+                      placeholder="เช่น เรื่องที่อยากคุย และวันเวลาที่สะดวก"
                       className={`${styles.field} w-full resize-y rounded-xl px-3 py-3 text-sm font-medium`}
                     />
                     <p className={`${styles.muted} mt-1 text-right text-xs`}>{consultationNote.length}/{consultationNoteLimit}</p>

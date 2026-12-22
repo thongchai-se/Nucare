@@ -46,12 +46,12 @@ function StatusPills({
   student,
   meta,
   referralBadge,
-  latestReferral,
+  referralStatus,
 }: {
   student: AdvisorStudent;
   meta: RiskMeta;
   referralBadge: { label: string; className: string } | null;
-  latestReferral?: AdvisorReferralItem;
+  referralStatus?: ReferralStatus;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -61,7 +61,7 @@ function StatusPills({
       {referralBadge ? (
         <span
           className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${
-            latestReferral?.status === "PENDING" ? UI_STATUS_PENDING : referralBadge.className
+            referralStatus === "PENDING" ? UI_STATUS_PENDING : referralBadge.className
           }`}
         >
           {referralBadge.label}
@@ -205,8 +205,9 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = hasActiveReferral(latestReferral?.status);
+            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              latestReferral && referralBlocked ? referralStatusMap[latestReferral.status] : null;
+              shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (
@@ -224,7 +225,7 @@ export function AdviseesView(props: AdviseesViewProps) {
                     student={student}
                     meta={meta}
                     referralBadge={referralBadge}
-                    latestReferral={latestReferral}
+                    referralStatus={shownReferral?.status}
                   />
                   {student.latestInstrument ? (
                     <p className="mt-1.5 truncate text-xs text-slate-500">{formatAssessmentSummary(student)}</p>
@@ -261,8 +262,9 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = hasActiveReferral(latestReferral?.status);
+            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              latestReferral && referralBlocked ? referralStatusMap[latestReferral.status] : null;
+              shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (
@@ -279,7 +281,7 @@ export function AdviseesView(props: AdviseesViewProps) {
                   student={student}
                   meta={meta}
                   referralBadge={referralBadge}
-                  latestReferral={latestReferral}
+                  referralStatus={shownReferral?.status}
                 />
                 <RowActions
                   student={student}

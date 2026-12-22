@@ -1,3 +1,21 @@
+import type { Prisma } from "@prisma/client";
+
+/** ยกเลิกนัดที่ยังไม่ถึงและข้อเสนอนัดของเคสที่กำลังปิด คืนจำนวนนัดที่ยกเลิก */
+export async function cancelOpenAppointments(
+  tx: Pick<Prisma.TransactionClient, "mentalHealthAppointment" | "mentalHealthScheduleOffer">,
+  referralId: string,
+  now: Date,
+): Promise<number> {
+  const { count } = await tx.mentalHealthAppointment.updateMany({
+    where: { referralId, status: "SCHEDULED", scheduledAt: { gte: now } },
+    data: { status: "CANCELLED", cancelledAt: now },
+  });
+  await tx.mentalHealthScheduleOffer.updateMany({
+    where: { referralId, status: "PENDING" }, data: { status: "CANCELLED" },
+  });
+  return count;
+}
+
 const bangkokOffset = 7 * 60 * 60 * 1000;
 
 /** รวมวันที่กับเวลานัดในเขตเวลาไทยและตรวจวันปฏิทิน */

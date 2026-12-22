@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { CalendarDays } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { stripKnownNamePrefix } from "@/lib/name-prefix";
 import { UI_TEXT_LINK } from "@/lib/ui-classes";
 import {
   buildWeekTimelineModel,
@@ -51,7 +52,7 @@ export function UpcomingWeekTimeline({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
             <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
@@ -68,7 +69,7 @@ export function UpcomingWeekTimeline({
             </p>
           </div>
         </div>
-        <button type="button" onClick={onOpenAll} className={UI_TEXT_LINK}>
+        <button type="button" onClick={onOpenAll} className={`${UI_TEXT_LINK} shrink-0 whitespace-nowrap`}>
           ดูทั้งหมด
         </button>
       </div>
@@ -138,12 +139,12 @@ export function UpcomingWeekTimeline({
                             key={event.id}
                             type="button"
                             onClick={() => (onOpenAppointment ? onOpenAppointment(event.id) : onOpenAll())}
-                            className={`absolute inset-x-1 z-[1] overflow-hidden rounded-lg border px-2 py-1.5 text-left shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${tone}`}
+                            className={`absolute inset-x-1 z-[1] overflow-hidden rounded-lg border px-1 py-1 text-left shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${tone}`}
                             style={{ top: style.top, height: style.height }}
                             title={`${event.studentName} · ${event.timeLabel}`}
                           >
-                            <span className="block truncate text-[11px] font-bold leading-tight">
-                              {event.studentName}
+                            <span className="line-clamp-2 text-[11px] font-bold leading-tight [overflow-wrap:anywhere]">
+                              {stripKnownNamePrefix(event.studentName)}
                             </span>
                             <span className="mt-0.5 block truncate text-[10px] font-semibold tabular-nums opacity-80">
                               {event.timeLabel}

@@ -12,15 +12,16 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import {
-  RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput,
+  RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput, RosterSelectFilter,
   RosterTable, RosterTableCard, RosterTd, RosterToolbarEnd, RosterWideFallback,
 } from "@/components/ui/roster-table";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { CARE_STATUS, type StudentCareStatus } from "@/lib/care-level";
+import { CARE_STATUS, careStatusHint, type StudentCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
+import { RISK_GROUPS, type RiskGroup } from "./types";
 
 const CARE_PATH = "/api/student-development/care-students";
 const MESSAGE_LIMIT = 500;
@@ -36,6 +37,13 @@ const reminderStatus = {
   CLOSED: { text: "ติดตามเสร็จแล้ว", style: UI_STATUS_DONE },
 };
 
+const riskFilterLabel: Record<RiskGroup, string> = {
+  high: "เสี่ยงสูง",
+  medium: "เสี่ยงปานกลาง",
+  normal: "ปกติ",
+  none: "ยังไม่มีผล",
+};
+
 /** เรียงจากที่ต้องติดตามถี่ที่สุด */
 const careFilters: StudentCareStatus[] = ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "UNSET"];
 
@@ -44,14 +52,14 @@ type CareStudent = {
   name: string;
   studentCode: string | null;
   advisor: { id: string; name: string } | null;
-  screening: { level: keyof typeof screeningStatus; date: string } | null;
+  screening: { level: keyof typeof screeningStatus; date: string | null } | null;
   care: { status: StudentCareStatus; dueAt: string | null } | null;
   reminder: { status: keyof typeof reminderStatus; createdAt: string } | null;
 };
 type CareRoster = { careCounts: Record<StudentCareStatus, number>; students: CareStudent[]; total: number; page: number; pageSize: number };
 type CareRecipient = CareStudent & { advisor: NonNullable<CareStudent["advisor"]> };
 
-function CareStatus({ status, date }: { status: { text: string; style: string }; date?: string }) {
+function CareStatus({ status, date }: { status: { text: string; style: string }; date?: string | null }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:block">
       <span className={`${STATUS_BADGE_COMPACT} ${status.style}`}>{status.text}</span>
@@ -184,9 +192,14 @@ function OpenCaseButton({ student, onOpen }: { student: CareStudent; onOpen: (st
   );
 }
 
-export function StudentCareView() {
+/** กลุ่มความเสี่ยงอยู่ใน URL เพื่อให้กดมาจากหน้าสรุปและย้อนกลับได้ */
+export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
+  risk: RiskGroup | null;
+  initialSearch?: string;
+  onRiskChange: (risk: RiskGroup | null) => void;
+}) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch.slice(0, 100));
   const [careFilter, setCareFilter] = useState<StudentCareStatus | null>(null);
   const [page, setPage] = useState(1);
   const [roster, setRoster] = useState<CareRoster | null>(null);
@@ -204,7 +217,7 @@ export function StudentCareView() {
     const timer = window.setTimeout(async () => {
       try {
         const response = await api.get<CareRoster>(CARE_PATH, {
-          params: { search: search.trim(), page, care: careFilter ?? undefined },
+          params: { search: search.trim(), page, care: careFilter ?? undefined, risk: risk ?? undefined },
           signal: request.signal,
         });
         if (!request.signal.aborted) setRoster(response.data);
@@ -218,7 +231,7 @@ export function StudentCareView() {
       window.clearTimeout(timer);
       request.abort();
     };
-  }, [careFilter, page, revision, search]);
+  }, [careFilter, page, revision, risk, search]);
 
   const refresh = () => setRevision((current) => current + 1);
   const onSent = () => {
@@ -227,7 +240,7 @@ export function StudentCareView() {
     pushToast({ title: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว", tone: "success" });
     refresh();
   };
-  const emptyMessage = careFilter ? "ไม่พบนักศึกษาในสีนี้" : "ไม่พบนักศึกษาที่ตรงกับคำค้น";
+  const emptyMessage = careFilter || risk ? "ไม่พบนักศึกษาที่ตรงกับตัวกรอง" : "ไม่พบนักศึกษาที่ตรงกับคำค้น";
   const noScreening = { text: "ยังไม่มีผล", style: UI_STATUS_NEUTRAL };
   const noReminder = { text: "ยังไม่เคยแจ้ง", style: UI_STATUS_NEUTRAL };
 
@@ -237,28 +250,35 @@ export function StudentCareView() {
         <h1 ref={headingRef} tabIndex={-1} className={UI_PAGE_TITLE}>รายชื่อนักศึกษา</h1>
         <p className={UI_PAGE_DESCRIPTION}>ดูผลคัดกรองล่าสุด ขอให้อาจารย์ที่ปรึกษาช่วยติดตาม และตรวจสถานะการรับเรื่อง</p>
       </div>
-      <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
-        {careFilters.map((status) => {
-          const selected = careFilter === status;
-          return (
-            <button
-              key={status}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => {
-                setCareFilter(selected ? null : status);
-                setPage(1);
-              }}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${
-                selected ? "border-[#0057A8] bg-blue-50 text-[#0057A8]" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-              }`}
-            >
-              <span className={`size-3 rounded-full ${CARE_STATUS[status].dot}`} aria-hidden />
-              {CARE_STATUS[status].label}
-              <span className="tabular-nums">{roster?.careCounts[status] ?? 0}</span>
-            </button>
-          );
-        })}
+      <div className="space-y-2">
+        <p className="text-sm text-slate-700">
+          <span className="font-semibold text-slate-900">สีการติดตาม</span> คือรอบที่ผู้ดูแลเคสตั้งไว้ ไม่ใช่ผลคัดกรอง
+        </p>
+        <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
+          {careFilters.map((status) => {
+            const selected = careFilter === status;
+            const hint = careStatusHint(status);
+            return (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  setCareFilter(selected ? null : status);
+                  setPage(1);
+                }}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${
+                  selected ? "border-[#0057A8] bg-blue-50 text-[#0057A8]" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                <span className={`size-3 rounded-full ${CARE_STATUS[status].dot}`} aria-hidden />
+                {CARE_STATUS[status].label}
+                {hint ? <span className="text-xs font-normal text-slate-600">{hint}</span> : null}
+                <span className="tabular-nums">{roster?.careCounts[status] ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       <RosterTableCard toolbar={
         <>
@@ -272,6 +292,17 @@ export function StudentCareView() {
             placeholder="ค้นหาชื่อหรือรหัสนักศึกษา"
           />
           <RosterToolbarEnd>
+            <RosterSelectFilter
+              value={risk ?? "ALL"}
+              aria-label="กรองตามผลคัดกรอง"
+              onChange={(value) => {
+                setPage(1);
+                onRiskChange(RISK_GROUPS.find((group) => group === value) ?? null);
+              }}
+            >
+              <option value="ALL">ผลคัดกรองทั้งหมด</option>
+              {RISK_GROUPS.map((group) => <option key={group} value={group}>{riskFilterLabel[group]}</option>)}
+            </RosterSelectFilter>
             <button type="button" className={UI_BUTTON_SECONDARY} disabled={pending} onClick={refresh}>
               รีเฟรชสถานะ
             </button>
@@ -343,6 +374,8 @@ export function StudentCareView() {
                 rangeStart={(roster.page - 1) * roster.pageSize + 1}
                 rangeEnd={(roster.page - 1) * roster.pageSize + roster.students.length}
                 currentPage={roster.page}
+                totalPages={Math.ceil(roster.total / roster.pageSize)}
+                onPageChange={setPage}
                 canGoPrev={roster.page > 1}
                 canGoNext={roster.page * roster.pageSize < roster.total}
                 pending={pending}

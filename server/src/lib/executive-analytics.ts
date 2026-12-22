@@ -15,6 +15,7 @@ import {
   getSurveyRiskLevel,
   Ghq28DistressLevel,
   isGhq28SurveyTitle,
+  hasSurveyRiskResult,
   needsLegacySurveyScore,
 } from "./survey-scoring";
 import { clampStudyYear } from "./study-year";
@@ -202,7 +203,7 @@ export const mergeStudentScreeningProfile = (input: {
 
   if (surveyResult) {
     const distress = surveyResult.isGhq28
-      ? getGhq28DistressLevel(surveyResult.totalScore)?.level ?? null
+      ? getGhq28DistressLevel(surveyResult.totalScore, surveyResult.riskLevel)?.level ?? null
       : null;
 
     return {
@@ -331,6 +332,10 @@ export const buildTrendItems = (input: {
   });
 };
 
+/** สัดส่วนเทียบกับคนที่ประเมินแล้ว คนที่ยังไม่ประเมินต้องไม่ทำให้ความเสี่ยงดูต่ำลง */
+const getScreenedShare = (count: number, screenedCount: number): number =>
+  screenedCount === 0 ? 0 : Math.round((count / screenedCount) * 100);
+
 export const buildSectionStats = (
   profiles: StudentScreeningProfile[],
   filterStudyYear: number | null | "ALL" = "ALL"
@@ -358,7 +363,7 @@ export const buildSectionStats = (
         screenedPercent:
           students.length === 0 ? 0 : Math.round((screened.length / students.length) * 100),
         highRiskPercent:
-          students.length === 0 ? 0 : Math.round((highRisk.length / students.length) * 100),
+          getScreenedShare(highRisk.length, screened.length),
       };
     })
     .sort((left, right) => right.totalStudents - left.totalStudents);
@@ -433,7 +438,7 @@ export const buildStudyYearBucket = (input: {
     distressCounts,
     riskCounts,
     highRiskPercent:
-      profiles.length === 0 ? 0 : Math.round((highRiskCount / profiles.length) * 100),
+      getScreenedShare(highRiskCount, screenedCount),
     avgGhq28Score: ghq28ScoreCount === 0 ? null : Math.round(ghq28ScoreTotal / ghq28ScoreCount),
     commonIssues: aggregateCommonIssues(filteredConsultations.map((consultation) => consultation.topic)),
     trends: buildTrendItems({
@@ -672,12 +677,12 @@ export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
         ? getGhq28RiskLevel(totalScore)
         : getSurveyRiskLevel(activeSurvey.title, totalScore, responseMaxScore);
 
+      const riskLevel = useLegacyScore ? computedRiskLevel : response.riskLevel;
+      if (!hasSurveyRiskResult({ totalScore, riskLevel })) continue;
+
       surveyResponseByStudentId.set(response.studentId, {
         totalScore,
-        riskLevel:
-          useLegacyScore
-            ? computedRiskLevel
-            : response.riskLevel,
+        riskLevel,
         submittedAt: response.submittedAt,
         isGhq28,
       });

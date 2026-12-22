@@ -69,7 +69,7 @@ function SurveyEditorSection({ id, title, openByDefault = false, children }: {
   children: ReactNode;
 }) {
   return (
-    <details id={id} open={openByDefault} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+    <details id={id} open={openByDefault} className="group scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
       onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
         <h3 className="text-base font-bold text-slate-900">{title}</h3>
@@ -231,6 +231,8 @@ type SurveyEditorViewProps = {
   onPreviewSurvey?: () => void | Promise<void>;
   onDuplicateSurvey?: (survey: Survey) => void | Promise<void>;
   onOpenPublishVersion?: () => void;
+  /** กางและเลื่อนไปยังส่วน "รอบเปิด" ทันทีเมื่อเปิดหน้าแก้ไขจากปุ่มดู/ปิดรอบ */
+  openWavesSection?: boolean;
 };
 
 export function SurveyEditorView(props: SurveyEditorViewProps) {
@@ -266,6 +268,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     onPreviewSurvey,
     onDuplicateSurvey,
     onOpenPublishVersion,
+    openWavesSection = false,
     statusLabels,
     formatThaiDateTime,
     focusQuestion,
@@ -301,6 +304,16 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setRosterFilter("all");
     setConfirmCancelWaveId(null);
   }, [editorOpen, form.id]);
+
+  useEffect(() => {
+    if (!editorOpen || loadingData || !openWavesSection) return;
+    const timer = window.setTimeout(() => {
+      const section = document.getElementById("survey-waves");
+      if (section instanceof HTMLDetailsElement) section.open = true;
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [editorOpen, form.id, loadingData, openWavesSection]);
 
   /** เปิด/พับแผงรายชื่อมอบหมายของรอบ — เปิดแล้วโหลดแท็บ "ทั้งหมด" ใหม่ทุกครั้ง */
   const toggleRoster = (waveId: string) => {
@@ -803,7 +816,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
           </SurveyEditorSection>
 
           {form.id ? (
-            <SurveyEditorSection title="รอบเปิด">
+            <SurveyEditorSection id="survey-waves" title="รอบเปิด" openByDefault={openWavesSection}>
               <button type="button" onClick={onRequestCreateWave} disabled={!onRequestCreateWave || waveActionLoading}
                 className={`${UI_ACTION_SECONDARY_COMPACT} mb-4`}>
                 <Plus className="size-4" aria-hidden /> เปิดรอบใหม่
@@ -855,7 +868,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                                   onClick={() => onCloseWave?.(wave)}
                                   className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-60"
                                 >
-                                  ปิด
+                                  ปิดรอบ
                                 </button>
                               ) : wave.status !== "CANCELLED" ? (
                                 <button
@@ -1156,7 +1169,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
             <div id="survey-question-editor" className="min-w-0 bg-slate-50/60 p-4 sm:p-5 lg:max-h-[38rem] lg:overflow-y-auto lg:p-6 xl:max-h-[42rem]">
               {activeQuestion ? (
                 <div className="mx-auto max-w-2xl space-y-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <span className="inline-flex items-center gap-2 rounded-full bg-blue-100 px-3 py-1 text-xs font-black text-blue-700">
                         <ClipboardList className="h-3.5 w-3.5" />
@@ -1285,7 +1298,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
 
                   {activeQuestion.type === "SINGLE_CHOICE" || activeQuestion.type === "MULTIPLE_CHOICE" ? (
                     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="ui-split-row flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <h4 className="text-sm font-black text-slate-900">ตัวเลือกคำตอบ</h4>
                           <p className="mt-0.5 text-xs font-medium text-slate-500">

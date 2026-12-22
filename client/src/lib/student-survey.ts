@@ -7,6 +7,12 @@ export type StudentSurveyAnswers = Partial<Record<string, SurveyAnswerValue>>;
 
 export const STUDENT_ASSESSMENT_PATH = "/student/assessment";
 
+/** บอกก่อนตอบว่าใครเห็นผล ต้องตรงกับหน้าความยินยอมและสิทธิ์ฝั่งเซิร์ฟเวอร์ */
+export const SURVEY_AUDIENCE_NOTICE = "อาจารย์ที่ปรึกษาและงานพัฒนานักศึกษาเห็นผลพร้อมชื่อของคุณ เพื่อติดต่อช่วยเหลือเมื่อจำเป็น";
+
+/** หลังส่ง บอกว่าอาจมีคนติดต่อ โดยไม่บอกระดับผล */
+export const FOLLOW_UP_NOTICE = "อาจารย์ที่ปรึกษาหรืองานพัฒนานักศึกษาอาจติดต่อเพื่อพูดคุยกับคุณ";
+
 const surveyDeadlineFormat = new Intl.DateTimeFormat("th-TH", {
   dateStyle: "medium",
   timeStyle: "short",

@@ -5,6 +5,7 @@ import {
   ReferralTarget,
   RiskLevel,
   Role,
+  SurveyQuestionType,
 } from "@prisma/client";
 import { canAccessStudent } from "./access-control";
 import {
@@ -16,10 +17,12 @@ import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { resolveReferralSenderKind } from "./care-teacher";
 import { prisma } from "./prisma";
-import { followUpReferralSelect, isFollowUpReferral, loadScreeningFollowUps, SCREENING_ALERT_TYPES, UNREACHED_CONTACT, type FollowUpReferral, type ScreeningFollowUpState } from "./screening-follow-up";
+import { followUpReferralSelect, HELP_REQUEST_SOURCE_TYPE, isFollowUpReferral, isStaffReferralAfterSubmission, loadScreeningFollowUps, SCREENING_ALERT_TYPES, UNREACHED_CONTACT, type FollowUpReferral, type ScreeningFollowUpState } from "./screening-follow-up";
 import { notifyReferralReceived } from "./referral-reminder";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import { hasAssignedRole } from "./roles";
+import { latestAdvisorAssignmentOrder } from "./student-care";
+import { hasHelpRequest, isHelpRequestAnswer, isUrgentSurveyResult } from "./survey-scoring";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
 
 /** ระดับความเสี่ยงที่เข้าคิวทบทวน (ไม่รวม NORMAL) */
@@ -60,7 +63,12 @@ export type ScreeningReviewItem = {
   phone: string | null;
   guardianPhone: string | null;
   advisorName: string | null;
-  riskLevel: "high" | "medium";
+  /** ผลปกติเข้าคิวได้เฉพาะเมื่อนิสิตเขียนขอความช่วยเหลือ */
+  riskLevel: "high" | "medium" | "normal";
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
+  urgent: boolean;
+  /** ข้อความขอความช่วยเหลือ ส่งเฉพาะมุมมองงานพัฒนานิสิตตามที่แจ้งนิสิตไว้ */
+  helpRequest: string | null;
   surveyTitle: string;
   waveLabel: string;
   submittedAt: Date;
@@ -202,11 +210,21 @@ export function matchesScreeningReviewStatus(
   return status === filter;
 }
 
-/** เรียง HIGH ก่อน แล้วใหม่ไปเก่า */
+/** ลำดับคนที่ยังไม่มีใครติดตาม: ต้องติดต่อโดยเร็ว แล้วคนที่ขอความช่วยเหลือ ที่เหลือเรียงตามความเสี่ยง */
+const waitingRank = (item: Pick<ScreeningReviewItem, "urgent" | "helpRequest" | "followUp">): number => {
+  if (item.followUp === "FOLLOWED_UP") return 0;
+  return item.urgent ? 2 : Number(item.helpRequest !== null);
+};
+
+/** เรียงผลที่ต้องติดต่อโดยเร็วและยังไม่มีการติดตามก่อน แล้วคำขอความช่วยเหลือ แล้ว HIGH แล้วใหม่ไปเก่า */
 export function compareScreeningReviews(
-  left: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt">,
-  right: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt">
+  left: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt" | "urgent" | "helpRequest" | "followUp">,
+  right: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt" | "urgent" | "helpRequest" | "followUp">
 ): number {
+  const waitingDiff = waitingRank(right) - waitingRank(left);
+  if (waitingDiff !== 0) {
+    return waitingDiff;
+  }
   const riskDiff = Number(right.riskLevel === "high") - Number(left.riskLevel === "high");
   if (riskDiff !== 0) {
     return riskDiff;
@@ -248,6 +266,7 @@ export function toScreeningReviewItem(input: {
     id: string;
     riskLevel: RiskLevel;
     submittedAt: Date;
+    scoringSnapshot?: unknown;
     survey: { title: string };
     wave: { label: string };
     student: {
@@ -264,9 +283,19 @@ export function toScreeningReviewItem(input: {
   activeReferrals: readonly FollowUpReferral[];
   acknowledgedAt: Date | null;
   followUp: ScreeningFollowUpState;
+  helpRequest?: string | null;
 }): ScreeningReviewItem {
   const { response } = input;
+  const riskLevel = normalizeRiskLevel(response.riskLevel);
   const result = { sourceType: SCREENING_REVIEW_SOURCE_TYPE, sourceId: response.id, since: response.submittedAt };
+  const helpRequest = input.helpRequest?.trim() || null;
+  // แถวที่มีคำขอความช่วยเหลือของงานพัฒนานิสิตต้องคงอยู่ในคิว OPEN จนกว่าเจ้าหน้าที่จะรับทราบ บันทึกติดตาม หรือสร้างส่งต่อหลังส่งแบบประเมิน
+  // เพื่อไม่ให้เคสส่งต่อเดิมหรือเคสที่นิสิตขอนัดเองซ่อนคำขอใหม่
+  const handledHelpRequest = input.acknowledgedAt !== null || input.followUp === "FOLLOWED_UP";
+  const statusReferrals =
+    helpRequest && !handledHelpRequest
+      ? input.activeReferrals.filter((referral) => isStaffReferralAfterSubmission(referral, result))
+      : input.activeReferrals.filter((referral) => isFollowUpReferral(referral, result));
   return {
     responseId: response.id,
     studentUserId: response.student.id,
@@ -277,12 +306,14 @@ export function toScreeningReviewItem(input: {
     phone: response.student.phone,
     guardianPhone: response.student.guardianPhone,
     advisorName: response.student.studentAssignments?.[0]?.advisor.name ?? null,
-    riskLevel: normalizeRiskLevel(response.riskLevel) === "high" ? "high" : "medium",
+    riskLevel,
+    urgent: isUrgentSurveyResult(response.scoringSnapshot),
+    helpRequest,
     surveyTitle: response.survey.title,
     waveLabel: response.wave.label,
     submittedAt: response.submittedAt,
     status: deriveScreeningReviewStatus({
-      activeReferrals: input.activeReferrals.filter((referral) => isFollowUpReferral(referral, result)),
+      activeReferrals: statusReferrals,
       acknowledged: input.acknowledgedAt !== null,
     }),
     acknowledgedAt: input.acknowledgedAt,
@@ -309,6 +340,10 @@ function buildStudentWhere(scope: ScreeningReviewScope, actorUserId: string): Pr
   }
   return { id: "__no_student_scope__" };
 }
+
+/** ข้อความขอความช่วยเหลือเปิดเฉพาะงานพัฒนานิสิต ตรงกับที่แจ้งนิสิตไว้ในหน้าแบบประเมิน */
+export const canSeeHelpRequests = (scope: ScreeningReviewScope, roles: readonly Role[]): boolean =>
+  scope === "all" && hasAssignedRole([...roles], Role.STUDENT_DEVELOPMENT);
 
 /** จำกัดว่าผู้เรียกเข้าถึงนิสิตของผลนั้นได้หรือไม่ (กัน IDOR) */
 async function canReviewStudent(
@@ -343,14 +378,18 @@ export async function listScreeningReviews(input: {
     return { scope, items: [], truncated: false };
   }
 
+  const showHelpRequests = canSeeHelpRequests(scope, input.roles) && !input.riskLevels?.length;
   const cutoff = resolveScreeningReviewCutoff(input.now);
   const rows = await prisma.surveyResponse.findMany({
     where: {
-      riskLevel: { in: riskLevels },
+      ...(showHelpRequests
+        ? { OR: [{ riskLevel: { in: riskLevels } }, { scoringSnapshot: { path: ["helpRequested"], equals: true } }] }
+        : { riskLevel: { in: riskLevels } }),
       submittedAt: { gte: cutoff },
       student: buildStudentWhere(scope, input.actorUserId),
     },
-    orderBy: { submittedAt: "desc" },
+    // เมื่อชนเพดาน ต้องไม่ตัดผลเสี่ยงสูงทิ้งก่อนผลปานกลาง
+    orderBy: [{ riskLevel: "desc" }, { submittedAt: "desc" }],
     take: SCREENING_REVIEW_MAX_CANDIDATES,
     select: {
       id: true,
@@ -358,6 +397,7 @@ export async function listScreeningReviews(input: {
       surveyId: true,
       riskLevel: true,
       submittedAt: true,
+      scoringSnapshot: true,
       survey: { select: { title: true } },
       wave: { select: { label: true } },
       student: {
@@ -371,6 +411,7 @@ export async function listScreeningReviews(input: {
           guardianPhone: true,
           studentAssignments: {
             where: { isActive: true },
+            orderBy: latestAdvisorAssignmentOrder,
             take: 1,
             select: { advisor: { select: { name: true } } },
           },
@@ -419,7 +460,11 @@ export async function listScreeningReviews(input: {
     referralsByStudent.set(referral.studentId, list);
   }
 
-  const [ackRows, followUps] = await Promise.all([
+  const helpResponseIds = canSeeHelpRequests(scope, input.roles)
+    ? current.filter((row) => hasHelpRequest(row.scoringSnapshot)).map((row) => row.id)
+    : [];
+  const helpResponseIdSet = new Set(helpResponseIds);
+  const [ackRows, followUps, helpRows] = await Promise.all([
     prisma.auditLog.findMany({
       where: {
         actorUserId: input.actorUserId,
@@ -430,8 +475,20 @@ export async function listScreeningReviews(input: {
       select: { entityId: true, createdAt: true },
       orderBy: { createdAt: "desc" },
     }),
-    loadScreeningFollowUps(current, SCREENING_REVIEW_ACK_ACTION, SCREENING_REVIEW_SOURCE_TYPE),
+    loadScreeningFollowUps(
+      current.map((row) => ({ ...row, hasHelpRequest: helpResponseIdSet.has(row.id) })),
+      SCREENING_REVIEW_ACK_ACTION,
+      SCREENING_REVIEW_SOURCE_TYPE
+    ),
+    helpResponseIds.length ? prisma.surveyAnswer.findMany({
+      where: { responseId: { in: helpResponseIds }, question: { type: SurveyQuestionType.TEXTAREA } },
+      select: { responseId: true, value: true },
+    }) : [],
   ]);
+  const helpByResponseId = new Map<string, string>();
+  for (const { responseId, value } of helpRows) {
+    if (isHelpRequestAnswer({ type: SurveyQuestionType.TEXTAREA }, value)) helpByResponseId.set(responseId, String(value).trim());
+  }
   const ackByResponseId = new Map<string, Date>();
   for (const ack of ackRows) {
     if (ack.entityId && !ackByResponseId.has(ack.entityId)) {
@@ -447,6 +504,7 @@ export async function listScreeningReviews(input: {
         activeReferrals: referralsByStudent.get(row.studentId) ?? [],
         acknowledgedAt: ackByResponseId.get(row.id) ?? null,
         followUp: followUps.get(row.id) ?? "WAITING",
+        helpRequest: helpByResponseId.get(row.id),
       })
     )
     .filter((item) => matchesScreeningReviewStatus(item.status, statusFilter))
@@ -480,7 +538,7 @@ async function loadAuthorizedResponse(input: {
       id: input.responseId,
       student: { role: Role.STUDENT, isActive: true },
     },
-    select: { id: true, studentId: true, riskLevel: true },
+    select: { id: true, studentId: true, riskLevel: true, scoringSnapshot: true },
   });
   if (!response) {
     return { ok: false, code: "NOT_FOUND" };
@@ -490,7 +548,9 @@ async function loadAuthorizedResponse(input: {
     return { ok: false, code: "NOT_FOUND" };
   }
 
-  if (!isScreeningReviewRisk(response.riskLevel)) {
+  const eligible = isScreeningReviewRisk(response.riskLevel)
+    || (canSeeHelpRequests(scope, input.roles) && hasHelpRequest(response.scoringSnapshot));
+  if (!eligible) {
     return { ok: false, code: "NOT_ELIGIBLE" };
   }
 
@@ -533,7 +593,7 @@ export async function acknowledgeScreeningReview(input: {
   await prisma.alert.updateMany({
     where: {
       recipientUserId: input.actorUserId,
-      sourceType: SCREENING_REVIEW_SOURCE_TYPE,
+      sourceType: { in: [SCREENING_REVIEW_SOURCE_TYPE, HELP_REQUEST_SOURCE_TYPE] },
       sourceId: loaded.response.id,
       status: AlertStatus.OPEN,
     },
@@ -589,7 +649,7 @@ export async function recordScreeningFollowUp(input: {
       where: {
         type: { in: SCREENING_ALERT_TYPES },
         studentId: loaded.response.studentId,
-        sourceType: SCREENING_REVIEW_SOURCE_TYPE,
+        sourceType: { in: [SCREENING_REVIEW_SOURCE_TYPE, HELP_REQUEST_SOURCE_TYPE] },
         sourceId: loaded.response.id,
         status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
         ...(unreached ? { recipientUserId: input.actorUserId } : {}),
@@ -621,7 +681,7 @@ export type ScreeningReviewDetail = {
   };
   surveyTitle: string;
   waveLabel: string;
-  riskLevel: "high" | "medium";
+  riskLevel: ScreeningReviewItem["riskLevel"];
   instrument: string | null;
   totalScore: number | null;
   maxScore: number;
@@ -688,7 +748,7 @@ export async function getScreeningReviewDetail(input: {
       },
       surveyTitle: response.survey.title,
       waveLabel: response.wave.label,
-      riskLevel: response.riskLevel === RiskLevel.HIGH ? "high" : "medium",
+      riskLevel: normalizeRiskLevel(response.riskLevel),
       instrument: response.instrument,
       totalScore: response.totalScore,
       maxScore: response.maxScore,

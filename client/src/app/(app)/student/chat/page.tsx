@@ -16,6 +16,7 @@ import {
   type StudentChatPersona,
   type StudentChatPersonaId,
 } from "@/components/student-chat/types";
+import { ChatSupportCard } from "@/components/student-chat/chat-support-card";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import api from "@/lib/axios";
@@ -277,6 +278,7 @@ function StudentChatContent() {
           {error ? <InlineAlert>{error} {draft.trim() ? (
             <button type="button" className="ml-2 min-h-11 rounded-sm font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => void sendMessage()}>ส่งอีกครั้ง</button>
           ) : null}</InlineAlert> : null}
+          {error ? <ChatSupportCard /> : null}
 
           <ChatComposer value={draft} sending={sending} onChange={setDraft} onSubmit={() => void sendMessage()} />
         </footer>

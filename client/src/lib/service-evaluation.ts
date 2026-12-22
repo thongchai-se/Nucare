@@ -10,6 +10,11 @@ export function getEvaluationPortalRole(pathname: string | null): EvaluationRole
   return evaluationRoles.find((role) => pathname === roleHomePathMap[role] || pathname?.startsWith(`${roleHomePathMap[role]}/`));
 }
 
+/** ไม่ถามความพึงพอใจทับหน้าที่นักศึกษากำลังคุย ขอคำปรึกษา หรือทำแบบประเมิน รอถามที่หน้าหลัก */
+export function canPromptEvaluation(pathname: string | null): boolean {
+  return !pathname?.startsWith(`${roleHomePathMap.STUDENT}/`);
+}
+
 export const evaluationDraftSchema = z.object({
   title: z.string().trim().min(1, "กรุณาระบุชื่อแบบประเมิน").max(120),
   description: z.string().trim().max(700),

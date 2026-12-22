@@ -65,7 +65,7 @@ describe("buildExecutiveReferralRoadmap", () => {
     });
 
     assert.equal(steps[0]?.kind, "sent");
-    assert.match(steps[0]?.detail ?? "", /อ\.ส่ง|ศูนย์ให้คำปรึกษา|ต้องการดูแลต่อ/);
+    assert.match(steps[0]?.detail ?? "", /อ\.ส่ง|ทีมสุขภาพจิต|ต้องการดูแลต่อ/);
     assert.equal(steps.some((step) => step.kind === "accepted"), true);
     assert.equal(steps.some((step) => step.kind === "care"), true);
     const closed = steps.find((step) => step.kind === "closed");

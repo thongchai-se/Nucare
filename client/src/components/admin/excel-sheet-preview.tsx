@@ -262,7 +262,7 @@ export function ExcelSheetPreview({ initialSheet }: { initialSheet: string }) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
           <li className="inline-flex items-center gap-1.5">
             <span

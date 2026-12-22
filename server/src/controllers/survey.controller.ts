@@ -43,7 +43,9 @@ import {
   isSurveySupportRecommended,
   needsLegacySurveyScore,
   parseSurveyScoringRules,
+  isHelpRequestAnswer,
   readSurveyResultLabel,
+  readSymptomCount,
   surveyScoringRulesSchema,
 } from "../lib/survey-scoring";
 import { serializeStudentFacingSurvey } from "../lib/survey-student-serialize";
@@ -619,6 +621,8 @@ export const listAdminSurveys = async (req: Request, res: Response): Promise<voi
   }
 
   try {
+    await closeExpiredOpenWaves();
+
     const surveys = await prisma.survey.findMany({
       orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
       include: {
@@ -627,6 +631,10 @@ export const listAdminSurveys = async (req: Request, res: Response): Promise<voi
             id: true,
             name: true,
           },
+        },
+        waves: {
+          where: { status: SurveyWaveStatus.OPEN },
+          orderBy: [{ opensAt: "desc" }, { createdAt: "desc" }],
         },
         _count: {
           select: {
@@ -1471,7 +1479,7 @@ async function loadAdminSurveyResponses(db: Prisma.TransactionClient, surveyId: 
           : response.riskLevel;
       const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
       const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(survey.title))
-        ? getGhq28DistressLevel(totalScore)
+        ? getGhq28DistressLevel(totalScore, riskLevel)
         : null;
 
       return {
@@ -1486,6 +1494,7 @@ async function loadAdminSurveyResponses(db: Prisma.TransactionClient, surveyId: 
         distressLevel: distress?.level ?? null,
         distressLabel: distress?.labelTh ?? null,
         resultLabel,
+        symptomCount: readSymptomCount(response.scoringSnapshot),
         scoredAt: response.scoredAt ?? response.submittedAt,
         hasRetainedAnswers: response._count.answers > 0,
         student: {
@@ -1896,18 +1905,25 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     const scoringTitle = pinnedVersion?.title ?? survey.title;
     const scoringInstrumentCode = pinnedVersion?.instrumentCode ?? survey.instrumentCode;
     const scoringRules = parseSurveyScoringRules(pinnedVersion?.scoringRulesJson);
-    const { totalScore, maxScore, scorePercent, riskLevel, resultLabel } = enrichSurveyResponseScores(
+    const { totalScore, maxScore, scorePercent, riskLevel, resultLabel, urgent, symptomCount } = enrichSurveyResponseScores(
       scoringTitle,
       questions,
       normalizedAnswers,
       { scoringRules, instrumentCode: scoringInstrumentCode }
     );
+    // แจ้งได้เฉพาะข้อความที่บันทึกไว้และบอกนักศึกษาแล้วว่างานพัฒนานักศึกษาจะเห็น
+    const questionById = new Map(questions.map((question) => [question.id, question]));
+    const helpRequested = scoringInstrumentCode === SurveyInstrumentCode.GHQ28
+      && retainedAnswers.some(({ questionId, value }) => isHelpRequestAnswer(questionById.get(questionId)!, value));
     const scoringSnapshot = buildScoringSnapshot({
       versionId: pinnedVersion?.id ?? null,
       version: pinnedVersion?.version ?? null,
       instrumentCode: scoringInstrumentCode,
       rules: scoringRules,
       resultLabel,
+      urgent,
+      symptomCount,
+      helpRequested,
     });
     const instrument = getSurveyInstrumentLabel(scoringTitle);
     const scoredAt = new Date();
@@ -1942,6 +1958,8 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         studentId: userId,
         responseId: created.id,
         riskLevel,
+        urgent,
+        helpRequested,
       });
       await writeAuditLog({
         actorUserId: userId,
@@ -1958,6 +1976,9 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     res.status(201).json({
       message: "Survey response submitted successfully",
       supportRecommended: isSurveySupportRecommended(surveyResponse.riskLevel),
+      // บอกเพียงว่าจะมีคนติดต่อ ไม่บอกระดับ
+      followUpExpected: helpRequested || surveyResponse.riskLevel !== RiskLevel.NORMAL,
+      helpRequested,
       response: buildStudentFacingSurveyResult({
         id: surveyResponse.id,
         submittedAt: surveyResponse.submittedAt,

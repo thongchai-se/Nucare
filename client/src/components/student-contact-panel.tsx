@@ -87,7 +87,7 @@ export function StudentContactPanel({
   const panelClassName = listLayout ? "" : `rounded-xl border border-slate-200 bg-slate-50 ${compact ? "p-3" : "p-4"}`;
   const contactsClassName = listLayout
     ? "divide-y divide-slate-200 [&>div]:py-3"
-    : `mt-3 grid gap-3 ${compact ? "sm:grid-cols-2" : "sm:grid-cols-3"}`;
+    : `mt-3 grid gap-3 ${compact ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3"}`;
 
   return (
     <div className={`${panelClassName} ${className}`.trim()}>

@@ -167,8 +167,9 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
 
 /** ไม่รวมเคสที่เพิ่งครบรอบวันนี้ ให้ผู้ดูแลได้ลงมือก่อน รายการมีเพียงชื่อ สิ่งที่ค้าง และผู้ที่ต้องประสาน ไม่มีเหตุผลหรือบันทึกของเคส */
 export async function listOverdueWorkForStaff(now = new Date()) {
-  return (await listOverdueWork(now)).map(({ kind, id, since, student, owner, careLevel }) => ({
+  return (await listOverdueWork(now)).map(({ kind, id, since, student, owner, careLevel, team }) => ({
     id: overdueKey({ kind, id }),
+    caseId: ownCaseId({ kind, id, team }),
     label: OVERDUE_RULES[kind].label,
     studentName: student.name,
     studentCode: formatStudentIdForResponse(student.studentId),
@@ -177,6 +178,10 @@ export async function listOverdueWorkForStaff(now = new Date()) {
     days: Math.floor((now.getTime() - since.getTime()) / DAY_MS),
   })).filter(({ days }) => days > 0);
 }
+
+/** เคสที่งานพัฒนานักศึกษาเปิดดูเองได้ เรื่องของทีมอื่นไม่ส่งรหัสเคสไป */
+export const ownCaseId = ({ kind, id, team }: Pick<OverdueItem, "kind" | "id" | "team">): string | null =>
+  team === Role.STUDENT_DEVELOPMENT && (kind === "REFERRAL_UNACCEPTED" || kind === "CASE_IDLE" || kind === "FOLLOW_UP_DUE") ? id : null;
 
 const overdueKey = ({ kind, id }: Pick<OverdueItem, "kind" | "id">) => `${kind}:${id}`;
 

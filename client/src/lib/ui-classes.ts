@@ -26,12 +26,12 @@ export const UI_FILTER_CHIP = {
   inactive: "border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-700",
 };
 
-/** ชิปเลือกค่า (urgency / severity) — แคปซูลทึบมีสีเสมอ */
+/** ชิปเลือกค่า (urgency / severity) — สีทึบเฉพาะตัวที่เลือก ตัวอื่นเป็นปุ่มขาวให้ดูกดได้ ไม่จาง */
 export const UI_CHOICE_CHIP =
-  "inline-flex min-h-10 flex-1 items-center justify-center rounded-full px-3.5 py-2 text-xs font-semibold text-white shadow-sm ui-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
+  "inline-flex min-h-10 flex-1 items-center justify-center rounded-full border px-3.5 py-2 text-xs font-semibold shadow-sm ui-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 
-export const UI_CHOICE_CHIP_SELECTED = "opacity-100 ring-2 ring-offset-2";
-export const UI_CHOICE_CHIP_UNSELECTED = "opacity-40 hover:opacity-70";
+export const UI_CHOICE_CHIP_SELECTED = "border-transparent text-white ring-2 ring-offset-2";
+export const UI_CHOICE_CHIP_UNSELECTED = "border-slate-300 bg-white text-slate-800 hover:bg-slate-50 focus-visible:ring-[#0057A8]";
 
 export const UI_CHOICE_CHIP_NEUTRAL = "bg-slate-600 hover:bg-slate-700 focus-visible:ring-slate-500";
 export const UI_CHOICE_CHIP_PRIMARY = "bg-[#0057A8] hover:bg-[#00468a] focus-visible:ring-[#0057A8]";
@@ -57,7 +57,7 @@ export const UI_TEXT_LINK =
   "text-sm font-semibold text-[#0057A8] transition-colors hover:text-[#003f7a]";
 
 export const UI_INLINE_ACTION =
-  "inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 ui-press hover:border-slate-300 hover:bg-slate-50";
+  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 ui-press hover:border-slate-300 hover:bg-slate-50";
 
 export const UI_BADGE_DEFAULT =
   "rounded-full bg-[#0057A8] px-2.5 py-1 text-[11px] font-semibold text-white";
@@ -94,17 +94,17 @@ export const UI_SEVERITY_MEDIUM = "bg-[#0057A8] text-white";
 export const UI_SEVERITY_HIGH = "bg-red-600 text-white";
 
 export const UI_ACTION_PRIMARY_COMPACT =
-  "inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0057A8] px-3.5 py-2 text-xs font-semibold text-white ui-press ui-wave hover:bg-[#00468a] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full bg-[#0057A8] px-3.5 py-2 text-xs font-semibold text-white ui-press ui-wave hover:bg-[#00468a] disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_ACTION_SECONDARY_COMPACT =
-  "inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ui-press ui-wave ui-wave-soft hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ui-press ui-wave ui-wave-soft hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
 
 /** ปุ่มลบ/อันตรายในแถวตาราง */
 export const UI_ACTION_DANGER_COMPACT =
-  "inline-flex items-center justify-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 ui-press hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 ui-press hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_ACTION_SCHEDULE_COMPACT =
-  "inline-flex items-center justify-center gap-1.5 rounded-full border border-[#F15A22]/25 bg-[#F15A22]/8 px-3.5 py-2 text-xs font-semibold text-[#C24712] ui-press hover:bg-[#F15A22]/15 disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-[#F15A22]/25 bg-[#F15A22]/8 px-3.5 py-2 text-xs font-semibold text-[#C24712] ui-press hover:bg-[#F15A22]/15 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_BUTTON_FULL_WIDTH = "w-full sm:w-auto";
 

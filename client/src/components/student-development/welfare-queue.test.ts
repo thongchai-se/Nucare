@@ -15,6 +15,8 @@ const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "refe
   owner: "อาจารย์ A",
   status: "รอรับเคส",
   updatedAt: "อัปเดต",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  origin: "DIRECT",
   note: "ต้องการความช่วยเหลือด้านที่พัก",
   ...overrides,
 });

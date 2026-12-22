@@ -7,6 +7,7 @@ import {
   Building2,
   Clock,
   HardDrive,
+  Mail,
   RefreshCw,
   Server,
   ShieldAlert,
@@ -35,6 +36,7 @@ type SystemHealth = {
   api: { ok: boolean };
   database: { ok: boolean; latencyMs: number | null };
   backup?: BackupStatus | null;
+  email?: { enabled: boolean };
   timestamp: string;
 };
 
@@ -414,6 +416,14 @@ export function SettingsView() {
               label="สำรองข้อมูล"
               value={backupStatusText(health.backup)}
               ok={health.backup.ok}
+            />
+          ) : null}
+          {health?.email ? (
+            <StatusCard
+              icon={<Mail className="h-4 w-4" />}
+              label="อีเมลแจ้งเตือน"
+              value={health.email.enabled ? "เปิดส่งแล้ว" : "ยังไม่ได้ตั้งค่า"}
+              ok={health.email.enabled}
             />
           ) : null}
         </div>

@@ -246,14 +246,14 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
       });
     });
 
-    const notifiedCount = parsed.data.openNow
+    const notified = parsed.data.openNow
       ? await notifyOpenWaveStudents({ waveId: wave.id, actorUserId })
-      : 0;
+      : { notifiedCount: 0, emailedCount: 0 };
 
     res.status(201).json({
       message: "สร้างรอบแบบสอบถามแล้ว",
       wave: serializeWave(wave),
-      notifiedCount,
+      ...notified,
     });
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : "unknown_error";
@@ -333,7 +333,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       return opened;
     });
 
-    const notifiedCount = await notifyOpenWaveStudents({
+    const { notifiedCount, emailedCount } = await notifyOpenWaveStudents({
       waveId: updated.id,
       actorUserId,
       notifyAgain: wave.status === SurveyWaveStatus.CLOSED,
@@ -352,6 +352,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       message: "Wave opened successfully",
       wave: serializeWave(updated),
       notifiedCount,
+      emailedCount,
     });
   } catch (error) {
     logger.error("Open survey wave error:", error);
@@ -725,7 +726,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
             : response.riskLevel;
         const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
         const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(wave.survey.title))
-          ? getGhq28DistressLevel(totalScore)
+          ? getGhq28DistressLevel(totalScore, riskLevel)
           : null;
 
         return {

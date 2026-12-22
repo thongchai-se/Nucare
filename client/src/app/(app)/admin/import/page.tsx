@@ -1227,7 +1227,7 @@ export default function DataImportPage() {
       />
 
       <div className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className={UI_PAGE_TITLE}>นำเข้าข้อมูล</h1>
             <p className={UI_PAGE_DESCRIPTION}>
@@ -1291,7 +1291,7 @@ export default function DataImportPage() {
 
         {credentials.length > 0 && (
           <InlineAlert tone="success" className="p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <p>
                 สร้างบัญชีใหม่ {credentials.length} บัญชี ดาวน์โหลดรหัสผ่านชั่วคราวเก็บไว้
                 ระบบจะไม่แสดงซ้ำหลังออกจากหน้านี้

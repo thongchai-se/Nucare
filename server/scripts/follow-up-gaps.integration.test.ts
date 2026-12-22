@@ -147,7 +147,7 @@ test("รอบแบบประเมิน การติดตามผล�
     assert.equal((await (await open()).json()).notifiedCount, 2);
 
     await prisma.surveyWave.update({ where: { id: wave.id }, data: { opensAt: new Date(Date.now() + DAY) } });
-    assert.equal(await notifyOpenWaveStudents({ waveId: wave.id, notifyAgain: true }), 0);
+    assert.equal((await notifyOpenWaveStudents({ waveId: wave.id, notifyAgain: true })).notifiedCount, 0);
   });
 
   await t.test("ผลเสี่ยงสูงหยุดเตือนเฉพาะเมื่อมีการติดตามเรื่องนั้นจริง ทั้งคิวและงานเตือนตรงกัน", async () => {

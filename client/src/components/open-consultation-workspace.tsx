@@ -303,7 +303,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
               </p>
             </div>
             {chatClosed ? (
-              <div className="mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="ui-split-row mt-3 flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm leading-6 text-slate-700">
                   {snapshot.nextOpensAt
                     ? `เปิดรับแชทอีกครั้ง ${formatThaiDateTime(snapshot.nextOpensAt, "Asia/Bangkok")}`
@@ -346,7 +346,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
 
       {snapshot && !room && !student ? (
         next ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="ui-split-row flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-semibold text-slate-950">มีนักศึกษารอสนทนา</h2>
               <p className="mt-1 text-sm text-slate-700">{consultationModes[next.mode].title}</p>
@@ -382,7 +382,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
           {student && !room.joined ? (
             longWait ? (
               <div role="status" className="space-y-2.5 border-b border-slate-200 bg-amber-50/60 px-3 py-3 sm:px-6">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="ui-split-row flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm leading-6 text-slate-800">
                     ยังไม่มีผู้เชี่ยวชาญรับห้องสนทนา ระบบยังเก็บคิวของคุณไว้ คุณรอต่อได้หรือขอนัดหมายล่วงหน้า
                   </p>

@@ -151,9 +151,9 @@ export function ObservationReportView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className={UI_PAGE_TITLE}>ข้อสังเกตที่แจ้ง</h1>
+          <h1 className={UI_PAGE_TITLE}>ข้อสังเกตที่ฉันแจ้ง</h1>
           <p className={UI_PAGE_DESCRIPTION}>
             ใช้แจ้งที่ปรึกษาของนักศึกษาท่านอื่นเท่านั้น
           </p>

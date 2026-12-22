@@ -199,6 +199,9 @@ export function buildScoringSnapshot(input: {
   instrumentCode: SurveyInstrumentCode;
   rules: SurveyScoringRules | null;
   resultLabel?: string | null;
+  urgent?: boolean;
+  symptomCount?: number | null;
+  helpRequested?: boolean;
 }): Prisma.InputJsonObject {
   const cutoffs = resolveRiskCutoffs(input.rules, input.instrumentCode);
   return {
@@ -212,6 +215,9 @@ export function buildScoringSnapshot(input: {
     ...(input.rules?.note ? { note: input.rules.note } : {}),
     ...(input.rules?.scoreBands?.length ? { scoreBands: input.rules.scoreBands } : {}),
     ...(input.resultLabel ? { resultLabel: input.resultLabel } : {}),
+    ...(input.urgent ? { urgent: true } : {}),
+    ...(input.symptomCount != null ? { symptomCount: input.symptomCount } : {}),
+    ...(input.helpRequested ? { helpRequested: true } : {}),
   };
 }
 

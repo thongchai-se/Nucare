@@ -49,6 +49,30 @@ export function readSurveyResultLabel(snapshot: unknown): string | null {
   return typeof label === "string" && label.length > 0 && label.length <= 120 ? label : null;
 }
 
+/** จำนวนข้อที่มีอาการของ GHQ-28 ที่ตรึงไว้ตอนส่ง ผลก่อนเปลี่ยนเกณฑ์ไม่มีค่านี้ */
+export function readSymptomCount(snapshot: unknown): number | null {
+  if (typeof snapshot !== "object" || snapshot === null || !("symptomCount" in snapshot)) return null;
+  return typeof snapshot.symptomCount === "number" ? snapshot.symptomCount : null;
+}
+
+/** นักศึกษาเขียนขอความช่วยเหลือไว้ในข้อท้ายของแบบประเมินหรือไม่ */
+export function hasHelpRequest(snapshot: unknown): boolean {
+  return typeof snapshot === "object" && snapshot !== null && "helpRequested" in snapshot && snapshot.helpRequested === true;
+}
+
+/** คำตอบสั้นที่แปลว่าไม่ขอความช่วยเหลือ เทียบทั้งข้อความเพื่อไม่ตัดประโยคอย่าง "ไม่มีใครให้คุย" ทิ้ง */
+const NO_HELP_ANSWER = /^(?:[-–—.\s]*|(?:ไม่|ไม่มี|ไม่ต้องการ|ไม่ต้อง|ยังไม่มี|ยังไม่ต้องการ)\s*(?:ครับ|คับ|ค่ะ|คะ)?|no|none|n\/a)$/i;
+
+/** คำตอบแบบข้อความของ GHQ-28 คือข้อที่ถามว่าต้องการให้ใครช่วยเรื่องใด */
+export function isHelpRequestAnswer(question: { type: SurveyQuestionType }, value: unknown): boolean {
+  return question.type === SurveyQuestionType.TEXTAREA && typeof value === "string" && !NO_HELP_ANSWER.test(value.trim());
+}
+
+/** ผลนี้มีคำตอบที่ต้องติดต่อโดยเร็วหรือไม่ ตรึงไว้ตอนส่งเพราะไม่ได้เก็บคำตอบรายข้อเสมอ */
+export function isUrgentSurveyResult(snapshot: unknown): boolean {
+  return typeof snapshot === "object" && snapshot !== null && "urgent" in snapshot && snapshot.urgent === true;
+}
+
 /** แปลงค่า JSON จากฐานข้อมูลเป็นกฎคะแนนที่ผ่านการตรวจแล้ว; ค่าไม่ถูกต้องคืน null (ใช้เกณฑ์เริ่มต้น) */
 export function parseSurveyScoringRules(raw: unknown): SurveyScoringRules | null {
   if (raw === null || raw === undefined) {
@@ -164,12 +188,31 @@ export function hasCriticalGhq28Answer(questions: SurveyQuestionForScore[], answ
   });
 }
 
-export const getGhq28DistressLevel = (score: number | null): Ghq28DistressResult | null => {
+/** จำนวนข้อที่ตอบว่ามีอาการขึ้นไปที่ถือว่าควรติดตาม ตามจุดตัด 5/6 ของ GHQ-28 ฉบับภาษาไทย */
+export const GHQ28_SYMPTOM_CUTOFF = 6;
+/** คะแนนรวม 0-84 ที่ถือว่าเสี่ยงสูง */
+export const GHQ28_SEVERE_SCORE = 43;
+
+/** นับข้อที่ตอบว่ามีอาการ (0-0-1-1) คำตอบ "เหมือนปกติ" จึงไม่ถูกนับเป็นอาการ */
+export function countGhq28Symptoms(questions: SurveyQuestionForScore[], answers: SurveyAnswerForScore[]): number {
+  const questionById = new Map(questions.map((question) => [question.id, question]));
+  return answers.filter(({ questionId, value }) => {
+    const question = questionById.get(questionId);
+    return question?.type === SurveyQuestionType.SINGLE_CHOICE && typeof value === "string"
+      && getGhq28OptionScore(getChoiceOptions(question), value) >= GHQ28_SYMPTOM_OPTION;
+  }).length;
+}
+
+/**
+ * ระดับที่แสดงของ GHQ-28 เมื่อรู้ระดับความเสี่ยงที่บันทึกไว้ ต้องไม่ขัดกัน
+ * คะแนนรวมจึงใช้แบ่งระดับน้อยกับปานกลางเท่านั้น ถ้าไม่มีระดับความเสี่ยงจะใช้ช่วงคะแนนรวมเดิม
+ */
+export const getGhq28DistressLevel = (score: number | null, riskLevel?: RiskLevel | null): Ghq28DistressResult | null => {
   if (score === null) {
     return null;
   }
 
-  if (score <= 14) {
+  if (riskLevel ? riskLevel === RiskLevel.NORMAL : score <= 14) {
     return {
       level: "NORMAL",
       labelTh: "ปกติ (Normal)",
@@ -177,7 +220,7 @@ export const getGhq28DistressLevel = (score: number | null): Ghq28DistressResult
     };
   }
 
-  if (score <= 28) {
+  if (riskLevel !== RiskLevel.HIGH && score <= 28) {
     return {
       level: "MILD",
       labelTh: "ปัญหาสุขภาพจิตระดับน้อย (Mild Distress)",
@@ -185,7 +228,7 @@ export const getGhq28DistressLevel = (score: number | null): Ghq28DistressResult
     };
   }
 
-  if (score <= 42) {
+  if (riskLevel ? riskLevel === RiskLevel.MEDIUM : score < GHQ28_SEVERE_SCORE) {
     return {
       level: "MODERATE",
       labelTh: "ปัญหาสุขภาพจิตระดับปานกลาง (Moderate Distress)",
@@ -200,7 +243,13 @@ export const getGhq28DistressLevel = (score: number | null): Ghq28DistressResult
   };
 };
 
-export const getGhq28RiskLevel = (score: number | null): RiskLevel => {
+/** เสี่ยงสูงตัดสินจากคะแนนรวม ปกติหรือควรติดตามตัดสินจากจำนวนข้อที่มีอาการ ผลเก่าที่เหลือแค่คะแนนรวมใช้เกณฑ์เดิม */
+export const getGhq28RiskLevel = (score: number | null, symptomCount?: number): RiskLevel => {
+  if (score !== null && symptomCount !== undefined) {
+    if (score >= GHQ28_SEVERE_SCORE) return RiskLevel.HIGH;
+    return symptomCount >= GHQ28_SYMPTOM_CUTOFF ? RiskLevel.MEDIUM : RiskLevel.NORMAL;
+  }
+
   const distress = getGhq28DistressLevel(score);
   if (!distress) {
     return RiskLevel.NORMAL;
@@ -259,6 +308,17 @@ export function needsLegacySurveyScore({ totalScore, maxScore, scoredAt }: {
   scoredAt: Date | null;
 }): boolean {
   return totalScore === null || (scoredAt === null && maxScore <= 0);
+}
+
+/**
+ * แบบสอบถามที่ไม่มีคะแนนเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงไม่ใช่ผลคัดกรอง
+ * ห้ามนำไปแสดงหรือนับเป็น "ปกติ"
+ */
+export function hasSurveyRiskResult({ totalScore, riskLevel }: {
+  totalScore: number | null;
+  riskLevel: RiskLevel;
+}): boolean {
+  return totalScore !== null || riskLevel !== RiskLevel.NORMAL;
 }
 
 export const calculateSurveyScorePercent = (score: number | null, maxScore: number): number | null => {
@@ -349,13 +409,14 @@ export const getSurveyRiskLevel = (
   score: number | null,
   maxScore: number,
   scoringRules?: SurveyScoringRules | null,
-  instrumentCode?: SurveyInstrumentCode | null
+  instrumentCode?: SurveyInstrumentCode | null,
+  ghq28SymptomCount?: number
 ): RiskLevel => {
   if (score === null) return RiskLevel.NORMAL;
   const band = findSurveyScoreBand(score, scoringRules);
   if (band) return band.riskLevel;
   if (isGhq28SurveyTitle(surveyTitle) || instrumentCode === SurveyInstrumentCode.GHQ28) {
-    return maxScore > 0 ? getGhq28RiskLevel(score) : RiskLevel.NORMAL;
+    return maxScore > 0 ? getGhq28RiskLevel(score, ghq28SymptomCount) : RiskLevel.NORMAL;
   }
 
   if (maxScore <= 0) return RiskLevel.NORMAL;
@@ -389,6 +450,10 @@ export const enrichSurveyResponseScores = (
   distressLevel: Ghq28DistressLevel | null;
   distressLabel: string | null;
   resultLabel: string | null;
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว แม้คะแนนรวมสูงอยู่แล้ว */
+  urgent: boolean;
+  /** จำนวนข้อที่ตอบว่ามีอาการ มีเฉพาะ GHQ-28 */
+  symptomCount: number | null;
 } => {
   const ghq28 = options?.instrumentCode === SurveyInstrumentCode.GHQ28 || isGhq28SurveyTitle(surveyTitle);
   const scoringTitle = ghq28 ? "GHQ-28" : surveyTitle;
@@ -396,10 +461,14 @@ export const enrichSurveyResponseScores = (
   const totalScore = calculateSurveyResponseScore(questions, answers, scoringTitle);
   const scorePercent = calculateSurveyScorePercent(totalScore, maxScore);
   const band = findSurveyScoreBand(totalScore, options?.scoringRules);
-  const scoreRisk = getSurveyRiskLevel(scoringTitle, totalScore, maxScore, options?.scoringRules, options?.instrumentCode);
+  const symptomCount = ghq28 && totalScore !== null ? countGhq28Symptoms(questions, answers) : null;
+  const scoreRisk = getSurveyRiskLevel(
+    scoringTitle, totalScore, maxScore, options?.scoringRules, options?.instrumentCode, symptomCount ?? undefined,
+  );
   // คำตอบรายข้อมีน้ำหนักกว่าคะแนนรวมและช่วงคะแนนที่ผู้ดูแลตั้งเอง
-  const raised = ghq28 && scoreRisk !== RiskLevel.HIGH && hasCriticalGhq28Answer(questions, answers);
-  const distress = ghq28 && !band && !raised ? getGhq28DistressLevel(totalScore) : null;
+  const urgent = ghq28 && hasCriticalGhq28Answer(questions, answers);
+  const raised = urgent && scoreRisk !== RiskLevel.HIGH;
+  const distress = ghq28 && !band && !raised ? getGhq28DistressLevel(totalScore, scoreRisk) : null;
 
   return {
     totalScore,
@@ -409,6 +478,8 @@ export const enrichSurveyResponseScores = (
     distressLevel: distress?.level ?? null,
     distressLabel: distress?.labelTh ?? null,
     resultLabel: raised ? CRITICAL_ANSWER_LABEL : band?.label ?? null,
+    urgent,
+    symptomCount,
   };
 };
 
@@ -442,7 +513,7 @@ export function buildStudentFacingSurveyResult(input: {
 } {
   const distress =
     !input.resultLabel && input.totalScore != null && isGhq28SurveyTitle(input.surveyTitle)
-      ? getGhq28DistressLevel(input.totalScore)
+      ? getGhq28DistressLevel(input.totalScore, input.riskLevel)
       : null;
   const resolvedRisk =
     input.riskLevel ??

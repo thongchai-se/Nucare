@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ReferralStatus, ReferralTarget } from "@prisma/client";
-import { isFollowUpReferral, screeningFollowUpState } from "./screening-follow-up";
+import { isFollowUpReferral, isStaffReferralAfterSubmission, screeningFollowUpState } from "./screening-follow-up";
 
 const submittedAt = new Date("2026-12-10T00:00:00Z");
 const before = new Date("2026-12-09T00:00:00Z");
@@ -66,5 +66,20 @@ describe("referrals that count as following up a result", () => {
   it("counts a closed case only when someone had accepted it", () => {
     assert.equal(counts({ status: ReferralStatus.CLOSED, acceptedByUserId: "owner" }), true);
     assert.equal(counts({ status: ReferralStatus.CLOSED }), false);
+  });
+
+  it("for help requests, counts only staff-created referrals after submission", () => {
+    const staffAfter = (change: Partial<typeof staffCase>) =>
+      isStaffReferralAfterSubmission({ ...staffCase, ...change }, result);
+    // เคสเดิมแม้รับแล้วและมีนัดหลังส่งแบบประเมินต้องไม่นับว่าจัดการคำขอความช่วยเหลือแล้ว
+    assert.equal(staffAfter({ ...accepted, createdAt: before, mentalHealthAppointments: [{ scheduledAt: after }] }), false);
+    // เคสที่นิสิตขอนัดเองแม้รับแล้วหลังส่งแบบประเมินต้องไม่นับ
+    assert.equal(staffAfter({ ...accepted, sourceType: "StudentCounselingRequest" }), false);
+    assert.equal(staffAfter({ ...accepted, advisorId: null }), false);
+    // เคสที่บุคลากรสร้างให้หลังส่งแบบประเมินนับว่าจัดการแล้ว
+    assert.equal(staffAfter({}), true);
+    assert.equal(staffAfter(accepted), true);
+    assert.equal(staffAfter({ ...welfare, ...linked }), true);
+    assert.equal(staffAfter({ ...welfare }), false);
   });
 });

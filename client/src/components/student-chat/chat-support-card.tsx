@@ -6,7 +6,7 @@ const actionLayout = "inline-flex min-h-11 items-center gap-2 rounded-lg px-2.5 
 
 export function ChatSupportCard() {
   return (
-    <div role="group" aria-label="ขอความช่วยเหลือตอนนี้" className="ml-10 w-fit max-w-[calc(100%-2.5rem)] rounded-xl bg-white p-1.5 ring-1 ring-inset ring-slate-200">
+    <div role="group" aria-label="ขอความช่วยเหลือตอนนี้" className="w-fit max-w-full rounded-xl bg-white p-1.5 ring-1 ring-inset ring-slate-200">
       <p className="px-2.5 pt-1 text-sm font-semibold text-slate-900">ขอความช่วยเหลือตอนนี้</p>
       <div className="flex flex-wrap items-center gap-1">
         <a href={`tel:${MENTAL_HEALTH_HOTLINE}`} className={`${actionLayout} bg-blue-800 text-white hover:bg-blue-900`}>

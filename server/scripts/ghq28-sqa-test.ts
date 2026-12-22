@@ -254,7 +254,7 @@ const main = async (): Promise<void> => {
     survey.questions,
     normalIndexes
   );
-  const normalDistress = getGhq28DistressLevel(normalResponse.totalScore);
+  const normalDistress = getGhq28DistressLevel(normalResponse.totalScore, normalResponse.riskLevel);
 
   record(
     "INT-02",
@@ -264,7 +264,7 @@ const main = async (): Promise<void> => {
     `totalScore=${normalResponse.totalScore}, distress=${normalDistress?.level}`
   );
 
-  const mildIndexes = Array.from({ length: 28 }, (_, index) => (index < 20 ? 1 : 0));
+  const mildIndexes = Array.from({ length: 28 }, (_, index) => (index < 10 ? 2 : 0));
   const mildStudent = await prisma.user.create({
     data: {
       name: "SQA Student Mild",
@@ -286,7 +286,7 @@ const main = async (): Promise<void> => {
     survey.questions,
     mildIndexes
   );
-  const mildDistress = getGhq28DistressLevel(mildResponse.totalScore);
+  const mildDistress = getGhq28DistressLevel(mildResponse.totalScore, mildResponse.riskLevel);
 
   record(
     "INT-03",
@@ -325,7 +325,7 @@ const main = async (): Promise<void> => {
     survey.questions,
     moderateIndexes
   );
-  const moderateDistress = getGhq28DistressLevel(moderateResponse.totalScore);
+  const moderateDistress = getGhq28DistressLevel(moderateResponse.totalScore, moderateResponse.riskLevel);
 
   record(
     "INT-04",

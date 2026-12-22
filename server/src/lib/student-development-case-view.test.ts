@@ -4,6 +4,7 @@ import { ReferralStatus, RiskLevel } from "@prisma/client";
 import {
   auditWelfareDetailRead,
   canViewWelfareCaseDetail,
+  compareWelfareCases,
   serializeWelfareCaseForActor,
   type WelfareCaseRow,
 } from "./student-development-case-view";
@@ -13,6 +14,7 @@ const makeRow = (overrides: Partial<WelfareCaseRow> = {}): WelfareCaseRow => ({
   status: ReferralStatus.ACCEPTED,
   isUrgent: true,
   reason: "ขาดแคลนทุน",
+  sourceType: null,
   createdAt: new Date("2026-03-01T00:00:00.000Z"),
   updatedAt: new Date("2026-03-02T00:00:00.000Z"),
   acceptedByUserId: "sd-1",
@@ -45,6 +47,33 @@ const makeRow = (overrides: Partial<WelfareCaseRow> = {}): WelfareCaseRow => ({
 });
 
 describe("student development case view", () => {
+  it("เคสที่รอรับมาก่อน เรื่องด่วนนำ แล้วเรียงจากรอนานสุด เคสอื่นเรียงตามอัปเดตล่าสุด", () => {
+    const day = (value: number) => new Date(Date.UTC(2026, 11, value));
+    const row = (id: string, status: ReferralStatus, isUrgent: boolean, created: number, updated = created) =>
+      makeRow({ id, status, isUrgent, createdAt: day(created), updatedAt: day(updated) });
+    const rows = [
+      row("closed-urgent", ReferralStatus.CLOSED, true, 1, 20),
+      row("accepted-old", ReferralStatus.ACCEPTED, false, 1, 2),
+      row("pending-new", ReferralStatus.PENDING, false, 9),
+      row("accepted-new", ReferralStatus.ACCEPTED, false, 1, 8),
+      row("pending-old", ReferralStatus.PENDING, false, 3),
+      row("pending-urgent", ReferralStatus.PENDING, true, 10),
+    ];
+    assert.deepEqual(rows.sort(compareWelfareCases).map(({ id }) => id),
+      ["pending-urgent", "pending-old", "pending-new", "accepted-new", "accepted-old", "closed-urgent"]);
+  });
+
+  it("เคสที่ยังไม่รับบอกที่มาแบบกว้าง แต่ไม่เผยเหตุผล", () => {
+    const origins = [["SurveyResponse", "SCREENING"], ["StudentAssessment", "SCREENING"], ["StaffIntake", "INTAKE"],
+      ["ConsultationRequest", "CONSULTATION"], [null, "DIRECT"]] as const;
+    for (const [sourceType, origin] of origins) {
+      const view = serializeWelfareCaseForActor(
+        makeRow({ sourceType, status: ReferralStatus.PENDING, acceptedByUserId: null }), "sd-2");
+      assert.equal(view.origin, origin);
+      assert.ok(!JSON.stringify(view).includes("ขาดแคลนทุน"));
+    }
+  });
+
   it("SDV-01 ผู้รับประสาน (owner) เห็นรายละเอียดเต็ม", () => {
     const view = serializeWelfareCaseForActor(makeRow(), "sd-1");
     assert.equal(view.detailRedacted, false);

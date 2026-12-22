@@ -55,7 +55,7 @@ export function HistoryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>ประวัติการแจ้งข้อสังเกต</h1>
           <p className={UI_PAGE_DESCRIPTION}>

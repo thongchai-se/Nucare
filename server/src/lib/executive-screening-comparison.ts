@@ -10,6 +10,7 @@ import {
   calculateSurveyMaxScore,
   calculateSurveyResponseScore,
   getGhq28DistressLevel,
+  GHQ28_SEVERE_SCORE,
   isGhq28SurveyTitle,
 } from "./survey-scoring";
 import { normalizeStudyYearKey } from "./executive-analytics";
@@ -286,7 +287,7 @@ const resolveResponseScore = (
     response.totalScore ??
     calculateSurveyResponseScore(survey.questions, response.answers ?? [], survey.title) ??
     0;
-  const distress = getGhq28DistressLevel(totalScore);
+  const distress = getGhq28DistressLevel(totalScore, response.riskLevel);
   const customRiskLabel: Record<RiskLevel, string> = {
     [RiskLevel.NORMAL]: "ปกติ",
     [RiskLevel.MEDIUM]: "เสี่ยงปานกลาง",
@@ -297,7 +298,7 @@ const resolveResponseScore = (
     score: totalScore,
     distressLabel:
       instrumentCode === SurveyInstrumentCode.GHQ28
-        ? response.riskLevel === RiskLevel.HIGH && distress?.level !== "SEVERE"
+        ? response.riskLevel === RiskLevel.HIGH && totalScore < GHQ28_SEVERE_SCORE
           ? customRiskLabel[RiskLevel.HIGH]
           : distress?.labelTh ?? "ไม่ระบุ"
         : customRiskLabel[response.riskLevel],

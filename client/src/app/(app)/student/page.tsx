@@ -7,6 +7,7 @@ import { useSiteSettings } from "@/context/site-settings.context";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/components/student/student-appointments-calendar";
+import { StudentPendingRequestCard } from "@/components/student/student-pending-request-card";
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
 import { StudentUpdatesSection } from "@/components/student/student-updates";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
@@ -20,8 +21,15 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { getStudentPopupSnoozeDays, type StudentAnnouncementView } from "@/lib/site-announcements";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import type { StudentMentalHealthAppointmentPreview } from "@/lib/student-consultation-inbox";
-import type { ActiveStudentSurveyResponse, StudentConsultationRequest } from "@/lib/student-dashboard";
+import {
+  resolveStudentHomePendingRequest,
+  type StudentMentalHealthAppointmentPreview,
+} from "@/lib/student-consultation-inbox";
+import type {
+  ActiveStudentSurveyResponse,
+  StudentConsultationRequest,
+  StudentCounselingRequest,
+} from "@/lib/student-dashboard";
 import {
   resolveAssessmentReminderPopup,
   type PendingSurveyForPopup,
@@ -32,6 +40,7 @@ import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_ACTIVE } from "@/lib/
 
 type StudentDashboardResponse = {
   consultationRequests?: StudentConsultationRequest[];
+  openCounselingReferral?: StudentCounselingRequest | null;
   mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
   alerts?: StudentHomeAlertDto[];
 };
@@ -80,6 +89,9 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
   const pendingSurveys = surveyState?.data ?? [];
   const activeSurvey = pendingSurveys[0];
   const deadline = activeSurvey ? getSurveyClosesAtLabel(activeSurvey) : null;
+  const pendingConsultationRequest = appointmentState?.data
+    ? resolveStudentHomePendingRequest(appointmentState.data)
+    : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -160,15 +172,19 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)] lg:gap-6">
         <div className="grid min-w-0 gap-5 lg:gap-6">
           <StudentUpdatesSection className={sectionClass} />
-          {needsPhone ? (
-            <section aria-labelledby="home-contact" className={`${sectionClass} flex flex-wrap items-center justify-between gap-3`}>
-              <div className="min-w-0 flex-[1_1_14rem]">
-                <h2 id="home-contact" className="text-base font-semibold text-slate-950">เพิ่มเบอร์ติดต่อ</h2>
-                <p className="mt-1 text-sm text-slate-700">เพื่อให้คณะติดต่อคุณหรือผู้ปกครองได้เมื่อจำเป็น</p>
-              </div>
-              <Link href="/student/profile" className={UI_BUTTON_SECONDARY}>กรอกเบอร์</Link>
-            </section>
-          ) : null}
+          <section aria-labelledby="home-support">
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
+              <h2 id="home-support" className="font-display text-lg font-medium text-slate-950">ช่องทางดูแลใจ</h2>
+              <StudentEmergencyHelp inline />
+            </div>
+            <div className={studentAiChatEnabled ? "grid gap-2.5 xl:grid-cols-2" : "grid gap-2.5"}>
+              <SupportLink href={advisorPath} icon={MessagesSquare} title="ขอคำปรึกษา" description="นัดคุยหรือแชทกับทีมดูแล" />
+              {studentAiChatEnabled ? (
+                <SupportLink href={`${advisorPath}?choose=ai`} icon={Bot} title="คุยกับเพื่อน AI" description="เลือกคุยกับพี่ต้นหรือพี่เมย์" />
+              ) : null}
+            </div>
+            <StudentPendingRequestCard request={pendingConsultationRequest} href={advisorPath} />
+          </section>
           <section id="orientation-survey" aria-labelledby="home-assessments" className={`${sectionClass} scroll-mt-24`}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
               <h2 id="home-assessments" className="flex min-w-0 items-center gap-2.5 font-display text-lg font-medium text-slate-950">
@@ -214,19 +230,15 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
               </div>
             )}
           </section>
-
-          <section aria-labelledby="home-support">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
-              <h2 id="home-support" className="font-display text-lg font-medium text-slate-950">ช่องทางดูแลใจ</h2>
-              <StudentEmergencyHelp inline />
-            </div>
-            <div className={studentAiChatEnabled ? "grid gap-2.5 xl:grid-cols-2" : "grid gap-2.5"}>
-              <SupportLink href={advisorPath} icon={MessagesSquare} title="ขอคำปรึกษา" description="นัดคุยหรือแชทกับทีมดูแล" />
-              {studentAiChatEnabled ? (
-                <SupportLink href={`${advisorPath}?choose=ai`} icon={Bot} title="คุยกับเพื่อน AI" description="เลือกคุยกับพี่ต้นหรือพี่เมย์" />
-              ) : null}
-            </div>
-          </section>
+          {needsPhone ? (
+            <section aria-labelledby="home-contact" className={`${sectionClass} flex flex-wrap items-center justify-between gap-3`}>
+              <div className="min-w-0 flex-[1_1_14rem]">
+                <h2 id="home-contact" className="text-base font-semibold text-slate-950">เพิ่มเบอร์ติดต่อ</h2>
+                <p className="mt-1 text-sm text-slate-700">เพื่อให้คณะติดต่อคุณหรือผู้ปกครองได้เมื่อจำเป็น</p>
+              </div>
+              <Link href="/student/profile" className={UI_BUTTON_SECONDARY}>กรอกเบอร์</Link>
+            </section>
+          ) : null}
         </div>
 
         {!appointmentState ? (

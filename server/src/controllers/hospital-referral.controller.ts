@@ -7,6 +7,7 @@ import {
   HOSPITAL_OUTCOME_LABEL, HOSPITAL_OUTCOMES, HOSPITAL_PENDING_LABEL, hospitalReferredWhere, needsHospitalFollowUp,
 } from "../lib/hospital-outcome";
 import { buildCloseReferralAlertWhere } from "../lib/close-referral-alerts";
+import { cancelOpenAppointments } from "../lib/mental-health-appointments";
 import { prisma } from "../lib/prisma";
 import { sendStudentUpdateEmail } from "../lib/student-notification";
 import { logger } from "../lib/logger";
@@ -41,13 +42,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
         },
       });
       if (!closed) return null;
-      const cancelled = await tx.mentalHealthAppointment.updateMany({
-        where: { referralId, status: "SCHEDULED", scheduledAt: { gte: now } },
-        data: { status: "CANCELLED", cancelledAt: now },
-      });
-      await tx.mentalHealthScheduleOffer.updateMany({
-        where: { referralId, status: "PENDING" }, data: { status: "CANCELLED" },
-      });
+      const cancelled = await cancelOpenAppointments(tx, referralId, now);
       await tx.alert.updateMany({
         where: buildCloseReferralAlertWhere(referralId),
         data: { status: "CLOSED", closedAt: now },
@@ -57,7 +52,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
           recipientUserId: closed.student.id, actorUserId: specialistId, studentId: closed.student.id,
           type: "ADVISOR_FOLLOW_UP", sourceType: "CaseReferral", sourceId: referralId,
           title: label,
-          message: cancelled.count ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว และยกเลิกนัดในระบบของเคสนี้" : "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลและปิดเคสแล้ว",
+          message: cancelled ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว และยกเลิกนัดในระบบของเคสนี้" : "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลและปิดเคสแล้ว",
         },
       });
       const sendAdvisor = await recordFollowUp(tx, closed.advisor?.isActive && closed.advisor.id !== specialistId ? [closed.advisor] : [], {

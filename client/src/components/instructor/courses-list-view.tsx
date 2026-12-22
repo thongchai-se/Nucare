@@ -13,7 +13,7 @@ export function CoursesListView({ studentGroups, onOpenGroup }: CoursesListViewP
   return (
   
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>กลุ่มที่รับผิดชอบ</h1>
           <p className={UI_PAGE_DESCRIPTION}>ใช้เป็นมุมมองติดตามนักศึกษาตามสถานะการเฝ้าระวังจากข้อมูลจริงในระบบ</p>

@@ -30,6 +30,10 @@ const distressLabels = {
   SEVERE: "ระดับรุนแรง",
 } satisfies Record<Ghq28DistressLevel, string>;
 
+/** จำนวนข้อที่มีอาการเป็นตัวตัดสินผลคัดกรอง GHQ-28 จึงแสดงคู่กับคะแนนรวม */
+const symptomText = ({ symptomCount }: SurveyResponseRow, prefix = "") =>
+  typeof symptomCount === "number" ? `${prefix}มีอาการ ${symptomCount} ข้อ` : "";
+
 export function SurveyResponseSummary({
   survey,
   responses,
@@ -42,6 +46,11 @@ export function SurveyResponseSummary({
   exportResponsesCsv,
   exporting,
 }: SurveyResponseSummaryProps) {
+  // แบบสอบถามที่ไม่มีคะแนนเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงต้องไม่แสดงเป็นปกติ
+  const getRiskMeta = (row: SurveyResponseRow) =>
+    row.riskLevel === "NORMAL" && (row.totalScore === null || row.maxScore <= 0)
+      ? { className: "border-slate-300 bg-white text-slate-600", label: "ไม่มีคะแนน" }
+      : surveyRiskMeta[row.riskLevel];
   const [selectedResponse, setSelectedResponse] = useState<SurveyResponseRow | null>(null);
   const download = useTableDownload(responses, (row) => row.id, exportResponsesCsv);
   const checkbox = (row: SurveyResponseRow, selected: boolean) => (
@@ -73,7 +82,7 @@ export function SurveyResponseSummary({
 
   return (
     <section aria-labelledby="survey-response-detail-heading" className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <header className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h3 id="survey-response-detail-heading" className="text-lg font-bold text-slate-900 [overflow-wrap:anywhere]">{survey.title}</h3>
         </div>
@@ -115,7 +124,7 @@ export function SurveyResponseSummary({
           {pagination.pageItems.map((response) => {
             const distressLevel = response.resultLabel ? null : response.distressLevel;
             const distressMeta = distressLevel ? ghq28DistressMeta[distressLevel] : null;
-            const riskMeta = surveyRiskMeta[response.riskLevel];
+            const riskMeta = getRiskMeta(response);
             const selected = download.selectedIds.has(response.id);
             const result = isGhq28 && distressMeta
               ? { className: distressMeta.className, label: response.distressLabel ?? distressMeta.label }
@@ -134,7 +143,7 @@ export function SurveyResponseSummary({
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     <span className={`rounded-lg border px-2 py-0.5 font-semibold ${result.className}`}>{result.label}</span>
                     <span className="font-semibold tabular-nums text-slate-700">
-                      {formatSurveyScore(response)} · {formatSurveyPercent(response)}
+                      {formatSurveyScore(response)} · {formatSurveyPercent(response)}{symptomText(response, " · ")}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}</p>
@@ -150,13 +159,13 @@ export function SurveyResponseSummary({
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
               <tr>
                 <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
-                <th className="hidden xl:table-cell px-4 py-3">ส่งเมื่อ</th>
-                <th className="px-4 py-3">นักศึกษา</th>
-                <th className="hidden xl:table-cell px-4 py-3">ชั้นปี/เซค</th>
-                <th className="hidden xl:table-cell px-4 py-3">แบบประเมิน</th>
-                <th className="px-4 py-3">คะแนน</th>
-                <th className="hidden xl:table-cell px-4 py-3">เปอร์เซ็นต์</th>
-                <th className="px-4 py-3">ผลตามเกณฑ์</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">ส่งเมื่อ</th>
+                <th className="whitespace-nowrap px-4 py-3">นักศึกษา</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">ชั้นปี/เซค</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">แบบประเมิน</th>
+                <th className="whitespace-nowrap px-4 py-3">คะแนน</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">เปอร์เซ็นต์</th>
+                <th className="whitespace-nowrap px-4 py-3">ผลตามเกณฑ์</th>
                 {showAnswersColumn ? <th scope="col" className="px-4 py-3">คำตอบ</th> : null}
               </tr>
             </thead>
@@ -164,29 +173,30 @@ export function SurveyResponseSummary({
               {pagination.pageItems.map((response) => {
                 const distressLevel = response.resultLabel ? null : response.distressLevel;
                 const distressMeta = distressLevel ? ghq28DistressMeta[distressLevel] : null;
-                const riskMeta = surveyRiskMeta[response.riskLevel];
+                const riskMeta = getRiskMeta(response);
                 const selected = download.selectedIds.has(response.id);
 
                 return (
                   <RosterRow key={response.id} selected={selected}>
                     <td className="px-4 py-4">{checkbox(response, selected)}</td>
-                    <td className="hidden xl:table-cell min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
+                    <td className="hidden 2xl:table-cell min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
                     <td className="px-4 py-4">
-                      <p className="font-bold text-slate-900">{response.student.name}</p>
+                      <p className="min-w-40 font-bold text-slate-900">{response.student.name}</p>
                       <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
-                      <p className="mt-1 text-xs text-slate-500 xl:hidden">
+                      <p className="mt-1 text-xs text-slate-500 2xl:hidden">
                         ปี {response.student.studyYear || "-"}{response.student.section ? ` · ${response.student.section}` : ""} · ส่ง {formatThaiDateTime(response.submittedAt)}
                       </p>
                     </td>
-                    <td className="hidden px-4 py-4 text-slate-600 xl:table-cell">
+                    <td className="hidden px-4 py-4 text-slate-600 2xl:table-cell">
                       ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
                     </td>
-                    <td className="hidden xl:table-cell px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
-                    <td className="px-4 py-4 font-bold text-slate-900">
+                    <td className="hidden 2xl:table-cell px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
+                    <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-900">
                       {formatSurveyScore(response)}
-                      <span className="block text-xs font-normal text-slate-500 xl:hidden">{formatSurveyPercent(response)}</span>
+                      <span className="block text-xs font-normal text-slate-500 2xl:hidden">{formatSurveyPercent(response)}</span>
+                      <span className="block text-xs font-normal text-slate-600">{symptomText(response)}</span>
                     </td>
-                    <td className="hidden px-4 py-4 text-slate-600 xl:table-cell">{formatSurveyPercent(response)}</td>
+                    <td className="hidden px-4 py-4 text-slate-600 2xl:table-cell">{formatSurveyPercent(response)}</td>
                     <td className="px-4 py-4">
                       {isGhq28 && distressMeta ? (
                         <span className={`inline-block max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold ${distressMeta.className}`}>

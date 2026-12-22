@@ -28,6 +28,7 @@ type DashboardViewProps = {
   /** จำนวนเดียวกับป้ายเมนูคำขอปรึกษา: รอรับ + รอนัด + รอบันทึกผล */
   actionableConsultationCount: number;
   awaitingAppointmentCount: number;
+  awaitingOutcomeCount: number;
   upcomingAppointmentCount: number;
   upcomingAppointments: UpcomingAppointmentPreview[];
   pendingSignalsCount: number;
@@ -52,6 +53,7 @@ export function DashboardView(props: DashboardViewProps) {
     pendingConsultationCount,
     actionableConsultationCount,
     awaitingAppointmentCount,
+    awaitingOutcomeCount,
     upcomingAppointmentCount,
     upcomingAppointments,
     pendingSignalsCount,
@@ -69,6 +71,7 @@ export function DashboardView(props: DashboardViewProps) {
   const consultationDetail = [
     pendingConsultationCount > 0 ? `รอรับ ${pendingConsultationCount}` : null,
     awaitingAppointmentCount > 0 ? `รอนัด ${awaitingAppointmentCount}` : null,
+    awaitingOutcomeCount > 0 ? `รอบันทึกผล ${awaitingOutcomeCount}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -106,7 +109,7 @@ export function DashboardView(props: DashboardViewProps) {
         <MetricCard
           tone="amber"
           icon={Flag}
-          label="สัญญาณเข้า"
+          label="เรื่องที่แจ้งเข้ามา"
           value={pendingSignalsCount}
           emphasized={pendingSignalsCount > 0}
           onClick={() => onNavigate("academic")}
@@ -127,14 +130,16 @@ export function DashboardView(props: DashboardViewProps) {
         />
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-5">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">
+          {/* งานที่ต้องติดต่อมาก่อนรายชื่อที่ไว้ดูประกอบ */}
+          <ScreeningReviewQueue basePath="/api/advisor/screening-reviews" viewer="advisor" />
           <DashboardPanel
-            title={hasHighRisk ? "นักศึกษาที่ควรดูก่อน" : "อัปเดตล่าสุด"}
+            title={hasHighRisk ? "นักศึกษาที่ควรดูก่อน" : "ผลประเมินล่าสุด"}
             description={
               hasHighRisk
                 ? `เสี่ยงสูง ${highRiskStudents.length.toLocaleString("th-TH")} คน`
-                : "นักศึกษาที่มีข้อมูลใหม่ล่าสุด"
+                : "นักศึกษาที่ประเมินล่าสุดในความดูแล"
             }
             action={
               <button type="button" onClick={() => onNavigate("advisees")} className={UI_TEXT_LINK}>
@@ -193,13 +198,12 @@ export function DashboardView(props: DashboardViewProps) {
             ) : (
               <EmptyState
                 icon={Users}
-                title="ยังไม่มีนักศึกษาที่ต้องดูก่อน"
-                description="เมื่อมีผลประเมินหรือข้อมูลใหม่ จะแสดงที่นี่"
+                title="ยังไม่มีผลประเมิน"
+                description="เมื่อนักศึกษาทำแบบประเมินแล้ว จะแสดงที่นี่"
                 className="py-6"
               />
             )}
           </DashboardPanel>
-          <ScreeningReviewQueue basePath="/api/advisor/screening-reviews" viewer="advisor" />
         </div>
 
         <div className="space-y-6 xl:col-span-2">

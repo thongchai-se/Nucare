@@ -56,6 +56,17 @@ describe("health checks", () => {
     assert.equal(healthy.payload?.ok, true);
     assert.equal((healthy.payload?.database as { ok: boolean }).ok, true);
 
+    const previousProvider = process.env.EMAIL_PROVIDER;
+    try {
+      for (const [provider, enabled] of [["smtp", true], ["http", true], ["console", false], ["disabled", false]] as const) {
+        process.env.EMAIL_PROVIDER = provider;
+        assert.deepEqual((await invoke(healthyHandler)).payload?.email, { enabled }, provider);
+      }
+    } finally {
+      if (previousProvider === undefined) delete process.env.EMAIL_PROVIDER;
+      else process.env.EMAIL_PROVIDER = previousProvider;
+    }
+
     const unhealthy = await invoke(unhealthyHandler, Role.ADMIN);
     assert.equal(unhealthy.statusCode, 503);
     assert.equal(unhealthy.payload?.ok, false);

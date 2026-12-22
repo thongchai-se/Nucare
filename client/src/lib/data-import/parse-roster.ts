@@ -3,6 +3,7 @@ import {
   STAFF_COLUMNS,
   STUDENT_COLUMNS,
   buildHeaderLookup,
+  joinSplitNameColumns,
   normalizeHeader,
   type RosterColumn,
   type StaffColumnKey,
@@ -250,7 +251,9 @@ const readStaffSheet = (
 };
 
 const dataSheetsOf = (sheets: readonly RawSheet[]) =>
-  sheets.filter((sheet) => sheet.name.trim() !== ROSTER_SHEET_INSTRUCTIONS);
+  sheets
+    .filter((sheet) => sheet.name.trim() !== ROSTER_SHEET_INSTRUCTIONS)
+    .map((sheet) => ({ ...sheet, rows: joinSplitNameColumns(sheet.rows, HEADER_SCAN_ROWS) }));
 
 const findStudentSheets = (sheets: readonly RawSheet[]) =>
   dataSheetsOf(sheets)

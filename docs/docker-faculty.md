@@ -18,7 +18,7 @@ Faculty HTTPS reverse proxy → 127.0.0.1:89 → nucare-client:3000
 | พอร์ต upstream บน host | `127.0.0.1:89 → 3000` (client เท่านั้น) |
 | Backend / DB host ports | ไม่เปิด |
 | Chat | AI chat ปิดไว้สำหรับ Faculty Compose พื้นฐาน เปิดผ่าน [AI override](../docker-compose.faculty.ai.yml) หลังคณะอนุมัติ |
-| อีเมล | ปิดโดยค่าเริ่มต้น การแจ้งเตือนในแอปยังทำงาน |
+| อีเมล | ยังไม่ส่งจนกว่าจะตั้ง SMTP การแจ้งเตือนในแอปยังทำงาน |
 
 ชื่อ container / network / volume เริ่มต้นใช้คำนำหน้า `nucare` สำหรับ staging ใช้ `NUCARE_RESOURCE_PREFIX=nucare-staging` และทำตาม [เกณฑ์เปิด pilot](faculty-pilot.md)
 
@@ -61,6 +61,71 @@ bash scripts/deploy-faculty.sh --seed-admin
 
 ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน เปิด KKU SSO ได้ตามหัวข้อ “เปิดใช้ KKU SSO”
 
+### อัปเดตจากรุ่นที่ยังไม่มี service `backup` (ทำครั้งเดียว)
+
+รุ่นเดิมเปิดผ่าน HTTP และไม่มี `backup` กับกุญแจเข้ารหัสข้อความสุขภาพ รุ่นนี้จะไม่เปิดถ้าใช้ `.env.faculty` เดิมโดยไม่แก้ ให้ลองกับ staging ก่อน แล้วทำตามลำดับนี้
+
+1. สำรองฐานข้อมูลเดิมก่อนดึงโค้ดใหม่ และคัดลอกไฟล์ออกนอกเครื่อง
+
+   ```bash
+   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T db \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/nucare-before-upgrade.dump
+   test -s ~/nucare-before-upgrade.dump && chmod 600 ~/nucare-before-upgrade.dump && ls -lh ~/nucare-before-upgrade.dump
+   ```
+
+   ตรวจว่าไม่มีเคสส่งต่อซ้ำ เพราะรุ่นใหม่ห้ามซ้ำและ migration จะหยุดถ้าพบ คำสั่งนี้อ่านอย่างเดียว ผลต้องเป็น `0`
+
+   ```bash
+   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec -T db \
+     sh -c 'psql -tA -U "$POSTGRES_USER" "$POSTGRES_DB"' <<'SQL'
+   SELECT count(*) FROM (SELECT 1 FROM "CaseReferral" WHERE "sourceType" = 'ConsultationRequest'
+     AND "sourceId" IS NOT NULL GROUP BY "sourceId", "target" HAVING count(*) > 1) AS duplicated;
+   SQL
+   ```
+
+   ถ้าไม่ใช่ `0` ให้หยุดและยังไม่อัปเดต
+
+2. เตรียมโดเมน HTTPS ที่ reverse proxy ส่งต่อมายัง `127.0.0.1:89` การเข้าด้วย `http://<IP>:89` จากเครื่องอื่นใช้ไม่ได้แล้ว
+3. ดึง commit ที่ผ่าน CI แล้วแก้ `.env.faculty`
+
+   ```text
+   NUCARE_PUBLIC_APP_ORIGIN=https://<โดเมนจริง>
+   NUCARE_CLIENT_ORIGIN=https://<โดเมนจริง>
+   NUCARE_CLIENT_BIND_ADDRESS=127.0.0.1
+   NUCARE_TRUST_PROXY_HOPS=1
+   NUCARE_AUTH_COOKIE_SECURE=true
+   NUCARE_AUTH_COOKIE_ALLOW_INSECURE=false
+   FIELD_ENCRYPTION_KEYS_FILE=./secrets/faculty/field_encryption_keys.txt
+   NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=./secrets/faculty/admin_seed_password.txt
+   ```
+
+   แก้บรรทัดเดิมที่ชื่อซ้ำ ไม่ใช่เพิ่มอีกบรรทัด ห้ามเหลือที่อยู่ `http://` ใน `NUCARE_CLIENT_ORIGIN` เพราะระบบจะไม่เปิด และใช้รหัสผ่านฐานข้อมูลกับ JWT ชุดเดิม
+
+   แชต AI ปิดอยู่เป็นค่าเริ่มต้นในรุ่นนี้ เมื่อได้ key แล้วให้ตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=true`
+
+4. สร้างกุญแจเข้ารหัสครั้งเดียว ถ้ามีไฟล์นี้อยู่แล้วให้ใช้ไฟล์เดิม แล้วสำรองไว้นอกเครื่อง
+
+   ```bash
+   (umask 077; set -o noclobber; printf 'k1:%s\n' "$(openssl rand -base64 32)" > secrets/faculty/field_encryption_keys.txt)
+   sudo chown 1000:1000 secrets/faculty/*.txt
+   ```
+
+5. เปิด `backup` ก่อน เพราะสคริปต์ deploy จะหยุดถ้าพบฐานเดิมแต่ไม่มีตัวสำรอง คำสั่งนี้ใช้ volume ฐานข้อมูลเดิม ห้ามใช้ `down -v`
+
+   ```bash
+   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --wait db backup
+   bash scripts/deploy-faculty.sh
+   ```
+
+6. เข้ารหัสข้อความสุขภาพเดิมหนึ่งครั้ง ข้อความใหม่เข้ารหัสเองอยู่แล้ว แต่ข้อความจากรุ่นเดิมจะยังเป็นข้อความธรรมดาจนกว่าจะรันคำสั่งนี้
+
+   ```bash
+   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec server \
+     node dist/lib/field-encryption-backfill.js
+   ```
+
+   รันซ้ำโดยเติม `--dry-run` ต่อท้าย ทุกบรรทัดต้องเป็น `candidates=0`
+
 ขั้นตอนที่ 1 ถึง 5 ด้านล่างใช้เมื่อต้องการตั้งค่าเองทีละขั้น
 
 ## 1) สร้างไฟล์ตั้งค่าบนเซิร์ฟเวอร์
@@ -82,6 +147,8 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -
 ```
 
 ใช้ SMTP overlay ทุกครั้งที่สร้าง container ใหม่ และทดสอบส่งไปยังกล่องรับอีเมลสำหรับ pilot
+
+เมื่อตั้ง SMTP แล้ว การเปิดรอบแบบประเมินจะส่งอีเมลถึงนักศึกษาทุกคนในกลุ่มเป้าหมาย ถ้าต้องการแจ้งในแอปอย่างเดียว ให้ตั้ง `NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN=false` ใน `.env.faculty`
 
 ### เปิดใช้ KKU SSO
 

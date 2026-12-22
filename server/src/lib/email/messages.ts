@@ -6,6 +6,18 @@ export const screeningFollowUp = {
   message: "กรุณาเข้าสู่ระบบ NUCare เพื่อติดตามผลประเมิน",
 };
 
+/** คำตอบรายข้อที่ต้องมีคนติดต่อโดยเร็ว ไม่บอกว่าเป็นคำตอบเรื่องใด */
+export const urgentScreeningFollowUp = {
+  title: "ติดต่อนักศึกษาโดยเร็ว",
+  message: "มีคำตอบในแบบประเมินที่ต้องติดต่อนักศึกษาโดยเร็ว ดูได้ที่ผลที่ควรทบทวน",
+};
+
+/** นักศึกษาเขียนขอความช่วยเหลือในแบบประเมิน เนื้อหาอยู่ในคิวเท่านั้น */
+export const helpRequestFollowUp = {
+  title: "นักศึกษาขอความช่วยเหลือ",
+  message: "มีนักศึกษาเขียนขอความช่วยเหลือในแบบประเมิน ดูข้อความได้ที่ผลที่ควรทบทวน",
+};
+
 export function buildStudentCounselingRequestEmail(input: {
   studentName: string;
   studentIdLabel: string | null;

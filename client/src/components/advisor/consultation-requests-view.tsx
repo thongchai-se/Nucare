@@ -15,6 +15,7 @@ import {
   RosterTable,
   RosterTableCard,
   RosterTd,
+  RosterWideFallback,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
@@ -105,10 +106,10 @@ export function ConsultationRequestsView({
 
   const scheduledColumns = showActionsColumn
     ? [
-        { key: "student", label: "นักศึกษา", width: "22%" },
-        { key: "when", label: "วันเวลานัด", width: "22%" },
-        { key: "topic", label: "หัวข้อ / สถานที่", width: "22%" },
-        { key: "actions", label: "จัดการ", align: "center" as const, width: "34%" },
+        { key: "student", label: "นักศึกษา", width: "26%" },
+        { key: "when", label: "วันเวลานัด", width: "20%" },
+        { key: "topic", label: "หัวข้อ / สถานที่", width: "22%", wideOnly: true },
+        { key: "actions", label: "จัดการ", align: "center" as const, width: "32%" },
       ]
     : [
         { key: "student", label: "นักศึกษา", width: "32%" },
@@ -118,9 +119,9 @@ export function ConsultationRequestsView({
 
   const defaultColumns = showActionsColumn
     ? [
-        { key: "student", label: "นักศึกษา", width: "24%" },
-        { key: "topic", label: "หัวข้อ / ช่องทาง", width: "22%" },
-        { key: "status", label: "สถานะ / นัด", width: "22%" },
+        { key: "student", label: "นักศึกษา", width: "26%" },
+        { key: "topic", label: "หัวข้อ / ช่องทาง", width: "22%", wideOnly: true },
+        { key: "status", label: "สถานะ / นัด", width: "20%" },
         { key: "actions", label: "จัดการ", align: "center" as const, width: "32%" },
       ]
     : [
@@ -131,7 +132,7 @@ export function ConsultationRequestsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>คำขอปรึกษา</h1>
           <p className={UI_PAGE_DESCRIPTION}>
@@ -270,6 +271,19 @@ function closedStatusMeta(
   return consultationStatusMap[request.status];
 }
 
+/** ชื่อช่องทางที่นักศึกษาเลือก */
+function channelLabel(request: AdvisorConsultationRequestItem): string {
+  if (request.preferredChannel === "IN_PERSON") return "ออนไซต์";
+  if (request.preferredChannel === "ONLINE") return "ออนไลน์";
+  if (request.preferredChannel === "MESSAGE") return "ข้อความในระบบ (เดิม)";
+  return request.preferredChannelLabel;
+}
+
+/** สถานที่นัด ถ้ายังไม่ระบุให้แสดงช่องทางแทน */
+function schedulePlaceLabel(request: AdvisorConsultationRequestItem): string {
+  return request.scheduleLocation || channelLabel(request);
+}
+
 function ConsultationActions({
   request,
   onAcceptRequest,
@@ -282,7 +296,7 @@ function ConsultationActions({
   const compactAction = "whitespace-nowrap px-2.5 py-1.5";
 
   return (
-    <div className="inline-flex max-w-full flex-wrap sm:flex-nowrap items-center justify-end gap-1.5">
+    <div className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5 md:justify-center">
       {request.teacherKind === "INSTRUCTOR" && (request.status === "ACCEPTED" || request.status === "SCHEDULED") ? (
         <ConsultationReferralAction requestId={request.id} studentName={request.studentName} onSent={onReferralCreated} />
       ) : null}
@@ -307,6 +321,16 @@ function ConsultationActions({
         </button>
       ) : null}
 
+      {request.status === "SCHEDULED" && request.scheduledAt && Date.parse(request.scheduledAt) > Date.now() ? (
+        <button
+          type="button"
+          onClick={() => onScheduleAppointment(request.id)}
+          className={`${UI_ACTION_SCHEDULE_COMPACT} ${compactAction}`}
+        >
+          เลื่อนนัด
+        </button>
+      ) : null}
+
       {hasAppointment ||
       (request.status === "ACCEPTED" && request.preferredChannel === "MESSAGE") ? (
         <button
@@ -314,7 +338,7 @@ function ConsultationActions({
           onClick={() => onCloseRequest(request.id)}
           className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}
         >
-          ปิดเคส
+          {request.status === "AWAITING_OUTCOME" ? "บันทึกผล" : "ปิดเคส"}
         </button>
       ) : null}
 
@@ -356,6 +380,11 @@ function ScheduledTableRow({
           meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
+        {showActions ? (
+          <RosterWideFallback className="[overflow-wrap:anywhere]">
+            {request.topic} · {schedulePlaceLabel(request)}
+          </RosterWideFallback>
+        ) : null}
       </RosterTd>
       <RosterTd>
         <p className={`text-[15px] font-bold tabular-nums leading-snug ${isSoon ? "text-[#C24712]" : "text-slate-900"}`}>
@@ -363,17 +392,10 @@ function ScheduledTableRow({
         </p>
         {isSoon ? <p className="mt-1 text-xs font-semibold text-[#C24712]">นัดใกล้ถึง</p> : null}
       </RosterTd>
-      <RosterTd>
+      <RosterTd wideOnly={showActions}>
         <p className="font-medium text-slate-800">{request.topic}</p>
         <p className="mt-1 text-xs text-slate-500">
-          {request.scheduleLocation ||
-            (request.preferredChannel === "IN_PERSON"
-              ? "ออนไซต์"
-              : request.preferredChannel === "ONLINE"
-                ? "ออนไลน์"
-                : request.preferredChannel === "MESSAGE"
-                  ? "ข้อความในระบบ (เดิม)"
-                  : request.preferredChannelLabel)}
+          {schedulePlaceLabel(request)}
         </p>
       </RosterTd>
       {showActions ? (
@@ -414,17 +436,16 @@ function ConsultationTableRow({
           meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
+        {showActions ? (
+          <RosterWideFallback className="[overflow-wrap:anywhere]">
+            {request.topic} · {channelLabel(request)}
+          </RosterWideFallback>
+        ) : null}
       </RosterTd>
-      <RosterTd>
+      <RosterTd wideOnly={showActions}>
         <p className="font-medium text-slate-800">{request.topic}</p>
         <p className="mt-1 text-xs text-slate-500">
-          {request.preferredChannel === "IN_PERSON"
-            ? "ออนไซต์"
-            : request.preferredChannel === "ONLINE"
-              ? "ออนไลน์"
-              : request.preferredChannel === "MESSAGE"
-                ? "ข้อความในระบบ (เดิม)"
-                : request.preferredChannelLabel}
+          {channelLabel(request)}
         </p>
         {request.note ? (
           <p className="mt-1 line-clamp-2 text-xs text-slate-600">
@@ -497,13 +518,7 @@ function ConsultationMobileCard({
       ) : (
         <p className="mt-3 text-sm text-slate-500">
           รูปแบบ:{" "}
-          {request.preferredChannel === "IN_PERSON"
-            ? "ออนไซต์"
-            : request.preferredChannel === "ONLINE"
-              ? "ออนไลน์"
-              : request.preferredChannel === "MESSAGE"
-                ? "ข้อความในระบบ (เดิม)"
-                : request.preferredChannelLabel}
+          {channelLabel(request)}
         </p>
       )}
       {request.scheduleLocation ? (

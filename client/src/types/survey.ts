@@ -209,6 +209,8 @@ export type SurveyResponseRow = {
   waveLabel?: string;
   submittedAt: string;
   totalScore: number | null;
+  /** จำนวนข้อของ GHQ-28 ที่ตอบว่ามีอาการ ใช้คัดกรอง ผลเก่าไม่มีค่านี้ */
+  symptomCount?: number | null;
   maxScore: number;
   scorePercent: number | null;
   riskLevel: SurveyRiskLevel;

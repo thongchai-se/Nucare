@@ -395,7 +395,7 @@ export function ExecutiveReferralCases({
           {(
             [
               { id: "ALL" as const, label: "ทุกปลายทาง" },
-              { id: "COUNSELING_CENTER" as const, label: "ศูนย์ให้คำปรึกษา" },
+              { id: "COUNSELING_CENTER" as const, label: "ทีมสุขภาพจิต" },
               { id: "STUDENT_DEVELOPMENT" as const, label: "งานพัฒนานักศึกษา" },
             ] as const
           ).map((option) => {
@@ -452,7 +452,7 @@ export function ExecutiveReferralCases({
             {!showTablePreview || items.length > 0 ? (
               <div className={emptyTable ? "md:flex md:flex-1 md:flex-col" : showTablePreview ? "invisible" : undefined}>
                 <RosterTable
-                  className={emptyTable ? "md:flex-1" : undefined}
+                  className={`xl:hidden 2xl:block ${emptyTable ? "md:flex-1" : ""}`}
                   columns={[
                     { key: "student", label: "ชื่อ-นามสกุล", width: "28%" },
                     { key: "status", label: "สถานะ", width: "16%", align: "center" },
@@ -510,7 +510,9 @@ export function ExecutiveReferralCases({
                   })}
                 </RosterTable>
 
+                {/* จอ xl แบ่งครึ่งกับรายละเอียดเคส ตารางจึงแคบเกินไป ใช้การ์ดแทน */}
                 <RosterMobileList
+                  hiddenClass="md:hidden xl:block 2xl:hidden"
                   emptyMessage={
                     <span className="inline-flex flex-col items-center gap-2">
                       <GitBranch className="h-8 w-8 text-slate-300" />

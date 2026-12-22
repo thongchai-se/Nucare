@@ -15,9 +15,60 @@ type MultiSeriesLineChartProps = {
   height?: number;
   yLabel?: string;
   emptyMessage?: string;
+  /** ใช้ขีดแกน Y เป็นจำนวนเต็มทั้งหมดสำหรับกราฟที่นับจำนวนคนหรือเคส */
+  wholeNumberYAxis?: boolean;
 };
 
 const CHART_PAD = { top: 20, right: 20, bottom: 40, left: 44 };
+const GRID_TICKS = 4;
+const NICE_STEP_MULTIPLIERS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as const;
+
+function resolveNiceIntegerStep(minStep: number): number {
+  const safeMinStep = Math.max(1, Math.ceil(minStep));
+  const magnitude = 10 ** Math.floor(Math.log10(safeMinStep));
+  for (const multiplier of NICE_STEP_MULTIPLIERS) {
+    const candidate = multiplier * magnitude;
+    if (Number.isInteger(candidate) && candidate >= safeMinStep) {
+      return candidate;
+    }
+  }
+  return 10 * magnitude;
+}
+
+/**
+ * คำนวณช่วงแกน Y และขีดบอกค่าของกราฟเส้น
+ * เมื่อ wholeNumbers=true จะปัดค่าสูงสุดขึ้นให้หารจำนวนช่วงลงตัวเพื่อให้ทุกขีดเป็นจำนวนเต็ม
+ */
+export function computeLineChartYScale(
+  values: readonly number[],
+  options?: { gridTicks?: number; wholeNumbers?: boolean }
+): { minY: number; maxY: number; ticks: number[] } {
+  const gridTicks = options?.gridTicks ?? GRID_TICKS;
+  const wholeNumbers = options?.wholeNumbers ?? false;
+  const rawMax = values.length > 0 ? Math.max(...values) : 1;
+  const rawMin = values.length > 0 ? Math.min(...values, 0) : 0;
+
+  let minY: number;
+  let maxY: number;
+
+  if (wholeNumbers) {
+    minY = Math.floor(rawMin);
+    const spanNeeded = Math.max(Math.ceil(rawMax) - minY, gridTicks);
+    const step = resolveNiceIntegerStep(spanNeeded / gridTicks);
+    maxY = minY + step * gridTicks;
+  } else {
+    minY = rawMin;
+    maxY = rawMax === rawMin ? rawMax + 1 : rawMax;
+  }
+
+  const ticks = Array.from({ length: gridTicks + 1 }, (_, index) => {
+    const ratio = index / gridTicks;
+    const rawTick = maxY - (maxY - minY) * ratio;
+    return wholeNumbers ? Math.round(rawTick) : Math.round(rawTick * 10) / 10;
+  });
+
+  return { minY, maxY, ticks };
+}
 
 const buildPolylinePath = (points: Array<{ x: number; y: number | null }>): string[] => {
   const segments: string[] = [];
@@ -48,6 +99,7 @@ export function MultiSeriesLineChart({
   height = 360,
   yLabel,
   emptyMessage = "ยังไม่มีข้อมูลพอสำหรับกราฟ",
+  wholeNumberYAxis = false,
 }: MultiSeriesLineChartProps) {
   const chartModel = useMemo(() => {
     const visibleSeries = series.filter((item) => item.values.some((value) => value !== null));
@@ -55,9 +107,10 @@ export function MultiSeriesLineChart({
     const numericValues = visibleSeries.flatMap((item) =>
       item.values.filter((value): value is number => value !== null)
     );
-    const rawMax = numericValues.length > 0 ? Math.max(...numericValues) : 1;
-    const rawMin = numericValues.length > 0 ? Math.min(...numericValues, 0) : 0;
-    const paddedMax = rawMax === rawMin ? rawMax + 1 : rawMax;
+    const { minY, maxY, ticks } = computeLineChartYScale(numericValues, {
+      gridTicks: GRID_TICKS,
+      wholeNumbers: wholeNumberYAxis,
+    });
     // พิกัดภายใน — SVG ยืดเต็มความกว้างของ section เดิม (ไม่ขยายทั้งหน้า)
     const width = Math.max(720, pointCount * 96);
     const plotWidth = width - CHART_PAD.left - CHART_PAD.right;
@@ -72,7 +125,7 @@ export function MultiSeriesLineChart({
         if (value === null) {
           return { x, y: null as number | null, value: null as number | null };
         }
-        const ratio = (value - rawMin) / (paddedMax - rawMin || 1);
+        const ratio = (value - minY) / (maxY - minY || 1);
         return {
           x,
           y: CHART_PAD.top + plotHeight - ratio * plotHeight,
@@ -90,14 +143,15 @@ export function MultiSeriesLineChart({
     return {
       visibleSeries,
       pointCount,
-      maxY: paddedMax,
-      minY: rawMin,
+      maxY,
+      minY,
+      ticks,
       width,
       plotWidth,
       plotHeight,
       pointsBySeries,
     };
-  }, [height, labels.length, series]);
+  }, [height, labels.length, series, wholeNumberYAxis]);
 
   if (chartModel.pointCount === 0 || chartModel.visibleSeries.length === 0) {
     return (
@@ -107,14 +161,10 @@ export function MultiSeriesLineChart({
     );
   }
 
-  const gridTicks = 4;
-  const yTicks = Array.from({ length: gridTicks + 1 }, (_, index) => {
-    const ratio = index / gridTicks;
-    return {
-      value: chartModel.maxY - (chartModel.maxY - chartModel.minY) * ratio,
-      y: CHART_PAD.top + chartModel.plotHeight * ratio,
-    };
-  });
+  const yTicks = chartModel.ticks.map((value, index) => ({
+    value,
+    y: CHART_PAD.top + chartModel.plotHeight * (index / GRID_TICKS),
+  }));
 
   return (
     <div className="space-y-3">
@@ -152,7 +202,7 @@ export function MultiSeriesLineChart({
                 className="fill-slate-400"
                 fontSize="10"
               >
-                {Math.round(tick.value * 10) / 10}
+                {tick.value}
               </text>
             </g>
           ))}

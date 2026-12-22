@@ -119,7 +119,7 @@ for var_name in "${SECRET_VARS[@]}"; do
   ok "$var_name exists and is non-empty"
 done
 
-ADMIN_SEED_FILE="${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/faculty/admin_seed_password.txt}"
+ADMIN_SEED_FILE="${NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE:-./secrets/admin_seed_password.txt}"
 if [[ ! -f "$ADMIN_SEED_FILE" ]]; then
   bad "missing $ADMIN_SEED_FILE (required by docker-compose.faculty.yml)"
 elif [[ ! -s "$ADMIN_SEED_FILE" ]] || ! grep -Eq '[[:graph:]]' "$ADMIN_SEED_FILE"; then
@@ -200,7 +200,7 @@ check_staging_isolation() {
     stage_secret="${!key:-}"
     prod_secret="${production[$key]:-}"
     if [[ "$key" == NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE ]]; then
-      prod_secret="${prod_secret:-./secrets/faculty/admin_seed_password.txt}"
+      prod_secret="${prod_secret:-./secrets/admin_seed_password.txt}"
     elif [[ "$key" == FIELD_ENCRYPTION_KEYS_FILE ]]; then
       prod_secret="${prod_secret:-./secrets/field_encryption_keys.txt}"
     fi

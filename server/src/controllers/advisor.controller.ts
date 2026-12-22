@@ -32,11 +32,15 @@ import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/stu
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
 import {
+  buildConsultationRescheduleNotice,
+  validateConsultationReschedule,
+} from "../lib/consultation-reschedule";
+import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
   isActiveReferralStatus,
 } from "../lib/active-referral";
-import { buildReferralRoadmap } from "../lib/referral-roadmap";
+import { buildReferralRoadmap, DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import {
   canAdvisorCloseCompletedConsultation,
@@ -119,6 +123,7 @@ export const updateConsultationRequestStatusSchema = z
     ]),
     scheduledAt: z.string().trim().datetime({ offset: true }).optional(),
     scheduleLocation: z.string().trim().min(1).max(2048).optional(),
+    reschedule: z.literal(true).optional(),
     noShow: z.literal(true).optional(),
     advisorNote: z.string().trim().max(1200).optional(),
     /** เหตุผลเมื่ออาจารย์ยกเลิกคำขอหรือนัด */
@@ -250,6 +255,33 @@ const resolveStudent = async (studentUserId: string) =>
       },
     },
   });
+
+/**
+ * เคสส่งต่อที่ยังไม่ปิดซึ่งคนอื่นเป็นผู้ส่ง ให้อาจารย์รู้ก่อนส่งซ้ำ
+ * ส่งเฉพาะปลายทางและสถานะ และไม่รวมคำขอที่นักศึกษาส่งเองโดยไม่ผ่านอาจารย์ (ขอบเขตเดียวกับประวัติการติดตาม)
+ */
+const loadOtherActiveReferrals = async (studentIds: string[], userId: string) => {
+  const referrals = await prisma.caseReferral.findMany({
+    where: {
+      studentId: { in: studentIds },
+      status: { in: ACTIVE_REFERRAL_STATUSES },
+      advisorId: { not: null },
+      NOT: { advisorId: userId },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, studentId: true, target: true, status: true, advisor: { select: { name: true } } },
+  });
+  const byStudentId = new Map<
+    string,
+    Array<{ id: string; target: ReferralTarget; status: ReferralStatus; senderName: string }>
+  >();
+  for (const { studentId, advisor, ...referral } of referrals) {
+    const list = byStudentId.get(studentId) ?? [];
+    list.push({ ...referral, senderName: advisor?.name ?? "" });
+    byStudentId.set(studentId, list);
+  }
+  return byStudentId;
+};
 
 const mapHistoryEntry = (
   item:
@@ -390,9 +422,10 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
       take: ADVISOR_STUDENT_LIST_MAX_RESULTS,
     });
     const studentIds = students.map((student) => student.id);
-    const [latestSurveyByStudentId, wellnessByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
       getLatestActiveSurveyResultsForStudents(studentIds),
       loadWellnessSignalsByStudentId(prisma, studentIds),
+      loadOtherActiveReferrals(studentIds, userId),
     ]);
 
     res.status(200).json({
@@ -419,6 +452,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
           wellnessSignals,
           hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
+          otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
         };
       }),
       total: students.length,
@@ -451,6 +485,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         status: true,
         hospitalReferredAt: true,
         closedReason: true,
+        advisorMessage: true,
         careLevel: true,
         followUpDueAt: true,
         createdAt: true,
@@ -503,6 +538,9 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         const currentOwnerName = acceptedOwner?.actorName ?? latestCareRecord?.mentalHealthUser.name ?? null;
         const reason = visibleWelfareReferralReason(referral, userId);
         const outcome = hospitalOutcomeOf(referral.closedReason);
+        const closingMessage = referral.status === "CLOSED" && !referral.hospitalReferredAt
+          ? referral.advisorMessage || (referral.acceptedByUserId ? DEFAULT_ADVISOR_MESSAGE : null)
+          : null;
         const hospitalOutcome = referral.hospitalReferredAt && outcome ? HOSPITAL_OUTCOME_LABEL[outcome] : null;
 
         return {
@@ -518,6 +556,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
           careLevel: referral.careLevel,
           followUpDueAt: referral.followUpDueAt,
           hospitalReferredAt: referral.hospitalReferredAt,
+          closingMessage,
           hospitalOutcome,
           hospitalOpen: Boolean(referral.hospitalReferredAt) && needsHospitalFollowUp(referral.closedReason),
           createdAt: referral.createdAt,
@@ -536,6 +575,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
             acceptedAt: acceptedOwner?.createdAt ?? (referral.status === "PENDING" ? null : referral.updatedAt),
             acceptedByName: currentOwnerName,
             closedAt: referral.status === "CLOSED" ? referral.hospitalReferredAt ?? referral.updatedAt : null,
+            closingMessage,
             hospital: referral.hospitalReferredAt
               ? { outcome: hospitalOutcome, updatedAt: referral.updatedAt }
               : null,
@@ -659,13 +699,17 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
     return;
   }
 
-  const { status: nextStatus, scheduleLocation, noShow } = parsedBody.data;
+  const { status: nextStatus, scheduleLocation, noShow, reschedule } = parsedBody.data;
   if (nextStatus === ConsultationRequestStatus.SCHEDULED && (!scheduledAt || scheduledAt <= new Date() || !scheduleLocation)) {
     res.status(400).json({ message: "กรุณาระบุวันเวลาในอนาคตและสถานที่นัด" });
     return;
   }
   if (noShow && nextStatus !== ConsultationRequestStatus.CANCELLED) {
     res.status(400).json({ message: "สถานะไม่ถูกต้องสำหรับการบันทึกว่าไม่มาตามนัด" });
+    return;
+  }
+  if (reschedule && nextStatus !== ConsultationRequestStatus.SCHEDULED) {
+    res.status(400).json({ message: "สถานะไม่ถูกต้องสำหรับการเลื่อนนัด" });
     return;
   }
 
@@ -681,6 +725,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         alertId: true,
         status: true,
         scheduledAt: true,
+        scheduleLocation: true,
         advisorNote: true,
         preferredChannel: true,
         studentId: true,
@@ -701,9 +746,22 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       return;
     }
 
-    if (nextStatus === ConsultationRequestStatus.SCHEDULED &&
-      existingRequest.status !== ConsultationRequestStatus.PENDING && existingRequest.status !== ConsultationRequestStatus.ACCEPTED) {
-      res.status(409).json({ message: "หากมีนัดอยู่แล้ว ให้ยกเลิกนัดเดิมก่อน" });
+    if (reschedule && scheduledAt && scheduleLocation) {
+      const rescheduleError = validateConsultationReschedule(
+        existingRequest,
+        { scheduledAt, scheduleLocation, advisorNote: rawAdvisorNote },
+        now
+      );
+      if (rescheduleError) {
+        res.status(rescheduleError.httpStatus).json({ message: rescheduleError.message });
+        return;
+      }
+    } else if (
+      nextStatus === ConsultationRequestStatus.SCHEDULED &&
+      existingRequest.status !== ConsultationRequestStatus.PENDING &&
+      existingRequest.status !== ConsultationRequestStatus.ACCEPTED
+    ) {
+      res.status(409).json({ message: "คำขอนี้มีนัดอยู่แล้ว กรุณาใช้ปุ่มเลื่อนนัด" });
       return;
     }
     const hasAppointment = canRecordConsultationOutcome(existingRequest.status);
@@ -794,7 +852,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
             nextStatus === ConsultationRequestStatus.SCHEDULED ? scheduleLocation : undefined,
           acceptedAt:
             nextStatus === ConsultationRequestStatus.ACCEPTED ||
-            nextStatus === ConsultationRequestStatus.SCHEDULED
+            (nextStatus === ConsultationRequestStatus.SCHEDULED && !reschedule)
               ? now
               : undefined,
           closedAt:
@@ -855,6 +913,22 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
           : offer);
       }
 
+      if (reschedule) {
+        // ปิดแจ้งเตือนเดิมของนิสิตที่ยังเปิดอยู่ เพื่อไม่ให้เวลานัดเดิมค้างในรายการแจ้งเตือน
+        await tx.alert.updateMany({
+          where: {
+            recipientUserId: existingRequest.studentId,
+            status: AlertStatus.OPEN,
+            sourceType: "ConsultationRequest",
+            sourceId: request.id,
+          },
+          data: {
+            status: AlertStatus.CLOSED,
+            closedAt: now,
+          },
+        });
+      }
+
       if (existingRequest.alertId) {
         await tx.alert.updateMany({
           where: {
@@ -876,7 +950,15 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         action: "advisor.consultation-request.update",
         entityType: "ConsultationRequest",
         entityId: request.id,
-        description: formatAuditMetadata({ status: nextStatus }),
+        description: formatAuditMetadata(
+          reschedule
+            ? {
+                status: nextStatus,
+                reschedule: true,
+                previousScheduledAt: existingRequest.scheduledAt?.toISOString(),
+              }
+            : { status: nextStatus }
+        ),
         ipAddress: getRequestIpAddress(req),
       }, tx);
       return request;
@@ -887,7 +969,21 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       return;
     }
 
-    if (
+    if (reschedule && existingRequest.scheduledAt && updatedRequest.scheduledAt) {
+      const notice = buildConsultationRescheduleNotice({
+        topic: updatedRequest.topic,
+        previousScheduledAt: existingRequest.scheduledAt,
+        nextScheduledAt: updatedRequest.scheduledAt,
+        scheduleLocation: updatedRequest.scheduleLocation ?? scheduleLocation ?? "",
+      });
+      await notifyStudent(updatedRequest.student, {
+        actorUserId: advisorId,
+        title: notice.title,
+        message: notice.message,
+        sourceType: "ConsultationRequest",
+        sourceId: updatedRequest.id,
+      });
+    } else if (
       nextStatus === ConsultationRequestStatus.SCHEDULED ||
       nextStatus === ConsultationRequestStatus.ACCEPTED ||
       nextStatus === ConsultationRequestStatus.CLOSED ||
@@ -1112,7 +1208,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           id: record.id,
           kind: "CARE",
           date: record.sessionDate,
-          type: "บันทึกเฉพาะทาง (ศูนย์ให้คำปรึกษา)",
+          type: "บันทึกเฉพาะทาง (ทีมสุขภาพจิต)",
           // ที่ปรึกษาเห็นเฉพาะสถานะปฏิบัติการ — ไม่ส่ง summary/plan คลินิก
           topic: "มีการบันทึกการดูแลโดยผู้เชี่ยวชาญ",
           action: "รายละเอียดคลินิกสงวนไว้สำหรับทีมผู้เชี่ยวชาญ",
@@ -1173,9 +1269,10 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       .sort((left, right) => right.date.getTime() - left.date.getTime())
       .slice(0, 20);
 
-    const [latestSurveyByStudentId, wellnessByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
       getLatestActiveSurveyResultsForStudents([student.id]),
       loadWellnessSignalsByStudentId(prisma, [student.id]),
+      loadOtherActiveReferrals([student.id], userId),
     ]);
     const latestSurvey = latestSurveyByStudentId.get(student.id);
     const latestAssessment = student.studentAssessments[0] ?? null;
@@ -1209,6 +1306,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
         latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
         wellnessSignals,
         hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
+          otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
       },
       history,
     });

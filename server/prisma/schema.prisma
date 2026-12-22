@@ -645,6 +645,8 @@ model CaseReferral {
   staffNote             String?
   /// เหตุผลเมื่อปิด/ปฏิเสธคิว
   closedReason          String?
+  /// สิ่งที่ผู้รับเคสฝากให้อาจารย์ผู้ส่งต่อทำต่อหลังปิดเคส อาจารย์เห็นข้อความนี้
+  advisorMessage        String?
   /// ต้นทางของส่งต่อ (เช่น SurveyResponse จากคิวทบทวนผลคัดกรอง) — มนุษย์เป็นผู้สร้างเสมอ
   sourceType            String?
   sourceId              String?

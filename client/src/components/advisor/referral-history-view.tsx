@@ -54,7 +54,7 @@ function referralBadge(referral: AdvisorReferralItem, status: { label: string; c
   };
 }
 
-function statusHint({ status, hospitalOpen }: AdvisorReferralItem): string {
+function statusHint({ status, hospitalOpen, closingMessage }: AdvisorReferralItem): string {
   if (hospitalOpen) {
     return "ผู้เชี่ยวชาญกำลังติดตามผลจากโรงพยาบาล";
   }
@@ -64,7 +64,7 @@ function statusHint({ status, hospitalOpen }: AdvisorReferralItem): string {
   if (status === "ACCEPTED") {
     return "ทีมปลายทางรับเคสแล้ว และกำลังดูแลต่อ";
   }
-  return "เคสถูกปิดการติดตามแล้ว";
+  return closingMessage || "เคสถูกปิดการติดตามแล้ว";
 }
 
 /** ติดตามเคสส่งต่อ — การ์ดสถานะกรองรายการ ไม่มีหัวแถบจำนวนบนตาราง */
@@ -137,7 +137,7 @@ export function ReferralHistoryView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div className="ui-split-row flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className={UI_PAGE_TITLE}>ติดตามการส่งต่อ</h1>
           <p className={UI_PAGE_DESCRIPTION}>
@@ -306,7 +306,7 @@ export function ReferralHistoryView({
                   <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ความเร่งด่วน: วิกฤต</span>
                 ) : null}
               </div>
-              <p className="mt-2 text-sm text-slate-700">{statusHint(selected)}</p>
+              <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]">{statusHint(selected)}</p>
               {selected.status === "PENDING" ? null : (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <CareStatusBadge status={caseCareStatus(selected.status, selected.careLevel)} />

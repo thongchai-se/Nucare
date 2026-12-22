@@ -83,6 +83,25 @@ describe("executive screening overview", () => {
     assert.equal(series.completionOverall[1], 50);
   });
 
+  it("does not count answers without a score as normal", () => {
+    const point = buildScreeningOverviewRoundPoint({
+      id: "w3",
+      surveyId: "s2",
+      label: "รอบ 3",
+      opensAt: new Date("2026-06-10T00:00:00.000Z"),
+      closesAt: null,
+      status: SurveyWaveStatus.OPEN,
+      surveyTitle: "แบบสอบถามใหม่",
+      instrumentCode: SurveyInstrumentCode.CUSTOM,
+      assignments: [],
+      responses: [
+        { totalScore: null, riskLevel: RiskLevel.NORMAL, studyYear: 1 },
+        { totalScore: 0, riskLevel: RiskLevel.NORMAL, studyYear: 1 },
+      ],
+    });
+    assert.equal(point.normalRiskCount, 1);
+  });
+
   it("defaults the chart to the latest round's instrument", () => {
     const wave = (surveyId: string, instrumentCode: SurveyInstrumentCode, title: string) => ({
       surveyId,

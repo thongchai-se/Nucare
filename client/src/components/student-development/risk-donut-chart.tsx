@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { buildDonutArcs } from "@/lib/donut-chart";
-import type { RiskInsightCard } from "./types";
+import { RISK_GROUP_BY_STATUS, type RiskGroup, type RiskInsightCard } from "./types";
 
 const STATUS_STYLE: Record<
   RiskInsightCard["status"],
@@ -30,10 +30,11 @@ const STATUS_STYLE: Record<
 
 type RiskDonutChartProps = {
   items: RiskInsightCard[];
+  onSelect: (group: RiskGroup) => void;
 };
 
 /** กราฟโดนัทสัดส่วนกลุ่มเสี่ยง — มีช่องว่างชิ้น กราเดียนต์ และตำนานการ์ด */
-export function RiskDonutChart({ items }: RiskDonutChartProps) {
+export function RiskDonutChart({ items, onSelect }: RiskDonutChartProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const slices = useMemo(
@@ -107,7 +108,7 @@ export function RiskDonutChart({ items }: RiskDonutChartProps) {
                   key={arc.id}
                   d={arc.path}
                   fill={`url(#risk-grad-${arc.id})`}
-                  className="cursor-pointer transition-[opacity,transform] duration-200"
+                  className="transition-[opacity,transform] duration-200"
                   style={{
                     opacity: emphasized ? 1 : 0.35,
                     transformOrigin: "120px 120px",
@@ -140,7 +141,7 @@ export function RiskDonutChart({ items }: RiskDonutChartProps) {
             textAnchor="middle"
             style={{ fontSize: 12, fontWeight: 600, fill: "#64748b" }}
           >
-            คนทั้งหมด
+            ประเมินแล้ว
           </text>
         </svg>
       </div>
@@ -180,6 +181,10 @@ export function RiskDonutChart({ items }: RiskDonutChartProps) {
               <li key={`legend-${arc.id}`}>
                 <button
                   type="button"
+                  aria-label={`ดูรายชื่อ${arc.label} ${arc.value} คน`}
+                  onClick={() => onSelect(RISK_GROUP_BY_STATUS[slice.status])}
+                  onFocus={() => setActiveId(arc.id)}
+                  onBlur={() => setActiveId(null)}
                   onMouseEnter={() => setActiveId(arc.id)}
                   onMouseLeave={() => setActiveId(null)}
                   className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition ${

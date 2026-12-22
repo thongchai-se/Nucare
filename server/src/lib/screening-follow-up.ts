@@ -6,6 +6,9 @@ import { STUDENT_COUNSELING_SOURCE } from "./student-counseling-request";
 export const UNREACHED_CONTACT = "ยังติดต่อไม่ได้";
 export const SCREENING_CONTACT_TYPES = ["พบตัว", "โทรศัพท์", "ออนไลน์", UNREACHED_CONTACT] as const;
 
+/** ต้นทางของแจ้งเตือนคำขอความช่วยเหลือ sourceId เป็นรหัสผลแบบประเมินเดียวกัน */
+export const HELP_REQUEST_SOURCE_TYPE = "SurveyHelpRequest";
+
 export type ScreeningFollowUpState = "WAITING" | "ACKNOWLEDGED" | "FOLLOWED_UP";
 
 export type FollowUpReferral = {
@@ -68,6 +71,21 @@ export function isFollowUpReferral(
 }
 
 /**
+ * เคสส่งต่อที่นับว่าจัดการคำขอความช่วยเหลือจากผลนี้แล้ว: ต้องเป็นเคสที่บุคลากรสร้างให้หลังนิสิตส่งแบบประเมิน
+ * ไม่นับเคสเดิมก่อนส่งแบบประเมิน และไม่นับเคสที่นิสิตขอนัดผู้เชี่ยวชาญเอง
+ */
+export function isStaffReferralAfterSubmission(
+  referral: Omit<FollowUpReferral, "id" | "studentId">,
+  result: { sourceType: string; sourceId: string; since: Date },
+): boolean {
+  const linked = referral.sourceType === result.sourceType && referral.sourceId === result.sourceId;
+  if (referral.target !== ReferralTarget.COUNSELING_CENTER && !linked) return false;
+  if (referral.createdAt < result.since) return false;
+  if (referral.advisorId === null || referral.sourceType === STUDENT_COUNSELING_SOURCE) return false;
+  return referral.status === ReferralStatus.CLOSED ? referral.acceptedByUserId !== null : true;
+}
+
+/**
  * เงื่อนไข SQL ว่ามีการติดตามจริงหลังผลนั้น: ปิดเรื่องพร้อมบันทึก มีบันทึกดูแล หรือมีเคสส่งต่อตาม isFollowUpReferral
  * การกดรับทราบหรือปิดแจ้งเตือนโดยไม่มีบันทึกไม่นับ
  */
@@ -109,18 +127,21 @@ export function screeningFollowUpState(input: {
 
 /** โหลดหลักฐานการติดตามของหลายผลด้วยจำนวนคำสั่งคงที่ */
 export async function loadScreeningFollowUps(
-  reviews: readonly { id: string; studentId: string; submittedAt: Date }[],
+  reviews: readonly { id: string; studentId: string; submittedAt: Date; hasHelpRequest?: boolean }[],
   acknowledgeAction: string,
   sourceType: string,
 ): Promise<Map<string, ScreeningFollowUpState>> {
   const ids = reviews.map(({ id }) => id);
   const studentIds = [...new Set(reviews.map(({ studentId }) => studentId))];
+  const alertSourceTypes = reviews.some((review) => review.hasHelpRequest)
+    ? [sourceType, HELP_REQUEST_SOURCE_TYPE]
+    : [sourceType];
   const [care, referrals, alerts, acknowledgements, assignments] = await Promise.all([
     prisma.careRecord.groupBy({ by: ["studentId"], where: { studentId: { in: studentIds }, careType: { not: UNREACHED_CONTACT } }, _max: { createdAt: true } }),
     prisma.caseReferral.findMany({ where: { studentId: { in: studentIds } }, select: followUpReferralSelect }),
     prisma.alert.findMany({
       where: {
-        type: { in: SCREENING_ALERT_TYPES }, sourceType, sourceId: { in: ids },
+        type: { in: SCREENING_ALERT_TYPES }, sourceType: { in: alertSourceTypes }, sourceId: { in: ids },
         OR: [{ acknowledgedAt: { not: null } }, { status: AlertStatus.CLOSED, resolutionNote: { not: null } }],
       },
       select: { sourceId: true, status: true, resolutionNote: true, recipientUserId: true, acknowledgedAt: true },
@@ -153,7 +174,12 @@ export async function loadScreeningFollowUps(
     submittedAt: review.submittedAt,
     lastCareAt: careAt.get(review.studentId),
     hasFollowUpReferral: (referralsByStudent.get(review.studentId) ?? [])
-      .some((referral) => isFollowUpReferral(referral, { sourceType, sourceId: review.id, since: review.submittedAt })),
+      .some((referral) => {
+        const result = { sourceType, sourceId: review.id, since: review.submittedAt };
+        return review.hasHelpRequest
+          ? isStaffReferralAfterSubmission(referral, result)
+          : isFollowUpReferral(referral, result);
+      }),
     closedWithNote: noted.has(review.id),
     acknowledged: (advisors.get(review.studentId) ?? []).some((advisorId) => acknowledgedBy.has(`${review.id}:${advisorId}`)),
   })]));

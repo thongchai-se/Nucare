@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { caseCareStatus, describeFollowUpDue } from "./care-level";
+import { careStatusHint, caseCareStatus, describeFollowUpDue } from "./care-level";
 
 describe("care level display", () => {
   it("shows closed cases as blue and open cases without a choice as unset", () => {
@@ -8,6 +8,12 @@ describe("care level display", () => {
     assert.equal(caseCareStatus("ACCEPTED", "RED"), "RED");
     assert.equal(caseCareStatus("ACCEPTED", null), "UNSET");
     assert.equal(caseCareStatus("PENDING"), "UNSET");
+  });
+
+  it("explains how often each colour needs follow-up", () => {
+    assert.equal(careStatusHint("RED"), "ทุก 1-4 สัปดาห์");
+    assert.equal(careStatusHint("GREEN"), "ดูแลตามปกติ");
+    assert.equal(careStatusHint("BLUE"), null);
   });
 
   it("counts due days on the Thai calendar", () => {

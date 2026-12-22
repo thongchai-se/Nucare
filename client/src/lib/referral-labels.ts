@@ -1,6 +1,6 @@
 /** ป้ายปลายทางส่งต่อ — ให้ตรงกันทั้งหน้าที่ปรึกษา คิวทบทวน และฝั่งเซิร์ฟเวอร์ */
 export const REFERRAL_TARGET_LABEL = {
-  COUNSELING_CENTER: "ศูนย์ให้คำปรึกษา",
+  COUNSELING_CENTER: "ทีมสุขภาพจิต",
   STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
 } as const;
 

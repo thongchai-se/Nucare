@@ -27,7 +27,8 @@ import {
   loadSensitiveStudentCardById,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { normalizeRiskLevel } from "./user-format";
+import { hasSurveyRiskResult } from "./survey-scoring";
+import { normalizeLatestRiskLevel } from "./user-format";
 import {
   buildStudentAssessmentTimeline,
   type StudentAssessmentTimelineEntry,
@@ -74,7 +75,7 @@ export type MentalHealthStudentHistoryPayload = {
     assessedAt: string;
     score: number | null;
     instrument: string;
-    riskLevel: ReturnType<typeof normalizeRiskLevel>;
+    riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
   }>;
   assessmentTimeline: StudentAssessmentTimelineEntry[];
   activity: MentalHealthHistoryActivityItem[];
@@ -212,7 +213,7 @@ export function shapeTriageStudentCard(card: SensitiveStudentCard): SensitiveStu
   };
 }
 
-/** โหลดประวัติจาก referral ของศูนย์ให้คำปรึกษา — คิวยังไม่รับ = triage, รับเอง = clinical */
+/** โหลดประวัติจาก referral ของทีมสุขภาพจิต — คิวยังไม่รับ = triage, รับเอง = clinical */
 export async function getMentalHealthStudentHistoryByReferral(
   db: PrismaClient,
   actorUserId: string,
@@ -501,7 +502,7 @@ export async function getMentalHealthStudentHistory(
           assessedAt: row.submittedAt,
           score: row.totalScore,
           instrument: row.instrument || row.survey.title,
-          riskLevel: row.riskLevel,
+          riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
         })),
         ...legacyAssessments.map((row) => ({
           id: row.id,
@@ -545,7 +546,7 @@ export async function getMentalHealthStudentHistory(
       assessedAt: row.assessedAt.toISOString(),
       score: row.score,
       instrument: row.instrument,
-      riskLevel: normalizeRiskLevel(row.riskLevel),
+      riskLevel: normalizeLatestRiskLevel(row.riskLevel),
     })),
     assessmentTimeline: includesScreeningHistory(accessLevel) ? assessmentTimeline : [],
     activity: mergeMentalHealthHistoryActivity({

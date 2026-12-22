@@ -77,6 +77,7 @@ type DashboardReferral = {
   updatedAt: string;
   advisorName: string;
   openedBySelf?: boolean;
+  hasAdvisor?: boolean;
   acceptedByUserId?: string | null;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
@@ -619,7 +620,7 @@ function MentalHealthDashboardContent() {
     referralId: string,
     status: DashboardReferral["status"],
     hospital = false,
-    closedReason?: string,
+    closing?: { closedReason: string; advisorMessage?: string },
   ) => {
     if (busyReferralId) {
       return;
@@ -633,7 +634,7 @@ function MentalHealthDashboardContent() {
         message?: string;
         declineOnly?: boolean;
         returnedToQueue?: boolean;
-      }>(`/api/mental-health/referrals/${referralId}/status`, { status, ...(closedReason ? { closedReason } : {}) });
+      }>(`/api/mental-health/referrals/${referralId}/status`, { status, ...closing });
       await loadDashboard();
       if (hospital) {
         const message = "ส่งต่อโรงพยาบาลแล้ว";
@@ -649,6 +650,9 @@ function MentalHealthDashboardContent() {
         return;
       }
       const declineOnly = Boolean(response.data?.declineOnly);
+      // ปิดเคสอาจยกเลิกนัดไปด้วย จึงใช้ข้อความที่เซิร์ฟเวอร์นับจำนวนนัดมาให้
+      const closedTitle = response.data?.message ?? "ปิดเคสแล้ว";
+      const closedHasAdvisor = referrals.some((item) => item.id === referralId && item.hasAdvisor && !item.openedBySelf);
       setNotice({
         tone: "success",
         title:
@@ -657,7 +661,7 @@ function MentalHealthDashboardContent() {
             : status === "CLOSED"
               ? declineOnly
                 ? "นำออกจากคิวของคุณแล้ว"
-                : "ปิดเคสแล้ว"
+                : closedTitle
               : "บันทึกแล้ว",
         description:
           status === "ACCEPTED"
@@ -665,7 +669,7 @@ function MentalHealthDashboardContent() {
             : status === "CLOSED"
               ? declineOnly
                 ? "รอผู้เชี่ยวชาญท่านอื่น"
-                : "ที่ปรึกษาได้รับการแจ้งแล้ว"
+                : closedHasAdvisor ? "ที่ปรึกษาได้รับการแจ้งแล้ว" : undefined
               : undefined,
         message:
           status === "ACCEPTED"
@@ -673,7 +677,7 @@ function MentalHealthDashboardContent() {
             : status === "CLOSED"
               ? declineOnly
                 ? "นำออกจากคิวของคุณแล้ว"
-                : "ปิดเคสแล้ว"
+                : closedTitle
               : "บันทึกแล้ว",
       });
       if (status === "ACCEPTED") {
@@ -1069,7 +1073,7 @@ function MentalHealthDashboardContent() {
             <div className="mx-auto max-w-7xl">
               {profileView ? <AccountProfileSettings /> : null}
               {!profileView && waitingConsultationCount > 0 ? (
-                <div className="mb-5 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="ui-split-row mb-5 flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2 text-sm font-semibold text-slate-900" role="status">
                     <MessageSquare className="size-4 shrink-0 text-[#0057a8]" aria-hidden="true" />
                     มีนักศึกษากำลังรอคุยกับผู้เชี่ยวชาญ
@@ -1237,7 +1241,10 @@ function MentalHealthDashboardContent() {
           careLevel={referrals.find(({ id }) => id === closingReferralId)?.careLevel}
           busy={busyReferralId === closingReferralId}
           onClose={() => setClosingReferralId(null)}
-          onConfirm={(reason) => void executeReferralStatusUpdate(closingReferralId, "CLOSED", false, reason)}
+          advisorName={referrals.find(({ id, hasAdvisor, openedBySelf }) => id === closingReferralId && hasAdvisor && !openedBySelf)?.advisorName}
+          onConfirm={(closedReason, advisorMessage) => void executeReferralStatusUpdate(
+            closingReferralId, "CLOSED", false, { closedReason, ...(advisorMessage ? { advisorMessage } : {}) },
+          )}
         />
       ) : null}
 

@@ -15,7 +15,8 @@ import {
   getSensitiveStudentCard,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { normalizeRiskLevel } from "./user-format";
+import { hasSurveyRiskResult } from "./survey-scoring";
+import { normalizeLatestRiskLevel } from "./user-format";
 
 const OPEN_CONSULTATION_STATUSES: ConsultationRequestStatus[] = [
   ConsultationRequestStatus.PENDING,
@@ -58,7 +59,7 @@ export type ExecutiveAssessmentSnapshot = {
   assessedAt: string;
   score: number | null;
   instrument: string;
-  riskLevel: ReturnType<typeof normalizeRiskLevel>;
+  riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
 };
 
 export type ExecutiveSpecializedCareNote = {
@@ -151,7 +152,8 @@ type AssessmentAggRow = {
   assessedAt: Date;
   score: number | null;
   instrument: string;
-  riskLevel: RiskLevel;
+  /** null = แบบสอบถามที่ไม่มีคะแนน จึงบอกระดับความเสี่ยงไม่ได้ */
+  riskLevel: RiskLevel | null;
 };
 
 const consultationStatusLabel = (status: ConsultationRequestStatus): string => {
@@ -374,9 +376,9 @@ export function buildExecutiveActivityTimeline(input: {
       sortAt: row.openedAt.getTime(),
     })),
     ...input.assessments.map((row) => {
-      const risk = normalizeRiskLevel(row.riskLevel);
+      const risk = normalizeLatestRiskLevel(row.riskLevel);
       const riskLabel =
-        risk === "high" ? "เสี่ยงสูง" : risk === "medium" ? "เสี่ยงปานกลาง" : "ปกติ";
+        risk === "none" ? "ไม่มีคะแนน" : risk === "high" ? "เสี่ยงสูง" : risk === "medium" ? "เสี่ยงปานกลาง" : "ปกติ";
       return {
         id: `assessment:${row.id}`,
         kind: "ASSESSMENT" as const,
@@ -579,7 +581,7 @@ export async function getExecutiveStudentDossier(
       assessedAt: row.submittedAt,
       score: row.totalScore,
       instrument: row.instrument || row.survey.title,
-      riskLevel: row.riskLevel,
+      riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
     })),
     ...legacyAssessments.map((row) => ({
       id: row.id,
@@ -604,7 +606,7 @@ export async function getExecutiveStudentDossier(
       assessedAt: row.assessedAt.toISOString(),
       score: row.score,
       instrument: row.instrument,
-      riskLevel: normalizeRiskLevel(row.riskLevel),
+      riskLevel: normalizeLatestRiskLevel(row.riskLevel),
     })),
     specializedCareNotes,
     activity: buildExecutiveActivityTimeline({

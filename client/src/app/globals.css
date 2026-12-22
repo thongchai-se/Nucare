@@ -78,6 +78,20 @@
 }
 
 @layer components {
+  /* แถวข้อความกับปุ่ม: ถ้าที่ไม่พอ ปุ่มจะลงบรรทัดใหม่แทนการบีบข้อความ */
+  @media (min-width: 640px) {
+    .ui-split-row {
+      flex-wrap: wrap;
+    }
+    .ui-split-row > * {
+      max-width: 100%;
+    }
+    .ui-split-row > :first-child {
+      flex: 1 1 18rem;
+      min-width: 0;
+    }
+  }
+
   .ui-press {
     @apply transition-colors;
     transition-property: color, background-color, border-color, opacity, box-shadow, scale;

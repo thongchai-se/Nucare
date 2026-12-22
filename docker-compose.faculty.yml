@@ -120,7 +120,7 @@ services:
       # อ่านเวลาสำรองล่าสุดเพื่อเตือนผู้ดูแล volume นี้ไม่มีไฟล์สำรอง
       BACKUP_STATUS_DIR: /app/backup-status
       EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-}
-      EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-false}
+      EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-true}
       EMAIL_HTTP_URL: ${NUCARE_EMAIL_HTTP_URL:-}
       EMAIL_HTTP_TOKEN: ${NUCARE_EMAIL_HTTP_TOKEN:-}
       EMAIL_HTTP_AUTH_HEADER: ${NUCARE_EMAIL_HTTP_AUTH_HEADER:-Authorization}

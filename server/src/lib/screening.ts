@@ -3,7 +3,7 @@ import {
   RiskLevel,
   type Prisma,
 } from "@prisma/client";
-import { recordHighRiskScreening, recordMediumRiskScreening } from "./high-risk-screening-notify";
+import { recordHelpRequest, recordHighRiskScreening, recordMediumRiskScreening } from "./high-risk-screening-notify";
 
 export const getRiskLevelForAssessment = (
   instrument: AssessmentInstrument,
@@ -78,8 +78,16 @@ export const createSurveyScreeningAlerts = async (tx: Prisma.TransactionClient, 
   studentId: string;
   responseId: string;
   riskLevel: RiskLevel;
+  urgent?: boolean;
+  helpRequested?: boolean;
 }): Promise<(() => Promise<void>) | undefined> => {
   const source = { studentId: input.studentId, sourceType: "SurveyResponse", sourceId: input.responseId } as const;
-  if (input.riskLevel === RiskLevel.MEDIUM) return (await recordMediumRiskScreening(source, tx)).sendEmail;
-  if (input.riskLevel === RiskLevel.HIGH) return (await recordHighRiskScreening(source, tx)).sendEmail;
+  const emails: (() => Promise<void>)[] = [];
+  if (input.riskLevel === RiskLevel.MEDIUM) emails.push((await recordMediumRiskScreening(source, tx)).sendEmail);
+  if (input.riskLevel === RiskLevel.HIGH) emails.push((await recordHighRiskScreening(source, tx, new Date(), input.urgent)).sendEmail);
+  if (input.helpRequested) emails.push(await recordHelpRequest(input, tx));
+  if (!emails.length) return undefined;
+  return async () => {
+    await Promise.all(emails.map((send) => send()));
+  };
 };

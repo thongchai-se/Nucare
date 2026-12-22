@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluationDraftSchema, evaluationResponseSchema, evaluationScheduleSchema, evaluationThaiTimestamp, getEvaluationPortalRole } from "./service-evaluation";
+import { canPromptEvaluation, evaluationDraftSchema, evaluationResponseSchema, evaluationScheduleSchema, evaluationThaiTimestamp, getEvaluationPortalRole } from "./service-evaluation";
 
 test("เลือกบทบาทจากพอร์ทัลที่เปิดอยู่และแยกหน้าสาธารณะ", () => {
   assert.equal(getEvaluationPortalRole("/student-development"), "STUDENT_DEVELOPMENT");
@@ -9,6 +9,11 @@ test("เลือกบทบาทจากพอร์ทัลที่เ�
   assert.equal(getEvaluationPortalRole("/advisor"), "ADVISOR");
   assert.equal(getEvaluationPortalRole("/executive-preview"), undefined);
   assert.equal(getEvaluationPortalRole("/"), undefined);
+});
+
+test("ไม่ถามความพึงพอใจทับหน้าที่นักศึกษากำลังขอความช่วยเหลือ", () => {
+  for (const path of ["/student/chat", "/student/advisor", "/student/assessment/take"]) assert.equal(canPromptEvaluation(path), false, path);
+  for (const path of ["/student", "/student-development", "/advisor"]) assert.equal(canPromptEvaluation(path), true, path);
 });
 
 test("แปลงเวลาฟอร์มเป็นเวลาไทย และปฏิเสธเวลาปิดก่อนเวลาเปิด", () => {

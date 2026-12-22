@@ -17,6 +17,7 @@ import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shel
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
+import { computeAdaptiveRowsPerPage, ROSTER_ROWS } from "@/lib/list-pagination";
 import { InlineLoader, LoadingStatus, PageLoader } from "@/components/ui/page-loader";
 import {
   RosterSearchInput,
@@ -168,14 +169,7 @@ export default function ManageStaffPage() {
 
   useEffect(() => {
     const updateRowsPerPage = () => {
-      const viewportHeight = window.innerHeight;
-      const isMobileViewport = window.innerWidth < 1280;
-      const reservedHeight = isMobileViewport ? 520 : 340;
-      const estimatedRowHeight = isMobileViewport ? 152 : 56;
-      const minRows = isMobileViewport ? 3 : 8;
-      const maxRows = isMobileViewport ? 8 : 16;
-      const computedRows = Math.max(minRows, Math.floor((viewportHeight - reservedHeight) / estimatedRowHeight));
-      setRowsPerPage(Math.min(maxRows, computedRows));
+      setRowsPerPage(computeAdaptiveRowsPerPage(window.innerHeight, window.innerWidth, ROSTER_ROWS));
     };
 
     updateRowsPerPage();
@@ -547,7 +541,7 @@ export default function ManageStaffPage() {
       ) : null}
 
       <div className="space-y-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <h1 className={UI_PAGE_TITLE}>จัดการบุคลากร</h1>
             <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ แยกจากบัญชีนักศึกษาอย่างชัดเจน</p>
@@ -652,8 +646,8 @@ export default function ManageStaffPage() {
                   <tr>
                     <th className="hidden xl:table-cell w-16 px-3 py-4 text-center font-medium">ลำดับ</th>
                     <th className="w-[38%] px-4 py-4 font-medium xl:w-[21%]">ชื่อ-นามสกุล</th>
-                    <th className="w-[26%] px-4 py-4 font-medium xl:w-[15%]">บทบาท</th>
-                    <th className="hidden xl:table-cell w-[14%] px-4 py-4 font-medium">รหัสพนักงาน</th>
+                    <th className="w-[26%] px-4 py-4 font-medium xl:w-[17%]">บทบาท</th>
+                    <th className="hidden xl:table-cell w-[12%] px-4 py-4 font-medium">รหัสพนักงาน</th>
                     <th className="hidden xl:table-cell w-[19%] px-4 py-4 font-medium">อีเมล</th>
                     <th className="w-[16%] px-4 py-4 text-center font-medium xl:w-[11%]">สถานะ</th>
                     <th className="w-[20%] px-4 py-4 text-right font-medium xl:w-28">จัดการ</th>
@@ -674,13 +668,13 @@ export default function ManageStaffPage() {
                         <td className="px-4 py-4">
                           <div className="flex flex-wrap gap-1">
                             {managedUser.roles.map((role) => (
-                              <span key={role} className={`inline-flex max-w-full truncate rounded-md px-2.5 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
+                              <span key={role} className={`inline-flex max-w-full rounded-md px-2 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
                                 {roleLabelMap[role]}
                               </span>
                             ))}
                           </div>
                         </td>
-                        <td className="hidden xl:table-cell truncate px-4 py-4 font-mono text-sm text-slate-700" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
                         <td className="hidden xl:table-cell px-4 py-4 text-slate-500">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
@@ -713,6 +707,8 @@ export default function ManageStaffPage() {
             rangeStart={startItemIndex + 1}
             rangeEnd={endItemIndex}
             currentPage={visiblePage}
+            totalPages={totalPages}
+            onPageChange={setCurrentPage}
             pending={loadingUsers}
             canGoPrev={canGoPrev}
             canGoNext={canGoNext}
@@ -874,7 +870,7 @@ export default function ManageStaffPage() {
             </div>
 
             {modalMode === "edit" && editingManagedUser ? (
-              <section aria-labelledby="delete-account-heading" className="flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
+              <section aria-labelledby="delete-account-heading" className="ui-split-row flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
                 <div className="min-w-0">
                   <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
                   <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>

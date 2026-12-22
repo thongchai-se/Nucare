@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RiskLevel, SurveyInstrumentCode, SurveyQuestionType } from "@prisma/client";
 import {
+  hasHelpRequest,
+  isHelpRequestAnswer,
+  readSymptomCount,
+  hasSurveyRiskResult,
   CRITICAL_ANSWER_LABEL,
   hasCriticalGhq28Answer,
   buildStudentFacingSurveyResult,
@@ -93,6 +97,58 @@ it("uses the GHQ-28 version's matching band and keeps the standard fallback outs
   assert.equal(fallback.riskLevel, RiskLevel.NORMAL);
 });
 
+describe("GHQ-28 symptom cutoff", () => {
+  const score = (choices: number[]) => enrichSurveyResponseScores(ghq28Title, ghq28Questions,
+    ghq28Questions.map(({ id }, index) => ({ questionId: id, value: `q${index + 1}_${(choices[index] ?? 0) + 1}` })),
+    { instrumentCode: SurveyInstrumentCode.GHQ28 });
+  const fill = (count: number, choice: number) => Array.from({ length: count }, () => choice);
+
+  it("does not flag a student who answers the same as usual on every item", () => {
+    const result = score(fill(26, 1));
+    assert.equal(result.totalScore, 26);
+    assert.equal(result.symptomCount, 0);
+    assert.equal(result.riskLevel, RiskLevel.NORMAL);
+    assert.equal(result.distressLevel, "NORMAL");
+  });
+
+  it("flags six symptoms even when the total is below the old cutoff, and not five", () => {
+    const six = score(fill(6, 2));
+    assert.equal(six.totalScore, 12);
+    assert.equal(six.symptomCount, 6);
+    assert.equal(six.riskLevel, RiskLevel.MEDIUM);
+    assert.equal(six.distressLevel, "MILD");
+    assert.equal(score(fill(5, 3)).riskLevel, RiskLevel.NORMAL);
+  });
+
+  it("keeps the shown level consistent with the risk level", () => {
+    assert.equal(score([...fill(10, 3)]).distressLevel, "MODERATE");
+    const severe = score(fill(15, 3));
+    assert.equal(severe.totalScore, 45);
+    assert.equal(severe.riskLevel, RiskLevel.HIGH);
+    assert.equal(severe.distressLevel, "SEVERE");
+  });
+
+  it("reads the frozen count and help request, and tolerates older snapshots", () => {
+    assert.equal(readSymptomCount({ symptomCount: 7 }), 7);
+    assert.equal(readSymptomCount({}), null);
+    assert.equal(readSymptomCount(null), null);
+    assert.equal(hasHelpRequest({ helpRequested: true }), true);
+    assert.equal(hasHelpRequest({}), false);
+  });
+
+  it("treats only a real request as a help request", () => {
+    const question = { type: SurveyQuestionType.TEXTAREA };
+    for (const value of ["อยากคุยกับอาจารย์เรื่องเงิน", "ไม่มีใครให้คุยเลย", "ไม่ไหวแล้ว"]) {
+      assert.equal(isHelpRequestAnswer(question, value), true, value);
+    }
+    for (const value of ["", " - ", "ไม่", "ไม่มีค่ะ", "ไม่ต้องการ", "None"]) {
+      assert.equal(isHelpRequestAnswer(question, value), false, value);
+    }
+    assert.equal(isHelpRequestAnswer({ type: SurveyQuestionType.SINGLE_CHOICE }, "q1_1"), false);
+  });
+});
+
+// ช่วงคะแนนรวมเดิม ใช้เมื่อไม่มีคำตอบรายข้อให้นับอาการ
 describe("GHQ-28 Likert scoring", () => {
   it("SC-01 score 0 is NORMAL", () => {
     assert.equal(getGhq28DistressLevel(0)?.level, "NORMAL");
@@ -304,10 +360,22 @@ describe("GHQ-28 answers about not wanting to live", () => {
     assert.equal(score((order) => order === 23 ? 3 : 0).riskLevel, RiskLevel.NORMAL);
     const severe = score(() => 3);
     assert.deepEqual([severe.riskLevel, severe.distressLevel, severe.resultLabel], [RiskLevel.HIGH, "SEVERE", null]);
+    assert.equal(severe.urgent, true);
+    assert.equal(score((order) => order === 23 ? 3 : 0).urgent, false);
   });
 
   it("still recognises the standard questions after their wording changes", () => {
     const standard = { ...questions[24], prompt: "ข้อความใหม่", options: [0, 1, 2, 3].map((index) => ({ label: `${index}`, score: index, value: `ghq28_q25_${index + 1}` })) };
     assert.equal(hasCriticalGhq28Answer([standard], [{ questionId: standard.id, value: "ghq28_q25_3" }]), true);
+  });
+});
+
+describe("hasSurveyRiskResult", () => {
+  it("ไม่ถือว่าคำตอบที่ไม่มีคะแนนเป็นผลปกติ", () => {
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.NORMAL }), false);
+  });
+  it("คะแนน 0 และคำตอบที่ถูกยกระดับยังนับเป็นผลคัดกรอง", () => {
+    assert.equal(hasSurveyRiskResult({ totalScore: 0, riskLevel: RiskLevel.NORMAL }), true);
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.HIGH }), true);
   });
 });

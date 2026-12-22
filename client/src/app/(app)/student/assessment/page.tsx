@@ -19,7 +19,7 @@ import {
   type ActiveStudentSurveyResponse,
   getApiErrorMessage,
 } from "@/lib/student-dashboard";
-import { getPendingStudentSurveys, getStudentSurveyHref, getStudentSurveyKey, getSurveyClosesAtLabel, type StudentSurveyItem } from "@/lib/student-survey";
+import { getPendingStudentSurveys, getStudentSurveyHref, getStudentSurveyKey, getSurveyClosesAtLabel, SURVEY_AUDIENCE_NOTICE, type StudentSurveyItem } from "@/lib/student-survey";
 import type { Survey } from "@/types/survey";
 
 /** จำนวนคำถามของแบบประเมิน รองรับทั้ง payload ของนักศึกษา (questions) และแบบเต็ม (questionCount) */
@@ -76,6 +76,8 @@ function StudentAssessmentContent() {
           {hasPending ? <p className="text-sm font-semibold text-slate-600">{pendingCount} รายการที่รอทำ</p> : null}
         </div>
 
+        {hasPending ? <p className="max-w-prose text-sm leading-6 text-slate-700">{SURVEY_AUDIENCE_NOTICE}</p> : null}
+
         {serverError ? <InlineAlert>{serverError}</InlineAlert> : null}
         {loadingData ? (
           <InlineLoader label="กำลังโหลดแบบประเมิน" />
@@ -88,7 +90,7 @@ function StudentAssessmentContent() {
               return (
                 <article
                   key={getStudentSurveyKey(survey)}
-                  className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                  className="ui-split-row flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
                 >
                   <div className="flex min-w-0 items-start gap-3 sm:gap-4">
                     <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-[#00468a] sm:size-11">

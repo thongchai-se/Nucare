@@ -256,7 +256,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
             </>
           ) : (
             <>
-              <h2 className="break-words font-display text-xl font-semibold leading-snug text-slate-950 lg:text-2xl">{profile.name}</h2>
+              <h2 className="break-words font-display text-xl font-semibold leading-snug text-slate-950 xl:text-2xl">{profile.name}</h2>
               <ul aria-label="บทบาทของบัญชี" className="mt-2.5 flex flex-wrap gap-1.5 lg:justify-center">
                 {getAssignedRoles(user).map((role) => (
                   <li key={role} className="max-w-full break-words rounded-full bg-[#0057A8]/10 px-2.5 py-1 text-xs font-semibold leading-5 text-[#004987]">
@@ -313,7 +313,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
       </header>
 
       {!profile ? <div className={UI_CARD + " p-5 sm:p-6"}>{loadState}</div> : (
-        <div className={UI_CARD + " grid min-w-0 overflow-hidden lg:grid-cols-[minmax(14rem,0.83fr)_minmax(0,2fr)]"}>
+        <div className={UI_CARD + " grid min-w-0 overflow-hidden lg:grid-cols-[minmax(17rem,0.83fr)_minmax(0,2fr)]"}>
           {photoForm}
 
           <div className="min-w-0 px-5 sm:px-7 lg:px-8">

@@ -18,6 +18,10 @@ export const CARE_STATUS: Record<StudentCareStatus, { label: string; dot: string
   UNSET: { label: "ยังไม่เลือกสี", dot: "border border-slate-500 bg-white" },
 };
 
+/** ความหมายของสี: ควรติดตามบ่อยแค่ไหน สีฟ้าและยังไม่เลือกสีมีความหมายในชื่ออยู่แล้ว */
+export const careStatusHint = (status: StudentCareStatus): string | null =>
+  CARE_LEVELS.find(({ level }) => level === status)?.hint ?? null;
+
 /** สีของเคสเดียว เคสที่ปิดแล้วเป็นสีฟ้าเสมอ */
 export function caseCareStatus(status: "PENDING" | "ACCEPTED" | "CLOSED", level?: CareLevel | null): StudentCareStatus {
   if (status === "CLOSED") return "BLUE";

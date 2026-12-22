@@ -36,7 +36,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
               {settings.studentAiChatEnabled && (
                 <li>
                   <Link href="/#pathways" className="flex items-center gap-2 text-blue-100 transition-colors hover:text-white">
-                    <ChevronRight className="h-4 w-4" /> แชตกับผู้ช่วย AI
+                    <ChevronRight className="h-4 w-4" /> แชทกับผู้ช่วย AI
                   </Link>
                 </li>
               )}

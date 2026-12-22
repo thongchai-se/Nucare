@@ -8,6 +8,7 @@ import {
   Database,
   HardDrive,
   Lock,
+  Mail,
   Server,
   ShieldAlert,
   UploadCloud,
@@ -30,6 +31,8 @@ export type AdminSystemHealthSnapshot = {
   databaseOk: boolean;
   databaseLatencyMs: number | null;
   backup: BackupStatus | null;
+  /** null เมื่อเซิร์ฟเวอร์รุ่นเดิมยังไม่ส่งค่านี้ */
+  emailEnabled: boolean | null;
 };
 
 type DashboardViewProps = {
@@ -111,6 +114,14 @@ export function DashboardView(props: DashboardViewProps) {
           icon={Archive}
           title="การสำรองข้อมูลไม่สำเร็จ"
           description={`${backupStatusText(systemHealth.backup)} แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตรวจ service backup`}
+        />
+      ) : null}
+      {systemHealth.emailEnabled === false ? (
+        <DashboardAlert
+          tone="amber"
+          icon={Mail}
+          title="ยังไม่ได้เปิดส่งอีเมลแจ้งเตือน"
+          description="อาจารย์และเจ้าหน้าที่จะเห็นเรื่องใหม่เมื่อเปิดเว็บเท่านั้น แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตั้งค่าอีเมลของคณะ"
         />
       ) : null}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
@@ -230,6 +241,14 @@ export function DashboardView(props: DashboardViewProps) {
                 label="สำรองข้อมูล"
                 value={backupStatusText(systemHealth.backup)}
                 ok={systemHealth.backup.ok}
+              />
+            ) : null}
+            {systemHealth.emailEnabled !== null ? (
+              <StatusRow
+                icon={Mail}
+                label="อีเมลแจ้งเตือน"
+                value={systemHealth.emailEnabled ? "เปิดส่งแล้ว" : "ยังไม่ได้ตั้งค่า"}
+                ok={systemHealth.emailEnabled}
               />
             ) : null}
             <StatusRow

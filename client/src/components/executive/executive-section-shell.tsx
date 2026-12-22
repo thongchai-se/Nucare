@@ -20,7 +20,7 @@ export function ExecutiveSectionShell({
 }: ExecutiveSectionShellProps) {
   return (
     <section className={`${EXECUTIVE_SECTION_CLASS} ${className}`}>
-      <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between">
+      <div className="ui-split-row mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900 sm:text-lg">
             {icon}

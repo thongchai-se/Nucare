@@ -3,6 +3,7 @@ import type { CareLevel } from "@/lib/care-level";
 export type ActiveView =
   | "dashboard"
   | "tracking"
+  | "reviews"
   | "care"
   | "wellness"
   | "welfare"
@@ -35,10 +36,22 @@ export type RiskInsightCard = {
   focus: string;
 };
 
+/** กลุ่มผลคัดกรองที่ใช้กรองรายชื่อนักศึกษา */
+export const RISK_GROUPS = ["high", "medium", "normal", "none"] as const;
+export type RiskGroup = (typeof RISK_GROUPS)[number];
+
+export const RISK_GROUP_BY_STATUS: Record<RiskInsightCard["status"], RiskGroup> = {
+  กลุ่มเสี่ยงสูง: "high",
+  กลุ่มเสี่ยงปานกลาง: "medium",
+  กลุ่มปกติ: "normal",
+};
+
 /** @deprecated ใช้ RiskInsightCard — คงชื่อเดิมเพื่อไม่ให้ import เก่าพัง */
 export type WellnessActivity = RiskInsightCard;
 
 export type WelfareReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
+
+export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIRECT";
 
 export type WelfareTask = {
   id: string;
@@ -52,6 +65,8 @@ export type WelfareTask = {
   referralStatus: WelfareReferralStatus;
   updatedAt: string;
   updatedAtRaw?: string;
+  createdAt: string;
+  origin: WelfareCaseOrigin;
   note: string;
   isUrgent?: boolean;
   acceptedByUserId?: string | null;

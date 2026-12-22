@@ -45,7 +45,7 @@ export function ExecutiveDistressHeatmap({
                 key={`${row.studyYear ?? "unknown"}-${row.label}`}
                 className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:p-5"
               >
-                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="ui-split-row mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-black text-slate-800">{row.label}</p>
                     <p className="text-xs font-medium text-slate-500">{row.totalStudents.toLocaleString()} คน</p>

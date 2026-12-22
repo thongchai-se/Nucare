@@ -6,6 +6,7 @@ import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
+import { formatQueueWait } from "@/lib/format-queue-wait";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
@@ -200,6 +201,9 @@ export function DashboardView({
                         <span className={`${STATUS_BADGE_COMPACT} ${owned ? UI_STATUS_ACTIVE : URGENT_BADGE_CLASS}`}>
                           {owned ? "คุณกำลังดูแล" : "รอผู้รับเรื่อง"}
                         </span>
+                        {owned ? null : (
+                          <span className="text-xs font-semibold text-red-700">{formatQueueWait(item.openedAt)}</span>
+                        )}
                       </div>
                       <p className="mt-1 text-xs text-slate-600">
                         {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year} · {formatThaiDateTime(item.openedAt)}

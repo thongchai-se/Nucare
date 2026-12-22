@@ -1,10 +1,10 @@
 import { AlertPriority, AlertType, Prisma, ReferralStatus, ReferralTarget, Role } from "@prisma/client";
-import { screeningFollowUp } from "./email/messages";
+import { helpRequestFollowUp, screeningFollowUp, urgentScreeningFollowUp } from "./email/messages";
 import { escalationHours, HOUR_MS, MAX_REMINDERS, nextReminderInterval, WEEKLY_REMINDER_MS } from "./escalation-config";
 import { activeRecipientWhere, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
-import { followedUpSql } from "./screening-follow-up";
+import { followedUpSql, HELP_REQUEST_SOURCE_TYPE } from "./screening-follow-up";
 import { resolveScreeningReviewCutoff } from "./screening-review";
 
 const selectRecipient = { id: true, email: true } as const;
@@ -13,6 +13,7 @@ const screeningAlert = {
   priority: AlertPriority.CRITICAL,
   ...screeningFollowUp,
 };
+const urgentAlert = { ...screeningAlert, ...urgentScreeningFollowUp };
 const mediumAlert = {
   type: AlertType.ADVISOR_FOLLOW_UP,
   priority: AlertPriority.MEDIUM,
@@ -20,6 +21,18 @@ const mediumAlert = {
   message: "มีผลแบบประเมินที่ควรติดตาม กรุณานัดพูดคุยภายใน 1 สัปดาห์",
 };
 const screeningEmail = { subject: `[NUCare] ${screeningFollowUp.title}`, text: screeningFollowUp.message };
+const urgentEmail = {
+  subject: "[NUCare] มีนักศึกษาที่ต้องติดต่อโดยเร็ว",
+  text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายชื่อและติดต่อกลับ",
+};
+
+/** การเตือนซ้ำและการส่งมอบต้องคงความเร่งด่วนของแจ้งเตือนเดิม */
+function alertFor({ type, title }: Pick<GroupRow, "type" | "title">) {
+  if (type === AlertType.ADVISOR_FOLLOW_UP) return { alert: mediumAlert, email: screeningEmail };
+  return title === urgentAlert.title
+    ? { alert: urgentAlert, email: urgentEmail }
+    : { alert: screeningAlert, email: screeningEmail };
+}
 
 type ScreeningSource = {
   studentId: string;
@@ -58,16 +71,24 @@ async function findResponsible(db: Db, studentId: string) {
     : { users: await findFollowUpStaff(db), mode: "notify_staff_unassigned" as const };
 }
 
-/** บันทึกผลเสี่ยงสูงให้ที่ปรึกษาหรือเจ้าหน้าที่ พร้อมผู้เชี่ยวชาญเจ้าของเคส */
-export async function recordHighRiskScreening(source: ScreeningSource, db: Db, now = new Date()) {
+/**
+ * บันทึกผลเสี่ยงสูงให้ที่ปรึกษาหรือเจ้าหน้าที่ พร้อมผู้เชี่ยวชาญเจ้าของเคส
+ * ผลที่ต้องติดต่อโดยเร็วแจ้งเจ้าหน้าที่พร้อมที่ปรึกษาตั้งแต่แรก และเตือนครั้งแรกตามเวลาของเรื่องด่วน
+ */
+export async function recordHighRiskScreening(source: ScreeningSource, db: Db, now = new Date(), urgent = false) {
   const { users: responsible, mode } = await findResponsible(db, source.studentId);
   if (!responsible.length) logger.error("screening.no_eligible_recipient");
-  const users = uniqueRecipients([...responsible, ...await findCaseSpecialists(db, source.studentId)]);
+  const users = uniqueRecipients([
+    ...responsible,
+    ...(urgent ? await findFollowUpStaff(db) : []),
+    ...await findCaseSpecialists(db, source.studentId),
+  ]);
+  const hours = escalationHours();
   const sendEmail = await recordFollowUp(db, users, {
-    ...screeningAlert,
+    ...(urgent ? urgentAlert : screeningAlert),
     ...source,
-    dueAt: new Date(now.getTime() + escalationHours().highRisk * HOUR_MS),
-  }, screeningEmail);
+    dueAt: new Date(now.getTime() + (urgent ? hours.urgentReferral : hours.highRisk) * HOUR_MS),
+  }, urgent ? urgentEmail : screeningEmail);
   return { notified: users.length, mode, sendEmail };
 }
 
@@ -81,8 +102,26 @@ export async function recordMediumRiskScreening(source: ScreeningSource, db: Db,
   return { notified: users.length, mode, sendEmail };
 }
 
+/**
+ * แจ้งงานพัฒนานิสิตเมื่อนิสิตเขียนขอความช่วยเหลือในแบบประเมิน ไม่ว่าคะแนนเท่าไร
+ * แยก sourceType จากผลคัดกรอง เพื่อไม่ให้ปนกับรอบเตือนซ้ำของผลนั้น
+ */
+export async function recordHelpRequest({ studentId, responseId }: { studentId: string; responseId: string }, db: Db) {
+  const users = await findFollowUpStaff(db);
+  if (!users.length) logger.error("screening.no_eligible_recipient");
+  return recordFollowUp(db, users, {
+    type: AlertType.ADVISOR_FOLLOW_UP,
+    priority: AlertPriority.HIGH,
+    ...helpRequestFollowUp,
+    studentId,
+    sourceType: HELP_REQUEST_SOURCE_TYPE,
+    sourceId: responseId,
+  });
+}
+
 type GroupRow = {
   type: AlertType;
+  title: string;
   recipientUserId: string;
   createdAt: Date;
   acknowledgedAt: Date | null;
@@ -99,7 +138,7 @@ type GroupRow = {
 async function lockGroup(tx: Db, source: ScreeningSource) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${source.sourceId}))::text`;
   return tx.$queryRaw<GroupRow[]>`
-    SELECT type, "recipientUserId", "createdAt", "acknowledgedAt", "dueAt",
+    SELECT type, title, "recipientUserId", "createdAt", "acknowledgedAt", "dueAt",
            "escalationCount", "lastEscalatedAt", "isEscalation"
     FROM "Alert" WHERE type IN ('HIGH_RISK_SCREENING', 'ADVISOR_FOLLOW_UP')
       AND "sourceType" = ${source.sourceType} AND "sourceId" = ${source.sourceId}
@@ -166,14 +205,15 @@ export async function claimScreeningReminder(
   if (!claimed.count) return;
   if (claimed.count !== rows.length) throw new Error("SCREENING_GROUP_CHANGED");
 
+  const { alert, email } = alertFor(rows[0]);
   return recordFollowUp(tx, users, {
-    ...(medium ? mediumAlert : screeningAlert),
+    ...alert,
     ...source,
     dueAt: new Date(now.getTime() + (medium ? WEEKLY_REMINDER_MS : intervalMs)),
     escalationCount: count + 1,
     lastEscalatedAt: now,
     isEscalation: true,
-  }, screeningEmail);
+  }, email);
 }
 
 const openGroupSql = (now: Date) => Prisma.sql`
@@ -237,9 +277,10 @@ export async function handOverScreening(tx: Db, source: ScreeningSource, now: Da
   const told = new Set(rows.map(({ recipientUserId }) => recipientUserId));
   const advisors = (await findCurrentAdvisors(tx, source.studentId)).filter(({ id }) => !told.has(id));
   if (!advisors.length) return;
-  const { type, dueAt, escalationCount, lastEscalatedAt } = rows[0];
+  const { dueAt, escalationCount, lastEscalatedAt } = rows[0];
+  const { alert, email } = alertFor(rows[0]);
   return recordFollowUp(tx, advisors, {
-    ...(type === AlertType.ADVISOR_FOLLOW_UP ? mediumAlert : screeningAlert),
+    ...alert,
     ...source, dueAt, escalationCount, lastEscalatedAt,
-  }, screeningEmail);
+  }, email);
 }

@@ -57,7 +57,7 @@ export function ChatThread({ persona, messages, sending = false }: ChatThreadPro
                 <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.content}</p>
               </div>
             </div>
-            {showUrgentSupport ? <ChatSupportCard /> : null}
+            {showUrgentSupport ? <div className="ml-10"><ChatSupportCard /></div> : null}
           </div>
         );
       })}

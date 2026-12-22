@@ -176,7 +176,7 @@ export default function CookieConsentPopup() {
           aria-labelledby="cookie-banner-title"
           aria-describedby="cookie-banner-description"
         >
-          <div className="mx-auto flex max-w-[102rem] flex-col items-stretch justify-between gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:flex-row sm:items-center sm:gap-3 sm:px-4 sm:py-4 lg:px-5">
+          <div className="mx-auto flex max-w-[102rem] flex-col items-stretch justify-between gap-2 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:gap-3 md:flex-row md:items-center sm:px-4 sm:py-4 lg:px-5">
             <div className="flex items-start gap-3">
               <Cookie className="mt-1 hidden size-6 shrink-0 text-cyan-400 sm:block" aria-hidden="true" />
               <div className="flex flex-wrap items-baseline gap-x-2 text-xs leading-relaxed sm:block">
@@ -197,7 +197,7 @@ export default function CookieConsentPopup() {
               </div>
             </div>
 
-            <div className="flex items-stretch gap-1.5 sm:shrink-0 sm:gap-3">
+            <div className="flex items-stretch gap-1.5 sm:shrink-0 sm:justify-center sm:gap-3">
               <button
                 type="button"
                 onClick={handleAcceptAll}

@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { Request, Response } from "express";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { readBackupStatus } from "../lib/backup-status";
+import { resolveEmailProviderKind } from "../lib/email";
 import { checkDatabaseHealth } from "../lib/health";
 import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
@@ -121,6 +122,8 @@ export const createAdminSystemHealthHandler =
         api: { ok: true },
         database: { ok: dbHealth.ok, latencyMs: dbHealth.latencyMs },
         backup,
+        // โหมด console ไม่ได้ส่งถึงผู้รับจริง
+        email: { enabled: ["smtp", "http"].includes(resolveEmailProviderKind()) },
         timestamp: new Date().toISOString(),
       });
     } catch (error) {

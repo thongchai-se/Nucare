@@ -13,6 +13,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast, type RoleToastTone } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { InlineLoader } from "@/components/ui/page-loader";
+import { describeWaveNotification, waveOpenedTitle, type WaveNotifyResult } from "@/lib/wave-notification";
 import api from "@/lib/axios";
 import { getApiErrorMessage as getErrorMessage } from "@/lib/api-error";
 import { downloadCsv, pushCsvSection, pushKeyValueRows, pushRetainedAnswerRows } from "@/lib/csv-export";
@@ -203,7 +204,7 @@ const createBlankSurveyForm = (): SurveyForm => ({
 const createGhq28SurveyForm = (): SurveyForm => ({
   title: "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28",
   description:
-    "แบบสอบถามสภาวะสุขภาพในระยะสองถึงสามสัปดาห์ที่ผ่านมา ใช้การให้คะแนน Likert 0-1-2-3 (คะแนนรวม 0-84)",
+    "นึกถึงช่วงสองถึงสามสัปดาห์ที่ผ่านมา แล้วเลือกคำตอบที่ตรงกับคุณที่สุด ไม่มีคำตอบถูกหรือผิด",
   status: "DRAFT",
   isActive: false,
   startsAt: "",
@@ -387,6 +388,7 @@ const createGhq28SurveyForm = (): SurveyForm => ({
       ...createQuestion("TEXTAREA"),
       prompt: "นักศึกษาต้องการรับความช่วยเหลือ / ให้คำปรึกษาจากอาจารย์ท่านใดหรือไม่ เรื่องใดโปรดระบุ",
       isRequired: false,
+      retainAnswer: true,
       order: 29,
     },
   ],
@@ -501,6 +503,7 @@ export function SurveyManagementView() {
   const [serverError, setServerError] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [focusWavesSection, setFocusWavesSection] = useState(false);
   const [summaryChoice, setSummaryChoice] = useState<string | null>(null);
   const [summaryAttempt, setSummaryAttempt] = useState(0);
   const [summaryResult, setSummaryResult] = useState<{
@@ -930,10 +933,11 @@ export function SurveyManagementView() {
     }
   };
 
-  const handleSelectSurvey = async (surveyId: string) => {
+  const handleSelectSurvey = async (surveyId: string, options?: { focusWaves?: boolean }) => {
     surveySelectionRef.current?.abort();
     const request = new AbortController();
     surveySelectionRef.current = request;
+    setFocusWavesSection(Boolean(options?.focusWaves));
     setEditorOpen(true);
     setLoadingData(true);
     setServerError("");
@@ -956,6 +960,7 @@ export function SurveyManagementView() {
   const openEditorWithForm = (nextForm: SurveyForm) => {
     surveySelectionRef.current?.abort();
     surveySelectionRef.current = null;
+    setFocusWavesSection(false);
     setForm(nextForm);
     setActiveQuestionClientId(nextForm.questions[0]?.clientId || null);
     setResponseCount(0);
@@ -1004,7 +1009,7 @@ export function SurveyManagementView() {
 
   /** สร้างรอบของแบบที่เปิดฟอร์มไว้ และอัปเดตสถานะในหน้าแก้ไขเมื่อเป็นแบบเดียวกัน */
   const handleCreateWave = async (surveyId: string, input: SurveyWaveSubmission) => {
-    const { data } = await api.post<{ wave: SurveyWaveSummary }>(`/api/student-development/surveys/${encodeURIComponent(surveyId)}/waves`, input);
+    const { data } = await api.post<{ wave: SurveyWaveSummary } & WaveNotifyResult>(`/api/student-development/surveys/${encodeURIComponent(surveyId)}/waves`, input);
     const { wave } = data;
     if (wave.status === "OPEN") {
       setForm((current) => current.id === surveyId ? {
@@ -1013,7 +1018,8 @@ export function SurveyManagementView() {
       } : current);
     }
     setWaveTarget(null);
-    showToast(wave.status === "OPEN" ? "เปิดรอบแบบสอบถามแล้ว" : "สร้างรอบแบบสอบถามแล้ว");
+    if (wave.status === "OPEN") showToast(waveOpenedTitle(data), describeWaveNotification(data));
+    else showToast("สร้างรอบแบบสอบถามแล้ว", "ระบบจะแจ้งนักศึกษาเมื่อถึงเวลาเปิด");
     await Promise.all([fetchSurveys(), ...(editorOpen && form.id === surveyId ? [loadWaves(surveyId)] : [])]);
   };
 
@@ -1023,9 +1029,9 @@ export function SurveyManagementView() {
     }
     setWaveActionLoading(true);
     try {
-      await api.post(`/api/student-development/surveys/${form.id}/waves/${waveId}/open`);
+      const { data } = await api.post<WaveNotifyResult>(`/api/student-development/surveys/${form.id}/waves/${waveId}/open`);
       await Promise.all([loadWaves(form.id), fetchSurveys()]);
-      showToast("เปิดรับคำตอบแล้ว", "นักศึกษาในกลุ่มเป้าหมายจะเห็นแบบสอบถามรอบนี้");
+      showToast(waveOpenedTitle(data), describeWaveNotification(data));
     } catch (error) {
       setServerError(getErrorMessage(error, "เปิดรอบแบบสอบถามไม่สำเร็จ"));
     } finally {
@@ -1504,6 +1510,7 @@ export function SurveyManagementView() {
           handleCreateNew={handleCreateNew}
           handleRequestDeleteSurvey={handleRequestDeleteSurvey}
           handleDuplicateSurvey={handleDuplicateSurvey}
+          handleManageWaves={(survey) => handleSelectSurvey(survey.id, { focusWaves: true })}
           handleRequestCreateWave={setWaveTarget}
           handleRestoreSurvey={handleRestoreSurvey}
           handleSelectSurvey={handleSelectSurvey}
@@ -1525,7 +1532,7 @@ export function SurveyManagementView() {
 
         {!editorOpen && (
           <section aria-labelledby="survey-response-summary-heading" className="space-y-4">
-            <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <header className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
                 <h2 id="survey-response-summary-heading" className="flex items-center gap-2 text-xl font-bold text-slate-900">
                   <BarChart3 className="h-5 w-5 shrink-0 text-blue-700" aria-hidden="true" />
@@ -1622,6 +1629,7 @@ export function SurveyManagementView() {
           onPreviewSurvey={handlePreviewSurvey}
           onDuplicateSurvey={handleDuplicateSurvey}
           onOpenPublishVersion={handleOpenScoringRules}
+          openWavesSection={focusWavesSection}
         />
       </div>
 

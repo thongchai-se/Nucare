@@ -45,7 +45,11 @@ export type ScreeningReviewItem = {
   phone: string | null;
   guardianPhone: string | null;
   advisorName: string | null;
-  riskLevel: "high" | "medium";
+  riskLevel: "high" | "medium" | "normal";
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
+  urgent: boolean;
+  /** ข้อความที่นักศึกษาเขียนขอความช่วยเหลือ มีเฉพาะมุมมองงานพัฒนานักศึกษา */
+  helpRequest: string | null;
   surveyTitle: string;
   waveLabel: string;
   submittedAt: string;
@@ -58,14 +62,15 @@ export type ScreeningReviewItem = {
 type ScreeningReviewQueueProps = {
   /** `/api/student-development/screening-reviews` หรือ `/api/advisor/screening-reviews` */
   basePath: string;
-  /** ผู้ใช้ฝั่งงานพัฒนานิสิตส่งต่อได้เฉพาะศูนย์ให้คำปรึกษา — ตรงกับกฎฝั่งเซิร์ฟเวอร์ */
+  /** ผู้ใช้ฝั่งงานพัฒนานิสิตส่งต่อได้เฉพาะทีมสุขภาพจิต — ตรงกับกฎฝั่งเซิร์ฟเวอร์ */
   viewer: "staff" | "advisor";
   /** แสดงชื่อที่ปรึกษาในแถว (เฉพาะมุมมองภาพรวม) */
   showAdvisorName?: boolean;
-  onReferralCreated?: () => void;
+  /** เรียกหลังบันทึกการติดตามหรือส่งต่อ เพื่อให้ตัวเลขนอกรายการตรงกัน */
+  onChanged?: () => void;
 };
 
-type RiskFilter = "ALL" | "high" | "medium";
+type RiskFilter = "ALL" | "high" | "medium" | "help";
 
 const TARGET_LABEL: Record<ReferralTarget, string> = {
   COUNSELING_CENTER: REFERRAL_TARGET_LABEL.COUNSELING_CENTER,
@@ -88,7 +93,14 @@ const RISK_FILTERS: Array<{ value: RiskFilter; label: string }> = [
   { value: "ALL", label: "ทั้งหมด" },
   { value: "high", label: RISK_LABELS.high },
   { value: "medium", label: RISK_LABELS.medium },
+  { value: "help", label: "ขอความช่วยเหลือ" },
 ];
+
+const RISK_BADGE_CLASS: Record<ScreeningReviewItem["riskLevel"], string> = {
+  high: "bg-red-100 text-red-800",
+  medium: "bg-amber-100 text-amber-800",
+  normal: "bg-slate-100 text-slate-700",
+};
 
 const formatThaiDate = (value: string): string => {
   const date = new Date(value);
@@ -123,7 +135,7 @@ export function ScreeningReviewQueue({
   basePath,
   viewer,
   showAdvisorName = false,
-  onReferralCreated,
+  onChanged,
 }: ScreeningReviewQueueProps) {
   const [items, setItems] = useState<ScreeningReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -177,7 +189,7 @@ export function ScreeningReviewQueue({
   }, [load]);
 
   const visibleItems = useMemo(
-    () => (riskFilter === "ALL" ? items : items.filter((item) => item.riskLevel === riskFilter)),
+    () => (riskFilter === "ALL" ? items : items.filter((item) => riskFilter === "help" ? item.helpRequest : item.riskLevel === riskFilter)),
     [items, riskFilter]
   );
   const pagination = useListPagination(visibleItems, `${basePath}:${riskFilter}:${includeReferred}`, { fixedRowsPerPage: 10 });
@@ -203,6 +215,10 @@ export function ScreeningReviewQueue({
         )
       );
       setNotice(`รับทราบผลของ ${item.studentName} แล้ว`);
+      if (item.helpRequest && item.activeReferrals.length > 0 && !includeReferred) {
+        void load();
+      }
+      onChanged?.();
     } catch (error) {
       setNotice(getApiErrorMessage(error, "รับทราบไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
@@ -213,13 +229,13 @@ export function ScreeningReviewQueue({
   return (
     <DashboardPanel
       icon={ShieldAlert}
-      title="ผลรอบประเมินที่ควรทบทวน"
+      title={viewer === "staff" ? "รายชื่อจากรอบล่าสุด" : "ผลรอบประเมินที่ควรทบทวน"}
       description="ติดต่อนักศึกษาแล้วบันทึกการติดตาม หรือสร้างส่งต่อ"
       flush
     >
-      <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="ui-split-row flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามระดับความเสี่ยง">
-          {RISK_FILTERS.map((option) => (
+          {RISK_FILTERS.filter(({ value }) => value !== "help" || viewer === "staff").map((option) => (
             <button
               key={option.value}
               type="button"
@@ -263,7 +279,13 @@ export function ScreeningReviewQueue({
         <EmptyState
           icon={ClipboardCheck}
           title="ไม่มีผลรอบประเมินที่ต้องทบทวน"
-          description="เมื่อมีผลคัดกรองระดับปานกลางหรือสูงจากรอบล่าสุด จะแสดงที่นี่"
+          description={
+            viewer === "staff"
+              ? includeReferred
+                ? "ผลปานกลาง ผลสูง และคำขอความช่วยเหลือจากรอบล่าสุดจะแสดงที่นี่"
+                : 'ผลปานกลาง ผลสูง และคำขอความช่วยเหลือจากรอบล่าสุดจะแสดงที่นี่ นักศึกษาที่ส่งต่อแล้วจะแสดงเมื่อติ๊ก "รวมที่ส่งต่อแล้ว"'
+              : "เมื่อมีผลคัดกรองระดับปานกลางหรือสูงจากรอบล่าสุด จะแสดงที่นี่"
+          }
         />
       ) : (
         <ul className="divide-y divide-slate-100">
@@ -276,18 +298,19 @@ export function ScreeningReviewQueue({
             return (
               <li
                 key={item.responseId}
-                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-[1_1_22rem]">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-semibold text-slate-900">{item.studentName}</p>
                     <span
-                      className={`inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold ${
-                        item.riskLevel === "high" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"
-                      }`}
+                      className={`inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-[11px] font-semibold ${RISK_BADGE_CLASS[item.riskLevel]}`}
                     >
-                      เสี่ยง{item.riskLevel === "high" ? "สูง" : "ปานกลาง"}
+                      {RISK_LABELS[item.riskLevel]}
                     </span>
+                    {item.urgent && item.followUp !== "FOLLOWED_UP" ? (
+                      <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_DANGER}`}>ติดต่อโดยเร็ว</span>
+                    ) : null}
                     {item.status !== "REFERRED" ? (
                       <span className={`${STATUS_BADGE_COMPACT} ${FOLLOW_UP_CLASS[item.followUp]}`}>
                         {followUpLabel(item, viewer)}
@@ -307,9 +330,14 @@ export function ScreeningReviewQueue({
                     {formatThaiDate(item.submittedAt)}
                     {showAdvisorName ? ` • ที่ปรึกษา: ${item.advisorName ?? "ยังไม่มอบหมาย"}` : ""}
                   </p>
+                  {item.helpRequest ? (
+                    <p className="mt-2 max-w-prose whitespace-pre-line text-sm text-slate-900 [overflow-wrap:anywhere]">
+                      <span className="font-semibold">ขอความช่วยเหลือ:</span> {item.helpRequest}
+                    </p>
+                  ) : null}
                   <ContactPhones item={item} />
                 </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2">
                   {item.status === "PENDING" && item.followUp !== "FOLLOWED_UP" ? (
                     <button
                       type="button"
@@ -369,6 +397,7 @@ export function ScreeningReviewQueue({
             setFollowUpTarget(null);
             setNotice(message);
             void load();
+            onChanged?.();
           }}
         />
       ) : null}
@@ -383,7 +412,7 @@ export function ScreeningReviewQueue({
             setReferTarget(null);
             setNotice(message);
             void load();
-            onReferralCreated?.();
+            onChanged?.();
           }}
         />
       ) : null}

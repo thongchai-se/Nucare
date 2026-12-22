@@ -66,7 +66,7 @@ export function AcademicSignalsView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className={UI_PAGE_TITLE}>สัญญาณเข้า</h1>
+        <h1 className={UI_PAGE_TITLE}>เรื่องที่แจ้งเข้ามา</h1>
         <p className={UI_PAGE_DESCRIPTION}>
           ข้อสังเกตและคำขอให้ติดตามนักศึกษาในความดูแลของคุณ
         </p>
@@ -112,7 +112,7 @@ export function AcademicSignalsView({
 
               return (
                 <li key={alert.id} className="px-6 py-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-2">
                         <span

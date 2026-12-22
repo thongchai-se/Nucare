@@ -193,3 +193,46 @@ export const buildHeaderLookup = <Key extends string>(
   }
   return lookup;
 };
+
+const FIRST_NAME_HEADERS = new Set(["ชื่อ", "ชื่อจริง", "ชื่อตัว", "ชื่อนักศึกษา", "ชื่อนิสิต", "firstname"]);
+const LAST_NAME_HEADERS = new Set(["นามสกุล", "สกุล", "นามสกุลนักศึกษา", "lastname", "surname"]);
+const PREFIX_HEADERS = new Set(["คำนำหน้า", "คำนำหน้าชื่อ", "คำนำหน้านาม", "title", "prefix"]);
+const STUDENT_HEADERS = buildHeaderLookup(STUDENT_COLUMNS);
+
+/**
+ * ไฟล์จากทะเบียนมักแยก คำนำหน้า ชื่อ และนามสกุล คนละคอลัมน์ รวมเป็นชื่อเต็มก่อนอ่านตามปกติ
+ * แถวและคอลัมน์อื่นอยู่ที่เดิม เลขแถวในข้อความแจ้งเตือนจึงตรงกับไฟล์ คำนำหน้าของบุคลากรมีขั้นตอนรวมของตัวเองอยู่แล้ว
+ */
+export function joinSplitNameColumns<Cell>(rows: Cell[][], scanRows: number): (Cell | string)[][] {
+  const text = (cell: Cell | undefined) => String(cell ?? "").replace(/\s+/g, " ").trim();
+  for (let index = 0; index < Math.min(rows.length, scanRows); index += 1) {
+    const headers = rows[index].map((cell) => normalizeHeader(text(cell)));
+    const keys = headers.map((header) => STUDENT_HEADERS.get(header));
+    const isStudentSheet = keys.includes("studentId");
+    const last = headers.findIndex((header) => LAST_NAME_HEADERS.has(header));
+    const first = last >= 0
+      ? headers.findIndex((header) => FIRST_NAME_HEADERS.has(header))
+      : isStudentSheet ? keys.indexOf("name") : -1;
+    const prefix = isStudentSheet ? headers.findIndex((header) => PREFIX_HEADERS.has(header)) : -1;
+    if (first < 0 || (last < 0 && prefix < 0)) continue;
+
+    return rows.map((row, rowIndex) => {
+      if (rowIndex < index) return row;
+      const joined: (Cell | string)[] = [...row];
+      if (rowIndex === index) {
+        joined[first] = "ชื่อ-นามสกุล";
+        if (last >= 0) joined[last] = "";
+        return joined;
+      }
+      const given = text(row[first]);
+      const title = prefix >= 0 ? text(row[prefix]) : "";
+      const surname = last >= 0 ? text(row[last]) : "";
+      const name = [given, surname].filter(Boolean).join(" ");
+      // คำนำหน้าไทยเขียนติดชื่อ ส่วน Mr. หรือ Miss ต้องเว้นวรรค
+      const gap = /[\u0E00-\u0E7F]/.test(title) ? "" : " ";
+      joined[first] = name && title && !name.startsWith(title) ? `${title}${gap}${name}` : name;
+      return joined;
+    });
+  }
+  return rows;
+}

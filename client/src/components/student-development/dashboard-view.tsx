@@ -7,7 +7,6 @@ import {
   Megaphone,
   Send,
   HeartHandshake,
-  ShieldAlert,
   Users,
 } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
@@ -19,9 +18,13 @@ import { formatStudentIdDisplay } from "@/lib/student-id";
 import { referralStatusBadgeClass, STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_INLINE_ACTION, UI_PAGE_TITLE, UI_TEXT_LINK } from "@/lib/ui-classes";
 import { RiskSummaryCards } from "./risk-summary-cards";
+import { OverdueWorkPanel } from "./overdue-work-panel";
 import { CareOverviewPanel } from "./care-overview-panel";
+import { ContactFirstPanel } from "./contact-first-panel";
+import type { ScreeningReviewItem } from "@/components/screening-review/screening-review-queue";
 import type {
   PendingStudent,
+  RiskGroup,
   RiskInsightCard,
   ScreeningMeta,
   ScreeningStats,
@@ -36,8 +39,14 @@ type DashboardViewProps = {
   wellnessActivities: RiskInsightCard[];
   welfareTasks: WelfareTask[];
   alerts?: StudentDevelopmentAlert[];
+  /** ผลรอบล่าสุดที่ยังไม่มีใครติดต่อ เรียงตามความเร่งด่วนจากเซิร์ฟเวอร์ */
+  contactFirst: ScreeningReviewItem[];
+  reviewsFailed: boolean;
   onOpenReminder: (student: PendingStudent | null) => void;
-  onNavigate: (view: "care" | "tracking" | "wellness" | "welfare") => void;
+  onSelectRiskGroup: (group: RiskGroup) => void;
+  onOpenCase: (caseId: string) => void;
+  onFindStudent: (name: string) => void;
+  onNavigate: (view: "care" | "tracking" | "reviews" | "wellness" | "welfare") => void;
 };
 
 export function DashboardView({
@@ -47,14 +56,16 @@ export function DashboardView({
   wellnessActivities,
   welfareTasks,
   alerts = [],
+  contactFirst,
+  reviewsFailed,
   onOpenReminder,
+  onSelectRiskGroup,
+  onOpenCase,
+  onFindStudent,
   onNavigate,
 }: DashboardViewProps) {
   const waveLabel = screeningMeta?.openWaveLabel;
 
-  const highRiskCount =
-    wellnessActivities.find((item) => item.status === "กลุ่มเสี่ยงสูง")?.registered ??
-    screeningStats.highRiskCount;
   let waitingWelfareCount = 0;
   let openWelfareCount = 0;
   for (const task of welfareTasks) {
@@ -80,7 +91,8 @@ export function DashboardView({
           รายชื่อนักศึกษา
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <ContactFirstPanel items={contactFirst} failed={reviewsFailed} onOpen={() => onNavigate("reviews")} />
+      <div className="grid gap-3 sm:grid-cols-3">
         <MetricCard
           tone="blue"
           icon={ArrowRightLeft}
@@ -97,13 +109,6 @@ export function DashboardView({
           onClick={() => onNavigate("welfare")}
         />
         <MetricCard
-          tone="rose"
-          icon={ShieldAlert}
-          label="กลุ่มเสี่ยงสูง"
-          value={highRiskCount}
-          onClick={() => onNavigate("wellness")}
-        />
-        <MetricCard
           tone="amber"
           icon={ClipboardCheck}
           label="ค้างประเมิน"
@@ -112,6 +117,8 @@ export function DashboardView({
           onClick={screeningMeta?.hasOpenSurveyWave ? () => onNavigate("tracking") : undefined}
         />
       </div>
+
+      <OverdueWorkPanel onOpenCase={onOpenCase} onFindStudent={onFindStudent} />
 
       {alerts.length > 0 ? (
         <DashboardPanel
@@ -160,7 +167,7 @@ export function DashboardView({
         <div className="grid gap-6 xl:grid-cols-2">
         <DashboardPanel title={waveLabel ? `ความคืบหน้า · ${waveLabel}` : "ความคืบหน้าการคัดกรอง"} icon={ClipboardCheck}>
             <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <p className="text-3xl font-semibold tabular-nums tracking-tight text-slate-950">
                     {screeningStats.percentage}%
@@ -207,8 +214,8 @@ export function DashboardView({
         </DashboardPanel>
         <DashboardPanel
           flush
-          title="นักศึกษาที่ต้องติดตาม"
-          description="นักศึกษาที่ยังไม่ทำแบบประเมินในรอบที่เปิดอยู่"
+          title="ยังไม่ทำแบบประเมิน"
+          description="รอบที่เปิดอยู่"
           action={
             <button type="button" onClick={() => onNavigate("tracking")} className={UI_TEXT_LINK}>
               ดูทั้งหมด
@@ -220,7 +227,7 @@ export function DashboardView({
               {pendingStudents.slice(0, 3).map((student) => (
                 <li
                   key={student.id}
-                  className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+                  className="ui-split-row flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between sm:px-6"
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-sm font-semibold text-amber-800">
@@ -265,7 +272,7 @@ export function DashboardView({
           }
         >
           {wellnessActivities.length > 0 ? (
-            <RiskSummaryCards items={wellnessActivities} />
+            <RiskSummaryCards items={wellnessActivities} onSelect={onSelectRiskGroup} />
           ) : (
             <EmptyState
               icon={Users}
@@ -293,7 +300,7 @@ export function DashboardView({
                 <button
                   key={task.id}
                   type="button"
-                  onClick={() => onNavigate("welfare")}
+                  onClick={() => onOpenCase(task.id)}
                   className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-[#0057A8]/25 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/30"
                 >
                   <div className="flex items-start gap-3">
@@ -301,9 +308,9 @@ export function DashboardView({
                       {getNameInitials(task.studentName, "นศ")}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 flex-[1_1_9rem]">
+                          <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
                             {task.studentName}
                           </p>
                           <p className="mt-0.5 text-xs text-slate-500">
@@ -311,7 +318,7 @@ export function DashboardView({
                             {task.year && task.year !== "-" ? ` · ปี ${task.year}` : ""}
                           </p>
                         </div>
-                        <div className="flex shrink-0 flex-col items-end gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
                           {task.isUrgent ? (
                             <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
                           ) : null}

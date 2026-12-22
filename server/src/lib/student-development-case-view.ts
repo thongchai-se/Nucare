@@ -1,5 +1,6 @@
 import { ReferralTarget, type CareLevel, type Prisma, type ReferralStatus, type RiskLevel } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
+import { CASE_INTAKE_SOURCE } from "./case-intake";
 import { formatAuditMetadata } from "./audit-metadata";
 import { formatStudentIdForResponse, inferStudyYear, normalizeLatestRiskLevel } from "./user-format";
 
@@ -15,12 +16,37 @@ export function visibleWelfareReferralReason(
     : row.reason;
 }
 
+export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIRECT";
+
+/** ที่มาของเคสแบบกว้าง ใช้ตัดสินใจก่อนรับเคสโดยไม่เผยเหตุผล */
+export function welfareCaseOrigin(sourceType: string | null): WelfareCaseOrigin {
+  if (sourceType === "SurveyResponse" || sourceType === "StudentAssessment") return "SCREENING";
+  if (sourceType === CASE_INTAKE_SOURCE) return "INTAKE";
+  if (sourceType === "ConsultationRequest") return "CONSULTATION";
+  return "DIRECT";
+}
+
+const STATUS_RANK: Record<ReferralStatus, number> = { PENDING: 0, ACCEPTED: 1, CLOSED: 2 };
+
+/** เคสที่รอรับมาก่อน เรื่องด่วนนำในแต่ละสถานะ แล้วเคสที่รอนานสุดขึ้นก่อน สถานะอื่นเรียงตามที่อัปเดตล่าสุด */
+export function compareWelfareCases(
+  left: Pick<WelfareCaseRow, "status" | "isUrgent" | "createdAt" | "updatedAt">,
+  right: Pick<WelfareCaseRow, "status" | "isUrgent" | "createdAt" | "updatedAt">,
+): number {
+  return STATUS_RANK[left.status] - STATUS_RANK[right.status]
+    || Number(right.isUrgent) - Number(left.isUrgent)
+    || (left.status === "PENDING"
+      ? left.createdAt.getTime() - right.createdAt.getTime()
+      : right.updatedAt.getTime() - left.updatedAt.getTime());
+}
+
 /** แถวเคสประสานการดูแลของงานพัฒนานิสิตที่โหลดมาจาก Prisma */
 export type WelfareCaseRow = {
   id: string;
   status: ReferralStatus;
   isUrgent: boolean;
   reason: string;
+  sourceType: string | null;
   createdAt: Date;
   updatedAt: Date;
   acceptedByUserId: string | null;
@@ -63,7 +89,7 @@ export function canViewWelfareCaseDetail(
 /**
  * แปลงเคสเป็น payload ตามสิทธิ์ผู้เรียก
  * - owner: ได้รายละเอียดเต็ม (บันทึกเจ้าหน้าที่ เหตุผลปิด เบอร์โทร ผลคัดกรอง)
- * - คนอื่น/เคสที่ยังไม่มีเจ้าของ: เฉพาะชื่อ รหัส ป้ายประเภทเคส และวันที่สร้าง
+ * - คนอื่น/เคสที่ยังไม่มีเจ้าของ: เฉพาะชื่อ รหัส ป้ายประเภทเคส ที่มาของเคส และวันที่สร้าง
  *   (ยังส่งสถานะและชื่อเจ้าของเคสเพื่อให้ UI แสดงปุ่มรับเคส/รับช่วงได้)
  */
 export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: string) {
@@ -72,6 +98,7 @@ export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: s
     status: row.status,
     isUrgent: row.isUrgent,
     reason: visibleWelfareReferralReason({ ...row, target: ReferralTarget.STUDENT_DEVELOPMENT }, actorUserId),
+    origin: welfareCaseOrigin(row.sourceType),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     careLevel: row.careLevel,

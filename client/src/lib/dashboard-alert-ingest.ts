@@ -1,7 +1,7 @@
 /**
  * ช่วยเรียง/คัด alerts ตามความเร่งด่วน
  * หมายเหตุ: ไม่ผูกกับ toast popup แล้ว — toast ใช้เฉพาะ feedback หลังกดปุ่ม
- * alerts ดูที่กระดิ่ง / สัญญาณเข้า / คิวของแต่ละ role
+ * alerts ดูที่กระดิ่ง / เรื่องที่แจ้งเข้ามา / คิวของแต่ละ role
  */
 export type IngestAlertDto = {
   id: string;

@@ -25,7 +25,7 @@ export function needsHospitalFollowUp(closedReason: string | null): boolean {
   return outcome !== "ARRIVED" && outcome !== "STOPPED";
 }
 
-/** เคสของศูนย์ให้คำปรึกษาที่ส่งโรงพยาบาลแล้ว ผลอยู่ในฟิลด์เข้ารหัสจึงกรองต่อหลังอ่าน */
+/** เคสของทีมสุขภาพจิตที่ส่งโรงพยาบาลแล้ว ผลอยู่ในฟิลด์เข้ารหัสจึงกรองต่อหลังอ่าน */
 export const hospitalReferredWhere = {
   target: ReferralTarget.COUNSELING_CENTER,
   status: ReferralStatus.CLOSED,
