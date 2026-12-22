@@ -2,5 +2,18 @@
   "extends": [
     "next/core-web-vitals",
     "next/typescript"
-  ]
+  ],
+  "rules": {
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "next/font/google",
+            "message": "ใช้ฟอนต์ใน src/app/fonts แทน เพราะ next/font/google ดาวน์โหลดจาก Google ทุกครั้งที่ build"
+          }
+        ]
+      }
+    ]
+  }
 }

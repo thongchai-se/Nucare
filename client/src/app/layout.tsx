@@ -1,22 +1,10 @@
-import { Mitr, Noto_Sans_Thai } from "next/font/google";
 import { AuthProvider } from "@/context/auth.context";
 import { SiteSettingsProvider } from "@/context/site-settings.context";
 import CookieConsentPopup from "@/components/cookie-consent-popup";
 import { DocumentLoadingBoundary } from "@/components/ui/document-loading-boundary";
 import { rootMetadata } from "@/lib/site-metadata";
+import { fontVariables } from "./fonts";
 import "./globals.css";
-
-const notoSansThai = Noto_Sans_Thai({
-  subsets: ["thai", "latin"],
-  variable: "--font-sans",
-  weight: ["300", "400", "500", "600", "700"],
-});
-
-const mitr = Mitr({
-  subsets: ["thai", "latin"],
-  variable: "--font-display",
-  weight: ["400", "500", "600", "700"],
-});
 
 export const metadata = rootMetadata;
 
@@ -27,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="th">
-      <body className={`${notoSansThai.variable} ${mitr.variable} min-h-screen bg-background font-sans text-foreground antialiased`}>
+      <body className={`${fontVariables} min-h-screen bg-background font-sans text-foreground antialiased`}>
         <AuthProvider>
           <SiteSettingsProvider>
             <DocumentLoadingBoundary>
