@@ -13,6 +13,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { useConsultationPolling } from "@/hooks/use-consultation-polling";
 import { usePageExitGuard, type PageExitAction, type PageExitGuardRef } from "@/hooks/use-page-exit-guard";
+import { useVisibleViewportHeight } from "@/hooks/use-visible-viewport-height";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { promptForHealthConsent } from "@/lib/student-privacy";
@@ -45,6 +46,7 @@ import {
   UI_STATUS_NEUTRAL,
 } from "@/lib/ui-classes";
 import styles from "./open-consultation-workspace.module.css";
+import roomLayout from "./student/chat-room-layout.module.css";
 
 const clock = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" });
 const emptySnapshot: ConsultationSnapshot = { room: null, nextRoom: null, messages: [], hasEarlier: false };
@@ -505,35 +507,24 @@ function ConsultationThread({ snapshot, audience, peer, busy, waiting, closingSe
   const closing = closingSeconds !== null;
   const fieldId = useId();
   const requestId = useRef("");
-  const thread = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
   const previousView = useRef<{ first?: number; last?: number; height: number } | null>(null);
   const { messages, hasEarlier } = snapshot;
   const first = messages[0]?.sequence;
   const last = messages.at(-1);
+  useVisibleViewportHeight(composer);
 
   useEffect(() => {
-    if (waiting) return;
-    // คีย์บอร์ดบนมือถือเปลี่ยนพื้นที่ที่มองเห็น แม้ความสูงของหน้าไม่เปลี่ยน
-    const viewport = window.visualViewport;
-    const target = viewport ?? window;
-    const fitViewport = () => {
-      const height = viewport && viewport.scale <= 1.01 ? viewport.height : window.innerHeight;
-      thread.current?.style.setProperty("--consultation-visible-height", `${height}px`);
-    };
     const list = transcript.current;
-    const observer = list ? new ResizeObserver(() => {
+    if (waiting || !list) return;
+    const observer = new ResizeObserver(() => {
       if (atBottom.current) list.scrollTop = list.scrollHeight;
-    }) : null;
-    fitViewport();
-    target.addEventListener("resize", fitViewport);
-    if (list) observer?.observe(list);
-    return () => {
-      target.removeEventListener("resize", fitViewport);
-      observer?.disconnect();
-    };
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
   }, [waiting]);
 
   useLayoutEffect(() => {
@@ -560,14 +551,14 @@ function ConsultationThread({ snapshot, audience, peer, busy, waiting, closingSe
   };
 
   return (
-    <div ref={thread} className={`${styles.thread} min-w-0 ${waiting ? styles.waitingThread : ""}`}>
+    <div className={`${styles.thread} min-w-0 ${waiting ? styles.waitingThread : ""}`}>
       <div className={`${styles.timeline} relative`}>
         <div ref={transcript} role="log" aria-label="ข้อความสนทนา" tabIndex={closing ? -1 : 0}
           onScroll={(event) => {
             const list = event.currentTarget;
             atBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
           }}
-          className={`${styles.log} space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-3 py-3 sm:px-6 sm:py-5`}>
+          className={`${styles.log} ${waiting ? "" : roomLayout.thread} space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-3 py-3 sm:px-6 sm:py-5`}>
           {hasEarlier ? (
             <button type="button" disabled={loadingEarlier || busy || closing} onClick={() => void onEarlier()}
               className={`${UI_BUTTON_SECONDARY} mx-auto flex min-h-11`}>
@@ -606,7 +597,7 @@ function ConsultationThread({ snapshot, audience, peer, busy, waiting, closingSe
           </div>
         ) : null}
       </div>
-      <form onSubmit={(event) => void submit(event)} className={`${styles.composer} flex shrink-0 items-end gap-2 border-t border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-6 sm:py-4`}>
+      <form ref={composer} onSubmit={(event) => void submit(event)} className={`${styles.composer} flex shrink-0 items-end gap-2 border-t border-slate-200 bg-white px-3 py-2 sm:gap-3 sm:px-6 sm:py-4`}>
         <div className="min-w-0 flex-1">
           <label htmlFor={fieldId} className="sr-only">ข้อความ</label>
           <textarea ref={input} id={fieldId} value={draft} disabled={waiting || closing} rows={1} maxLength={consultationMessageMaxLength}

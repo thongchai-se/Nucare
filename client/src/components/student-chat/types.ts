@@ -17,8 +17,8 @@ export type StudentChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
-  blockedReason?: "homework" | null;
-  crisisSuggested?: boolean;
+  /** มีเฉพาะข้อความของนักศึกษาที่ยังไม่ได้คำตอบ */
+  delivery?: "waiting" | "sending" | "failed";
 };
 
 export const STUDENT_CHAT_PERSONA_STORAGE_KEY = "nucare_student_chat_persona";

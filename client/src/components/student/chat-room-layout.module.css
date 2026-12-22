@@ -1,0 +1,39 @@
+/*
+ * ห้องแชทสูงพอดีจอที่มองเห็น ช่องพิมพ์จึงอยู่เหนือเมนูล่างและคีย์บอร์ดเสมอ
+ * บทสนทนารับพื้นที่ที่เหลือเอง ไม่ต้องกะความสูงของหัวห้อง จอเตี้ยมากเลื่อนทั้งหน้าได้
+ */
+.canvas:has(.thread) {
+  align-self: flex-start;
+  min-block-size: var(--visible-viewport-height, 100dvh);
+}
+
+.canvas :has(.thread) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.canvas .thread {
+  flex: 1 1 0;
+  block-size: auto;
+  min-block-size: 10rem;
+}
+
+@media (min-width: 1024px) {
+  .canvas .thread {
+    min-block-size: 16rem;
+  }
+}
+
+/* ระหว่างพิมพ์ ซ่อนเมนูล่างให้บทสนทนามีที่เหลือ */
+@media (max-width: 1279px) {
+  .canvas:has(.thread):has(textarea:focus) > section {
+    padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .canvas:has(.thread):has(textarea:focus) > nav:last-child {
+    display: none;
+  }
+}

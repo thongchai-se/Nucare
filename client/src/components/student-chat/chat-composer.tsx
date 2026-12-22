@@ -1,10 +1,11 @@
 "use client";
 
+import { useRef } from "react";
 import { SendHorizontal } from "lucide-react";
+import { useVisibleViewportHeight } from "@/hooks/use-visible-viewport-height";
 
 type ChatComposerProps = {
   value: string;
-  sending?: boolean;
   onChange: (value: string) => void;
   onSubmit: () => void;
 };
@@ -13,14 +14,16 @@ const inputLayout = "col-start-1 row-start-1 whitespace-pre-wrap break-words px-
 
 export function ChatComposer({
   value,
-  sending,
   onChange,
   onSubmit,
 }: ChatComposerProps) {
-  const canSend = !sending && value.trim().length > 0;
+  const form = useRef<HTMLFormElement>(null);
+  const canSend = value.trim().length > 0;
+  useVisibleViewportHeight(form);
 
   return (
     <form
+      ref={form}
       className="flex items-end gap-2 rounded-2xl border border-slate-300 bg-slate-50 p-1.5 transition-colors focus-within:border-[#0057A8] focus-within:bg-white motion-reduce:transition-none"
       onSubmit={(event) => {
         event.preventDefault();
@@ -37,7 +40,6 @@ export function ChatComposer({
         <textarea
           id="student-chat-input"
           value={value}
-          readOnly={sending}
           maxLength={2000}
           rows={1}
           enterKeyHint="send"

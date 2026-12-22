@@ -12,6 +12,7 @@ import { hasAssignedRole } from "../lib/roles";
 import {
   getStudentChatPersona,
   listStudentChatPersonasPublic,
+  pickStudentChatGreeting,
   STUDENT_CHAT_PERSONA_IDS,
 } from "../lib/student-chat/personas";
 import { notifyAdvisorsOfWellnessSignals } from "../lib/student-chat/notify-advisors-of-wellness";
@@ -21,8 +22,8 @@ import { ChatProviderUnavailableError, STUDENT_CHAT_INTENTS } from "../lib/stude
 import { logger } from "../lib/logger";
 
 const MAX_MESSAGE_LENGTH = 2000;
-/** รองรับคำขอจากหน้าเว็บเวอร์ชันเดิมที่ส่งบริบทมาไม่เกิน 12 ข้อความ */
-const MAX_HISTORY_MESSAGES = 12;
+/** ยาวพอให้ AI จำเรื่องที่เล่าไว้ช่วงต้นห้องได้ ต้องตรงกับจำนวนที่หน้าเว็บส่ง */
+const MAX_HISTORY_MESSAGES = 40;
 
 const chatMessageSchema = z.strictObject({
   role: z.enum(["user", "assistant"]),
@@ -72,7 +73,7 @@ export const getStudentChatMemoryGreeting = async (req: Request, res: Response):
     return;
   }
 
-  res.status(200).json({ hasMemory: false, greeting: persona.greeting, lastTopic: null, lastChattedAt: null });
+  res.status(200).json({ hasMemory: false, greeting: pickStudentChatGreeting(persona), lastTopic: null, lastChattedAt: null });
 };
 
 /** รับข้อความแชทหนึ่งรอบแล้วตอบผ่าน ChatProvider ที่ตั้งไว้ (ค่าเริ่มต้น mock) */

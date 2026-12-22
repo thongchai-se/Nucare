@@ -3,30 +3,9 @@
 }
 
 @media (max-width: 1023px) {
-  .studentCanvas {
-    --consultation-reserved-space: 21rem;
-  }
-
-  .studentCanvas:has(.input:focus) {
-    --consultation-reserved-space: 16.5rem;
-  }
-
-  .studentCanvas:has(.input:focus) > section {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  }
-
-  .studentCanvas:has(.input:focus) > nav:last-child {
-    display: none;
-  }
-
   .thread {
     display: flex;
     flex-direction: column;
-    block-size: clamp(var(--consultation-min-height, 9rem), calc(var(--consultation-visible-height, 100dvh) - var(--consultation-reserved-space, 13rem)), 45rem);
-  }
-
-  .thread:has(.input:focus) {
-    --consultation-min-height: 6rem;
   }
 
   .waitingThread {
@@ -49,17 +28,6 @@
   .input {
     field-sizing: content;
     resize: none;
-    max-block-size: clamp(2.75rem, calc(var(--consultation-visible-height, 100dvh) * 0.22), 6rem);
+    max-block-size: clamp(2.75rem, calc(var(--visible-viewport-height, 100dvh) * 0.22), 6rem);
   }
 }
-
-@media (min-width: 640px) and (max-width: 1023px) {
-  .studentCanvas {
-    --consultation-reserved-space: 22rem;
-  }
-
-  .studentCanvas:has(.input:focus) {
-    --consultation-reserved-space: 17.5rem;
-  }
-}
-

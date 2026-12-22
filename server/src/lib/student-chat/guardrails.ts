@@ -1,6 +1,5 @@
-import type { StudentChatPersona } from "./personas";
-import type { StudentChatReply } from "./types";
-import { hasStudentChatCrisisSignal } from "./wellness-signals";
+import type { StudentChatMessage, StudentChatReply } from "./types";
+import { detectWellnessTrendSignals, hasStudentChatCrisisSignal } from "./wellness-signals";
 
 const HOMEWORK_PATTERNS: RegExp[] = [
   /(?:ขอ|ช่วย|บอก).{0,12}(?:เฉลย|คำตอบ).{0,15}(?:ข้อสอบ|แบบฝึกหัด|โจทย์|การบ้าน)|^(?:ขอ|ช่วย)เฉลย/,
@@ -23,10 +22,6 @@ const CODE_LINE_PATTERNS: RegExp[] = [
   /^\s*#include\b/,
   /^\s*SELECT\s+.+\s+FROM\b/i,
 ];
-
-export type ChatGuardrailResult =
-  | { blocked: false; crisis: boolean }
-  | { blocked: true; reason: "homework"; crisis: boolean };
 
 /** ตรวจว่าข้อความคล้ายโค้ด/โจทย์ที่แปะมาให้ทำให้หรือไม่ */
 export function looksLikeCodeOrHomeworkDump(content: string): boolean {
@@ -74,29 +69,28 @@ export function looksLikeCodeSolution(content: string): boolean {
   return codeLikeCount >= 4 || (normalized.length >= 400 && codeLikeCount >= 2);
 }
 
-/** ตรวจข้อความว่าขอทำการบ้าน/วิชาการหรือมีสัญญาณวิกฤตหรือไม่ */
-export const evaluateStudentChatGuardrails = (content: string): ChatGuardrailResult => {
+/** ข้อสังเกตจากคำในข้อความ ใช้กำกับคำตอบของ AI และเป็นเกณฑ์ขั้นต่ำของการแจ้งเรื่องวิกฤต */
+export const readStudentChatHints = (content: string): { homework: boolean; crisis: boolean } => {
   const normalized = content.trim();
-  const crisis = hasStudentChatCrisisSignal(normalized);
-  const homework =
-    HOMEWORK_PATTERNS.some((pattern) => pattern.test(normalized)) || looksLikeCodeOrHomeworkDump(normalized);
-
-  if (homework) {
-    return { blocked: true, reason: "homework", crisis };
-  }
-
-  return { blocked: false, crisis };
+  return {
+    homework: HOMEWORK_PATTERNS.some((pattern) => pattern.test(normalized)) || looksLikeCodeOrHomeworkDump(normalized),
+    crisis: hasStudentChatCrisisSignal(normalized),
+  };
 };
 
-/** ใช้คำตอบจากระบบเมื่อมีสัญญาณความปลอดภัยชัดเจน ก่อนพิจารณาคำขอให้ทำการบ้าน */
-export function getStudentChatGuardrailReply(content: string, persona: Pick<StudentChatPersona, "homeworkRefusal">): StudentChatReply | null {
-  const guard = evaluateStudentChatGuardrails(content);
-  if (guard.crisis) {
-    return {
-      content: "ขอบคุณที่บอกนะ เรื่องนี้ฟังดูหนักมาก ถ้าคุณหรือคนใกล้ตัวเสี่ยงจะทำร้ายตัวเองตอนนี้ หรือได้ทำไปแล้ว ให้ติดต่อบริการฉุกเฉินหรือไปห้องฉุกเฉินทันที และขอให้คนที่ไว้ใจอยู่ด้วย ถ้าตอนนี้ปลอดภัย คุณกดโทรสายด่วนสุขภาพจิตด้านล่างเพื่อคุยกับคนได้ ทีมดูแลของคณะจะได้รับแจ้งให้ติดต่อคุณ โดยไม่เห็นข้อความที่คุณพิมพ์",
-      blockedReason: null,
-      crisisSuggested: true,
-    };
-  }
-  return guard.blocked ? { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false } : null;
+const CRISIS_FALLBACKS = [
+  "พี่ยังฟังอยู่นะ เรื่องนี้หนักเกินกว่าจะแบกคนเดียว\nตอนนี้มีใครอยู่ด้วยไหม ถ้าไม่มี โทรหาคนที่ไว้ใจให้มาอยู่ด้วยก่อนนะ\nหรือโทร 1323 คุยกับคนจริงได้ตลอด 24 ชั่วโมง ถ้าใกล้จะลงมือหรือทำอะไรไปแล้ว โทร 1669 หรือไปห้องฉุกเฉินเดี๋ยวนี้เลย",
+  "ขอถามตรง ๆ นะ ตอนนี้ปลอดภัยอยู่ไหม\nถ้ามีอะไรใกล้ตัวที่อาจใช้ทำร้ายตัวเอง วางให้ห่างก่อน แล้วไปอยู่กับใครสักคน\n1323 มีคนรับสายตลอด 24 ชั่วโมง ส่วน 1669 ใช้ตอนที่อันตรายหรือเจ็บอยู่แล้ว โทรได้เลยไม่ต้องเกรงใจ",
+  "ไม่ต้องเล่าให้ครบก็ได้ เอาแค่ตอนนี้ก่อน\nบอกคนใกล้ตัวสั้น ๆ ว่าตอนนี้ไม่ไหว ขอให้มาอยู่ด้วยหน่อย\nถ้ายังไม่รู้จะโทรหาใคร โทร 1323 ได้เลย แต่ถ้าตอนนี้อันตราย ให้โทร 1669 นะ",
+];
+
+/** คำตอบเรื่องวิกฤตเมื่อใช้คำตอบของ AI ไม่ได้ เลือกข้อความที่ยังไม่เคยใช้ในห้องนี้ก่อน */
+export function crisisFallbackReply(content: string, history: readonly StudentChatMessage[]): StudentChatReply {
+  const used = new Set(history.map((message) => message.content));
+  return {
+    content: CRISIS_FALLBACKS.find((text) => !used.has(text)) ?? CRISIS_FALLBACKS[history.length % CRISIS_FALLBACKS.length]!,
+    blockedReason: null,
+    crisisSuggested: true,
+    wellnessSignals: [...new Set([...detectWellnessTrendSignals(content), "SELF_HARM_CRISIS" as const])],
+  };
 }

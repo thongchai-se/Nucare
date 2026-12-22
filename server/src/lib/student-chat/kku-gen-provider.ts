@@ -1,10 +1,8 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { logger } from "../logger";
-import {
-  evaluateStudentChatGuardrails,
-  getStudentChatGuardrailReply,
-  looksLikeCodeSolution,
-} from "./guardrails";
+import { buildSystemPrompt, modelSignalCodes } from "./conversation-prompt";
+import { crisisFallbackReply, looksLikeCodeSolution, readStudentChatHints } from "./guardrails";
 import {
   DEFAULT_KKU_CHAT_MODEL,
   DEFAULT_KKU_GEN_BASE_URL,
@@ -13,37 +11,28 @@ import {
 } from "./kku-gen-models";
 import { getStudentChatPersona } from "./personas";
 import { ChatProviderUnavailableError, type ChatProvider, type StudentChatReply, type StudentChatReplyInput } from "./types";
-import { WELLNESS_TREND_SIGNAL_CODES, WELLNESS_TREND_SIGNAL_META } from "./wellness-signals";
 
-const modelSignalSchema = z.enum(WELLNESS_TREND_SIGNAL_CODES).exclude(["SELF_HARM_CRISIS"]);
-const modelSignalCodes = modelSignalSchema.options;
-const modelReplySchema = z.strictObject({
+/** ช่องประกอบที่ผิดรูปแบบถูกตัดทิ้ง เพื่อไม่ให้คำตอบที่ใช้ได้หายไปทั้งข้อความ */
+const modelReplySchema = z.object({
   reply: z.string().trim().min(1).max(2000),
-  wellnessSignals: z.array(modelSignalSchema).max(modelSignalCodes.length),
-  professionalSupportSuggested: z.boolean(),
+  wellnessSignals: z.array(z.unknown()).catch([]).transform((codes) => modelSignalCodes.filter((code) => codes.includes(code))),
+  professionalSupportSuggested: z.boolean().catch(false),
+  selfHarmRisk: z.boolean().catch(false),
 });
+type ModelReply = z.infer<typeof modelReplySchema>;
 
-const signalGuide = modelSignalCodes
-  .map((code) => code + " = " + WELLNESS_TREND_SIGNAL_META[code].labelTh)
-  .join(", ");
-
-const replyInstructions = `คุยภาษาไทยแบบรุ่นพี่แชทกับรุ่นน้อง ใช้ภาษาพูดสุภาพตามบุคลิกและคำลงท้ายของตัวละคร เมื่อผู้ใช้เล่าเรื่องชัดเจน ให้ประโยคแรกตอบรับรายละเอียดหนึ่งอย่างจากเรื่องนั้นก่อน เช่น ถ้าบอกว่าเพื่อนที่นัดกันไว้ไม่มา อาจตอบว่า “รอแล้วเขาไม่มานี่เสียความรู้สึกเหมือนกันนะ” ใช้ประโยคสั้น ๆ ตามที่เรื่องต้องการ ไม่ทวนเรื่องทั้งหมด ไม่ใช้คำปลอบสำเร็จรูปอย่าง “พี่พร้อมรับฟัง” เป็นทั้งคำตอบ ไม่ถามปิดท้ายทุกครั้ง และไม่จัดเป็นหัวข้อหรือเช็กลิสต์ถ้าเขาไม่ได้ขอ
-ดูจากข้อความล่าสุดและบริบทว่าตอนนี้เขาอยากเล่า อยากได้มุมมอง อยากช่วยคิด หรือแค่อยากคุย ถ้าขอให้ฟัง ให้รับฟังโดยไม่รีบเสนอทางออก ถ้าขอให้ช่วยคิด ให้เสนอก้าวเดียวที่ตรงกับเรื่องหรือข้อจำกัดที่บอก ถ้ายังไม่ชัดและจำเป็นต้องรู้เพิ่ม ให้ถามสั้น ๆ เพียงคำถามเดียว ถ้าเปลี่ยนเรื่อง ให้ตามเรื่องใหม่โดยไม่ย้อนถามเรื่องเดิม
-เป็น AI และบอกตามจริงหากถูกถาม ไม่อ้างประสบการณ์ชีวิตของตัวเอง ห้ามวินิจฉัย แนะนำยา ขอข้อมูลระบุตัวตน รับประกันความลับ หรืออ้างว่าติดต่อคนให้แล้ว หากมีอันตรายเร่งด่วนให้ชวนขอความช่วยเหลือจากคนใกล้ตัวหรือบริการฉุกเฉินทันที
-ตอบกลับเป็น JSON object ที่มี reply (ข้อความถึงผู้ใช้), wellnessSignals (รายการรหัส), professionalSupportSuggested (boolean) เท่านั้น
-wellnessSignals ใช้รหัสต่อไปนี้เฉพาะเมื่อข้อความล่าสุดบอกว่าผู้ใช้เองมีอาการหรือความทุกข์ชัดเจน เข้มข้น เกิดซ้ำ หรือกระทบชีวิต ใช้ข้อความก่อนหน้าเพื่อเข้าใจคำอ้างอิงเท่านั้น ถ้าเพียงถามวิธีรับมือ เล่าเรื่องของคนอื่น เล่าสมมติ ปฏิเสธอาการ หรือเป็นความรู้สึกชั่วครู่ทั่วไป ให้ใช้ []
-เลือกเฉพาะหมวดที่มีหลักฐานตรง ขาดเรียนเพราะรู้สึกหมดแรงอย่างเดียวไม่พอให้ลงรหัสเครียดเรื่องเรียน และคิดถึงคนในครอบครัวอย่างเดียวไม่พอให้ลงรหัสเครียดเรื่องความสัมพันธ์ ห้ามใส่คำพูดหรือสรุปเนื้อหาในรายการรหัส
-${signalGuide}
-ตั้ง professionalSupportSuggested เป็น true เฉพาะเมื่อผู้ใช้ถามเองเรื่องการคุยกับผู้เชี่ยวชาญหรือต้องการให้ช่วยหาคนจริงเพื่อขอคำปรึกษา กรณีอื่นใช้ false
-สำหรับบทสนทนาทั่วไป ให้คุยเรื่องที่ผู้ใช้เล่าต่อโดยไม่ชวนไปพบหมอหรือผู้เชี่ยวชาญเอง แม้เรื่องนั้นจะหนัก ถ้าเขาขอให้ช่วยเข้าหาคนจริง ค่อยแทรกคำชวนสั้น ๆ ให้เขาเลือกเอง หรือลองร่างประโยคแรกให้เมื่อเขาถามว่าจะเริ่มยังไง ใช้ภาษาที่ต่อจากเรื่องของเขา ไม่พูดถึงการ์ด ระบบ หรือขั้นตอนจอง
-อย่าแต่งเบอร์โทรหรือลิงก์ ห้ามแสดง JSON หรือรหัสในข้อความ reply`;
+const MAX_ATTEMPTS = 2;
+/** เบอร์โทรอื่นนอกจาก 1323 และ 1669 ในคำตอบเรื่องวิกฤตถือว่า AI แต่งขึ้น */
+const UNVERIFIED_HOTLINE = /(?<!\d)(?:0\d{1,2}[\s-]?\d{3}[\s-]?\d{3,4}|1(?!323(?!\d)|669(?!\d))\d{3})(?!\d)/;
 
 export type KkuGenProviderOptions = {
   apiKey: string;
   baseUrl?: string;
   model?: KkuSafeChatModelId;
   fetchImpl?: typeof fetch;
+  /** เวลารวมทุกครั้งที่ลอง ต้องน้อยกว่าเวลาที่หน้าเว็บรอ */
   timeoutMs?: number;
+  retryDelayMs?: number;
 };
 
 type OpenAiChatCompletionResponse = {
@@ -83,35 +72,18 @@ function extractAssistantText(payload: OpenAiChatCompletionResponse): string {
   return "";
 }
 
-/** ใช้บริบทในห้องปัจจุบัน และกันข้อความวิกฤตเดิมออกจากคำขอของผู้ให้บริการ */
-function buildMessages(
-  systemPrompt: string,
-  { history, content, intent }: StudentChatReplyInput,
-): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const priorPreference = intent === "plan"
-    ? "ผู้ใช้เคยเลือกให้ช่วยคิด ให้ยึดคำขอและจังหวะของข้อความล่าสุดเป็นหลัก"
-    : intent === "listen"
-      ? "ผู้ใช้เคยเลือกให้รับฟัง ให้ยึดคำขอและจังหวะของข้อความล่าสุดเป็นหลัก"
-      : undefined;
+type RequestMessage = { role: "system" | "user" | "assistant"; content: string };
 
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-    { role: "system", content: [systemPrompt, replyInstructions, priorPreference].filter(Boolean).join("\n\n") },
-  ];
-
-  for (const item of history.slice(-8)) {
-    const text = item.content.trim();
-    const guard = evaluateStudentChatGuardrails(text);
-    if (!text || guard.crisis || guard.blocked) continue;
-    messages.push({ role: item.role, content: text });
-  }
-
+/** ส่งบทสนทนาในห้องทั้งหมดที่หน้าเว็บให้มา เพื่อให้ AI จำเรื่องที่เล่าไว้ได้ */
+function buildMessages(systemPrompt: string, { history, content }: StudentChatReplyInput): RequestMessage[] {
   const latest = content.trim();
-  const last = messages[messages.length - 1];
-  if (!(last?.role === "user" && last.content === latest)) {
-    messages.push({ role: "user", content: latest });
-  }
-
-  return messages;
+  const last = history.at(-1);
+  const earlier = last?.role === "user" && last.content.trim() === latest ? history.slice(0, -1) : history;
+  return [
+    { role: "system", content: systemPrompt },
+    ...earlier.map(({ role, content: text }) => ({ role, content: text.trim() })).filter((message) => message.content),
+    { role: "user", content: latest },
+  ];
 }
 
 /** สร้าง ChatProvider ที่เรียก KKU Gen AI (OpenAI-compatible chat completions) */
@@ -120,11 +92,51 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
   const baseUrl = (options.baseUrl || DEFAULT_KKU_GEN_BASE_URL).replace(/\/+$/, "");
   const model = resolveKkuChatModel(options.model);
   // Gemini 3.8 Flash ใช้โควตานี้ทั้งตอนคิดและเขียนคำตอบภาษาไทย
-  const generationLimits = model === DEFAULT_KKU_CHAT_MODEL
-    ? { max_tokens: 2048, reasoning_effort: "low" }
-    : { max_tokens: 384 };
+  const isDefaultModel = model === DEFAULT_KKU_CHAT_MODEL;
+  const maxTokens = isDefaultModel ? 2048 : 1024;
   const fetchImpl = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs ?? 25_000;
+
+  /** เรียกโมเดลหนึ่งครั้ง คืน null เมื่อคำตอบใช้ไม่ได้แต่ยังลองใหม่ได้ */
+  const requestReply = async (messages: RequestMessage[], attempt: number, limitMs: number): Promise<ModelReply | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), limitMs);
+    try {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.8,
+          max_tokens: maxTokens * attempt,
+          ...(isDefaultModel ? { reasoning_effort: "low" } : {}),
+          response_format: { type: "json_object" },
+          messages,
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        logger.error("kku-gen.chat_rejected", { status: response.status });
+        const temporary = response.status >= 500 || response.status === 429 || response.status === 408;
+        if (!temporary) throw new ChatProviderUnavailableError();
+        return null;
+      }
+      const payload = (await response.json()) as OpenAiChatCompletionResponse;
+      if (payload.choices?.[0]?.finish_reason === "length") return null;
+      const text = extractAssistantText(payload);
+      const parsed = modelReplySchema.safeParse(JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)));
+      return parsed.success ? parsed.data : null;
+    } catch (error) {
+      if (error instanceof ChatProviderUnavailableError) throw error;
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   return {
     async reply(input: StudentChatReplyInput): Promise<StudentChatReply> {
@@ -137,64 +149,35 @@ export const createKkuGenChatProvider = (options: KkuGenProviderOptions): ChatPr
         };
       }
 
-      const guardedReply = getStudentChatGuardrailReply(input.content, persona);
-      if (guardedReply) return guardedReply;
-      if (!apiKey) throw new ChatProviderUnavailableError();
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-      try {
-        const response = await fetchImpl(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0.55,
-            ...generationLimits,
-            response_format: { type: "json_object" },
-            messages: buildMessages(persona.systemPrompt, input),
-          }),
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          logger.error("kku-gen.chat_rejected", { status: response.status });
-          throw new ChatProviderUnavailableError();
+      // คำที่บอกอันตรายชัดเจนถือเป็นวิกฤตเสมอ AI เพิ่มกรณีที่พูดอ้อมได้ แต่ยกเลิกไม่ได้
+      let crisis = readStudentChatHints(input.content).crisis;
+      if (apiKey) {
+        const messages = buildMessages(buildSystemPrompt(persona, input), input);
+        const deadline = Date.now() + timeoutMs;
+        try {
+          for (let attempt = 1; attempt <= MAX_ATTEMPTS && Date.now() < deadline; attempt += 1) {
+            if (attempt > 1) await delay(options.retryDelayMs ?? 300);
+            const result = await requestReply(messages, attempt, attempt === 1 ? timeoutMs * 0.6 : deadline - Date.now());
+            if (!result) continue;
+            crisis ||= result.selfHarmRisk;
+            const leakedAnswer = looksLikeCodeSolution(result.reply);
+            if (crisis && (leakedAnswer || UNVERIFIED_HOTLINE.test(result.reply))) continue;
+            if (leakedAnswer) return { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false };
+            return {
+              content: result.reply,
+              blockedReason: null,
+              crisisSuggested: crisis,
+              professionalSupportSuggested: result.professionalSupportSuggested,
+              wellnessSignals: crisis ? [...result.wellnessSignals, "SELF_HARM_CRISIS"] : result.wellnessSignals,
+            };
+          }
+          logger.error("kku-gen.chat_request_failed");
+        } catch (error) {
+          if (!crisis) throw error;
         }
-
-        const payload = (await response.json()) as OpenAiChatCompletionResponse;
-        if (payload.choices?.[0]?.finish_reason === "length") throw new ChatProviderUnavailableError();
-        const modelReply = modelReplySchema.safeParse(JSON.parse(extractAssistantText(payload)));
-        if (!modelReply.success) throw new ChatProviderUnavailableError();
-        const { reply: content, wellnessSignals, professionalSupportSuggested } = modelReply.data;
-
-        if (looksLikeCodeSolution(content)) {
-          return {
-            content: persona.homeworkRefusal,
-            blockedReason: "homework",
-            crisisSuggested: false,
-          };
-        }
-
-        return {
-          content,
-          blockedReason: null,
-          crisisSuggested: false,
-          professionalSupportSuggested,
-          wellnessSignals,
-        };
-      } catch (error) {
-        if (error instanceof ChatProviderUnavailableError) throw error;
-        logger.error("kku-gen.chat_request_failed");
-        throw new ChatProviderUnavailableError();
-      } finally {
-        clearTimeout(timer);
       }
+      if (crisis) return crisisFallbackReply(input.content, input.history);
+      throw new ChatProviderUnavailableError();
     },
   };
 };

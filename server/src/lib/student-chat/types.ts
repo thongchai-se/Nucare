@@ -31,7 +31,7 @@ export type ChatProvider = {
 
 export class ChatProviderUnavailableError extends Error {
   constructor() {
-    super("ตอนนี้แชทกับ AI ไม่พร้อมใช้งาน ข้อความของคุณยังอยู่ในช่องพิมพ์ ลองส่งอีกครั้งได้");
+    super("ยังส่งไม่ถึง ลองส่งอีกครั้งได้เลย");
     this.name = "ChatProviderUnavailableError";
   }
 }

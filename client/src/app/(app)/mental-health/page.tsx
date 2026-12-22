@@ -21,6 +21,7 @@ import { formatAppointmentWhen, getAppointmentsByReferral } from "@/components/m
 import { AppointmentRow, CasesView } from "@/components/mental-health/cases-view";
 import { DashboardView } from "@/components/mental-health/dashboard-view";
 import { OpenConsultationWorkspace } from "@/components/open-consultation-workspace";
+import roomLayout from "@/components/student/chat-room-layout.module.css";
 import type {
   CrisisSignal,
   MentalHealthAlert,
@@ -1062,7 +1063,7 @@ function MentalHealthDashboardContent() {
           {navSections}
         </StaffSidebar>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className={`flex min-w-0 flex-1 flex-col ${roomLayout.canvas}`}>
           <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
 
           <main

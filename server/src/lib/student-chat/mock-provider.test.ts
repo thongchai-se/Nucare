@@ -34,7 +34,14 @@ describe("mock student chat provider", () => {
     });
     assert.equal(reply.crisisSuggested, true);
     assert.equal(reply.blockedReason, null);
-    assert.match(reply.content, /ห้องฉุกเฉิน/);
+    assert.match(reply.content, /1323/);
+    const next = await provider.reply({
+      personaId: "peer-male",
+      content: "ไม่อยากอยู่ต่อแล้วจริง ๆ",
+      history: [{ role: "assistant", content: reply.content }],
+    });
+    assert.equal(next.crisisSuggested, true);
+    assert.notEqual(next.content, reply.content);
   });
 
   it("ตอบต่างกันเมื่อผู้ใช้ขอระบายหรือช่วยคิดก้าวถัดไป", async () => {

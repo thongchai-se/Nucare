@@ -1,4 +1,4 @@
-import { getStudentChatGuardrailReply } from "./guardrails";
+import { crisisFallbackReply, readStudentChatHints } from "./guardrails";
 import { getStudentChatPersona } from "./personas";
 import type { ChatProvider, StudentChatReply, StudentChatReplyInput } from "./types";
 
@@ -52,8 +52,9 @@ export const createMockChatProvider = (): ChatProvider => ({
       };
     }
 
-    const guardedReply = getStudentChatGuardrailReply(input.content, persona);
-    if (guardedReply) return guardedReply;
+    const hints = readStudentChatHints(input.content);
+    if (hints.crisis) return crisisFallbackReply(input.content, input.history);
+    if (hints.homework) return { content: persona.homeworkRefusal, blockedReason: "homework", crisisSuggested: false };
 
     return {
       content: buildSupportiveReply(persona.gender, input.content, input.intent),
