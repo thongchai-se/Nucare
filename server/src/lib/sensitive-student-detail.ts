@@ -6,7 +6,7 @@ import {
   loadWellnessSignalsByStudentId,
   type StudentWellnessSignalDto,
 } from "./student-wellness-summary";
-import { getLatestActiveSurveyResultsForStudents } from "./survey-results";
+import { getLatestSurveyResultsForStudents } from "./survey-results";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 import {
   formatStudentIdForResponse,
@@ -102,7 +102,6 @@ export async function listExecutiveStudentRoster(
     studyYear: query.year === MAX_STUDY_YEAR ? { gte: MAX_STUDY_YEAR } : query.year,
     OR: term ? [{ studentId: text }, { name: text }] : undefined,
   };
-  const now = new Date();
 
   return db.$transaction(async (tx) => {
     const counts = { all: 0, high: 0, medium: 0, normal: 0, none: 0, crisis: 0 };
@@ -118,7 +117,7 @@ export async function listExecutiveStudentRoster(
         take: BATCH_SIZE,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       });
-      const surveyResults = await getLatestActiveSurveyResultsForStudents(rows.map(({ id }) => id), tx, now);
+      const surveyResults = await getLatestSurveyResultsForStudents(rows.map(({ id }) => id), tx);
       for (const row of rows) {
         const survey = surveyResults.get(row.id);
         const assessment = row.studentAssessments[0];
@@ -171,7 +170,7 @@ export const loadSensitiveStudentCardById = async (
   }
 
   const [latestSurveyByStudentId, wellnessByStudentId] = await Promise.all([
-    getLatestActiveSurveyResultsForStudents([student.id]),
+    getLatestSurveyResultsForStudents([student.id]),
     loadWellnessSignalsByStudentId(db, [student.id]),
   ]);
   const latestSurvey = latestSurveyByStudentId.get(student.id);

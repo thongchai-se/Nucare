@@ -1,4 +1,4 @@
-import { RiskLevel, SurveyStatus, SurveyWaveStatus, type Prisma } from "@prisma/client";
+import { RiskLevel, type Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import {
   calculateSurveyMaxScore,
@@ -15,9 +15,10 @@ import {
   type SurveyQuestionForScore,
 } from "./survey-scoring";
 
-export type LatestActiveSurveyResult = {
+export type LatestSurveyResult = {
   assessedAt: Date;
   instrument: string;
+  isGhq28: boolean;
   maxScore: number;
   riskLevel: RiskLevel;
   totalScore: number | null;
@@ -28,41 +29,22 @@ export type LatestActiveSurveyResult = {
 };
 
 /**
- * ดึงผลแบบประเมินล่าสุดต่อนักศึกษาจากคลื่นที่เปิด หรือผลล่าสุดข้ามคลื่นถ้าไม่มีคลื่นเปิด
+ * ดึงผลคัดกรองล่าสุดของนักศึกษาแต่ละคน ไม่ขึ้นกับว่ารอบไหนเปิดหรือปิดอยู่ ทุกบทบาทใช้ฟังก์ชันนี้จึงเห็นระดับตรงกัน
  * ข้ามคำตอบของแบบสอบถามที่ไม่มีคะแนน เพื่อไม่ให้ทับผลคัดกรองจริงหรือขึ้นเป็นปกติ
  * ใช้คะแนนใน response เป็นหลัก — โหลด answers เฉพาะแถวที่ยังไม่มีคะแนน
  */
-export const getLatestActiveSurveyResultsForStudents = async (
+export const getLatestSurveyResultsForStudents = async (
   studentIds: string[],
   db: Prisma.TransactionClient = prisma,
-  now = new Date(),
-): Promise<Map<string, LatestActiveSurveyResult>> => {
+): Promise<Map<string, LatestSurveyResult>> => {
   const uniqueStudentIds = [...new Set(studentIds.filter(Boolean))];
   if (uniqueStudentIds.length === 0) {
     return new Map();
   }
 
-  const openWave = await db.surveyWave.findFirst({
-    where: {
-      status: SurveyWaveStatus.OPEN,
-      opensAt: { lte: now },
-      OR: [{ closesAt: null }, { closesAt: { gte: now } }],
-      survey: { status: SurveyStatus.PUBLISHED },
-    },
-    orderBy: [{ opensAt: "desc" }],
-    include: {
-      survey: {
-        include: {
-          questions: { orderBy: { order: "asc" } },
-        },
-      },
-    },
-  });
-
   const responses = await db.surveyResponse.findMany({
     where: {
       studentId: { in: uniqueStudentIds },
-      ...(openWave ? { waveId: openWave.id } : {}),
       NOT: { scoredAt: { not: null }, totalScore: null, riskLevel: RiskLevel.NORMAL },
     },
     orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
@@ -98,10 +80,6 @@ export const getLatestActiveSurveyResultsForStudents = async (
   >();
   const questionsBySurveyId = new Map<string, SurveyQuestionForScore[]>();
 
-  if (openWave?.survey) {
-    questionsBySurveyId.set(openWave.surveyId, openWave.survey.questions);
-  }
-
   if (needsRescoreIds.length > 0) {
     const answerRows = await db.surveyAnswer.findMany({
       where: { responseId: { in: needsRescoreIds } },
@@ -113,37 +91,23 @@ export const getLatestActiveSurveyResultsForStudents = async (
       answersByResponseId.set(row.responseId, list);
     }
 
-    const surveyIdsNeedingQuestions = [
-      ...new Set(
-        responses
-          .filter(needsLegacySurveyScore)
-          .map((response) => response.surveyId)
-          .filter((surveyId) => !questionsBySurveyId.has(surveyId))
-      ),
-    ];
-
-    if (surveyIdsNeedingQuestions.length > 0) {
-      const surveys = await db.survey.findMany({
-        where: { id: { in: surveyIdsNeedingQuestions } },
-        select: {
-          id: true,
-          questions: { orderBy: { order: "asc" } },
-        },
-      });
-      for (const survey of surveys) {
-        questionsBySurveyId.set(survey.id, survey.questions);
-      }
+    const surveys = await db.survey.findMany({
+      where: { id: { in: [...new Set(responses.filter(needsLegacySurveyScore).map(({ surveyId }) => surveyId))] } },
+      select: {
+        id: true,
+        questions: { orderBy: { order: "asc" } },
+      },
+    });
+    for (const survey of surveys) {
+      questionsBySurveyId.set(survey.id, survey.questions);
     }
   }
 
-  const results = new Map<string, LatestActiveSurveyResult>();
+  const results = new Map<string, LatestSurveyResult>();
 
   for (const response of responses) {
-    const surveyTitle = openWave?.survey.title ?? response.survey.title;
-    const questions =
-      questionsBySurveyId.get(openWave?.surveyId ?? response.surveyId) ??
-      questionsBySurveyId.get(response.surveyId) ??
-      [];
+    const surveyTitle = response.survey.title;
+    const questions = questionsBySurveyId.get(response.surveyId) ?? [];
     const maxScoreFromQuestions =
       questions.length > 0 ? calculateSurveyMaxScore(questions, surveyTitle) : 0;
     const instrument = getSurveyInstrumentLabel(surveyTitle);
@@ -164,22 +128,34 @@ export const getLatestActiveSurveyResultsForStudents = async (
     if (!hasSurveyRiskResult({ totalScore, riskLevel })) continue;
 
     const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
-    const distress = !resultLabel && (response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle))
+    const isGhq28 = response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle);
+    const distress = !resultLabel && isGhq28
       ? getGhq28DistressLevel(totalScore, riskLevel)
       : null;
 
     results.set(response.studentId, {
       assessedAt: response.submittedAt,
       instrument: response.instrument ?? instrument,
+      isGhq28,
       maxScore: responseMaxScore,
       riskLevel,
       totalScore,
       distressLevel: distress?.level ?? null,
       distressLabel: resultLabel ?? distress?.labelTh ?? null,
       waveId: response.waveId,
-      waveLabel: response.wave?.label ?? openWave?.label,
+      waveLabel: response.wave?.label,
     });
   }
 
   return results;
 };
+
+/** ผลคัดกรองทุกครั้งตั้งแต่วันที่กำหนด คนที่ทำหลายรอบนับครบทุกรอบ กราฟเดือนก่อนจึงไม่ลดลงเมื่อเปิดรอบใหม่ */
+export const listSurveyResultsSince = (since: Date) =>
+  prisma.surveyResponse.findMany({
+    where: {
+      submittedAt: { gte: since },
+      OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }],
+    },
+    select: { studentId: true, submittedAt: true, riskLevel: true },
+  });

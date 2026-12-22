@@ -149,7 +149,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
 
   try {
     const where = screeningStudentWhere(new Date());
-    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWave, openAlerts] =
+    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWaves, openAlerts] =
       await Promise.all([
         prisma.user.count({ where: where.active }),
         prisma.user.count({ where: where.assigned }),
@@ -215,10 +215,10 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           orderBy: [{ status: "asc" }, { updatedAt: "desc" }, { createdAt: "desc" }],
           take: STUDENT_DEVELOPMENT_CASE_MAX_RESULTS,
         }),
-        prisma.surveyWave.findFirst({
+        prisma.surveyWave.findMany({
           where: where.wave,
-          select: { id: true, label: true },
-          orderBy: { opensAt: "desc" },
+          select: { label: true },
+          orderBy: { opensAt: "asc" },
         }),
         prisma.alert.findMany({
           where: {
@@ -346,7 +346,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
     });
 
     const progress = summarizeScreeningProgress({
-      activeStudents, assigned: assignedCount, pending: pendingCount, hasOpenWave: Boolean(openWave),
+      activeStudents, assigned: assignedCount, pending: pendingCount, hasOpenWave: openWaves.length > 0,
     });
 
     res.status(200).json({
@@ -358,8 +358,9 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
         unscreenedRiskCount: riskCounts.unscreened,
       },
       screeningMeta: {
-        hasOpenSurveyWave: Boolean(openWave),
-        openWaveLabel: openWave?.label ?? null,
+        hasOpenSurveyWave: openWaves.length > 0,
+        // ยอดค้างนับรวมทุกรอบที่เปิดอยู่ ชื่อที่แสดงจึงต้องบอกครบทุกรอบ
+        openWaveLabel: openWaves.map(({ label }) => label).join(" และ ") || null,
       },
       pendingStudents,
       riskInsights,

@@ -7,17 +7,8 @@ import {
   SurveyStatus,
 } from "@prisma/client";
 import { prisma } from "./prisma";
-import {
-  calculateSurveyMaxScore,
-  calculateSurveyResponseScore,
-  getGhq28DistressLevel,
-  getGhq28RiskLevel,
-  getSurveyRiskLevel,
-  Ghq28DistressLevel,
-  isGhq28SurveyTitle,
-  hasSurveyRiskResult,
-  needsLegacySurveyScore,
-} from "./survey-scoring";
+import { getGhq28DistressLevel, Ghq28DistressLevel } from "./survey-scoring";
+import { getLatestSurveyResultsForStudents, listSurveyResultsSince } from "./survey-results";
 import { clampStudyYear } from "./study-year";
 
 export type DistressCounts = {
@@ -191,7 +182,7 @@ export const mergeStudentScreeningProfile = (input: {
   surveyResult?: {
     totalScore: number | null;
     riskLevel: RiskLevel;
-    submittedAt: Date;
+    assessedAt: Date;
     isGhq28: boolean;
   } | null;
   latestAssessment?: {
@@ -214,7 +205,7 @@ export const mergeStudentScreeningProfile = (input: {
       riskLevel: surveyResult.riskLevel,
       distressLevel: distress,
       ghq28Score: surveyResult.isGhq28 ? surveyResult.totalScore : null,
-      screenedAt: surveyResult.submittedAt,
+      screenedAt: surveyResult.assessedAt,
     };
   }
 
@@ -565,11 +556,12 @@ const EXECUTIVE_CASE_LOOKBACK_MS = 730 * 24 * 60 * 60 * 1000;
 /**
  * โหลดผลคัดกรองล่าสุดของนักศึกษาที่ใช้งานอยู่ทุกคน เป็นแหล่งเดียวของตัวเลขกลุ่มเสี่ยง
  * ที่ผู้บริหาร แอดมิน และงานพัฒนานักศึกษาใช้ร่วมกัน เพื่อให้ทุกหน้าตรงกัน
+ * ใช้ผลล่าสุดของแต่ละคนเสมอ ตัวเลขจึงไม่หายเมื่อปิดรอบหรือเปิดแบบอื่น
  */
 export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
   const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
 
-  const [students, activeSurvey, assessments] = await Promise.all([
+  const [students, assessments] = await Promise.all([
       prisma.user.findMany({
         where: {
           role: Role.STUDENT,
@@ -582,20 +574,6 @@ export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
         },
         orderBy: [{ studyYear: "asc" }, { createdAt: "asc" }],
       }),
-      prisma.survey.findFirst({
-        where: {
-          status: SurveyStatus.PUBLISHED,
-          isActive: true,
-          OR: [{ startsAt: null }, { startsAt: { lte: now } }],
-          AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] }],
-        },
-        orderBy: [{ startsAt: "desc" }, { updatedAt: "desc" }],
-        include: {
-          questions: {
-            orderBy: { order: "asc" },
-          },
-        },
-      }),
       prisma.studentAssessment.findMany({
         where: { assessedAt: { gte: caseSince } },
         orderBy: [{ assessedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
@@ -606,6 +584,7 @@ export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
         },
       }),
   ]);
+  const latestSurveyByStudentId = await getLatestSurveyResultsForStudents(students.map(({ id }) => id));
 
   const latestAssessmentByStudentId = new Map<
     string,
@@ -620,86 +599,17 @@ export const loadStudentScreeningProfiles = async (now: Date = new Date()) => {
     }
   });
 
-  const surveyResponseByStudentId = new Map<
-    string,
-    {
-      totalScore: number | null;
-      riskLevel: RiskLevel;
-      submittedAt: Date;
-      isGhq28: boolean;
-    }
-  >();
-
-  if (activeSurvey) {
-    const maxScore = calculateSurveyMaxScore(activeSurvey.questions, activeSurvey.title);
-    const isGhq28 = isGhq28SurveyTitle(activeSurvey.title);
-    const surveyResponses = await prisma.surveyResponse.findMany({
-      where: { surveyId: activeSurvey.id },
-      orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
-      distinct: ["studentId"],
-      select: {
-        id: true,
-        studentId: true,
-        totalScore: true,
-        maxScore: true,
-        scoredAt: true,
-        riskLevel: true,
-        submittedAt: true,
-      },
-    });
-
-    const needsRescore = surveyResponses.filter(needsLegacySurveyScore);
-    const answersByResponseId = new Map<string, Array<{ questionId: string; value: unknown }>>();
-    if (needsRescore.length > 0) {
-      const answerRows = await prisma.surveyAnswer.findMany({
-        where: { responseId: { in: needsRescore.map((row) => row.id) } },
-        select: { responseId: true, questionId: true, value: true },
-      });
-      for (const row of answerRows) {
-        const list = answersByResponseId.get(row.responseId) ?? [];
-        list.push({ questionId: row.questionId, value: row.value });
-        answersByResponseId.set(row.responseId, list);
-      }
-    }
-
-    for (const response of surveyResponses) {
-      const useLegacyScore = needsLegacySurveyScore(response);
-      const responseMaxScore = useLegacyScore && response.maxScore <= 0 ? maxScore : response.maxScore;
-      const totalScore =
-        useLegacyScore
-          ? calculateSurveyResponseScore(
-              activeSurvey.questions,
-              answersByResponseId.get(response.id) ?? [],
-              activeSurvey.title
-            )
-          : response.totalScore;
-      const computedRiskLevel = isGhq28
-        ? getGhq28RiskLevel(totalScore)
-        : getSurveyRiskLevel(activeSurvey.title, totalScore, responseMaxScore);
-
-      const riskLevel = useLegacyScore ? computedRiskLevel : response.riskLevel;
-      if (!hasSurveyRiskResult({ totalScore, riskLevel })) continue;
-
-      surveyResponseByStudentId.set(response.studentId, {
-        totalScore,
-        riskLevel,
-        submittedAt: response.submittedAt,
-        isGhq28,
-      });
-    }
-  }
-
   const profiles = students.map((student) =>
     mergeStudentScreeningProfile({
       id: student.id,
       studyYear: student.studyYear,
       section: student.section,
-      surveyResult: surveyResponseByStudentId.get(student.id) ?? null,
+      surveyResult: latestSurveyByStudentId.get(student.id) ?? null,
       latestAssessment: latestAssessmentByStudentId.get(student.id) ?? null,
     })
   );
 
-  return { students, activeSurvey, assessments, surveyResponseByStudentId, profiles };
+  return { students, assessments, profiles };
 };
 
 /** นับระดับความเสี่ยงจากโปรไฟล์คัดกรอง (คนที่ยังไม่คัดกรองนับแยก) */
@@ -719,8 +629,19 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
   const now = new Date();
   const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
 
-  const [screening, consultations, referrals, emergencies] = await Promise.all([
-    loadStudentScreeningProfiles(now),
+  const [screening, surveyResults, activeSurvey, consultations, referrals, emergencies] = await Promise.all([
+      loadStudentScreeningProfiles(now),
+      listSurveyResultsSince(new Date(now.getFullYear(), now.getMonth() - (TREND_MONTH_COUNT - 1), 1)),
+      prisma.survey.findFirst({
+        where: {
+          status: SurveyStatus.PUBLISHED,
+          isActive: true,
+          OR: [{ startsAt: null }, { startsAt: { lte: now } }],
+          AND: [{ OR: [{ endsAt: null }, { endsAt: { gte: now } }] }],
+        },
+        orderBy: [{ startsAt: "desc" }, { updatedAt: "desc" }],
+        select: { id: true, title: true },
+      }),
       prisma.consultationRequest.findMany({
         where: { createdAt: { gte: caseSince } },
         select: {
@@ -763,7 +684,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
         orderBy: { openedAt: "desc" },
       }),
   ]);
-  const { students, activeSurvey, assessments, surveyResponseByStudentId, profiles } = screening;
+  const { students, assessments, profiles } = screening;
 
   const studentStudyYearById = new Map(
     students.map((student) => [student.id, normalizeStudyYearKey(student.studyYear)])
@@ -781,12 +702,12 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
     });
   });
 
-  surveyResponseByStudentId.forEach((response, studentId) => {
+  surveyResults.forEach((result) => {
     screeningEvents.push({
-      at: response.submittedAt,
-      studentId,
-      studentStudyYear: studentStudyYearById.get(studentId) ?? null,
-      riskLevel: response.riskLevel,
+      at: result.submittedAt,
+      studentId: result.studentId,
+      studentStudyYear: studentStudyYearById.get(result.studentId) ?? null,
+      riskLevel: result.riskLevel,
     });
   });
 
@@ -821,12 +742,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
 
   return {
     generatedAt: now.toISOString(),
-    activeSurvey: activeSurvey
-      ? {
-          id: activeSurvey.id,
-          title: activeSurvey.title,
-        }
-      : null,
+    activeSurvey,
     overall,
     byStudyYear,
     operations: overall.operations,

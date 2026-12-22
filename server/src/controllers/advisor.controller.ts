@@ -67,7 +67,7 @@ import {
   mapConsultationScheduleOffer,
   pickLatestPendingOffer,
 } from "../lib/consultation-schedule-offers";
-import { getLatestActiveSurveyResultsForStudents } from "../lib/survey-results";
+import { getLatestSurveyResultsForStudents } from "../lib/survey-results";
 import {
   hasCrisisWellnessSignal,
   loadWellnessSignalsByStudentId,
@@ -423,7 +423,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
     });
     const studentIds = students.map((student) => student.id);
     const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
-      getLatestActiveSurveyResultsForStudents(studentIds),
+      getLatestSurveyResultsForStudents(studentIds),
       loadWellnessSignalsByStudentId(prisma, studentIds),
       loadOtherActiveReferrals(studentIds, userId),
     ]);
@@ -1270,7 +1270,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       .slice(0, 20);
 
     const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
-      getLatestActiveSurveyResultsForStudents([student.id]),
+      getLatestSurveyResultsForStudents([student.id]),
       loadWellnessSignalsByStudentId(prisma, [student.id]),
       loadOtherActiveReferrals([student.id], userId),
     ]);

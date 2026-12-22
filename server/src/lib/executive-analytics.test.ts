@@ -42,7 +42,7 @@ describe("executive analytics", () => {
       surveyResult: {
         totalScore: 20,
         riskLevel: RiskLevel.MEDIUM,
-        submittedAt: new Date("2026-03-01"),
+        assessedAt: new Date("2026-03-01"),
         isGhq28: true,
       },
       latestAssessment: {
@@ -82,7 +82,7 @@ describe("executive analytics", () => {
         surveyResult: {
           totalScore: 10,
           riskLevel: RiskLevel.NORMAL,
-          submittedAt: new Date("2026-06-01"),
+          assessedAt: new Date("2026-06-01"),
           isGhq28: true,
         },
       }),
@@ -93,7 +93,7 @@ describe("executive analytics", () => {
         surveyResult: {
           totalScore: 50,
           riskLevel: RiskLevel.HIGH,
-          submittedAt: new Date("2026-06-02"),
+          assessedAt: new Date("2026-06-02"),
           isGhq28: true,
         },
       }),
@@ -294,7 +294,7 @@ describe("executive analytics", () => {
         surveyResult: {
           totalScore: 50,
           riskLevel: RiskLevel.HIGH,
-          submittedAt: new Date("2026-06-01"),
+          assessedAt: new Date("2026-06-01"),
           isGhq28: true,
         },
       }),

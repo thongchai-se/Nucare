@@ -67,7 +67,7 @@ import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import { hasAssignedRole } from "../lib/roles";
-import { getLatestActiveSurveyResultsForStudents } from "../lib/survey-results";
+import { getLatestSurveyResultsForStudents } from "../lib/survey-results";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
 import { logger } from "../lib/logger";
 
@@ -342,7 +342,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
 
     const referrals = [...openReferrals, ...closedReferrals];
     const acceptedOwnerByReferralId = await getAcceptedReferralOwners(referrals.map((referral) => referral.id));
-    const latestSurveyByStudentId = await getLatestActiveSurveyResultsForStudents(
+    const latestSurveyByStudentId = await getLatestSurveyResultsForStudents(
       referrals.map((referral) => referral.student.id)
     );
 
