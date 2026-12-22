@@ -134,8 +134,9 @@ assertNoStore(session);
 assert.equal((await session.json()).user.role, "ADMIN");
 cookie = sessionCookies(await request("/api/auth/refresh", 200, { cookie, body: {} }));
 const health = await (await request("/api/admin/system/health", 200, { cookie })).json();
-assert.deepEqual(Object.keys(health).sort(), ["api", "backup", "database", "ok", "timestamp"]);
+assert.deepEqual(Object.keys(health).sort(), ["api", "backup", "database", "email", "ok", "timestamp"]);
 assert.deepEqual(health.backup, { ok: true, state: "waiting", lastSuccessAt: null });
+assert.deepEqual(health.email, { enabled: false });
 assert.equal(health.api.ok, true);
 assert.equal(health.database.ok, true);
 for (const path of ["/api/admin/external-directory", "/api/admin/external-directory/status", "/api/admin/external-directory/catalog"]) {
