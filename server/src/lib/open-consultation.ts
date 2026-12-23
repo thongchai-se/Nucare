@@ -168,7 +168,7 @@ export async function readOpenConsultation(
   };
 }
 
-/** เปิดห้องหนึ่งห้องต่อนิสิตเฉพาะในช่วงเวลาทำการแชท และคงโหมดเดิมหากมีการส่งคำขอซ้ำ */
+/** เปิดห้องหนึ่งห้องต่อนิสิตเฉพาะในช่วงเวลาทำการแชท และคงโหมดเดิมหากมีการส่งคำขอซ้ำ คืนรหัสห้องเมื่อเปิดห้องใหม่ */
 export async function startOpenConsultation(
   studentId: string,
   mode: OpenConsultationMode,
@@ -176,10 +176,10 @@ export async function startOpenConsultation(
     now?: Date;
     db?: Pick<typeof prisma, "$transaction">;
   } = {},
-): Promise<void> {
+): Promise<string | null> {
   const now = options.now ?? new Date();
   const db = options.db ?? prisma;
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const hours = await getChatHoursSnapshot(tx, { bypassCache: true });
     const availability = evaluateChatHours(hours, now);
     if (!availability.open) {
@@ -187,18 +187,19 @@ export async function startOpenConsultation(
     }
     await requireHealthDataConsentForWrite(tx, studentId);
     await tx.openConsultationRoom.deleteMany({ where: { studentId, expiresAt: { lte: now } } });
-    await tx.openConsultationRoom.createMany({
+    const created = await tx.openConsultationRoom.createMany({
       data: { studentId, mode, expiresAt: expiredAt(now) },
       skipDuplicates: true,
     });
     const room = await tx.openConsultationRoom.findUnique({
       where: { studentId },
-      select: { mode: true, closingBy: true },
+      select: { id: true, mode: true, closingBy: true },
     });
     if (room?.closingBy) throw new OpenConsultationError(409, "ห้องเดิมกำลังปิด กรุณาลองอีกครั้ง");
     if (room?.mode !== mode) {
       throw new OpenConsultationError(409, "คุณมีห้องที่เปิดอยู่แล้ว กรุณากลับเข้าห้องเดิม");
     }
+    return created.count === 1 ? room.id : null;
   });
 }
 

@@ -290,7 +290,12 @@ export function DashboardView({
                 return (
                   <button key={item.id} type="button" onClick={() => navigateTo("queue", item.id)} className={rowButtonClass}>
                     <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-slate-900">{item.student.name}</span>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900">{item.student.name}</span>
+                        {item.isUrgent ? (
+                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
+                        ) : null}
+                      </span>
                       <span className="mt-1 block text-xs text-slate-600">
                         {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year} · ส่งต่อโดย {item.advisorName}
                       </span>

@@ -33,6 +33,24 @@ export function summarizeScreeningProgress(input: {
   };
 }
 
+/** ความคืบหน้าแยกตามรอบที่เปิดอยู่ เปิดหลายแบบพร้อมกันแล้วยอดค้างของแต่ละแบบจึงไม่ปนกัน */
+export function summarizeOpenRounds(
+  activeStudents: number,
+  waves: ReadonlyArray<{ id: string; label: string; survey: { title: string } }>,
+  counts: ReadonlyArray<{ waveId: string; _count: { _all: number; completedAt: number } }>,
+) {
+  const countByWave = new Map(counts.map(({ waveId, _count }) => [waveId, _count]));
+  return waves.map(({ id, label, survey }) => {
+    const { _all: assigned, completedAt: completed } = countByWave.get(id) ?? { _all: 0, completedAt: 0 };
+    return {
+      id,
+      label,
+      surveyTitle: survey.title,
+      ...summarizeScreeningProgress({ activeStudents, assigned, pending: assigned - completed, hasOpenWave: true }),
+    };
+  });
+}
+
 /** หนี HTML ในข้อความแจ้งเตือนอีเมล */
 export function escapeHtmlForEmail(value: string): string {
   return value

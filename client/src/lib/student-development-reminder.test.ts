@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { getReminderDeliveryFeedback } from "./student-development-reminder";
+import { buildReminderMessage, formatRoundName, getReminderDeliveryFeedback } from "./student-development-reminder";
+
+it("names only the questionnaires the recipient still has to do", () => {
+  const first = formatRoundName({ surveyTitle: "แบบ ก", label: "ภาคปลาย" });
+  assert.equal(first, "แบบ ก · ภาคปลาย");
+  assert.match(buildReminderMessage([first]), /เพื่อทำแบบประเมิน “แบบ ก · ภาคปลาย” หาก/);
+  assert.match(buildReminderMessage([first, "แบบ ข"]), /“แบบ ก · ภาคปลาย” และ “แบบ ข”/);
+  assert.match(buildReminderMessage([]), /เพื่อทำแบบประเมินที่ยังค้างอยู่ หาก/);
+});
 
 it("shows partial success when the app alert was created but email was skipped", () => {
   const result = getReminderDeliveryFeedback({ inAppSentCount: 2, emailSentCount: 0, emailUnsentCount: 2 });

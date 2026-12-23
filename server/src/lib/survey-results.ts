@@ -8,8 +8,10 @@ import {
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   hasSurveyRiskResult,
+  riskAssessedResponseWhere,
   Ghq28DistressLevel,
   isGhq28SurveyTitle,
+  isUrgentSurveyResult,
   needsLegacySurveyScore,
   readSurveyResultLabel,
   type SurveyQuestionForScore,
@@ -21,6 +23,8 @@ export type LatestSurveyResult = {
   isGhq28: boolean;
   maxScore: number;
   riskLevel: RiskLevel;
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
+  urgent: boolean;
   totalScore: number | null;
   distressLevel: Ghq28DistressLevel | null;
   distressLabel: string | null;
@@ -45,6 +49,7 @@ export const getLatestSurveyResultsForStudents = async (
   const responses = await db.surveyResponse.findMany({
     where: {
       studentId: { in: uniqueStudentIds },
+      ...riskAssessedResponseWhere,
       NOT: { scoredAt: { not: null }, totalScore: null, riskLevel: RiskLevel.NORMAL },
     },
     orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
@@ -125,7 +130,7 @@ export const getLatestSurveyResultsForStudents = async (
       : getSurveyRiskLevel(surveyTitle, totalScore, responseMaxScore);
 
     const riskLevel = needsRescore ? computedRiskLevel : response.riskLevel;
-    if (!hasSurveyRiskResult({ totalScore, riskLevel })) continue;
+    if (!hasSurveyRiskResult({ totalScore, riskLevel, riskAssessed: true })) continue;
 
     const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
     const isGhq28 = response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle);
@@ -139,6 +144,7 @@ export const getLatestSurveyResultsForStudents = async (
       isGhq28,
       maxScore: responseMaxScore,
       riskLevel,
+      urgent: isUrgentSurveyResult(response.scoringSnapshot),
       totalScore,
       distressLevel: distress?.level ?? null,
       distressLabel: resultLabel ?? distress?.labelTh ?? null,
@@ -155,7 +161,7 @@ export const listSurveyResultsSince = (since: Date) =>
   prisma.surveyResponse.findMany({
     where: {
       submittedAt: { gte: since },
-      OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }],
+      AND: [riskAssessedResponseWhere, { OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
     },
     select: { studentId: true, submittedAt: true, riskLevel: true },
   });

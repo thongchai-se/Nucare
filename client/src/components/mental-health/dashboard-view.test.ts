@@ -3,16 +3,16 @@ import { test } from "node:test";
 import React from "react";
 import { jsx } from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { MentalHealthEmergencyCase } from "./types";
+import type { MentalHealthEmergencyCase, MentalHealthReferral } from "./types";
 
 Object.assign(globalThis, { React });
 // เทสต์นี้ตรวจเฉพาะ HTML จึงไม่ต้องอ่านไฟล์สไตล์
 require.extensions[".css"] = (module) => { module.exports = {}; };
 
-const render = async (emergencyCases: MentalHealthEmergencyCase[]) => renderToStaticMarkup(jsx((await import("./dashboard-view")).DashboardView, {
+const render = async (emergencyCases: MentalHealthEmergencyCase[], pendingReferrals: MentalHealthReferral[] = []) => renderToStaticMarkup(jsx((await import("./dashboard-view")).DashboardView, {
   unattendedCaseCount: 0,
   hospitalFollowUpCount: 0,
-  pendingReferrals: [],
+  pendingReferrals,
   activeCases: [],
   todayAppointments: [],
   awaitingAppointments: [],
@@ -45,4 +45,13 @@ test("เรื่องด่วนเดิมที่ยังไม่ป�
   } as unknown as MentalHealthEmergencyCase]);
   assert.match(html, /ขอความช่วยเหลือด่วน/);
   assert.match(html, /รับเรื่อง/);
+});
+
+test("คิวรอรับเคสบนหน้าหลักติดป้ายด่วนเฉพาะเคสด่วน", async () => {
+  const referral = (name: string, isUrgent: boolean) => ({
+    id: name, reason: "นอนไม่หลับ", isUrgent, advisorName: "อาจารย์ ตัวอย่าง",
+    student: { id: name, studentId: "681100001-1", name, year: "2", riskLevel: "none" },
+  }) as unknown as MentalHealthReferral;
+  const html = await render([], [referral("นักศึกษา ก", true), referral("นักศึกษา ข", false)]);
+  assert.deepEqual(html.match(/นักศึกษา [กข]|>ด่วน</g), ["นักศึกษา ก", ">ด่วน<", "นักศึกษา ข"]);
 });

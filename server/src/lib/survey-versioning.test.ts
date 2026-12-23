@@ -166,14 +166,16 @@ describe("serializeVersionQuestionsForPreview", () => {
 });
 
 describe("buildScoringSnapshot", () => {
-  it("records defaults when no custom rules exist", () => {
+  it("records that a questionnaire without criteria does not measure risk", () => {
     const snapshot = buildScoringSnapshot({
       versionId: "v1",
       version: 1,
       instrumentCode: SurveyInstrumentCode.CUSTOM,
       rules: null,
+      riskAssessed: false,
     });
-    assert.deepEqual(snapshot.riskCutoffs, { medium: 0.34, high: 0.67 });
+    assert.equal(snapshot.riskAssessed, false);
+    assert.equal("riskCutoffs" in snapshot, false);
     assert.equal(snapshot.customCutoffsApplied, false);
   });
 
@@ -183,8 +185,10 @@ describe("buildScoringSnapshot", () => {
       version: 2,
       instrumentCode: SurveyInstrumentCode.CUSTOM,
       rules: { riskCutoffs: { medium: 0.5, high: 0.8 }, note: "n" },
+      riskAssessed: true,
     });
     assert.deepEqual(snapshot.riskCutoffs, { medium: 0.5, high: 0.8 });
+    assert.equal(snapshot.riskAssessed, true);
     assert.equal(snapshot.customCutoffsApplied, true);
     assert.equal(snapshot.note, "n");
   });
@@ -197,6 +201,7 @@ describe("buildScoringSnapshot", () => {
       instrumentCode: SurveyInstrumentCode.GHQ28,
       rules: { riskCutoffs: { medium: 0.5, high: 0.8 }, scoreBands: [...scoreBands] },
       resultLabel: "ติดตามผล",
+      riskAssessed: true,
     });
     assert.deepEqual(snapshot.riskCutoffs, { medium: 0.34, high: 0.67 });
     assert.equal(snapshot.customCutoffsApplied, false);

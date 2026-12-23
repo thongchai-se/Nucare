@@ -156,9 +156,13 @@ export function scheduleLocationPlaceholder(channel: string): string {
   return "เช่น ห้องที่ปรึกษาชั้น 2";
 }
 
-/** นิสิตขอยกเลิกได้เมื่อยังไม่ยืนยันนัด */
-export function canStudentCancelConsultation(status: ConsultationRequestStatus): boolean {
-  return status === "PENDING" || status === "ACCEPTED";
+/** นักศึกษายกเลิกได้ระหว่างรอนัด และหลังยืนยันนัดแล้วจนถึงเวลานัด */
+export function canStudentCancelConsultation(
+  { status, scheduledAt }: Pick<StudentConsultationRequest, "status" | "scheduledAt">,
+  now = Date.now(),
+): boolean {
+  return status === "PENDING" || status === "ACCEPTED" ||
+    (status === "SCHEDULED" && scheduledAt !== null && Date.parse(scheduledAt) > now);
 }
 
 export const consultationStatusMeta: Record<

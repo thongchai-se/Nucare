@@ -1,7 +1,7 @@
 import { OpenConsultationAuthor, Prisma, ReferralTarget } from "@prisma/client";
 import { displayAccountImage } from "./account-profile-storage";
 import { retainedAnswerSelect, serializeRetainedSurveyAnswers } from "./survey-answer-retention";
-import { buildStudentFacingSurveyResult, readSurveyResultLabel } from "./survey-scoring";
+import { buildStudentFacingSurveyResult, isRiskAssessed, readSurveyResultLabel } from "./survey-scoring";
 import {
   SELECTED_SPECIALIST_REQUEST_LABELS, STUDENT_COUNSELING_NOTE_PREFIXES, STUDENT_COUNSELING_SOURCE,
 } from "./student-counseling-request";
@@ -21,7 +21,7 @@ export function studentExportSelect(studentId: string, now: Date) {
       orderBy: { submittedAt: "asc" },
       select: {
         id: true, surveyId: true, waveId: true, submittedAt: true, totalScore: true, maxScore: true,
-        riskLevel: true, scoringSnapshot: true, survey: { select: { title: true } },
+        riskLevel: true, instrument: true, scoringSnapshot: true, survey: { select: { title: true } },
         version: { select: { title: true } }, answers: { select: retainedAnswerSelect },
       },
     },
@@ -93,7 +93,7 @@ export function serializeStudentDataExport(row: ExportRow, userId: string, expor
         surveyId: item.surveyId, waveId: item.waveId, title,
         ...buildStudentFacingSurveyResult({
           id: item.id, submittedAt: item.submittedAt, surveyTitle: title, totalScore: item.totalScore,
-          maxScore: item.maxScore, riskLevel: item.riskLevel, resultLabel: readSurveyResultLabel(item.scoringSnapshot),
+          maxScore: item.maxScore, riskLevel: isRiskAssessed({ ...item, surveyTitle: title }) ? item.riskLevel : null, resultLabel: readSurveyResultLabel(item.scoringSnapshot),
         }),
         answers: serializeRetainedSurveyAnswers(item.answers),
       };

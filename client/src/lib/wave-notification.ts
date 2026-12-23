@@ -1,4 +1,16 @@
+import type { SurveyAudienceType } from "@/types/survey";
+
 export type WaveNotifyResult = { notifiedCount?: number; emailedCount?: number };
+
+/** บอกก่อนเปิดว่าใครจะได้รับแจ้งและเมื่อไร เพราะอีเมลที่ส่งแล้วเรียกคืนไม่ได้ */
+export function describeSurveyOpening(
+  { audienceType, startsAt }: { audienceType: SurveyAudienceType; startsAt: string },
+  now = new Date(),
+): string {
+  const who = audienceType === "ALL_STUDENTS" ? "นักศึกษาทุกคน" : "นักศึกษาในกลุ่มเป้าหมาย";
+  const told = startsAt && new Date(startsAt) > now ? `เมื่อถึงเวลาเปิด ${who}จะได้รับแจ้ง` : `${who}จะได้รับแจ้งทันที`;
+  return `${told}ในแอป และทางอีเมลถ้าระบบเปิดส่งอีเมลไว้`;
+}
 
 /** สรุปว่าการเปิดรอบแจ้งนักศึกษาทางไหนบ้าง บอกตรง ๆ เมื่อระบบไม่ได้ส่งอีเมล */
 export function describeWaveNotification({ notifiedCount = 0, emailedCount = 0 }: WaveNotifyResult): string {

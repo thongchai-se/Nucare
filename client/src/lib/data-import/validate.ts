@@ -14,6 +14,11 @@ export type StudentImportRow = {
   guardianPhone?: string;
 };
 
+/** แถวที่ตรวจแล้ว ชั้นปี null หรือกลุ่มว่าง = ไฟล์ไม่ได้กรอก รอเติมใน fillStudentPlacement */
+export type CheckedStudentRow = Omit<StudentImportRow, "studyYear"> & {
+  studyYear: number | null;
+};
+
 export type StaffImportRow = {
   name: string;
   email: string;
@@ -37,8 +42,8 @@ export const normalizeStudentIdInput = (raw: string): string | null => {
 /** ตรวจแถวนักศึกษาก่อนส่งไป /api/admin/students/import (เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
 export const validateStudentRows = (
   students: readonly ParsedStudent[],
-): { rows: StudentImportRow[]; issues: RowIssue[] } => {
-  const rows: StudentImportRow[] = [];
+): { rows: CheckedStudentRow[]; issues: RowIssue[] } => {
+  const rows: CheckedStudentRow[] = [];
   const issues: RowIssue[] = [];
   const seenIds = new Set<string>();
   const seenEmails = new Set<string>();
@@ -53,12 +58,11 @@ export const validateStudentRows = (
       problems.push(`รหัสนักศึกษาซ้ำในไฟล์: ${studentId}`);
     if (student.name.trim().length < 2) problems.push("กรุณากรอกชื่อนักศึกษา");
     if (
-      student.studyYear < MIN_STUDY_YEAR ||
-      student.studyYear > MAX_STUDY_YEAR
+      student.studyYear !== null &&
+      (student.studyYear < MIN_STUDY_YEAR || student.studyYear > MAX_STUDY_YEAR)
     ) {
       problems.push(`ชั้นปีต้องอยู่ระหว่าง ${MIN_STUDY_YEAR}–${MAX_STUDY_YEAR}`);
     }
-    if (!student.section.trim()) problems.push("กรุณากรอกกลุ่ม/เซค");
     const phone = phoneDigits(student.phone);
     const guardianPhone = phoneDigits(student.guardianPhone);
     if (phone && !THAI_PHONE.test(phone))

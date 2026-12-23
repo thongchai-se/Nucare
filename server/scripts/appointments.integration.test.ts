@@ -19,6 +19,7 @@ test("นักศึกษายกเลิกนัดผู้เชี่�
   const { prisma } = await import("../src/lib/prisma");
   const { remindUpcomingAppointments } = await import("../src/lib/appointment-reminder");
   const { getAsiaBangkokDayStart } = await import("../src/lib/appointment-lifecycle");
+  const { splitScheduledAt } = await import("../src/lib/mental-health-appointments");
   const server = app.listen(0, "127.0.0.1");
   const ids: string[] = [];
   t.after(async () => {
@@ -115,6 +116,36 @@ test("นักศึกษายกเลิกนัดผู้เชี่�
   assert.ok(updates.updates.some((item: { title: string }) => item.title === "ใกล้ถึงวันนัดหมาย"));
   assert.equal((await cancel(studentCookie, tomorrow.id)).status, 200);
   assert.equal(await prisma.alert.count({ where: { recipientUserId: student.id, sourceId: tomorrow.id, status: "OPEN" } }), 0);
+
+  // นัดผู้เชี่ยวชาญทับเวลาที่นักศึกษานัดอาจารย์ไว้ไม่ได้ และข้อความไม่บอกว่าเป็นนัดอะไร
+  const teacherCookie = await login(teacher.email);
+  const teacherSlot = await prisma.consultationRequest.create({ data: {
+    studentId: student.id, teacherId: teacher.id, topic: "Synthetic", status: "SCHEDULED", scheduledAt: at(5, 10), scheduleLocation: "Synthetic office",
+  } });
+  const schedule = async (time: Date) => {
+    const response = await fetch(`${origin}/api/mental-health/appointments`, {
+      method: "POST", headers: { cookie: specialistCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ referralId: referral.id, studentId: student.id, ...splitScheduledAt(time), location: "Synthetic room" }),
+    });
+    return [response.status, (await response.json()).message as string] as const;
+  };
+  for (const hour of [9.5, 10, 10.75]) assert.deepEqual(await schedule(at(5, hour)), [409, "นักศึกษามีนัดอื่นในช่วงเวลานี้ กรุณาเลือกเวลาที่ห่างกันอย่างน้อย 1 ชั่วโมง"]);
+  assert.equal((await schedule(at(5, 11)))[0], 201);
+
+  // อาจารย์เลื่อนมาทับนัดผู้เชี่ยวชาญ: บอกเฉพาะนักศึกษา อาจารย์ไม่รู้ว่ามีนัดอื่น
+  const moveTeacherSlot = async (time: Date) => {
+    const response = await fetch(`${origin}/api/advisor/consultation-requests/${teacherSlot.id}`, {
+      method: "PATCH", headers: { cookie: teacherCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "SCHEDULED", reschedule: true, scheduledAt: time.toISOString(), scheduleLocation: "Synthetic office" }),
+    });
+    const body = await response.text();
+    assert.equal(response.status, 200, body);
+    assert.ok(!body.includes("นัดอื่น"));
+    const notice = await prisma.alert.findFirstOrThrow({ where: { recipientUserId: student.id, sourceId: teacherSlot.id, status: "OPEN" } });
+    return notice.message.includes("เวลานี้ใกล้กับนัดอื่นของคุณ");
+  };
+  assert.equal(await moveTeacherSlot(at(5, 11.5)), true);
+  assert.equal(await moveTeacherSlot(at(5, 13)), false);
 
   // เวลาจริง: รันซ้ำและรันพร้อมกันได้แจ้งเตือนเดียว และข้ามนัดที่เพิ่งแจ้งวันนี้
   const today = getAsiaBangkokDayStart().getTime();

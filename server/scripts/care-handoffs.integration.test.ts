@@ -295,6 +295,46 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     assert.ok((await alerts()).some(({ recipientUserId, sourceId }) => recipientUserId === staff.id && sourceId === `HOSPITAL_OUTCOME:${hospital.id}`));
   });
 
+  await t.test("เรื่องที่ขอให้อาจารย์ติดตามแล้วเงียบ ขึ้นรายการและเตือนอาจารย์จนกว่าจะบันทึกผล", async () => {
+    const { STUDENT_CARE_ALERT_SOURCE } = await import("../src/lib/student-care");
+    const student = await createStudent("Asked advisor");
+    await assign(student.id, teacher.id);
+    const ask = (data: object) => prisma.alert.create({ data: {
+      recipientUserId: teacher.id, studentId: student.id, type: "ADVISOR_FOLLOW_UP", title: "Synthetic", message: "Synthetic secret",
+      sourceType: STUDENT_CARE_ALERT_SOURCE, sourceId: student.id, ...data,
+    } });
+    const unread = await ask({ createdAt: ago(4) });
+    const unfinished = await ask({ status: "ACKNOWLEDGED", createdAt: ago(20), acknowledgedAt: ago(8) });
+    await ask({ createdAt: ago(1) });
+    await ask({ status: "ACKNOWLEDGED", createdAt: ago(20), acknowledgedAt: ago(2) });
+    await ask({ status: "CLOSED", createdAt: ago(20), acknowledgedAt: ago(19), closedAt: ago(18) });
+    // อาจารย์คนเดิมมองไม่เห็นเรื่องนี้แล้ว จึงไม่ใช่เรื่องที่ต้องทวง
+    await ask({ createdAt: ago(20), recipientUserId: nextTeacher.id });
+
+    const overdue = async () => (await listOverdueWork(now)).filter((item) => item.student.id === student.id);
+    assert.deepEqual((await overdue()).map(({ kind, id, owner }) => [kind, id, owner?.id]), [
+      ["ADVISOR_REQUEST_UNRECORDED", unfinished.id, teacher.id],
+      ["ADVISOR_REQUEST_UNACCEPTED", unread.id, teacher.id],
+    ]);
+    const listed = await (await request("/api/student-development/overdue-work", await login(staff.email))).text();
+    assert.ok(listed.includes(unread.id) && !listed.includes("secret"));
+
+    const { getAsiaBangkokDayStart } = await import("../src/lib/appointment-lifecycle");
+    const noon = new Date(getAsiaBangkokDayStart(now).getTime() + DAY + 12 * 60 * 60 * 1000);
+    await remindOverdueWork(noon);
+    const reminded = () => prisma.alert.findMany({
+      where: { sourceType: OVERDUE_WORK_SOURCE, studentId: student.id, status: "OPEN" }, select: { recipientUserId: true },
+    });
+    const told = await reminded();
+    assert.ok(told.length >= 2 && told.every(({ recipientUserId }) => recipientUserId === teacher.id));
+
+    await prisma.alert.updateMany({
+      where: { studentId: student.id, sourceType: STUDENT_CARE_ALERT_SOURCE }, data: { status: "CLOSED", closedAt: now },
+    });
+    await remindOverdueWork(noon);
+    assert.deepEqual([(await overdue()).length, (await reminded()).length], [0, 0]);
+  });
+
   await t.test("เคสสวัสดิการที่รอนานไม่หลุดจากรายการเมื่อมีเคสปิดแล้วจำนวนมาก", async () => {
     const student = await createStudent("Long wait");
     const referral = { studentId: student.id, target: "STUDENT_DEVELOPMENT" as const, reason: "Synthetic" };

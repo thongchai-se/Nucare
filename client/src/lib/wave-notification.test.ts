@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeWaveNotification, waveOpenedTitle } from "./wave-notification";
+import { describeSurveyOpening, describeWaveNotification, waveOpenedTitle } from "./wave-notification";
+
+test("ก่อนเปิดแบบสอบถาม บอกว่าใครจะได้รับแจ้งและเมื่อไร", () => {
+  const now = new Date(2026, 11, 23, 12);
+  assert.equal(
+    describeSurveyOpening({ audienceType: "ALL_STUDENTS", startsAt: "" }, now),
+    "นักศึกษาทุกคนจะได้รับแจ้งทันทีในแอป และทางอีเมลถ้าระบบเปิดส่งอีเมลไว้",
+  );
+  assert.match(describeSurveyOpening({ audienceType: "RULE_BASED", startsAt: "2026-12-01T08:00" }, now), /^นักศึกษาในกลุ่มเป้าหมายจะได้รับแจ้งทันที/);
+  assert.match(describeSurveyOpening({ audienceType: "ALL_STUDENTS", startsAt: "2027-01-10T08:00" }, now), /^เมื่อถึงเวลาเปิด นักศึกษาทุกคนจะได้รับแจ้งในแอป/);
+});
 
 test("staff learn how students were told, including when no e-mail went out", () => {
   assert.equal(describeWaveNotification({ notifiedCount: 800, emailedCount: 795 }), "แจ้งในแอป 800 คน และกำลังส่งอีเมล 795 คน");

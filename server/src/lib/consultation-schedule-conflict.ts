@@ -1,5 +1,28 @@
+import type { Prisma } from "@prisma/client";
+
 /** ช่วงกันชนขั้นต่ำระหว่างนัดของอาจารย์คนเดียวกัน (1 ชั่วโมง) */
 export const CONSULTATION_SLOT_BUFFER_MS = 60 * 60 * 1000;
+
+/** ช่วงเวลาของนัดอื่นที่ถือว่าทับเวลานี้ ใช้กรองในฐานข้อมูล */
+export const overlappingSlot = (at: Date) => ({
+  gt: new Date(at.getTime() - CONSULTATION_SLOT_BUFFER_MS),
+  lt: new Date(at.getTime() + CONSULTATION_SLOT_BUFFER_MS),
+});
+
+/**
+ * นักศึกษามีนัดที่ยืนยันแล้วทับเวลานี้หรือไม่ นับทั้งนัดอาจารย์และนัดผู้เชี่ยวชาญ
+ * ผลนี้บอกอาจารย์ไม่ได้ เพราะอาจารย์จะเดาได้ว่านักศึกษาพบผู้เชี่ยวชาญ
+ */
+export async function studentHasOverlappingAppointment(
+  db: Pick<Prisma.TransactionClient, "consultationRequest" | "mentalHealthAppointment">,
+  studentId: string,
+  at: Date,
+  excludeRequestId?: string,
+): Promise<boolean> {
+  const where = { studentId, status: "SCHEDULED" as const, scheduledAt: overlappingSlot(at) };
+  const consultations = await db.consultationRequest.count({ where: { ...where, NOT: { id: excludeRequestId ?? "" } } });
+  return consultations > 0 || (await db.mentalHealthAppointment.count({ where })) > 0;
+}
 
 export type ScheduleBusySlot = {
   requestId: string;

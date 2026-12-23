@@ -171,12 +171,41 @@ describe("extractStudentStep (ขั้นที่ 2)", () => {
       {
         name: "s",
         rows: [
-          ["รหัสนักศึกษา", "ชื่อ-นามสกุล"],
-          ["1", "ก"],
+          ["รหัสนักศึกษา", "ชั้นปี"],
+          ["1", "1"],
         ],
       },
     ]);
-    assert.match(result.issues[0], /ชั้นปี/);
+    assert.match(result.issues[0], /ชื่อ-นามสกุล/);
+  });
+});
+
+describe("ชีตเดียวที่มีรายชื่อกับอีเมลอาจารย์ แต่ไม่มีชั้นปีและกลุ่ม", () => {
+  const single = {
+    name: "รายชื่อ",
+    rows: [["รหัสนักศึกษา", "ชื่อ", "นามสกุล", "อีเมลอาจารย์ที่ปรึกษา"], ["693060126-7", "ใจดี", "ตัวอย่าง", "somjai@uni.ac.th"]],
+  };
+
+  it("ใช้เป็นรายชื่อนักศึกษาได้ เมื่อไฟล์ไม่มีชีตรายชื่ออื่น", () => {
+    const step = extractStudentStep([advisorSheet, single]);
+    assert.deepEqual(step.issues, []);
+    assert.deepEqual(step.students.map(({ studentId, name, studyYear, section }) => [studentId, name, studyYear, section]), [
+      ["693060126-7", "ใจดี ตัวอย่าง", null, ""],
+    ]);
+  });
+
+  it("เป็นชีตจับคู่เหมือนเดิม เมื่อไฟล์มีชีตรายชื่อแล้ว", () => {
+    const step = extractStudentStep([studentSheet, single]);
+    assert.deepEqual(step.sheets, [studentSheet.name]);
+  });
+
+  it("บอกคอลัมน์ที่ขาดเมื่อไฟล์มีแต่รหัสกับอีเมลอาจารย์", () => {
+    const step = extractStudentStep([{ name: "จับคู่", rows: [["รหัสนักศึกษา", "อีเมลอาจารย์ที่ปรึกษา"], ["693060126-7", "somjai@uni.ac.th"]] }]);
+    assert.deepEqual(step.issues, ['ชีต "จับคู่" ขาดคอลัมน์: ชื่อ-นามสกุล']);
+  });
+
+  it("ไฟล์ที่ไม่มีนักศึกษาเลย บอกเฉพาะคอลัมน์ที่จำเป็น", () => {
+    assert.deepEqual(extractStudentStep([advisorSheet]).issues, ["ไม่พบรายชื่อนักศึกษา ต้องมีคอลัมน์ รหัสนักศึกษา และ ชื่อ-นามสกุล"]);
   });
 });
 

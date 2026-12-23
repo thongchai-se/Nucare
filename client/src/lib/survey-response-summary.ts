@@ -10,10 +10,19 @@ export type SurveyOverviewSummary = {
   latestSubmittedAt: string;
 };
 
+/** ป้ายของผลที่ไม่มีระดับความเสี่ยง ซึ่งห้ามแสดงเป็นปกติ คืน null เมื่อใช้ระดับในผลได้ */
+export function getUnratedResultLabel(
+  { maxScore, riskAssessed, riskLevel, totalScore }: Pick<SurveyResponseRow, "maxScore" | "riskAssessed" | "riskLevel" | "totalScore">,
+): string | null {
+  if (riskLevel === "NORMAL" && (totalScore === null || maxScore <= 0)) return "ไม่มีคะแนน";
+  return riskAssessed ? null : "ไม่จัดระดับ";
+}
+
 /** สรุปผลตามเกณฑ์ที่ใช้ตอนส่งคำตอบ โดยนับแต่ละผลในกลุ่มเดียว */
 export function summarizeSurveyResponses(responses: readonly SurveyResponseRow[]) {
   const distressCounts: Record<Ghq28DistressLevel, number> = { NORMAL: 0, MILD: 0, MODERATE: 0, SEVERE: 0 };
   const bandCounts = new Map<string, number>();
+  let riskAssessedCount = 0;
   let highRiskCount = 0;
   let scoredCount = 0;
   let scoreTotal = 0;
@@ -21,7 +30,10 @@ export function summarizeSurveyResponses(responses: readonly SurveyResponseRow[]
 
   for (const response of responses) {
     if (!latestSubmittedAt || response.submittedAt > latestSubmittedAt) latestSubmittedAt = response.submittedAt;
-    if (response.riskLevel === "HIGH") highRiskCount++;
+    if (response.riskAssessed) {
+      riskAssessedCount++;
+      if (response.riskLevel === "HIGH") highRiskCount++;
+    }
     if (response.totalScore === null || response.maxScore <= 0) continue;
     scoreTotal += response.totalScore;
     scoredCount++;
@@ -32,7 +44,7 @@ export function summarizeSurveyResponses(responses: readonly SurveyResponseRow[]
     }
   }
 
-  return { distressCounts, bandCounts, highRiskCount, latestSubmittedAt, averageScore: scoredCount ? scoreTotal / scoredCount : null };
+  return { distressCounts, bandCounts, riskAssessedCount, highRiskCount, latestSubmittedAt, averageScore: scoredCount ? scoreTotal / scoredCount : null };
 }
 
 /** จับคู่สถิติกับแบบสอบถามทุกแบบและเฉลี่ยเปอร์เซ็นต์โดยให้น้ำหนักเท่ากันต่อผลตอบ */

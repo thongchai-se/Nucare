@@ -54,7 +54,8 @@ type CareStudent = {
   advisor: { id: string; name: string } | null;
   screening: { level: keyof typeof screeningStatus; date: string | null } | null;
   care: { status: StudentCareStatus; dueAt: string | null } | null;
-  reminder: { status: keyof typeof reminderStatus; createdAt: string } | null;
+  /** resolutionNote คือผลที่อาจารย์บันทึกตอนปิดเรื่อง */
+  reminder: { status: keyof typeof reminderStatus; createdAt: string; resolutionNote: string | null } | null;
 };
 type CareRoster = { careCounts: Record<StudentCareStatus, number>; students: CareStudent[]; total: number; page: number; pageSize: number };
 type CareRecipient = CareStudent & { advisor: NonNullable<CareStudent["advisor"]> };
@@ -65,6 +66,23 @@ function CareStatus({ status, date }: { status: { text: string; style: string };
       <span className={`${STATUS_BADGE_COMPACT} ${status.style}`}>{status.text}</span>
       {date ? <p className="text-xs text-slate-600 sm:mt-1">{formatThaiDate(date)}</p> : null}
     </div>
+  );
+}
+
+/** สถานะของเรื่องที่ขอให้อาจารย์ติดตาม พร้อมผลที่อาจารย์ตอบกลับ */
+function AdvisorFollowUp({ reminder }: { reminder: NonNullable<CareStudent["reminder"]> }) {
+  return (
+    <>
+      <CareStatus status={reminderStatus[reminder.status]} date={reminder.createdAt} />
+      {reminder.resolutionNote ? (
+        <details className="mt-1 text-sm text-slate-800">
+          <summary className="min-h-8 cursor-pointer py-1.5 font-semibold text-[#0057A8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40">
+            อ่านผลติดตาม
+          </summary>
+          <p className="whitespace-pre-line pb-1 [overflow-wrap:anywhere]">{reminder.resolutionNote}</p>
+        </details>
+      ) : null}
+    </>
   );
 }
 
@@ -329,13 +347,14 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
                   <RosterRow key={student.id}>
                     <RosterTd>
                       <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />
-                      <RosterWideFallback>ที่ปรึกษา: {student.advisor?.name ?? "ยังไม่มี"}</RosterWideFallback>
+                      <RosterWideFallback>
+                        ที่ปรึกษา: {student.advisor?.name ?? "ยังไม่มี"}
+                        {student.reminder ? <div className="mt-1.5"><AdvisorFollowUp reminder={student.reminder} /></div> : null}
+                      </RosterWideFallback>
                     </RosterTd>
                     <RosterTd wideOnly className="[overflow-wrap:anywhere]">
                       {student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}
-                      {student.reminder ? (
-                        <div className="mt-1.5"><CareStatus status={reminderStatus[student.reminder.status]} date={student.reminder.createdAt} /></div>
-                      ) : null}
+                      {student.reminder ? <div className="mt-1.5"><AdvisorFollowUp reminder={student.reminder} /></div> : null}
                     </RosterTd>
                     <RosterTd>
                       <CareStatus status={student.screening ? screeningStatus[student.screening.level] : noScreening} date={student.screening?.date} />
@@ -362,7 +381,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
                       <dt className="text-slate-600">สีการติดตาม</dt>
                       <dd><CareLevelCell care={student.care} /></dd>
                       <dt className="text-slate-600">แจ้งอาจารย์</dt>
-                      <dd><CareStatus status={student.reminder ? reminderStatus[student.reminder.status] : noReminder} date={student.reminder?.createdAt} /></dd>
+                      <dd>{student.reminder ? <AdvisorFollowUp reminder={student.reminder} /> : <CareStatus status={noReminder} />}</dd>
                     </dl>
                     <CareReminderButton student={student} onOpen={setRecipient} />
                     <OpenCaseButton student={student} onOpen={setIntake} />

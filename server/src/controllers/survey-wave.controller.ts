@@ -27,6 +27,7 @@ import {
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   isGhq28SurveyTitle,
+  isRiskAssessed,
   needsLegacySurveyScore,
   readSurveyResultLabel,
 } from "../lib/survey-scoring";
@@ -310,12 +311,15 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
           ? wave.versionId
           : (await ensureVersionForWave(survey.id, actorUserId, tx)).id;
 
+      const now = new Date();
       const opened = await tx.surveyWave.update({
         where: { id: wave.id },
         data: {
           status: SurveyWaveStatus.OPEN,
           versionId,
-          opensAt: wave.opensAt > new Date() ? new Date() : wave.opensAt,
+          opensAt: wave.opensAt > now ? now : wave.opensAt,
+          // เวลาปิดที่ผ่านไปแล้วทำให้รอบปิดเองทันที เปิดซ้ำจึงรับคำตอบจนกว่าจะกดปิด
+          closesAt: wave.closesAt && wave.closesAt <= now ? null : wave.closesAt,
         },
         include: {
           _count: { select: { assignments: true, responses: true } },
@@ -736,6 +740,7 @@ export const listAdminSurveyWaveResponses = async (req: Request, res: Response):
           maxScore,
           scorePercent,
           riskLevel,
+          riskAssessed: isRiskAssessed({ ...response, surveyTitle: wave.survey.title }),
           instrument: response.instrument ?? getSurveyInstrumentLabel(wave.survey.title),
           distressLevel: distress?.level ?? null,
           distressLabel: distress?.labelTh ?? null,

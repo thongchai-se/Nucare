@@ -4,6 +4,17 @@ export type ReminderDelivery = {
   emailUnsentCount: number;
 };
 
+/** ใส่ชื่อแบบไว้หน้าชื่อรอบ เพราะแบบต่างกันอาจใช้ชื่อรอบเดียวกัน */
+export function formatRoundName({ surveyTitle, label }: { surveyTitle: string; label: string }): string {
+  return `${surveyTitle} · ${label}`;
+}
+
+/** ข้อความตั้งต้นบอกเฉพาะแบบที่ผู้รับยังค้าง ถ้าผู้รับค้างต่างกันให้ส่งรายการว่างเพื่อใช้คำกลาง */
+export function buildReminderMessage(rounds: string[]): string {
+  const target = rounds.length ? ` ${rounds.map((name) => `“${name}”`).join(" และ ")}` : "ที่ยังค้างอยู่";
+  return `ประกาศจากงานพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมิน${target} หากต้องการความช่วยเหลือสามารถติดต่อเจ้าหน้าที่ได้`;
+}
+
 /** แสดงผลแยกตามช่องทางและนับอีเมลเฉพาะที่ผู้ให้บริการรับเข้าส่งต่อ */
 export function getReminderDeliveryFeedback({ inAppSentCount, emailSentCount, emailUnsentCount }: ReminderDelivery): {
   message: string;

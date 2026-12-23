@@ -19,6 +19,7 @@ import {
   emergencyCaseTransitionError,
 } from "../lib/emergency-case-status";
 import { canUpdateMentalHealthAppointmentStatus } from "../lib/mental-health-appointment-status";
+import { studentHasOverlappingAppointment } from "../lib/consultation-schedule-conflict";
 import {
   buildScheduledAt,
   cancelOpenAppointments,
@@ -730,6 +731,7 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
         select: { id: true },
       });
       if (existing) return null;
+      if (await studentHasOverlappingAppointment(tx, student.id, scheduledAt)) return "student_busy" as const;
       await tx.mentalHealthScheduleOffer.updateMany({
         where: {
           referralId: activeReferral.id,
@@ -776,6 +778,10 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
 
     if (!appointment) {
       res.status(409).json({ message: "ไม่สามารถนัดได้ในเวลานี้ หากมีนัดอยู่แล้วให้ยกเลิกนัดเดิมก่อน" });
+      return;
+    }
+    if (appointment === "student_busy") {
+      res.status(409).json({ message: "นักศึกษามีนัดอื่นในช่วงเวลานี้ กรุณาเลือกเวลาที่ห่างกันอย่างน้อย 1 ชั่วโมง" });
       return;
     }
 

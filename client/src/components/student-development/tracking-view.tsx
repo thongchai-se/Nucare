@@ -15,17 +15,23 @@ import {
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
+import { formatRoundName } from "@/lib/student-development-reminder";
 import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
-import type { PendingStudent } from "./types";
+import { PendingRounds } from "./pending-rounds";
+import type { OpenRound, PendingStudent } from "./types";
 
 type TrackingViewProps = {
   searchKeyword: string;
   yearFilter: "ALL" | string;
   yearOptions: string[];
   filteredPendingStudents: PendingStudent[];
+  openRounds: OpenRound[];
+  /** null = ค้างแบบใดแบบหนึ่ง */
+  roundFilter: string | null;
+  onRoundFilterChange: (roundId: string | null) => void;
   onSearchKeywordChange: (value: string) => void;
   onYearFilterChange: (value: "ALL" | string) => void;
-  onOpenReminder: (student: PendingStudent | null) => void;
+  onOpenReminder: (student: PendingStudent | null, roundId?: string | null) => void;
 };
 
 export function TrackingView({
@@ -33,11 +39,14 @@ export function TrackingView({
   yearFilter,
   yearOptions,
   filteredPendingStudents,
+  openRounds,
+  roundFilter,
+  onRoundFilterChange,
   onSearchKeywordChange,
   onYearFilterChange,
   onOpenReminder,
 }: TrackingViewProps) {
-  const pagination = useListPagination(filteredPendingStudents, `${searchKeyword}:${yearFilter}`);
+  const pagination = useListPagination(filteredPendingStudents, `${searchKeyword}:${yearFilter}:${roundFilter}`);
   const pageItems = pagination.pageItems;
 
   return (
@@ -51,7 +60,7 @@ export function TrackingView({
         </div>
         <button
           type="button"
-          onClick={() => onOpenReminder(null)}
+          onClick={() => onOpenReminder(null, roundFilter)}
           disabled={filteredPendingStudents.length === 0}
           className={`${UI_BUTTON_PRIMARY} whitespace-nowrap`}
         >
@@ -65,6 +74,20 @@ export function TrackingView({
           <>
             <RosterSearchInput value={searchKeyword} onChange={onSearchKeywordChange} />
             <RosterToolbarEnd>
+              {openRounds.length > 1 ? (
+                <RosterSelectFilter
+                  value={roundFilter ?? "ALL"}
+                  onChange={(value) => onRoundFilterChange(value === "ALL" ? null : value)}
+                  aria-label="กรองตามแบบที่ค้าง"
+                >
+                  <option value="ALL">ทุกแบบประเมิน</option>
+                  {openRounds.map((round) => (
+                    <option key={round.id} value={round.id}>
+                      {formatRoundName(round)} ({round.pending})
+                    </option>
+                  ))}
+                </RosterSelectFilter>
+              ) : null}
               <RosterSelectFilter
                 value={yearFilter}
                 onChange={onYearFilterChange}
@@ -83,10 +106,10 @@ export function TrackingView({
       >
         <RosterTable
           columns={[
-            { key: "student", label: "นักศึกษา", width: "32%" },
-            { key: "reminder", label: "แจ้งเตือนล่าสุด", width: "28%" },
-            { key: "status", label: "สถานะการประเมิน", width: "20%" },
-            { key: "actions", label: "จัดการ", align: "center", width: "20%" },
+            { key: "student", label: "นักศึกษา", width: "28%" },
+            { key: "rounds", label: "แบบที่ยังไม่ทำ", width: "30%" },
+            { key: "reminder", label: "แจ้งเตือน", width: "24%" },
+            { key: "actions", label: "จัดการ", align: "center", width: "18%" },
           ]}
           emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น"
         >
@@ -100,12 +123,10 @@ export function TrackingView({
                 />
               </RosterTd>
               <RosterTd>
-                <p className="truncate text-slate-500">{student.lastActive}</p>
+                <PendingRounds student={student} openRounds={openRounds} />
               </RosterTd>
               <RosterTd>
-                <span className="inline-flex shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-700">
-                  {student.status}
-                </span>
+                <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{student.lastActive}</p>
               </RosterTd>
               <RosterTd align="center">
                 <button
@@ -124,18 +145,15 @@ export function TrackingView({
         <RosterMobileList emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น">
           {pageItems.map((student) => (
             <RosterMobileCard key={student.id}>
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <div className="min-w-0 flex-[1_1_13rem]">
-                  <p className="text-sm font-bold text-slate-900">{student.name}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {student.studentCode || student.id} • ชั้นปี {student.year}
-                  </p>
-                </div>
-                <span className="inline-flex shrink-0 whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-700">
-                  {student.status}
-                </span>
+              <p className="text-sm font-bold text-slate-900">{student.name}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {student.studentCode || student.id} • ชั้นปี {student.year}
+              </p>
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-slate-600">แบบที่ยังไม่ทำ</p>
+                <div className="mt-1"><PendingRounds student={student} openRounds={openRounds} /></div>
               </div>
-              <p className="mt-3 text-sm text-slate-500">{student.lastActive}</p>
+              <p className="mt-3 text-sm text-slate-600">{student.lastActive}</p>
               <button
                 type="button"
                 onClick={() => onOpenReminder(student)}

@@ -23,7 +23,6 @@ import {
 import { getNameInitials } from "@/lib/name-prefix";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { RoleToast, type RoleToastTone } from "@/components/role-toast";
-import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
@@ -568,10 +567,10 @@ function StudentAdvisorContent() {
         centerTitle={!cancellingAppointment}
         title={cancellingAppointment ? "ยกเลิกนัด" : "ยกเลิกคำขอ"}
         description={cancellingAppointment
-          ? "เลือกเหตุผลและยืนยันเพื่อยกเลิกนัด"
+          ? "เลือกเหตุผลเพื่อยกเลิกนัดและแจ้งอาจารย์"
           : "เลือกเหตุผลเพื่อยกเลิกคำขอและแจ้งอาจารย์"}
         confirmLabel={cancellingAppointment ? "ยืนยันยกเลิกนัด" : "ยืนยันยกเลิกคำขอ"}
-        cancelLabel="เก็บคำขอไว้"
+        cancelLabel={cancellingAppointment ? "เก็บนัดไว้" : "เก็บคำขอไว้"}
         selectPlaceholder="เลือกเหตุผลที่ตรงที่สุด"
         options={STUDENT_CANCEL_REASONS.map((reason) => ({
           value: reason,
@@ -715,6 +714,7 @@ function StudentAdvisorContent() {
             consultations={consultationRequests}
             mentalHealthAppointments={mentalHealthAppointments}
             onCancelSpecialist={setPendingAppointment}
+            onCancelConsultation={({ id }) => handleCancelConsultationRequest(id)}
             className={`${styles.appointments} scroll-mt-28`}
           />
           <section
@@ -825,7 +825,7 @@ function StudentAdvisorContent() {
                         ) : null}
                       </div>
 
-                      {canStudentCancelConsultation(request.status) ? (
+                      {canStudentCancelConsultation(request) ? (
                         <div className="mt-3">
                           <button
                             type="button"
@@ -833,7 +833,7 @@ function StudentAdvisorContent() {
                             onClick={() => void handleCancelConsultationRequest(request.id)}
                             className={`${styles.dangerAction} inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-semibold disabled:opacity-60`}
                           >
-                            {cancellingRequestId === request.id ? "กำลังยกเลิก..." : "ยกเลิก"}
+                            {cancellingRequestId === request.id ? "กำลังยกเลิก..." : request.status === "SCHEDULED" ? "ยกเลิกนัด" : "ยกเลิก"}
                           </button>
                         </div>
                       ) : null}
@@ -1031,7 +1031,6 @@ function StudentAdvisorContent() {
           </div>
         </AppDialogShell>
       ) : null}
-      <StudentEmergencyHelp />
     </>
   );
 }

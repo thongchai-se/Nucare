@@ -161,7 +161,11 @@ export function AssessmentTimelineList({ entries, formatThaiDate, answerAccess, 
                       ? "เสี่ยงสูง"
                       : row.riskLevel === "MEDIUM"
                         ? "เสี่ยงปานกลาง"
-                        : "ปกติ"}
+                        : row.riskLevel === "NORMAL"
+                          ? "ปกติ"
+                          : row.totalScore === null
+                            ? "ไม่มีคะแนน"
+                            : "ไม่จัดระดับ"}
                   </p>
                 </div>
               ) : (

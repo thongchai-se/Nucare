@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSurveyOverview, resolveSurveySummaryId, summarizeSurveyResponses } from "./survey-response-summary";
+import { buildSurveyOverview, getUnratedResultLabel, resolveSurveySummaryId, summarizeSurveyResponses } from "./survey-response-summary";
 import type { SurveyResponseRow } from "@/types/survey";
 
 const draft = { id: "draft", status: "DRAFT", responseCount: 0 } as const;
@@ -11,7 +11,7 @@ const surveys = [draft, archived, published];
 test("สรุปผลตามเวอร์ชันโดยไม่นับซ้ำและหาเวลาส่งล่าสุดจากรายการทั้งหมด", () => {
   const sample: SurveyResponseRow = {
     id: "response", submittedAt: "2026-12-02T00:00:00.000Z", scoredAt: null,
-    riskLevel: "HIGH", totalScore: 44, maxScore: 84, scorePercent: 52, instrument: "GHQ-28",
+    riskLevel: "HIGH", riskAssessed: true, totalScore: 44, maxScore: 84, scorePercent: 52, instrument: "GHQ-28",
     distressLevel: "SEVERE", student: { id: "student", name: "ตัวอย่าง", studentId: null, studyYear: null, section: null },
   };
   const latest = "2026-12-03T00:00:00.000Z";
@@ -28,6 +28,22 @@ test("สรุปผลตามเวอร์ชันโดยไม่น�
   assert.equal(summary.averageScore, 46 / 3);
   assert.equal(summary.latestSubmittedAt, latest);
   assert.equal(summarizeSurveyResponses([]).averageScore, null);
+});
+
+test("แบบสอบถามที่คณะไม่ได้ตั้งเกณฑ์แสดงคะแนนโดยไม่นับเป็นปกติหรือคัดกรองสูง", () => {
+  const response = {
+    id: "custom", submittedAt: "2026-12-02T00:00:00.000Z", scoredAt: null, instrument: "ความพร้อมก่อนฝึกงาน",
+    riskLevel: "NORMAL", riskAssessed: false, totalScore: 5, maxScore: 5, scorePercent: 100,
+    student: { id: "student", name: "ตัวอย่าง", studentId: null, studyYear: null, section: null },
+  } satisfies SurveyResponseRow;
+  const summary = summarizeSurveyResponses([response, { ...response, id: "old", riskLevel: "HIGH" }]);
+  assert.equal(summary.riskAssessedCount, 0);
+  assert.equal(summary.highRiskCount, 0);
+  assert.equal(summary.averageScore, 5);
+  assert.equal(getUnratedResultLabel(response), "ไม่จัดระดับ");
+  assert.equal(getUnratedResultLabel({ ...response, riskAssessed: true }), null);
+  assert.equal(getUnratedResultLabel({ ...response, riskAssessed: true, totalScore: null }), "ไม่มีคะแนน");
+  assert.equal(getUnratedResultLabel({ ...response, riskAssessed: true, riskLevel: "HIGH", totalScore: null }), null);
 });
 
 test("เปิดผลของแบบที่ยังไม่เก็บถาวรและมีผู้ตอบก่อน", () => {

@@ -105,12 +105,10 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!user || !loginRequest) return;
-    if (loginRequest.ssoStatus === "done") {
-      router.replace(getPostLoginPath(takeSsoNextPath(window.sessionStorage), user));
-      return;
-    }
-    closeAuthPopup();
-  }, [closeAuthPopup, loginRequest, router, user]);
+    // คนที่เข้าระบบอยู่แล้ว เช่นเปิดจากลิงก์ในอีเมล ไปหน้าทำงานของตัวเองได้เลย
+    const nextPath = loginRequest.ssoStatus === "done" ? takeSsoNextPath(window.sessionStorage) : loginRequest.nextPath;
+    router.replace(getPostLoginPath(nextPath, user));
+  }, [loginRequest, router, user]);
 
   return (
     <div className="overflow-x-clip">

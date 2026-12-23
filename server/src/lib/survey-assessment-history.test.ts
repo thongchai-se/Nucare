@@ -20,6 +20,20 @@ const customSurvey = {
 };
 
 describe("student assessment timeline", () => {
+  it("shows the score of a questionnaire without criteria but no risk level", () => {
+    const response = {
+      id: "custom", waveId: "custom-wave", totalScore: 5, maxScore: 5, scorePercent: 100, riskLevel: RiskLevel.HIGH,
+      instrument: customSurvey.title, scoringSnapshot: { customCutoffsApplied: false } as unknown,
+      submittedAt: new Date("2026-01-05T09:00:00.000Z"), survey: customSurvey,
+      wave: { id: "custom-wave", label: "รอบแรก", opensAt: new Date("2026-01-01T00:00:00.000Z"), closesAt: null },
+    };
+    const level = (scoringSnapshot: unknown) => buildAssessmentTimelineEntries({
+      now: new Date("2026-06-20T00:00:00.000Z"), responses: [{ ...response, scoringSnapshot }], assignments: [],
+    }).map((entry) => [entry.totalScore, entry.riskLevel]);
+    assert.deepEqual(level(response.scoringSnapshot), [[5, null]]);
+    assert.deepEqual(level({ riskAssessed: true }), [[5, RiskLevel.HIGH]]);
+  });
+
   it("SAH-01 merges completed, pending, and overdue rounds chronologically without duplicates", () => {
     const timeline = buildAssessmentTimelineEntries({
       now: new Date("2026-06-20T00:00:00.000Z"),
@@ -33,6 +47,7 @@ describe("student assessment timeline", () => {
           scorePercent: 14,
           riskLevel: RiskLevel.NORMAL,
           instrument: "GHQ-28",
+          scoringSnapshot: null,
           submittedAt: new Date("2026-01-05T09:00:00.000Z"),
           survey: ghqSurvey,
           wave: {

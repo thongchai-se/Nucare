@@ -13,12 +13,12 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast, type RoleToastTone } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { InlineLoader } from "@/components/ui/page-loader";
-import { describeWaveNotification, waveOpenedTitle, type WaveNotifyResult } from "@/lib/wave-notification";
+import { describeSurveyOpening, describeWaveNotification, waveOpenedTitle, type WaveNotifyResult } from "@/lib/wave-notification";
 import api from "@/lib/axios";
 import { getApiErrorMessage as getErrorMessage } from "@/lib/api-error";
 import { downloadCsv, pushCsvSection, pushKeyValueRows, pushRetainedAnswerRows } from "@/lib/csv-export";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
-import { resolveSurveySummaryId } from "@/lib/survey-response-summary";
+import { getUnratedResultLabel, resolveSurveySummaryId } from "@/lib/survey-response-summary";
 import { filterResponseDownload } from "@/lib/table-download";
 import { toDateTimeLocalValue, type SurveyWaveSubmission } from "@/lib/survey-schedule";
 import { SurveyWaveModal } from "@/components/admin/survey-wave-modal";
@@ -156,7 +156,8 @@ const createQuestion = (type: SurveyQuestionType = "TEXT"): SurveyQuestionForm =
   prompt: "",
   description: null,
   isRequired: true,
-  retainAnswer: false,
+  // ปิดไว้แล้วคำตอบจะหายหลังส่ง จึงให้ผู้สร้างเลือกปิดเอง
+  retainAnswer: true,
   options:
     type === "SINGLE_CHOICE" || type === "MULTIPLE_CHOICE"
       ? defaultOptions()
@@ -172,6 +173,7 @@ const createGhq28ChoiceQuestion = (
 ): SurveyQuestionForm => ({
   ...createQuestion("SINGLE_CHOICE"),
   prompt,
+  retainAnswer: false,
   order,
   options: labels.map((label, index) => ({
     label,
@@ -520,6 +522,7 @@ export function SurveyManagementView() {
     run: () => Promise<void>;
     onCancel?: () => void;
   } | null>(null);
+  const [openRequest, setOpenRequest] = useState<{ description: string; run: () => Promise<void> } | null>(null);
   const [openMenuSurveyId, setOpenMenuSurveyId] = useState<string | null>(null);
   const [togglingSurveyId, setTogglingSurveyId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>({
@@ -897,6 +900,11 @@ export function SurveyManagementView() {
         run: saveSurvey,
         onCancel: () => setForm((current) => ({ ...current, status: selectedSurvey.status, isActive: true })),
       });
+      return;
+    }
+
+    if (form.isActive && !selectedSurvey?.isActive) {
+      setOpenRequest({ description: describeSurveyOpening(form), run: saveSurvey });
       return;
     }
 
@@ -1416,7 +1424,8 @@ export function SurveyManagementView() {
         response.totalScore === null ? "" : response.totalScore,
         response.maxScore > 0 ? response.maxScore : "",
         response.scorePercent === null ? "" : response.scorePercent,
-        response.resultLabel ?? (isCurrentSurveyGhq28 ? distressLabel : surveyRiskMeta[response.riskLevel].label),
+        response.resultLabel ?? getUnratedResultLabel(response)
+          ?? (isCurrentSurveyGhq28 ? distressLabel : surveyRiskMeta[response.riskLevel].label),
         formatOfficialRecordCode({ id: response.id, entityType: "SurveyResponse" }),
         response.waveLabel,
       ];
@@ -1497,6 +1506,19 @@ export function SurveyManagementView() {
           if (!closeRequest) return;
           await closeRequest.run();
           setCloseRequest(null);
+        }}
+      />
+      <ConfirmDialog
+        open={openRequest !== null}
+        tone="primary"
+        title="เปิดแบบสอบถามและแจ้งนักศึกษาหรือไม่?"
+        description={openRequest?.description}
+        confirmLabel="เปิดและแจ้งนักศึกษา"
+        loading={saving || waveActionLoading}
+        onCancel={() => setOpenRequest(null)}
+        onConfirm={async () => {
+          await openRequest?.run();
+          setOpenRequest(null);
         }}
       />
 
@@ -1617,7 +1639,10 @@ export function SurveyManagementView() {
           waveActionLoading={waveActionLoading}
           onPreviewEligibility={handlePreviewEligibility}
           onRequestCreateWave={selectedSurvey ? () => setWaveTarget(selectedSurvey) : undefined}
-          onOpenWave={handleOpenWave}
+          onOpenWave={(waveId) => setOpenRequest({
+            description: describeSurveyOpening({ audienceType: form.audienceType, startsAt: "" }),
+            run: () => handleOpenWave(waveId),
+          })}
           onCloseWave={(wave) => setCloseRequest({ scope: "round", label: wave.label, run: () => handleCloseWave(wave.id) })}
           onCancelWave={handleCancelWave}
           onLoadAssignments={handleLoadAssignments}

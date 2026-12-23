@@ -7,7 +7,7 @@ import { TableDownloadActions } from "@/components/ui/table-download-actions";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { useTableDownload } from "@/hooks/use-table-download";
 import { UI_ACTION_SECONDARY_COMPACT, UI_SELECTED_RECORD } from "@/lib/ui-classes";
-import { summarizeSurveyResponses } from "@/lib/survey-response-summary";
+import { getUnratedResultLabel, summarizeSurveyResponses } from "@/lib/survey-response-summary";
 import type { Ghq28DistressLevel, Survey, SurveyResponseRow, SurveyRiskLevel } from "@/types/survey";
 
 type SurveyResponseSummaryProps = {
@@ -46,11 +46,12 @@ export function SurveyResponseSummary({
   exportResponsesCsv,
   exporting,
 }: SurveyResponseSummaryProps) {
-  // แบบสอบถามที่ไม่มีคะแนนเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงต้องไม่แสดงเป็นปกติ
-  const getRiskMeta = (row: SurveyResponseRow) =>
-    row.riskLevel === "NORMAL" && (row.totalScore === null || row.maxScore <= 0)
-      ? { className: "border-slate-300 bg-white text-slate-600", label: "ไม่มีคะแนน" }
+  const getRiskMeta = (row: SurveyResponseRow) => {
+    const unratedLabel = getUnratedResultLabel(row);
+    return unratedLabel
+      ? { className: "border-slate-300 bg-white text-slate-600", label: unratedLabel }
       : surveyRiskMeta[row.riskLevel];
+  };
   const [selectedResponse, setSelectedResponse] = useState<SurveyResponseRow | null>(null);
   const download = useTableDownload(responses, (row) => row.id, exportResponsesCsv);
   const checkbox = (row: SurveyResponseRow, selected: boolean) => (
@@ -66,13 +67,13 @@ export function SurveyResponseSummary({
       ดูคำตอบ
     </button>
   ) : null;
-  const { distressCounts, bandCounts, highRiskCount, latestSubmittedAt, averageScore } = useMemo(
+  const { distressCounts, bandCounts, riskAssessedCount, highRiskCount, latestSubmittedAt, averageScore } = useMemo(
     () => summarizeSurveyResponses(responses), [responses],
   );
   const metrics = [
     { label: "ส่งแล้ว", value: `${responses.length.toLocaleString("th-TH")} ครั้ง` },
     { label: "คะแนนเฉลี่ย", value: averageScore?.toLocaleString("th-TH", { maximumFractionDigits: 1 }) ?? "—" },
-    ...(!isGhq28 ? [{ label: "คัดกรองสูง", value: highRiskCount.toLocaleString("th-TH") }] : []),
+    ...(!isGhq28 && riskAssessedCount ? [{ label: "คัดกรองสูง", value: highRiskCount.toLocaleString("th-TH") }] : []),
     { label: "ส่งล่าสุด", value: formatThaiDateTime(latestSubmittedAt) },
   ];
   const standardLevels = (Object.keys(distressLabels) as Ghq28DistressLevel[]).map((level) => ({

@@ -33,6 +33,8 @@ export type SensitiveStudentCard = {
   latestInstrument: string | null;
   wellnessSignals: StudentWellnessSignalDto[];
   hasCrisisWellnessSignal: boolean;
+  /** ต้องติดต่อโดยเร็ว จากแชทเพื่อน AI หรือคำตอบในผลคัดกรองล่าสุด */
+  needsContact: boolean;
 };
 
 const studentCardSelect = {
@@ -78,7 +80,7 @@ const rosterSelect = {
 } satisfies Prisma.UserSelect;
 type RosterRow = Prisma.UserGetPayload<{ select: typeof rosterSelect }>;
 type RosterStudent = Pick<SensitiveStudentCard,
-  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "hasCrisisWellnessSignal"
+  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "needsContact"
 >;
 
 export const executiveStudentRosterQuery = z.object({
@@ -122,11 +124,11 @@ export async function listExecutiveStudentRoster(
         const survey = surveyResults.get(row.id);
         const assessment = row.studentAssessments[0];
         const riskLevel = normalizeLatestRiskLevel(survey?.riskLevel ?? assessment?.riskLevel);
-        const hasCrisis = row.wellnessTrendSummaries.length > 0;
+        const needsContact = row.wellnessTrendSummaries.length > 0 || survey?.urgent === true;
         counts.all += 1;
         counts[riskLevel] += 1;
-        if (hasCrisis) counts.crisis += 1;
-        const matches = query.risk === "all" || (query.risk === "crisis" ? hasCrisis : riskLevel === query.risk);
+        if (needsContact) counts.crisis += 1;
+        const matches = query.risk === "all" || (query.risk === "crisis" ? needsContact : riskLevel === query.risk);
         if (!matches) continue;
 
         const page = Math.floor(total / PAGE_SIZE) + 1;
@@ -141,7 +143,7 @@ export async function listExecutiveStudentRoster(
           lastAssessment: survey?.assessedAt ?? assessment?.assessedAt ?? null,
           latestScore: survey?.totalScore ?? assessment?.totalScore ?? null,
           latestInstrument: survey?.instrument ?? assessment?.instrument ?? null,
-          hasCrisisWellnessSignal: hasCrisis,
+          needsContact,
         };
         lastPage.push(student);
         if (page === query.page) students.push(student);
@@ -176,6 +178,7 @@ export const loadSensitiveStudentCardById = async (
   const latestSurvey = latestSurveyByStudentId.get(student.id);
   const latestAssessment = student.studentAssessments[0] ?? null;
   const wellnessSignals = wellnessByStudentId.get(student.id) ?? [];
+  const crisisSignal = hasCrisisWellnessSignal(wellnessSignals);
 
   return {
     id: student.id,
@@ -194,7 +197,8 @@ export const loadSensitiveStudentCardById = async (
     latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
     latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
     wellnessSignals,
-    hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
+    hasCrisisWellnessSignal: crisisSignal,
+    needsContact: crisisSignal || latestSurvey?.urgent === true,
   };
 };
 

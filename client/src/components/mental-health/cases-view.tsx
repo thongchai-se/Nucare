@@ -426,6 +426,9 @@ export function CasesView({
                       </p>
                     ) : null}
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {isQueue && item.isUrgent ? (
+                        <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
+                      ) : null}
                       <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${risk.badge}`}>
                         {risk.label}
                       </span>

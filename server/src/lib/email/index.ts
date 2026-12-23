@@ -1,4 +1,5 @@
 import { logger } from "../logger";
+import { getPrimaryClientOrigin } from "../request-origin";
 import {
   ConsoleEmailProvider,
   DisabledEmailProvider,
@@ -136,6 +137,16 @@ export function resetEmailProviderCache(): void {
   loggedDisabledStartupWarning = false;
 }
 
+/** ต่อท้ายลิงก์เข้าสู่ระบบให้อีเมลที่ยังไม่มีลิงก์ของ NUCare ผู้รับจึงเปิดหน้าทำงานของตัวเองได้จากอีเมล */
+function withLoginLink({ text, html }: Pick<EmailMessage, "text" | "html">): Pick<EmailMessage, "text" | "html"> {
+  const origin = getPrimaryClientOrigin();
+  const link = `${origin}/?auth=login`;
+  return {
+    text: text.includes(origin) ? text : `${text}\n\nเข้าสู่ระบบ: ${link}`,
+    html: !html || html.includes(origin) ? html : `${html}<p><a href="${link}">เข้าสู่ระบบ</a></p>`,
+  };
+}
+
 /** ส่งอีเมลธุรกรรมผ่าน provider ที่ตั้งค่าไว้ */
 export async function sendAppEmail(message: EmailMessage): Promise<EmailSendResult> {
   const to = message.to.trim();
@@ -147,7 +158,6 @@ export async function sendAppEmail(message: EmailMessage): Promise<EmailSendResu
     ...message,
     to,
     subject: message.subject.trim(),
-    text: message.text.trim(),
-    html: message.html?.trim() || undefined,
+    ...withLoginLink({ text: message.text.trim(), html: message.html?.trim() || undefined }),
   });
 }

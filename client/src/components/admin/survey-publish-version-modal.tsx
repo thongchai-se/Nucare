@@ -78,7 +78,11 @@ export function SurveyPublishVersionModal({
           <fieldset disabled={publishing} className="min-w-0 space-y-3">
             <legend className="text-sm font-semibold text-slate-950">เกณฑ์ตามคะแนนรวม</legend>
             <p className="text-sm text-slate-600">
-              คะแนนนอกช่วงใช้เกณฑ์เดิม{isGhq28 ? "ของ GHQ-28" : ""}
+              {isGhq28
+                ? "คะแนนนอกช่วงใช้เกณฑ์เดิมของ GHQ-28"
+                : latestVersion?.scoringRules?.riskCutoffs
+                  ? "คะแนนนอกช่วงใช้เกณฑ์เดิม"
+                  : "คะแนนที่ไม่อยู่ในช่วงใดจะแสดงเป็นคะแนนอย่างเดียว ไม่จัดระดับและไม่แจ้งเตือน"}
             </p>
             <div className="divide-y divide-slate-200">
               {rows.map((row, index) => (

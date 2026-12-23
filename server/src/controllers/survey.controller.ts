@@ -44,6 +44,7 @@ import {
   needsLegacySurveyScore,
   parseSurveyScoringRules,
   isHelpRequestAnswer,
+  isRiskAssessed,
   readSurveyResultLabel,
   readSymptomCount,
   surveyScoringRulesSchema,
@@ -1490,6 +1491,7 @@ async function loadAdminSurveyResponses(db: Prisma.TransactionClient, surveyId: 
         maxScore,
         scorePercent,
         riskLevel,
+        riskAssessed: isRiskAssessed({ instrument, scoringSnapshot: response.scoringSnapshot }),
         instrument,
         distressLevel: distress?.level ?? null,
         distressLabel: distress?.labelTh ?? null,
@@ -1709,6 +1711,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
               totalScore: true,
               maxScore: true,
               riskLevel: true,
+              instrument: true,
               scoringSnapshot: true,
             },
           });
@@ -1719,7 +1722,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
                 totalScore: existing.totalScore,
                 maxScore: existing.maxScore,
                 surveyTitle: facing.title,
-                riskLevel: existing.riskLevel,
+                riskLevel: isRiskAssessed({ ...existing, surveyTitle: facing.title }) ? existing.riskLevel : null,
                 resultLabel: readSurveyResultLabel(existing.scoringSnapshot),
               })
             : null;
@@ -1905,7 +1908,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     const scoringTitle = pinnedVersion?.title ?? survey.title;
     const scoringInstrumentCode = pinnedVersion?.instrumentCode ?? survey.instrumentCode;
     const scoringRules = parseSurveyScoringRules(pinnedVersion?.scoringRulesJson);
-    const { totalScore, maxScore, scorePercent, riskLevel, resultLabel, urgent, symptomCount } = enrichSurveyResponseScores(
+    const { totalScore, maxScore, scorePercent, riskLevel, resultLabel, urgent, symptomCount, riskAssessed } = enrichSurveyResponseScores(
       scoringTitle,
       questions,
       normalizedAnswers,
@@ -1920,6 +1923,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       version: pinnedVersion?.version ?? null,
       instrumentCode: scoringInstrumentCode,
       rules: scoringRules,
+      riskAssessed,
       resultLabel,
       urgent,
       symptomCount,
@@ -1985,7 +1989,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         totalScore: surveyResponse.totalScore,
         maxScore: surveyResponse.maxScore,
         surveyTitle: scoringTitle,
-        riskLevel: surveyResponse.riskLevel,
+        riskLevel: riskAssessed ? surveyResponse.riskLevel : null,
         resultLabel,
       }),
     });

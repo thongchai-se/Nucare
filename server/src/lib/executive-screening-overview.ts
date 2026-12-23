@@ -9,7 +9,7 @@ import {
   buildWaveAssignmentSummary,
   type ScreeningRoundAssignmentSummary,
 } from "./executive-screening-comparison";
-import { hasSurveyRiskResult, isGhq28SurveyTitle } from "./survey-scoring";
+import { hasSurveyRiskResult, isGhq28SurveyTitle, isRiskAssessed } from "./survey-scoring";
 import { prisma } from "./prisma";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
@@ -88,6 +88,7 @@ export function createEmptyYearBuckets(): Record<
 type ResponseFixture = {
   totalScore: number | null;
   riskLevel: RiskLevel;
+  riskAssessed: boolean;
   studyYear: number | null;
 };
 
@@ -120,6 +121,7 @@ export function buildScreeningOverviewRoundPoint(
   let normalRiskCount = 0;
 
   for (const response of wave.responses) {
+    const riskLevel = hasSurveyRiskResult(response) ? response.riskLevel : null;
     const yearKey = normalizeStudyYearKey(response.studyYear);
     if (yearKey !== null && yearKey >= MIN_STUDY_YEAR && yearKey <= MAX_STUDY_YEAR) {
       const bucket = yearBuckets[String(yearKey) as StudyYearKey];
@@ -128,7 +130,7 @@ export function buildScreeningOverviewRoundPoint(
         bucket.scoreSum += response.totalScore;
         bucket.scoreCount += 1;
       }
-      if (response.riskLevel === RiskLevel.HIGH) {
+      if (riskLevel === RiskLevel.HIGH) {
         bucket.highRiskCount += 1;
       }
     }
@@ -137,11 +139,11 @@ export function buildScreeningOverviewRoundPoint(
       scoreSum += response.totalScore;
       scoreCount += 1;
     }
-    if (response.riskLevel === RiskLevel.HIGH) {
+    if (riskLevel === RiskLevel.HIGH) {
       highRiskCount += 1;
-    } else if (response.riskLevel === RiskLevel.MEDIUM) {
+    } else if (riskLevel === RiskLevel.MEDIUM) {
       mediumRiskCount += 1;
-    } else if (hasSurveyRiskResult(response)) {
+    } else if (riskLevel === RiskLevel.NORMAL) {
       normalRiskCount += 1;
     }
   }
@@ -264,15 +266,14 @@ const resolveEffectiveInstrumentCode = (survey: {
     : SurveyInstrumentCode.CUSTOM;
 
 /**
- * เลือกเครื่องมือเริ่มต้นของกราฟ: ใช้เครื่องมือของรอบล่าสุด เพื่อไม่ให้กราฟว่างทั้งที่มีรอบประเมินอยู่
- * ไม่มีรอบเลย → GHQ-28 ตามเดิม (waves เรียงจากเก่าไปใหม่)
+ * เลือกเครื่องมือเริ่มต้นของกราฟ: มีรอบ GHQ-28 หรือยังไม่มีรอบเลย → GHQ-28 เพราะเป็นภาพรวมสุขภาพจิต
+ * ไม่เคยมี GHQ-28 → แบบสอบถามของรอบล่าสุด เพื่อไม่ให้กราฟว่าง (waves เรียงจากเก่าไปใหม่)
  */
 export function pickDefaultInstrumentCode(
   waves: ReadonlyArray<{ surveyId: string; survey: { instrumentCode: SurveyInstrumentCode; title: string } }>,
 ): string {
   const latest = waves[waves.length - 1];
-  if (!latest) return SurveyInstrumentCode.GHQ28;
-  return resolveEffectiveInstrumentCode(latest.survey) === SurveyInstrumentCode.GHQ28
+  return !latest || waves.some(({ survey }) => resolveEffectiveInstrumentCode(survey) === SurveyInstrumentCode.GHQ28)
     ? SurveyInstrumentCode.GHQ28
     : `CUSTOM:${latest.surveyId}`;
 }
@@ -372,6 +373,9 @@ export async function buildExecutiveScreeningOverview(input?: {
             waveId: true,
             totalScore: true,
             riskLevel: true,
+            instrument: true,
+            scoringSnapshot: true,
+            survey: { select: { title: true } },
             student: {
               select: {
                 studyYear: true,
@@ -386,6 +390,7 @@ export async function buildExecutiveScreeningOverview(input?: {
     list.push({
       totalScore: row.totalScore,
       riskLevel: row.riskLevel,
+      riskAssessed: isRiskAssessed({ ...row, surveyTitle: row.survey.title }),
       studyYear: row.student.studyYear,
     });
     responsesByWaveId.set(row.waveId, list);

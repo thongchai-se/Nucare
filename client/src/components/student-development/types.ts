@@ -20,6 +20,8 @@ export type PendingStudent = {
   year: string;
   section?: string;
   advisorName?: string | null;
+  /** รอบที่เปิดอยู่และยังไม่ได้ทำ */
+  pendingWaveIds: string[];
   latestReminderAt?: string | null;
   lastActive: string;
   status: string;
@@ -95,9 +97,15 @@ export type ScreeningStats = {
   unscreenedRiskCount: number;
 };
 
+export type OpenRound = Pick<ScreeningStats, "totalTarget" | "completed" | "pending" | "percentage" | "notAssigned"> & {
+  id: string;
+  label: string;
+  surveyTitle: string;
+};
+
 export type ScreeningMeta = {
   hasOpenSurveyWave: boolean;
-  openWaveLabel: string | null;
+  openWaves: OpenRound[];
 };
 
 export type StudentDevelopmentAlert = {

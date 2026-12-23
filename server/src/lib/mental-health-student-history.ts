@@ -27,7 +27,7 @@ import {
   loadSensitiveStudentCardById,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { hasSurveyRiskResult } from "./survey-scoring";
+import { hasSurveyRiskResult, isRiskAssessed } from "./survey-scoring";
 import { normalizeLatestRiskLevel } from "./user-format";
 import {
   buildStudentAssessmentTimeline,
@@ -408,6 +408,7 @@ export async function getMentalHealthStudentHistory(
         totalScore: true,
         instrument: true,
         riskLevel: true,
+        scoringSnapshot: true,
         survey: { select: { title: true } },
       },
       orderBy: { submittedAt: "desc" },
@@ -502,7 +503,8 @@ export async function getMentalHealthStudentHistory(
           assessedAt: row.submittedAt,
           score: row.totalScore,
           instrument: row.instrument || row.survey.title,
-          riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
+          riskLevel: hasSurveyRiskResult({ ...row, riskAssessed: isRiskAssessed({ ...row, surveyTitle: row.survey.title }) })
+            ? row.riskLevel : null,
         })),
         ...legacyAssessments.map((row) => ({
           id: row.id,

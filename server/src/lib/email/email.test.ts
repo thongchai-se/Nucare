@@ -210,6 +210,40 @@ describe("email provider factory & SMTP configuration", () => {
     assert.equal(log.mock.callCount(), 0);
   });
 
+  it("adds the login link once and leaves messages that already link to NUCare alone", async (t) => {
+    const previous = process.env;
+    t.after(() => {
+      process.env = previous;
+      resetEmailProviderCache();
+    });
+    process.env = {
+      NODE_ENV: "development",
+      EMAIL_PROVIDER: "http",
+      EMAIL_HTTP_URL: "https://mail.example.invalid/send",
+      CLIENT_ORIGIN: "https://nucare.example.invalid,https://spare.example.invalid",
+    };
+    resetEmailProviderCache();
+    const sent: { text: string; html: string | null }[] = [];
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 202 });
+    });
+    const send = (message: { text: string; html?: string }) =>
+      sendAppEmail({ to: "staff@test.invalid", subject: "Fixture", ...message });
+    const link = "https://nucare.example.invalid/?auth=login";
+    const linked = "เปิดให้ทำแล้ว https://nucare.example.invalid/student/assessment";
+
+    await send({ text: "มีเรื่องรอตอบ" });
+    await send({ text: "มีเรื่องรอตอบ", html: "<p>มีเรื่องรอตอบ</p>" });
+    await send({ text: linked, html: `<p>${linked}</p>` });
+
+    assert.deepEqual(sent.map(({ text, html }) => [text, html]), [
+      [`มีเรื่องรอตอบ\n\nเข้าสู่ระบบ: ${link}`, null],
+      [`มีเรื่องรอตอบ\n\nเข้าสู่ระบบ: ${link}`, `<p>มีเรื่องรอตอบ</p><p><a href="${link}">เข้าสู่ระบบ</a></p>`],
+      [linked, `<p>${linked}</p>`],
+    ]);
+  });
+
   it("requires explicit SMTP_HOST (never falls back to smtp.gmail.com) and counts SMTP only when accepted", async (t) => {
     const previous = process.env;
     t.after(() => {

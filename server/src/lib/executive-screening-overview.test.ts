@@ -26,9 +26,9 @@ describe("executive screening overview", () => {
       instrumentCode: SurveyInstrumentCode.GHQ28,
       assignments: [{ completedAt: new Date() }, { completedAt: null }, { completedAt: null }],
       responses: [
-        { totalScore: 10, riskLevel: RiskLevel.NORMAL, studyYear: 1 },
-        { totalScore: 20, riskLevel: RiskLevel.HIGH, studyYear: 1 },
-        { totalScore: 15, riskLevel: RiskLevel.MEDIUM, studyYear: 2 },
+        { totalScore: 10, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 1 },
+        { totalScore: 20, riskLevel: RiskLevel.HIGH, riskAssessed: true, studyYear: 1 },
+        { totalScore: 15, riskLevel: RiskLevel.MEDIUM, riskAssessed: true, studyYear: 2 },
       ],
     });
 
@@ -55,7 +55,7 @@ describe("executive screening overview", () => {
       surveyTitle: "GHQ-28",
       instrumentCode: SurveyInstrumentCode.GHQ28,
       assignments: [{ completedAt: new Date() }],
-      responses: [{ totalScore: 10, riskLevel: RiskLevel.NORMAL, studyYear: 1 }],
+      responses: [{ totalScore: 10, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 1 }],
     });
     const round2 = buildScreeningOverviewRoundPoint({
       id: "w2",
@@ -68,8 +68,8 @@ describe("executive screening overview", () => {
       instrumentCode: SurveyInstrumentCode.GHQ28,
       assignments: [{ completedAt: new Date() }, { completedAt: null }],
       responses: [
-        { totalScore: 18, riskLevel: RiskLevel.HIGH, studyYear: 1 },
-        { totalScore: 12, riskLevel: RiskLevel.NORMAL, studyYear: 3 },
+        { totalScore: 18, riskLevel: RiskLevel.HIGH, riskAssessed: true, studyYear: 1 },
+        { totalScore: 12, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 3 },
       ],
     });
 
@@ -95,14 +95,18 @@ describe("executive screening overview", () => {
       instrumentCode: SurveyInstrumentCode.CUSTOM,
       assignments: [],
       responses: [
-        { totalScore: null, riskLevel: RiskLevel.NORMAL, studyYear: 1 },
-        { totalScore: 0, riskLevel: RiskLevel.NORMAL, studyYear: 1 },
+        { totalScore: null, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 1 },
+        { totalScore: 0, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 1 },
+        { totalScore: 5, riskLevel: RiskLevel.HIGH, riskAssessed: false, studyYear: 1 },
+        { totalScore: 1, riskLevel: RiskLevel.NORMAL, riskAssessed: false, studyYear: 1 },
       ],
     });
     assert.equal(point.normalRiskCount, 1);
+    assert.equal(point.highRiskCount, 0);
+    assert.equal(point.byStudyYear["1"].highRiskCount, 0);
   });
 
-  it("defaults the chart to the latest round's instrument", () => {
+  it("keeps the chart on GHQ-28 when the faculty opens another questionnaire", () => {
     const wave = (surveyId: string, instrumentCode: SurveyInstrumentCode, title: string) => ({
       surveyId,
       survey: { instrumentCode, title },
@@ -110,8 +114,9 @@ describe("executive screening overview", () => {
     assert.equal(pickDefaultInstrumentCode([]), SurveyInstrumentCode.GHQ28);
     assert.equal(
       pickDefaultInstrumentCode([wave("s1", SurveyInstrumentCode.GHQ28, "GHQ-28"), wave("s2", SurveyInstrumentCode.CUSTOM, "แบบสอบถามใหม่")]),
-      "CUSTOM:s2",
+      SurveyInstrumentCode.GHQ28,
     );
+    assert.equal(pickDefaultInstrumentCode([wave("s2", SurveyInstrumentCode.CUSTOM, "แบบสอบถามใหม่")]), "CUSTOM:s2");
     assert.equal(
       pickDefaultInstrumentCode([wave("s2", SurveyInstrumentCode.CUSTOM, "แบบสอบถามใหม่"), wave("s1", SurveyInstrumentCode.GHQ28, "GHQ-28")]),
       SurveyInstrumentCode.GHQ28,

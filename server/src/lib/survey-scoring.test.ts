@@ -17,6 +17,7 @@ import {
   getGhq28OptionScore,
   getGhq28RiskLevel,
   getSurveyRiskLevel,
+  isRiskAssessed,
   GHQ28_MAX_SCORE,
   needsLegacySurveyScore,
   parseSurveyScoringRules,
@@ -37,7 +38,7 @@ it("combines choice points and fixed answer points, including a zero-point choic
   assert.equal(calculateSurveyMaxScore(questions), 7);
 });
 
-it("matches both ends of score bands, rejects overlap, and leaves gaps to the existing cutoffs", () => {
+it("matches both ends of score bands, rejects overlap, and gives a gap no level except on GHQ-28", () => {
   const scoreBands = [
     { min: 0, max: 4, label: "ช่วงแรก", riskLevel: RiskLevel.NORMAL },
     { min: 6, max: 10, label: "ช่วงถัดไป", riskLevel: RiskLevel.HIGH },
@@ -49,7 +50,8 @@ it("matches both ends of score bands, rejects overlap, and leaves gaps to the ex
   assert.equal(findSurveyScoreBand(10, rules)?.label, "ช่วงถัดไป");
   assert.equal(findSurveyScoreBand(5, rules), null);
   assert.equal(getSurveyRiskLevel("Custom", 6, 10, rules), RiskLevel.HIGH);
-  assert.equal(getSurveyRiskLevel("Custom", 5, 10, rules), RiskLevel.MEDIUM);
+  assert.equal(getSurveyRiskLevel("Custom", 5, 10, rules), RiskLevel.NORMAL);
+  assert.equal(getSurveyRiskLevel("Custom", 5, 10, { ...rules, riskCutoffs: { medium: 0.5, high: 0.9 } }), RiskLevel.MEDIUM);
   assert.equal(getSurveyRiskLevel(ghq28Title, 6, 84, rules), RiskLevel.HIGH);
   assert.equal(getSurveyRiskLevel(ghq28Title, 5, 84, rules), RiskLevel.NORMAL);
   assert.equal(surveyScoringRulesSchema.safeParse({ scoreBands: [scoreBands[0], { ...scoreBands[1], min: 4 }] }).success, false);
@@ -250,26 +252,27 @@ describe("buildStudentFacingSurveyResult", () => {
     assert.equal(result.distressLabel, "ระดับที่ควรติดตาม");
   });
 
-  it("CUSTOM ไม่ส่ง riskLevel แล้วยังอนุมานป้ายจากคะแนนได้", () => {
+  it("CUSTOM ที่ไม่ใช้วัดความเสี่ยงแสดงคะแนนโดยไม่มีป้ายระดับ", () => {
     const result = buildStudentFacingSurveyResult({
       id: "resp-3",
       submittedAt: "2026-11-12T08:00:00.000Z",
       totalScore: 10,
       maxScore: 12,
       surveyTitle: "แบบประเมินสั้น",
+      riskLevel: null,
     });
     assert.equal(result.totalScore, 10);
-    assert.equal(result.distressLabel, "ระดับที่ควรขอคำปรึกษา");
+    assert.equal(result.distressLabel, null);
   });
 });
 
 describe("getSurveyRiskLevel — CUSTOM scoring rules", () => {
   const customTitle = "แบบประเมินความเครียดภายในคณะ";
 
-  it("ใช้เกณฑ์เริ่มต้น 0.34/0.67 เมื่อไม่มีกฎ", () => {
-    assert.equal(getSurveyRiskLevel(customTitle, 33, 100), RiskLevel.NORMAL);
-    assert.equal(getSurveyRiskLevel(customTitle, 34, 100), RiskLevel.MEDIUM);
-    assert.equal(getSurveyRiskLevel(customTitle, 67, 100), RiskLevel.HIGH);
+  it("ไม่จัดระดับความเสี่ยงเมื่อคณะยังไม่กำหนดเกณฑ์ แม้ได้คะแนนเต็ม", () => {
+    assert.equal(getSurveyRiskLevel(customTitle, 34, 100), RiskLevel.NORMAL);
+    assert.equal(getSurveyRiskLevel(customTitle, 100, 100), RiskLevel.NORMAL);
+    assert.equal(getSurveyRiskLevel(customTitle, 100, 100, { scoreBands: [] }, SurveyInstrumentCode.CUSTOM), RiskLevel.NORMAL);
   });
 
   it("ใช้ riskCutoffs ที่แอดมินกำหนดกับ CUSTOM", () => {
@@ -279,10 +282,10 @@ describe("getSurveyRiskLevel — CUSTOM scoring rules", () => {
     assert.equal(getSurveyRiskLevel(customTitle, 80, 100, rules, SurveyInstrumentCode.CUSTOM), RiskLevel.HIGH);
   });
 
-  it("กฎที่ไม่มี riskCutoffs ยังใช้เกณฑ์เริ่มต้น", () => {
+  it("กฎที่มีแค่หมายเหตุไม่นับเป็นเกณฑ์ความเสี่ยง", () => {
     assert.equal(
-      getSurveyRiskLevel(customTitle, 40, 100, { note: "x" }, SurveyInstrumentCode.CUSTOM),
-      RiskLevel.MEDIUM
+      getSurveyRiskLevel(customTitle, 90, 100, { note: "x" }, SurveyInstrumentCode.CUSTOM),
+      RiskLevel.NORMAL
     );
   });
 
@@ -319,13 +322,54 @@ describe("getSurveyRiskLevel — CUSTOM scoring rules", () => {
       },
     ];
     const answers = [{ questionId: "q1", value: 5 }];
-    const withDefault = enrichSurveyResponseScores(customTitle, questions, answers);
-    assert.equal(withDefault.riskLevel, RiskLevel.MEDIUM);
+    const withoutCriteria = enrichSurveyResponseScores(customTitle, questions, answers);
+    assert.equal(withoutCriteria.totalScore, 5);
+    assert.equal(withoutCriteria.riskLevel, RiskLevel.NORMAL);
+    assert.equal(withoutCriteria.riskAssessed, false);
     const strict = enrichSurveyResponseScores(customTitle, questions, answers, {
       scoringRules: { riskCutoffs: { medium: 0.6, high: 0.9 } },
       instrumentCode: SurveyInstrumentCode.CUSTOM,
     });
     assert.equal(strict.riskLevel, RiskLevel.NORMAL);
+    assert.equal(strict.riskAssessed, true);
+    const banded = enrichSurveyResponseScores(customTitle, questions, answers, {
+      scoringRules: { scoreBands: [{ min: 5, max: 10, label: "ควรติดตาม", riskLevel: RiskLevel.MEDIUM }] },
+      instrumentCode: SurveyInstrumentCode.CUSTOM,
+    });
+    assert.equal(banded.riskLevel, RiskLevel.MEDIUM);
+    assert.equal(banded.riskAssessed, true);
+    const outsideBands = enrichSurveyResponseScores(customTitle, questions, [{ questionId: "q1", value: 4 }], {
+      scoringRules: { scoreBands: [{ min: 5, max: 10, label: "ควรติดตาม", riskLevel: RiskLevel.MEDIUM }] },
+      instrumentCode: SurveyInstrumentCode.CUSTOM,
+    });
+    assert.equal(outsideBands.riskAssessed, false);
+    assert.equal(outsideBands.resultLabel, null);
+  });
+});
+
+describe("ผลที่ใช้วัดความเสี่ยง", () => {
+  it("นับ GHQ-28 เสมอ ส่วนแบบสอบถามอื่นนับเมื่อมีเกณฑ์ตอนส่งคำตอบ", () => {
+    assert.equal(isRiskAssessed({ instrument: "GHQ-28", scoringSnapshot: null }), true);
+    assert.equal(isRiskAssessed({ instrument: "ความพร้อมก่อนฝึกงาน", scoringSnapshot: null }), false);
+    assert.equal(isRiskAssessed({ instrument: "แบบวัดความเครียด", scoringSnapshot: { riskAssessed: true } }), true);
+  });
+
+  it("อ่านผลที่ส่งก่อนมีช่อง riskAssessed ได้", () => {
+    const instrument = "ความพร้อมก่อนฝึกงาน";
+    assert.equal(isRiskAssessed({ instrument, scoringSnapshot: { riskCutoffs: { medium: 0.34, high: 0.67 }, customCutoffsApplied: false } }), false);
+    assert.equal(isRiskAssessed({ instrument, scoringSnapshot: { customCutoffsApplied: true } }), true);
+    assert.equal(isRiskAssessed({ instrument, scoringSnapshot: { customCutoffsApplied: false, resultLabel: "ควรติดตาม" } }), true);
+  });
+
+  it("ผลเก่าที่ไม่ได้บันทึกชื่อเครื่องมือดูจากชื่อแบบประเมิน", () => {
+    assert.equal(isRiskAssessed({ instrument: null, surveyTitle: ghq28Title, scoringSnapshot: null }), true);
+    assert.equal(isRiskAssessed({ instrument: null, surveyTitle: "แบบสอบถามทั่วไป", scoringSnapshot: null }), false);
+  });
+
+  it("ผลที่ไม่ใช้วัดความเสี่ยงไม่ถูกนับเป็นปกติหรือเสี่ยง", () => {
+    assert.equal(hasSurveyRiskResult({ totalScore: 4, riskLevel: RiskLevel.NORMAL, riskAssessed: false }), false);
+    assert.equal(hasSurveyRiskResult({ totalScore: 4, riskLevel: RiskLevel.HIGH, riskAssessed: false }), false);
+    assert.equal(hasSurveyRiskResult({ totalScore: 4, riskLevel: RiskLevel.NORMAL, riskAssessed: true }), true);
   });
 });
 
@@ -372,10 +416,10 @@ describe("GHQ-28 answers about not wanting to live", () => {
 
 describe("hasSurveyRiskResult", () => {
   it("ไม่ถือว่าคำตอบที่ไม่มีคะแนนเป็นผลปกติ", () => {
-    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.NORMAL }), false);
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.NORMAL, riskAssessed: true }), false);
   });
   it("คะแนน 0 และคำตอบที่ถูกยกระดับยังนับเป็นผลคัดกรอง", () => {
-    assert.equal(hasSurveyRiskResult({ totalScore: 0, riskLevel: RiskLevel.NORMAL }), true);
-    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.HIGH }), true);
+    assert.equal(hasSurveyRiskResult({ totalScore: 0, riskLevel: RiskLevel.NORMAL, riskAssessed: true }), true);
+    assert.equal(hasSurveyRiskResult({ totalScore: null, riskLevel: RiskLevel.HIGH, riskAssessed: true }), true);
   });
 });

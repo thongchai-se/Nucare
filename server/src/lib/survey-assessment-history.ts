@@ -6,6 +6,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "./prisma";
 import { executiveRetainedAnswerWhere } from "./survey-answer-retention";
+import { hasSurveyRiskResult, isRiskAssessed } from "./survey-scoring";
 import { deriveAssignmentStatus } from "./survey-wave-lifecycle";
 
 export type AssessmentTimelineStatus = "COMPLETED" | "NOT_COMPLETED" | "OVERDUE";
@@ -44,6 +45,7 @@ export type AssessmentTimelineResponseFixture = {
   scorePercent: number | null;
   riskLevel: RiskLevel;
   instrument: string | null;
+  scoringSnapshot: unknown;
   submittedAt: Date;
   survey: TimelineSurvey;
   wave: {
@@ -118,7 +120,8 @@ export function buildAssessmentTimelineEntries(input: {
       totalScore: response.totalScore,
       maxScore: response.maxScore,
       scorePercent: response.scorePercent,
-      riskLevel: response.riskLevel,
+      riskLevel: hasSurveyRiskResult({ ...response, riskAssessed: isRiskAssessed({ ...response, surveyTitle: response.survey.title }) })
+        ? response.riskLevel : null,
       submittedAt: response.submittedAt.toISOString(),
       scheduledAt: response.wave.opensAt.toISOString(),
       closesAt: response.wave.closesAt?.toISOString() ?? null,
@@ -230,6 +233,7 @@ export async function buildStudentAssessmentTimeline(input: {
         scorePercent: true,
         riskLevel: true,
         instrument: true,
+        scoringSnapshot: true,
         submittedAt: true,
         survey: { select: { id: true, title: true, instrumentCode: true } },
         wave: {
