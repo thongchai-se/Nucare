@@ -45,6 +45,10 @@ const config: Config = {
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
       },
+      fontFamily: {
+        // ตัวแปรมาจาก src/app/fonts และประกาศที่ <body>
+        sans: ["var(--font-sans-thai)", "var(--font-sans-latin)", '"Noto Sans Thai"', "sans-serif"],
+      },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",

@@ -5,14 +5,21 @@ import localFont from "next/font/local";
  * ถ้าต่อ Google ไม่ได้ การติดตั้งบนเซิร์ฟเวอร์จะหยุดกลางทาง
  *
  * แต่ละฟอนต์แยกไฟล์ไทยกับละติน และใช้ unicode-range บอกว่าตัวอักษรไหนอยู่ไฟล์ใด
- * ฟอนต์สำรองตอนรอโหลดให้มีเฉพาะชุดละตินซึ่งอยู่ท้ายลำดับใน globals.css
+ * ฟอนต์สำรองตอนรอโหลดให้มีเฉพาะชุดละตินซึ่งอยู่ท้ายลำดับใน tailwind.config.ts (font-sans) และ globals.css (font-display)
+ *
+ * Noto Sans Thai เผื่อที่ใต้บรรทัดมากกว่าเหนือบรรทัด หัววรรณยุกต์ที่ซ้อนบนสระ เช่น "ที่" จึงพ้นขอบบนและถูกตัดใน truncate
+ * ascent/descent-override ย้ายที่ว่างขึ้นข้างบน 8.5% โดยความสูงรวมเท่าเดิม และต้องตั้งเท่ากันทั้งไฟล์ไทยกับละติน
  */
 const notoSansThai = localFont({
   src: "./noto-sans-thai/thai.woff2",
   weight: "300 700",
   variable: "--font-sans-thai",
   adjustFontFallback: false,
-  declarations: [{ prop: "unicode-range", value: "U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC" }],
+  declarations: [
+    { prop: "ascent-override", value: "114.6%" },
+    { prop: "descent-override", value: "36.5%" },
+    { prop: "unicode-range", value: "U+02D7, U+0303, U+0331, U+0E01-0E5B, U+200C-200D, U+25CC" },
+  ],
 });
 
 const notoSansLatin = localFont({
@@ -20,6 +27,8 @@ const notoSansLatin = localFont({
   weight: "300 700",
   variable: "--font-sans-latin",
   declarations: [
+    { prop: "ascent-override", value: "114.6%" },
+    { prop: "descent-override", value: "36.5%" },
     {
       prop: "unicode-range",
       value:
@@ -57,5 +66,5 @@ const mitrLatin = localFont({
   ],
 });
 
-/** class ที่ประกาศตัวแปรฟอนต์ทั้งหมด ใส่ที่ <body> ของ root layout */
+/** class ที่ประกาศตัวแปรฟอนต์ทั้งหมด ใส่ที่ <body> ของ root layout และ global-error */
 export const fontVariables = [notoSansThai, notoSansLatin, mitrThai, mitrLatin].map((font) => font.variable).join(" ");

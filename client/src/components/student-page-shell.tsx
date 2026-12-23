@@ -150,10 +150,10 @@ export function StudentPageShell({
             <Link href="/student" className="flex min-w-0 items-center gap-2.5 sm:gap-3 xl:justify-self-start">
               <FacultyLogo size={40} className="h-9 w-9 sm:h-10 sm:w-10" priority />
               <div className="min-w-0">
-                <span className="mb-0.5 block text-lg font-bold leading-none text-blue-900 sm:text-xl">
+                <span className="block text-lg font-bold leading-none text-blue-900 sm:text-xl">
                   Nucare<span className="text-cyan-500">.</span>
                 </span>
-                <span className="block max-w-[11rem] truncate text-[11px] font-medium leading-none text-slate-500 sm:max-w-[18rem]">
+                <span className="block max-w-[11rem] truncate text-[11px] font-medium leading-4 text-slate-500 sm:max-w-[18rem]">
                   {facultyFullName}
                 </span>
               </div>
