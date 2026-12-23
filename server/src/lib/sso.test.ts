@@ -29,6 +29,7 @@ const account = (id: string, fields: Partial<Account> = {}): Account => ({
 describe("SSO login", () => {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const otherKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const ec = generateKeyPairSync("ec", { namedCurve: "P-384" });
   const envNames = [
     "AUTH_LOGIN_MODE", "CLIENT_ORIGIN", "NODE_ENV", "OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET",
     "OIDC_TRUST_EMAIL", "OIDC_STUDENT_ID_CLAIM", "OIDC_EMPLOYEE_ID_CLAIM", "OIDC_ALLOWED_EMAIL_DOMAINS",
@@ -43,6 +44,7 @@ describe("SSO login", () => {
   const codes = new Map<string, { nonce: string; challenge: string }>();
   let provider: Server, app: Server, issuer: string, base: string;
   let claims: Record<string, unknown>, userinfo: Record<string, unknown>, signer = privateKey, nonceOverride: string | null;
+  let signingAlg: "RS256" | "ES384" | "HS256", announcedAlgs: string[];
   let accounts: Account[], audits: string[], sessions: number;
 
   before(async () => {
@@ -56,11 +58,14 @@ describe("SSO login", () => {
         return send({
           issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`,
           jwks_uri: `${issuer}/jwks`, userinfo_endpoint: `${issuer}/userinfo`,
-          response_types_supported: ["code"], id_token_signing_alg_values_supported: ["RS256"],
+          response_types_supported: ["code"], id_token_signing_alg_values_supported: announcedAlgs,
         });
       }
       if (url.pathname === "/jwks") {
-        return send({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "key", use: "sig", alg: "RS256" }] });
+        return send({ keys: [
+          { ...publicKey.export({ format: "jwk" }), kid: "RS256", use: "sig", alg: "RS256" },
+          { ...ec.publicKey.export({ format: "jwk" }), kid: "ES384", use: "sig", alg: "ES384" },
+        ] });
       }
       if (url.pathname === "/userinfo") return send({ sub: claims.sub, ...userinfo });
       let body = "";
@@ -72,9 +77,10 @@ describe("SSO login", () => {
       if (!issued || challenge !== issued.challenge) return send({ error: "invalid_grant" }, 400);
       return send({
         access_token: "access", token_type: "Bearer",
-        id_token: jwt.sign({ nonce: nonceOverride ?? issued.nonce, ...claims }, signer, {
-          algorithm: "RS256", keyid: "key", issuer, audience: "client", expiresIn: "5m",
-        }),
+        id_token: jwt.sign({ nonce: nonceOverride ?? issued.nonce, ...claims },
+          { RS256: signer, ES384: ec.privateKey, HS256: "fixture" }[signingAlg], {
+            algorithm: signingAlg, keyid: signingAlg, issuer, audience: "client", expiresIn: "5m",
+          }),
       });
     });
     issuer = await listen(provider);
@@ -93,8 +99,11 @@ describe("SSO login", () => {
         typeof rule === "string" ? row[field] === rule
           : rule.in ? rule.in.includes(row[field] as string)
             : String(row[field]).toLowerCase() === rule.equals)));
-    user.updateMany = async ({ where, data }: { where: { id: string }; data: Partial<Account> }) => {
-      const row = accounts.find(({ id, ssoSubject }) => id === where.id && ssoSubject === null);
+    user.updateMany = async ({ where, data }: { where: Partial<Account>; data: Partial<Account> }) => {
+      const row = accounts.find((candidate) => Object.entries(where).every(([field, value]) => candidate[field] === value));
+      if (row && data.email && accounts.some((other) => other !== row && other.email === data.email)) {
+        throw Object.assign(new Error("duplicate"), { code: "P2002" });
+      }
       if (row) Object.assign(row, data);
       return { count: row ? 1 : 0 };
     };
@@ -135,6 +144,8 @@ describe("SSO login", () => {
     claims = { sub: "subject", email: "Student@kkumail.example", email_verified: true };
     userinfo = {};
     signer = privateKey;
+    signingAlg = "RS256";
+    announcedAlgs = ["RS256"];
     nonceOverride = null;
     audits = [];
     sessions = 0;
@@ -298,5 +309,75 @@ describe("SSO login", () => {
     assert.doesNotThrow(assertSsoReadyForEnvironment);
     process.env.AUTH_LOGIN_MODE = "typo";
     assert.throws(assertSsoReadyForEnvironment, /AUTH_LOGIN_MODE must be/);
+  });
+
+  it("SSO-13 signs in with the KKU settings: ES384 token and kku_cn for people without a roster email", async () => {
+    signingAlg = "ES384";
+    announcedAlgs = ["ES384"];
+    process.env.OIDC_STUDENT_ID_CLAIM = "kku_cn";
+    process.env.OIDC_EMPLOYEE_ID_CLAIM = "kku_cn";
+    for (const [row, code] of [
+      [account("student", { email: null, studentId: "663380696-6" }), "6633806966"],
+      [account("staff", { email: null, employeeId: "E1", role: "ADVISOR" }), "E1"],
+    ] as const) {
+      accounts = [row];
+      claims = { sub: `profile-${row.id}`, email: `${row.id}@kku.example`, email_verified: true };
+      userinfo = { kku_cn: code };
+      assert.equal(statusOf(await signIn()), "done");
+      assert.equal(row.ssoSubject, claims.sub);
+    }
+  });
+
+  it("SSO-15 saves the verified KKU email for people imported without one and never replaces an existing email", async () => {
+    process.env.OIDC_STUDENT_ID_CLAIM = "kku_cn";
+    userinfo = { kku_cn: "6633806966" };
+    const linked = { ssoIssuer: issuer, ssoSubject: "subject" };
+    for (const [row, verified, email] of [
+      [account("new", { email: null, studentId: "663380696-6" }), true, "student@kkumail.example"],
+      [account("linked", { email: null, studentId: "663380696-6", ...linked }), true, "student@kkumail.example"],
+      [account("own", { email: "own@example.test", studentId: "663380696-6" }), true, "own@example.test"],
+      [account("unverified", { email: null, studentId: "663380696-6" }), false, null],
+    ] as const) {
+      accounts = [row];
+      claims.email_verified = verified;
+      assert.equal(statusOf(await signIn()), "done", row.id as string);
+      assert.equal(row.email, email, row.id as string);
+    }
+    assert.ok(!audits.join().includes("kkumail"));
+  });
+
+  it("SSO-16 lets one person use a student and a staff account that share a KKU email", async () => {
+    process.env.OIDC_STUDENT_ID_CLAIM = "kku_cn";
+    process.env.OIDC_EMPLOYEE_ID_CLAIM = "kku_cn";
+    const student = account("student", { email: null, studentId: "663380696-6" });
+    const staff = account("staff", { email: null, employeeId: "E1", role: "ADVISOR" });
+    accounts = [student, staff];
+    for (const [row, code] of [[student, "6633806966"], [staff, "E1"], [staff, "E1"]] as const) {
+      claims = { sub: `profile-${row.id}`, email: "same@kku.example", email_verified: true };
+      userinfo = { kku_cn: code };
+      assert.equal(statusOf(await signIn()), "done", row.id as string);
+      assert.equal(row.ssoSubject, claims.sub);
+    }
+    assert.deepEqual([student.email, staff.email], ["same@kku.example", null]);
+  });
+
+  it("SSO-17 still refuses a student ID that is linked to another KKU profile", async () => {
+    process.env.OIDC_STUDENT_ID_CLAIM = "kku_cn";
+    userinfo = { kku_cn: "6633806966" };
+    accounts = [
+      account("owner", { email: null, studentId: "663380696-6", ssoIssuer: issuer, ssoSubject: "someone-else" }),
+      account("student"),
+    ];
+    assertRefused(await signIn(), "ambiguous");
+  });
+
+  it("SSO-14 refuses a signature type the provider does not announce, and shared-secret signatures always", async () => {
+    announcedAlgs = ["ES384"];
+    assertRefused(await signIn(), "token_invalid");
+    audits = [];
+    resetSsoClientCache();
+    announcedAlgs = ["none", "HS256"];
+    signingAlg = "HS256";
+    assertRefused(await signIn(), "token_invalid");
   });
 });

@@ -28,7 +28,8 @@ export type ParsedAdvisor = {
 export type ParsedStudent = {
   studentId: string;
   name: string;
-  studyYear: number;
+  /** null = ไฟล์ไม่ได้กรอกชั้นปี */
+  studyYear: number | null;
   section: string;
   email?: string;
   phone?: string;
@@ -145,7 +146,7 @@ const readStudentSheet = (
     students.push({
       studentId,
       name,
-      studyYear: parseStudyYear(cell(row, "studyYear")),
+      studyYear: text(row, "studyYear") ? parseStudyYear(cell(row, "studyYear")) : null,
       section: text(row, "section"),
       email: text(row, "email") || undefined,
       phone: parsePhone(cell(row, "phone")) || undefined,
@@ -209,12 +210,7 @@ export type ParsedStaff = {
   source: RosterSource;
 };
 
-const STUDENT_BASE_KEYS: readonly StudentColumnKey[] = [
-  "studentId",
-  "name",
-  "studyYear",
-  "section",
-];
+const STUDENT_BASE_KEYS: readonly StudentColumnKey[] = ["studentId", "name"];
 
 const readStaffSheet = (
   sheet: RawSheet,
@@ -355,14 +351,20 @@ export const extractStudentStep = (
   const issues: string[] = [];
   const students: ParsedStudent[] = [];
   const usedSheets: string[] = [];
-  for (const { sheet, header } of findStudentSheets(sheets)) {
+  const found = findStudentSheets(sheets);
+  // ชีตจับคู่ (รหัส + อีเมลอาจารย์ ไม่มีชั้นปี/เซค) เป็นของขั้นที่ 3 ข้ามเมื่อไฟล์มีชีตรายชื่ออื่นแล้ว
+  const rosters = found.filter(
+    ({ header: { columns } }) =>
+      !columns.has("advisorEmail") ||
+      columns.has("studyYear") ||
+      columns.has("section"),
+  );
+  for (const { sheet, header } of rosters.length > 0 ? rosters : found) {
     const missing = missingLabels(
       STUDENT_COLUMNS,
       header.columns,
       STUDENT_BASE_KEYS,
     );
-    // ชีตจับคู่ (รหัส + อีเมลอาจารย์ ไม่มีชั้นปี/เซค) เป็นของขั้นที่ 3 ข้ามโดยไม่แจ้งเตือน
-    if (missing.length > 0 && header.columns.has("advisorEmail")) continue;
     if (missing.length > 0) {
       issues.push(`ชีต "${sheet.name}" ขาดคอลัมน์: ${missing.join(", ")}`);
       continue;
@@ -372,7 +374,7 @@ export const extractStudentStep = (
   }
   if (issues.length === 0 && students.length === 0) {
     issues.push(
-      "ไม่พบรายชื่อนักศึกษา ต้องมีคอลัมน์ รหัสนักศึกษา, ชื่อ-นามสกุล, ชั้นปี และ กลุ่ม/เซค",
+      "ไม่พบรายชื่อนักศึกษา ต้องมีคอลัมน์ รหัสนักศึกษา และ ชื่อ-นามสกุล",
     );
   }
   return { students, sheets: usedSheets, issues };

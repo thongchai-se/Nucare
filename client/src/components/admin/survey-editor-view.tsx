@@ -1293,6 +1293,9 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                           เก็บคำตอบข้อนี้
                         </label>
                       </div>
+                      {activeQuestion.retainAnswer ? null : (
+                        <p className="text-sm text-slate-700">คำตอบข้อนี้จะไม่ถูกบันทึก เหลือเฉพาะคะแนน และเปิดดูย้อนหลังไม่ได้</p>
+                      )}
                     </div>
                   </div>
 

@@ -67,7 +67,8 @@ type ExecutiveStudentCard = {
   latestScore: number | null;
   latestInstrument: string | null;
   wellnessSignals: WellnessSignalItem[];
-  hasCrisisWellnessSignal: boolean;
+  /** ต้องติดต่อโดยเร็ว จากแชทเพื่อน AI หรือคำตอบในผลคัดกรองล่าสุด */
+  needsContact: boolean;
 };
 
 type ConsultationByTeacher = {
@@ -95,6 +96,7 @@ type AssessmentSnapshot = {
   score: number | null;
   instrument: string;
   riskLevel: ExecutiveStudentCard["riskLevel"];
+  urgent: boolean;
 };
 
 type ExecutiveStudentDossier = {
@@ -140,7 +142,7 @@ type ExecutiveStudentDossier = {
 
 type RiskFilter = "all" | ExecutiveStudentCard["riskLevel"] | "crisis";
 type StudentRosterRow = Pick<ExecutiveStudentCard,
-  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "hasCrisisWellnessSignal"
+  "id" | "studentId" | "name" | "year" | "riskLevel" | "lastAssessment" | "latestScore" | "latestInstrument" | "needsContact"
 >;
 type StudentRoster = {
   students: StudentRosterRow[];
@@ -370,7 +372,7 @@ export function ExecutiveStudentLookup({
                       >
                         {riskLabel[student.riskLevel]}
                       </span>
-                      {student.hasCrisisWellnessSignal ? (
+                      {student.needsContact ? (
                         <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
                           ติดต่อโดยเร็ว
                         </span>
@@ -425,7 +427,7 @@ export function ExecutiveStudentLookup({
                     >
                       {riskLabel[student.riskLevel]}
                     </span>
-                    {student.hasCrisisWellnessSignal ? (
+                    {student.needsContact ? (
                       <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
                         ติดต่อโดยเร็ว
                       </span>
@@ -517,7 +519,7 @@ function ExecutiveStudentDetail({
                   >
                     {riskLabel[detail.riskLevel]}
                   </span>
-                  {detail.hasCrisisWellnessSignal ? (
+                  {detail.needsContact ? (
                     <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">
                       ติดต่อโดยเร็ว
                     </span>
@@ -608,6 +610,9 @@ function ExecutiveStudentDetail({
                         <div>
                           <p className="text-sm font-semibold text-slate-800">{row.instrument}</p>
                           <p className="text-[11px] text-slate-500">{formatShortDate(row.assessedAt)}</p>
+                          {row.urgent ? (
+                            <p className="mt-0.5 text-[11px] font-semibold text-red-700">มีคำตอบที่ต้องติดต่อโดยเร็ว</p>
+                          ) : null}
                         </div>
                         <div className="text-right">
                           <p className="text-sm font-bold tabular-nums text-slate-900">

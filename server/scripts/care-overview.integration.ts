@@ -98,7 +98,7 @@ async function main() {
     assert.equal((await request(consultation + "/referrals", instructor.cookie, referralPayload)).status, 409);
     await prisma.studentAdvisorAssignment.create({ data: { advisorId: instructor.id, studentId: directStudent.id } });
 
-    const survey = await prisma.survey.create({ data: { title: "Fixture Survey" } });
+    const survey = await prisma.survey.create({ data: { title: "GHQ-28 Fixture" } });
     surveys.push(survey.id);
     const wave = await prisma.surveyWave.create({ data: { surveyId: survey.id, label: "Fixture Wave", opensAt: new Date() } });
     const answer = await prisma.surveyResponse.create({

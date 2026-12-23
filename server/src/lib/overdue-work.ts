@@ -9,6 +9,7 @@ import { hospitalReferredWhere, needsHospitalFollowUp } from "./hospital-outcome
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { hasAssignedRole } from "./roles";
+import { activeCareStudentWhere, careAdvisorAssignment, STUDENT_CARE_ALERT_SOURCE } from "./student-care";
 import { formatStudentIdForResponse } from "./user-format";
 
 /** ที่มาของแจ้งเตือนเรื่องที่มีคนรับแล้วแต่ไม่มีความคืบหน้า */
@@ -29,6 +30,8 @@ export const OVERDUE_RULES = {
   /** ใช้กำหนดที่ผู้ดูแลเลือกตามสี ไม่ใช่จำนวนวันคงที่ */
   FOLLOW_UP_DUE: { days: 0, label: "ถึงรอบติดตามแล้ว" },
   HOSPITAL_OUTCOME: { days: 7, label: "ส่งโรงพยาบาลแล้วยังไม่ทราบผล" },
+  ADVISOR_REQUEST_UNACCEPTED: { days: 3, label: "ขอให้อาจารย์ติดตามแล้วยังไม่รับเรื่อง" },
+  ADVISOR_REQUEST_UNRECORDED: { days: 7, label: "อาจารย์รับเรื่องแล้วยังไม่บันทึกผล" },
 } as const;
 
 /** นัดภายในกี่วันจึงถือว่ารอบติดตามที่ครบกำหนดมีแผนแล้ว */
@@ -61,10 +64,40 @@ const teamOf = (target: ReferralTarget) =>
 const latest = (...dates: (Date | null | undefined)[]) =>
   new Date(Math.max(...dates.map((date) => date?.getTime() ?? 0)));
 
+/** เรื่องที่งานพัฒนานักศึกษาขอให้อาจารย์ติดตาม นับเฉพาะที่ผู้รับยังเป็นอาจารย์ที่ปรึกษาคนปัจจุบันและตอบได้ */
+async function listOverdueAdvisorRequests(
+  before: (kind: OverdueKind) => { lt: Date },
+): Promise<OverdueItem[]> {
+  const requests = await prisma.alert.findMany({
+    where: {
+      sourceType: STUDENT_CARE_ALERT_SOURCE,
+      OR: [
+        { status: AlertStatus.OPEN, createdAt: before("ADVISOR_REQUEST_UNACCEPTED") },
+        { status: AlertStatus.ACKNOWLEDGED, acknowledgedAt: before("ADVISOR_REQUEST_UNRECORDED") },
+      ],
+    },
+    select: { id: true, status: true, studentId: true, createdAt: true, acknowledgedAt: true, recipient: ownerSelect },
+  });
+  if (!requests.length) return [];
+  const students = new Map((await prisma.user.findMany({
+    where: { ...activeCareStudentWhere, id: { in: requests.flatMap(({ studentId }) => studentId ?? []) } },
+    select: { ...studentSelect.select, studentAssignments: careAdvisorAssignment },
+  })).map((student) => [student.id, student]));
+  return requests.flatMap(({ id, status, studentId, createdAt, acknowledgedAt, recipient }): OverdueItem[] => {
+    const found = students.get(studentId ?? "");
+    if (!found || found.studentAssignments[0]?.advisor.id !== recipient.id) return [];
+    const { studentAssignments: _, ...student } = found;
+    const base = { id, student, owner: recipient, team: Role.STUDENT_DEVELOPMENT, remind: true };
+    return [status === AlertStatus.OPEN
+      ? { ...base, kind: "ADVISOR_REQUEST_UNACCEPTED", since: createdAt }
+      : { ...base, kind: "ADVISOR_REQUEST_UNRECORDED", since: acknowledgedAt ?? createdAt }];
+  });
+}
+
 /** รวมเรื่องที่ค้างเกินเวลาจากข้อมูลจริง ไม่ขึ้นกับว่าใครกดรับทราบแจ้งเตือนไปแล้วหรือยัง เรียงค้างนานก่อน */
 export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> {
   const before = (kind: OverdueKind) => ({ lt: new Date(now.getTime() - OVERDUE_RULES[kind].days * DAY_MS) });
-  const [referrals, consultations, appointments, hospital] = await Promise.all([
+  const [referrals, consultations, appointments, hospital, advisorRequests] = await Promise.all([
     prisma.caseReferral.findMany({
       where: {
         student: activeStudent,
@@ -127,6 +160,7 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
       where: { ...hospitalReferredWhere, student: activeStudent, updatedAt: before("HOSPITAL_OUTCOME") },
       select: { id: true, closedReason: true, updatedAt: true, student: studentSelect, acceptedBy: ownerSelect },
     }),
+    listOverdueAdvisorRequests(before),
   ]);
 
   const items: OverdueItem[] = [
@@ -161,6 +195,7 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
       .map(({ id, updatedAt, student, acceptedBy }): OverdueItem => ({
         kind: "HOSPITAL_OUTCOME", id, student, owner: acceptedBy, since: updatedAt, team: Role.MENTAL_HEALTH, remind: true,
       })),
+    ...advisorRequests,
   ];
   return items.sort((left, right) => left.since.getTime() - right.since.getTime());
 }

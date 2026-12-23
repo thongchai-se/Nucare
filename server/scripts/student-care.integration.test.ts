@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ReferralTarget, RiskLevel, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
@@ -14,6 +16,32 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
+
+  // เกตเวย์อีเมลในเครื่อง รับข้อความจริงที่ระบบส่งออก
+  const mails: { to: string; subject: string; text: string }[] = [];
+  const mailbox = createServer((incoming, outgoing) => {
+    let body = "";
+    incoming.on("data", (chunk) => { body += chunk; });
+    incoming.on("end", () => {
+      mails.push(JSON.parse(body));
+      outgoing.writeHead(202).end();
+    });
+  }).listen(0, "127.0.0.1");
+  t.after(() => {
+    mailbox.closeAllConnections();
+    mailbox.close();
+  });
+  await once(mailbox, "listening");
+  const mailAddress = mailbox.address();
+  assert.ok(mailAddress && typeof mailAddress !== "string");
+  process.env.EMAIL_PROVIDER = "http";
+  process.env.EMAIL_HTTP_URL = `http://127.0.0.1:${mailAddress.port}`;
+  /** อีเมลส่งหลังตอบคำขอแล้ว จึงรอจนครบจำนวนหรือหมดเวลา */
+  const inbox = async (address: string, count: number) => {
+    const mine = () => mails.filter(({ to }) => to === address);
+    for (let wait = 0; wait < 60 && mine().length < count; wait++) await sleep(50);
+    return mine();
+  };
 
   const { default: app } = await import("../src/index");
   const { prisma } = await import("../src/lib/prisma");
@@ -124,6 +152,11 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   const parallel = await Promise.all([send(advisor.id), send(advisor.id)]);
   assert.deepEqual(parallel.map(({ status }) => status).sort(), [201, 409]);
   assert.equal(await state(), "OPEN");
+  const [mail, ...extraMails] = await inbox(advisor.email, 1);
+  assert.equal(extraMails.length, 0);
+  assert.match(mail.subject, /ขอให้ติดตามนักศึกษา/);
+  assert.match(mail.text, /\/\?auth=login$/);
+  assert.ok(![fixtureKey, "Please check in"].some((secret) => `${mail.subject}${mail.text}`.includes(secret)));
   const [alert] = await myAlerts(advisorCookie);
   assert.equal(alert.studentId, student.id);
   assert.equal(alert.sourceType, "StudentCareCoordination");
@@ -138,7 +171,9 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   assert.equal((await send(advisor.id)).status, 409);
   assert.equal((await request(`/api/alerts/${alert.id}/close`, advisorCookie, "PATCH", { resolutionNote: "Fixture completed" })).status, 200);
   assert.equal(await state(), "CLOSED");
+  assert.equal((await roster()).students[0].reminder.resolutionNote, "Fixture completed");
   assert.equal((await send(advisor.id)).status, 201);
+  assert.equal((await roster()).students[0].reminder.resolutionNote, null);
 
   await prisma.$transaction([
     prisma.studentAdvisorAssignment.update({ where: { id: assignment.id }, data: { isActive: false } }),
@@ -150,6 +185,7 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   assert.equal((await send(advisor.id)).status, 409);
   assert.equal((await send(next.id)).status, 201);
   assert.equal((await myAlerts(nextCookie)).length, 1);
+  assert.deepEqual([(await inbox(advisor.email, 2)).length, (await inbox(next.email, 1)).length], [2, 1]);
 
   const dashboard = await request(`${prefix}/dashboard`, devCookie);
   assert.equal(dashboard.status, 200);

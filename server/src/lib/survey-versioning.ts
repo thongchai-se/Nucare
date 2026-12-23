@@ -198,17 +198,20 @@ export function buildScoringSnapshot(input: {
   version: number | null;
   instrumentCode: SurveyInstrumentCode;
   rules: SurveyScoringRules | null;
+  riskAssessed: boolean;
   resultLabel?: string | null;
   urgent?: boolean;
   symptomCount?: number | null;
   helpRequested?: boolean;
 }): Prisma.InputJsonObject {
   const cutoffs = resolveRiskCutoffs(input.rules, input.instrumentCode);
+  const usesCutoffs = input.instrumentCode === SurveyInstrumentCode.GHQ28 || Boolean(input.rules?.riskCutoffs);
   return {
     versionId: input.versionId,
     version: input.version,
     instrumentCode: input.instrumentCode,
-    riskCutoffs: { medium: cutoffs.medium, high: cutoffs.high },
+    riskAssessed: input.riskAssessed,
+    ...(usesCutoffs ? { riskCutoffs: { medium: cutoffs.medium, high: cutoffs.high } } : {}),
     customCutoffsApplied:
       input.instrumentCode !== SurveyInstrumentCode.GHQ28 && Boolean(input.rules?.riskCutoffs),
     ...(input.rules?.maxScore !== undefined ? { maxScore: input.rules.maxScore } : {}),

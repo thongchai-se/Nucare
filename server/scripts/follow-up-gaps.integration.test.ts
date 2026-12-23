@@ -21,6 +21,7 @@ test("รอบแบบประเมิน การติดตามผล�
   const { prisma } = await import("../src/lib/prisma");
   const { materializeDueWaves } = await import("../src/lib/survey-auto-schedule");
   const { notifyOpenWaveStudents } = await import("../src/lib/survey-wave-open-notify");
+  const { closeExpiredOpenWaves } = await import("../src/lib/survey-wave-lifecycle");
   const { dueScreenings } = await import("../src/lib/high-risk-screening-notify");
   const { loadScreeningFollowUps } = await import("../src/lib/screening-follow-up");
   const server = app.listen(0, "127.0.0.1");
@@ -143,8 +144,10 @@ test("รอบแบบประเมิน การติดตามผล�
     assert.equal(notifiedCount, 2);
     const open = () => request(`${path}/${wave.id}/open`, staffCookie, "POST", {});
     assert.equal((await (await open()).json()).notifiedCount, 0);
-    await prisma.surveyWave.update({ where: { id: wave.id }, data: { status: "CLOSED", closesAt: null } });
+    assert.equal((await request(`${path}/${wave.id}/close`, staffCookie, "POST", {})).status, 200);
     assert.equal((await (await open()).json()).notifiedCount, 2);
+    await closeExpiredOpenWaves(new Date(Date.now() + 1000));
+    assert.equal((await prisma.surveyWave.findUniqueOrThrow({ where: { id: wave.id } })).status, "OPEN");
 
     await prisma.surveyWave.update({ where: { id: wave.id }, data: { opensAt: new Date(Date.now() + DAY) } });
     assert.equal((await notifyOpenWaveStudents({ waveId: wave.id, notifyAgain: true })).notifiedCount, 0);

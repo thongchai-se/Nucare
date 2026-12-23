@@ -15,7 +15,7 @@ import {
   getSensitiveStudentCard,
   type SensitiveStudentCard,
 } from "./sensitive-student-detail";
-import { hasSurveyRiskResult } from "./survey-scoring";
+import { hasSurveyRiskResult, isRiskAssessed, isUrgentSurveyResult } from "./survey-scoring";
 import { normalizeLatestRiskLevel } from "./user-format";
 
 const OPEN_CONSULTATION_STATUSES: ConsultationRequestStatus[] = [
@@ -60,6 +60,8 @@ export type ExecutiveAssessmentSnapshot = {
   score: number | null;
   instrument: string;
   riskLevel: ReturnType<typeof normalizeLatestRiskLevel>;
+  /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
+  urgent: boolean;
 };
 
 export type ExecutiveSpecializedCareNote = {
@@ -504,6 +506,7 @@ export async function getExecutiveStudentDossier(
           totalScore: true,
           instrument: true,
           riskLevel: true,
+          scoringSnapshot: true,
           survey: { select: { title: true } },
         },
         orderBy: { submittedAt: "desc" },
@@ -575,13 +578,15 @@ export async function getExecutiveStudentDossier(
     instructorName: row.instructor.name,
   }));
 
-  const assessmentRows: AssessmentAggRow[] = [
+  const assessmentRows: Array<AssessmentAggRow & { urgent: boolean }> = [
     ...surveyResponses.map((row) => ({
       id: row.id,
       assessedAt: row.submittedAt,
       score: row.totalScore,
       instrument: row.instrument || row.survey.title,
-      riskLevel: hasSurveyRiskResult(row) ? row.riskLevel : null,
+      riskLevel: hasSurveyRiskResult({ ...row, riskAssessed: isRiskAssessed({ ...row, surveyTitle: row.survey.title }) })
+        ? row.riskLevel : null,
+      urgent: isUrgentSurveyResult(row.scoringSnapshot),
     })),
     ...legacyAssessments.map((row) => ({
       id: row.id,
@@ -589,6 +594,7 @@ export async function getExecutiveStudentDossier(
       score: row.totalScore,
       instrument: row.instrument,
       riskLevel: row.riskLevel,
+      urgent: false,
     })),
   ]
     .sort((left, right) => right.assessedAt.getTime() - left.assessedAt.getTime())
@@ -607,6 +613,7 @@ export async function getExecutiveStudentDossier(
       score: row.score,
       instrument: row.instrument,
       riskLevel: normalizeLatestRiskLevel(row.riskLevel),
+      urgent: row.urgent,
     })),
     specializedCareNotes,
     activity: buildExecutiveActivityTimeline({

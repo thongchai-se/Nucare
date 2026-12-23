@@ -8,7 +8,6 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
-import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
@@ -150,13 +149,14 @@ function StudentAssessmentContent() {
                   ) : null}
                 </dd>
               </div>
-              <div className="min-w-0">
-                <dt className="text-sm font-medium text-slate-600">ผลตามเกณฑ์</dt>
-                <dd className="mt-1 font-bold leading-snug text-slate-950 [overflow-wrap:anywhere]">
-                  {surveyResult.distressLabel ||
-                    (surveyResult.totalScore != null ? "ไม่มีผลตามเกณฑ์" : "บันทึกคำตอบแล้ว")}
-                </dd>
-              </div>
+              {surveyResult.distressLabel || surveyResult.totalScore == null ? (
+                <div className="min-w-0">
+                  <dt className="text-sm font-medium text-slate-600">ผลตามเกณฑ์</dt>
+                  <dd className="mt-1 font-bold leading-snug text-slate-950 [overflow-wrap:anywhere]">
+                    {surveyResult.distressLabel || "บันทึกคำตอบแล้ว"}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           </article>
         ) : !hasPending && !loadingData && !serverError ? (
@@ -166,7 +166,6 @@ function StudentAssessmentContent() {
           </div>
         ) : null}
       </section>
-      <StudentEmergencyHelp />
     </>
   );
 }

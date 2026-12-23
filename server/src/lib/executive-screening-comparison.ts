@@ -12,6 +12,7 @@ import {
   getGhq28DistressLevel,
   GHQ28_SEVERE_SCORE,
   isGhq28SurveyTitle,
+  isRiskAssessed,
 } from "./survey-scoring";
 import { normalizeStudyYearKey } from "./executive-analytics";
 import { formatStudentIdForResponse } from "./user-format";
@@ -278,6 +279,8 @@ const resolveResponseScore = (
     totalScore: number | null;
     maxScore: number;
     riskLevel: RiskLevel;
+    instrument: string | null;
+    scoringSnapshot: unknown;
     submittedAt: Date;
     answers?: Array<{ questionId: string; value: unknown }>;
   },
@@ -301,7 +304,7 @@ const resolveResponseScore = (
         ? response.riskLevel === RiskLevel.HIGH && totalScore < GHQ28_SEVERE_SCORE
           ? customRiskLabel[RiskLevel.HIGH]
           : distress?.labelTh ?? "ไม่ระบุ"
-        : customRiskLabel[response.riskLevel],
+        : isRiskAssessed({ ...response, surveyTitle: survey.title }) ? customRiskLabel[response.riskLevel] : "ไม่จัดระดับ",
     submittedAt: response.submittedAt,
   };
 };
@@ -500,6 +503,8 @@ export const buildScreeningRoundComparison = async (input?: {
     totalScore: true,
     maxScore: true,
     riskLevel: true,
+    instrument: true,
+    scoringSnapshot: true,
     submittedAt: true,
     student: {
       select: {

@@ -1497,7 +1497,7 @@ function AdvisorDashboardContent() {
         open={Boolean(pendingAlertCloseId)}
         loading={closingAlert}
         title="บันทึกและปิดเคส"
-        description="สรุปสิ่งที่พูดคุยหรือผลติดตามสั้น ๆ — ผู้แจ้งจะเห็นในเส้นทางติดตาม"
+        description="สรุปสิ่งที่พูดคุยหรือผลติดตามสั้น ๆ ผู้แจ้งจะเห็นข้อความนี้"
         placeholder="เช่น พูดคุยแล้ว นักศึกษารู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
         confirmLabel="บันทึกและปิดเคส"
         cancelLabel="ยกเลิก"
@@ -1551,6 +1551,10 @@ function AdvisorDashboardContent() {
                     onNavigate={navigateTo}
                     onOpenSoap={openSoapModal}
                     onOpenStudent={openAdviseeDetail}
+                    onReviewsChanged={() => {
+                      void fetchReferrals();
+                      void fetchAdvisorAlerts();
+                    }}
                   />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && selectedStudent && (

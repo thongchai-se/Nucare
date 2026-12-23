@@ -214,6 +214,8 @@ export type SurveyResponseRow = {
   maxScore: number;
   scorePercent: number | null;
   riskLevel: SurveyRiskLevel;
+  /** false เมื่อคณะไม่ได้ตั้งเกณฑ์ของคะแนนนี้ไว้ จึงห้ามแสดง riskLevel */
+  riskAssessed: boolean;
   instrument: string | null;
   scoredAt: string | null;
   hasRetainedAnswers?: boolean;

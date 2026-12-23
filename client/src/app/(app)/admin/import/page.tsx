@@ -6,6 +6,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -38,6 +39,13 @@ import {
   type ImportStepKey,
 } from "@/lib/data-import/examples";
 import {
+  fillStudentPlacement,
+  reviewComputedYears,
+  type PlacedStudents,
+  type StoredPlacement,
+  type StudyYearSource,
+} from "@/lib/data-import/fill-placement";
+import {
   extractPairStep,
   extractStaffStep,
   extractStudentStep,
@@ -60,7 +68,6 @@ import {
   validateStudentRows,
   type RowIssue,
   type StaffImportRow,
-  type StudentImportRow,
 } from "@/lib/data-import/validate";
 import { hasRole } from "@/lib/roles";
 
@@ -84,7 +91,10 @@ type StaffExistingResponse = {
   existingUsers: Array<{ email: string | null; role: string; roles: string[] }>;
 };
 
-type StudentExistingResponse = { summary: { existing: number } };
+type StudentExistingResponse = {
+  summary: { existing: number };
+  existingStudents: StoredPlacement[];
+};
 
 type PairStatus = "create" | "change" | "unchanged";
 
@@ -714,12 +724,18 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
 
 /* ---------- ขั้นที่ 2: นักศึกษา ---------- */
 
-type StudentPlan = {
+type StudentPlan = PlacedStudents & {
   sheets: string[];
   fileIssues: string[];
-  rows: StudentImportRow[];
   issues: string[];
   existing: number;
+};
+
+const STUDY_YEAR_NOTE: Record<StudyYearSource, ReactNode> = {
+  file: null,
+  stored: <span className="ml-1.5 text-xs text-slate-500">ค่าเดิม</span>,
+  id: <span className="ml-1.5 text-xs text-slate-500">เติมให้</span>,
+  check: <span className={`ml-1.5 ${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>ตรวจชั้นปี</span>,
 };
 
 /** ขั้นที่ 2 — นำเข้านักศึกษา (สร้างใหม่หรืออัปเดตข้อมูล ไม่แตะคู่ที่ปรึกษา) */
@@ -735,11 +751,13 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
         sheets: extracted.sheets,
         fileIssues: extracted.issues,
         rows: [],
+        yearFrom: new Map(),
         issues: [],
         existing: 0,
       };
     }
     const { rows, issues } = validateStudentRows(extracted.students);
+    const stored: StoredPlacement[] = [];
     let existing = 0;
     for (const batch of chunk(rows, CHECK_CHUNK)) {
       const { data } = await api.post<StudentExistingResponse>(
@@ -751,17 +769,19 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
         { signal },
       );
       existing += data.summary.existing;
+      stored.push(...data.existingStudents);
     }
     return {
+      ...fillStudentPlacement(rows, stored),
       sheets: extracted.sheets,
       fileIssues: [],
-      rows,
       issues: issueLines(issues),
       existing,
     };
   });
 
   const plan = step.result;
+  const review = useMemo(() => (plan ? reviewComputedYears(plan) : null), [plan]);
   const canImport = Boolean(
     plan && plan.issues.length === 0 && plan.rows.length > 0 && !step.checking,
   );
@@ -836,8 +856,8 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
       dropLabel="เลือกไฟล์รายชื่อนักศึกษา"
       description={
         <p>
-          อัปโหลดรายชื่อนักศึกษา ต้องมีคอลัมน์ <b>รหัสนักศึกษา</b>, <b>ชื่อ-นามสกุล</b>,{" "}
-          <b>ชั้นปี</b> และ <b>กลุ่ม/เซค</b> ใช้ไฟล์เดียวกับขั้นที่ 1 ได้ ระบบอ่านเฉพาะชีตนักศึกษา
+          อัปโหลดรายชื่อนักศึกษา ต้องมีคอลัมน์ <b>รหัสนักศึกษา</b> และ <b>ชื่อ-นามสกุล</b>{" "}
+          ถ้าไม่มีชั้นปีหรือกลุ่ม ระบบเติมให้ตรวจก่อนนำเข้า ใช้ไฟล์เดียวกับขั้นที่ 1 ได้ ระบบอ่านเฉพาะชีตนักศึกษา
         </p>
       }
       file={step.file}
@@ -890,7 +910,14 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
             ]}
           />
           <IssueList lines={plan.issues} />
-          {plan.rows.length > 0 && (
+          {review && review.byYear.length > 0 && (
+            <InlineAlert tone="warning">
+              ระบบคิดชั้นปีจากรหัสให้นักศึกษาใหม่:{" "}
+              {review.byYear.map(([year, count]) => `ปี ${year} (${count.toLocaleString()} คน)`).join(", ")}{" "}
+              ถ้ามีคนซ้ำชั้นหรือย้ายมา ให้กรอกชั้นปีของคนนั้นในไฟล์แล้วเลือกไฟล์อีกครั้ง
+            </InlineAlert>
+          )}
+          {review && review.rows.length > 0 && (
             <SimpleTable
               headers={[
                 "รหัสนักศึกษา",
@@ -900,10 +927,13 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
                 "อีเมล",
                 "เบอร์โทร",
               ]}
-              rows={plan.rows.map((row) => [
+              rows={review.rows.map((row) => [
                 row.studentId,
                 row.name,
-                String(row.studyYear),
+                <span key="year" className="whitespace-nowrap">
+                  {row.studyYear}
+                  {STUDY_YEAR_NOTE[plan.yearFrom.get(row.studentId) ?? "file"]}
+                </span>,
                 row.section,
                 row.email || "—",
                 row.phone || "—",

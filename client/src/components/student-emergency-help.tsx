@@ -1,26 +1,15 @@
 import { PhoneCall } from "lucide-react";
 import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 
-export function StudentEmergencyHelp({ inline = false }: { inline?: boolean }) {
+/** อยู่ในแถบบนที่เดียวทุกหน้าและทุกขนาดจอ เพราะปุ่มลอยบังปุ่มหลักของหน้า */
+export function StudentEmergencyHelp() {
   return (
     <a
-      id="emergency-help"
       href={`tel:${MENTAL_HEALTH_HOTLINE}`}
-      className={`inline-flex items-center gap-2.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-700 motion-reduce:transition-none ${
-        inline
-          ? "min-h-11 rounded-lg px-2 text-sm font-semibold text-red-800 hover:bg-red-50 active:bg-red-100"
-          : "fixed bottom-[calc(5rem+max(0.65rem,env(safe-area-inset-bottom)))] right-[max(1rem,env(safe-area-inset-right))] z-[110] min-h-14 rounded-2xl bg-red-700 px-4 py-2 text-white shadow-lg hover:bg-red-800 active:bg-red-900 sm:right-[max(1.5rem,env(safe-area-inset-right))] xl:bottom-6"
-      }`}
+      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-2.5 text-sm font-semibold text-red-800 transition-colors hover:bg-red-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-700 active:bg-red-200 motion-reduce:transition-none"
     >
-      <PhoneCall className={`shrink-0 ${inline ? "size-4" : "size-5"}`} aria-hidden="true" />
-      {inline ? (
-        <span>สายด่วน<span className="sr-only">สุขภาพจิต</span> <span className="tabular-nums">{MENTAL_HEALTH_HOTLINE}</span></span>
-      ) : (
-        <span>
-          <span className="block text-sm font-semibold leading-5">โทรสายด่วนสุขภาพจิต <span className="tabular-nums">{MENTAL_HEALTH_HOTLINE}</span></span>{" "}
-          <span className="block text-xs leading-5 text-red-50">เพื่อปรึกษาเรื่องเครียดหรือกังวล</span>
-        </span>
-      )}
+      <PhoneCall className="hidden size-4 shrink-0 min-[360px]:block" aria-hidden="true" />
+      <span>สายด่วน<span className="sr-only">สุขภาพจิต</span> <span className="tabular-nums">{MENTAL_HEALTH_HOTLINE}</span></span>
     </a>
   );
 }

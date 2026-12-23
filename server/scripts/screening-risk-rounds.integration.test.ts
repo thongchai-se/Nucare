@@ -20,6 +20,7 @@ test("ระดับความเสี่ยงล่าสุดตรง�
 
   const { default: app } = await import("../src/index");
   const { prisma } = await import("../src/lib/prisma");
+  const { HEALTH_DATA_CONSENT_VERSION } = await import("../src/lib/health-data-consent");
   const server = app.listen(0, "127.0.0.1");
   const userIds: string[] = [];
   const surveyIds: string[] = [];
@@ -28,7 +29,11 @@ test("ระดับความเสี่ยงล่าสุดตรง�
     await new Promise<void>((resolve) => server.close(() => resolve()));
     try {
       await prisma.$transaction(async (tx) => {
+        await tx.surveyResponse.deleteMany({ where: { surveyId: { in: surveyIds } } });
+        await tx.surveyWave.deleteMany({ where: { surveyId: { in: surveyIds } } });
+        await tx.surveyVersion.deleteMany({ where: { surveyId: { in: surveyIds } } });
         await tx.survey.deleteMany({ where: { id: { in: surveyIds } } });
+        await tx.healthDataConsent.deleteMany({ where: { studentId: { in: userIds } } });
         await tx.studentAdvisorAssignment.deleteMany({ where: { studentId: { in: userIds } } });
         await tx.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
         await tx.trafficLog.deleteMany({ where: { actorUserId: { in: userIds } } });
@@ -116,7 +121,7 @@ test("ระดับความเสี่ยงล่าสุดตรง�
       admin: reports.overall.riskCounts.HIGH as number,
       development: home.screeningStats.highRiskCount as number,
       trends: dashboard.overall.trends as { month: string; screened: number; highRisk: number }[],
-      openWaveLabel: home.screeningMeta.openWaveLabel as string | null,
+      openRounds: (home.screeningMeta.openWaves as { label: string }[]).map(({ label }) => label),
     };
   };
 
@@ -161,7 +166,7 @@ test("ระดับความเสี่ยงล่าสุดตรง�
     assert.equal(totals.executive - before.executive, 1);
     assert.equal(totals.admin - before.admin, 1);
     assert.equal(totals.development - before.development, 1);
-    assert.equal(totals.openWaveLabel, "รอบสอง");
+    assert.deepEqual(totals.openRounds, ["รอบสอง"]);
     // กราฟย้อนหลังนับผลเดิมในเดือนที่ทำ แม้คนเดิมทำรอบใหม่แล้ว
     assert.equal(inFirstRoundMonth(totals)!.highRisk - inFirstRoundMonth(before)!.highRisk, 2);
     assert.equal(inFirstRoundMonth(totals)!.screened - inFirstRoundMonth(before)!.screened, 2);
@@ -185,7 +190,120 @@ test("ระดับความเสี่ยงล่าสุดตรง�
     assert.equal(totals.executive - before.executive, 1);
     assert.equal(totals.admin - before.admin, 1);
     assert.equal(totals.development - before.development, 1);
-    // เปิดพร้อมกันสองรอบต้องบอกครบ เพราะยอดค้างนับรวมทั้งสองรอบ
-    assert.equal(totals.openWaveLabel, "รอบสอง และ ความพึงพอใจ");
+    assert.deepEqual(totals.openRounds, ["รอบสอง", "ความพึงพอใจ"]);
+  });
+
+  await t.test("เปิดสองแบบพร้อมกัน ยอดค้าง รายชื่อ และการเตือนแยกตามแบบ", async () => {
+    await prisma.surveyAssignment.createMany({ data: [
+      { waveId: secondRound.id, studentId: kept.id },
+      { waveId: secondRound.id, studentId: improved.id, completedAt: new Date(now) },
+      ...[kept, improved, never].map(({ id }) => ({ waveId: questionnaireRound.id, studentId: id })),
+    ] });
+    const { screeningMeta, pendingStudents } = await read("/api/student-development/dashboard", developmentCookie);
+    assert.deepEqual(screeningMeta.openWaves.map((round: { id: string; surveyTitle: string; totalTarget: number; pending: number }) =>
+      [round.id, round.surveyTitle, round.totalTarget, round.pending]), [
+      [secondRound.id, "GHQ-28 Fixture", 2, 1],
+      [questionnaireRound.id, "แบบสอบถามความพึงพอใจ Fixture", 3, 3],
+    ]);
+    const waiting = (id: string) => pendingStudents.find((student: { id: string }) => student.id === id).pendingWaveIds;
+    assert.deepEqual([waiting(kept.id), waiting(never.id)], [[secondRound.id, questionnaireRound.id], [questionnaireRound.id]]);
+
+    const remind = (body: object) => fetch(`${origin}/api/student-development/screening-reminders`, {
+      method: "POST",
+      headers: { cookie: developmentCookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Fixture reminder", ...body }),
+    });
+    const sent = await remind({ waveId: secondRound.id });
+    assert.equal(sent.status, 201);
+    assert.equal((await sent.json()).sentCount, 1);
+    const reminded = await prisma.alert.findMany({ where: { sourceType: "StudentDevelopmentReminder", recipientUserId: { in: userIds } } });
+    assert.deepEqual(reminded.map(({ recipientUserId }) => recipientUserId), [kept.id]);
+    assert.ok(!reminded[0].title.includes("สุขภาพจิต"));
+    assert.equal((await remind({ waveId: firstRound.id })).status, 404);
+    assert.equal((await remind({ waveId: secondRound.id, studentUserIds: [never.id] })).status, 400);
+  });
+
+  /** ผลที่อาจารย์เห็นในคิวทบทวนของแบบสอบถามที่ระบุ */
+  const queuedFrom = async (surveyId: string) => {
+    const [{ items }, responses] = await Promise.all([
+      read("/api/advisor/screening-reviews", advisorCookie),
+      prisma.surveyResponse.findMany({ where: { surveyId }, select: { id: true } }),
+    ]);
+    return items.filter(({ responseId }: { responseId: string }) => responses.some(({ id }) => id === responseId)).length;
+  };
+
+  await t.test("แบบสอบถามที่คณะสร้างเองมีคะแนนได้ แต่ไม่เปลี่ยนระดับและไม่แจ้งเตือนเมื่อยังไม่มีเกณฑ์", async () => {
+    await prisma.healthDataConsent.createMany({
+      data: [kept, improved, never].map(({ id }) => ({ studentId: id, version: HEALTH_DATA_CONSENT_VERSION, granted: true })),
+    });
+    const custom = await prisma.survey.create({
+      data: {
+        title: "แบบสอบถามที่คณะสร้างเอง Fixture", status: SurveyStatus.PUBLISHED, isActive: true, startsAt: questionnaireAt,
+        createdById: development.id, audienceType: "ALL_STUDENTS",
+        questions: { create: [{ prompt: "คะแนนเต็ม", type: "SINGLE_CHOICE", order: 1, options: [0, 5].map((score) => ({ label: String(score), value: `choice_${score}`, score })) }] },
+        waves: { create: { label: "คณะสร้างเอง", status: SurveyWaveStatus.OPEN, opensAt: questionnaireAt } },
+      },
+      include: { questions: true, waves: true },
+    });
+    surveyIds.push(custom.id);
+    for (const student of [kept, improved, never]) {
+      const response = await fetch(`${origin}/api/student/surveys/${custom.id}/responses`, {
+        method: "POST",
+        headers: { cookie: await login(student.email!), "Content-Type": "application/json" },
+        body: JSON.stringify({ waveId: custom.waves[0].id, answers: [{ questionId: custom.questions[0].id, value: "choice_5" }] }),
+      });
+      assert.equal(response.status, 201, await response.clone().text());
+    }
+    const stored = await prisma.surveyResponse.findMany({ where: { surveyId: custom.id } });
+    assert.deepEqual(stored.map(({ totalScore, maxScore, riskLevel }) => [totalScore, maxScore, riskLevel]), Array(3).fill([5, 5, "NORMAL"]));
+    assert.equal(await prisma.alert.count({ where: { sourceId: { in: stored.map(({ id }) => id) } } }), 0);
+    assert.equal(await queuedFrom(custom.id), 0);
+    assert.deepEqual(await levelsByRole(), everyRole(["high", "normal", "none"]));
+    assert.equal((await highRiskTotals()).executive - before.executive, 1);
+  });
+
+  const create = async (title: string) => {
+    const { id, waves } = await prisma.survey.create({
+      data: { title, status: SurveyStatus.PUBLISHED, waves: { create: { label: title, status: SurveyWaveStatus.CLOSED, opensAt: questionnaireAt } } },
+      include: { waves: true },
+    });
+    surveyIds.push(id);
+    return { surveyId: id, waveId: waves[0].id };
+  };
+  const answer = (round: Awaited<ReturnType<typeof create>>, studentId: string, minutes: number, data: object) => {
+    const at = new Date(now + minutes * 60_000);
+    return prisma.surveyResponse.create({ data: { ...round, studentId, totalScore: 5, maxScore: 5, scoredAt: at, submittedAt: at, ...data } });
+  };
+
+  await t.test("ผลเดิมที่เคยถูกจัดระดับโดยไม่มีเกณฑ์ไม่นับอีก ส่วนผลที่มีเกณฑ์และ GHQ-28 เดิมยังนับ", async () => {
+    const legacy = await create("แบบสอบถามเดิม Fixture");
+    await answer(legacy, improved.id, 1, { riskLevel: RiskLevel.HIGH });
+    await answer(legacy, never.id, 1, { riskLevel: RiskLevel.HIGH, instrument: "CUSTOM", scoringSnapshot: { instrumentCode: null, resultLabel: null } });
+    assert.deepEqual(await levelsByRole(), everyRole(["high", "normal", "none"]));
+    assert.equal(await queuedFrom(legacy.surveyId), 0);
+
+    const withCriteria = await create("แบบสอบถามที่มีเกณฑ์ Fixture");
+    await answer(withCriteria, improved.id, 2, { riskLevel: RiskLevel.MEDIUM, scoringSnapshot: { riskAssessed: true } });
+    await answer(withCriteria, never.id, 2, { riskLevel: RiskLevel.HIGH, scoringSnapshot: { resultLabel: "ควรติดตาม" } });
+    const oldGhq = await create("แบบทดสอบสุขภาพทั่วไป Fixture");
+    await answer(oldGhq, kept.id, 2, { riskLevel: RiskLevel.NORMAL, maxScore: 84 });
+    assert.deepEqual(await levelsByRole(), everyRole(["normal", "medium", "high"]));
+    assert.equal(await queuedFrom(withCriteria.surveyId), 2);
+  });
+
+  await t.test("ผู้บริหารกรองคนที่มีคำตอบต้องติดต่อโดยเร็วได้ จนกว่าจะมีผลใหม่ที่ไม่ด่วน", async () => {
+    const contactFirst = () => read(`/api/executive/students?search=${fixtureKey}&risk=crisis`, executiveCookie);
+    assert.equal((await contactFirst()).total, 0);
+
+    await answer(await create("ผลที่มีคำตอบด่วน Fixture"), never.id, 3, { riskLevel: RiskLevel.HIGH, scoringSnapshot: { riskAssessed: true, urgent: true } });
+    const { counts, students } = await contactFirst();
+    assert.equal(counts.crisis, 1);
+    assert.deepEqual(students.map(({ id, needsContact }: { id: string; needsContact: boolean }) => [id, needsContact]), [[never.id, true]]);
+    const { student, assessments } = await read(`/api/executive/students/${never.id}`, executiveCookie);
+    assert.equal(student.needsContact, true);
+    assert.deepEqual(assessments.slice(0, 2).map(({ urgent }: { urgent: boolean }) => urgent), [true, false]);
+
+    await answer(await create("ผลรอบถัดไป Fixture"), never.id, 4, { riskLevel: RiskLevel.NORMAL, scoringSnapshot: { riskAssessed: true } });
+    assert.equal((await contactFirst()).total, 0);
   });
 });

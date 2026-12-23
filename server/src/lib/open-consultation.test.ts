@@ -236,12 +236,12 @@ test("startOpenConsultation refuses outside Bangkok service hours with 409 and c
 
   // วันจันทร์ 09:00 เวลาไทย (02:00 UTC) — เปิดทำการ สร้างห้องได้
   const openFixture = createConsultationFixture(null);
-  await startOpenConsultation("student-1", "ANONYMOUS", {
-    now: new Date("2026-12-21T02:00:00.000Z"),
-    db: openFixture.db as never,
-  });
+  const open = { now: new Date("2026-12-21T02:00:00.000Z"), db: openFixture.db as never };
+  assert.equal(await startOpenConsultation("student-1", "ANONYMOUS", open), "created-room");
   assert.equal(openFixture.getCreateCalls(), 1);
   assert.equal(openFixture.getRoom()?.mode, "ANONYMOUS");
+  // กลับเข้าห้องเดิมไม่ใช่ห้องใหม่ จึงต้องไม่ตั้งเวลาแจ้งทีมซ้ำ
+  assert.equal(await startOpenConsultation("student-1", "ANONYMOUS", open), null);
 });
 
 test("existing active room keeps working after closing time and exposes hours, open and nextOpensAt to students", async () => {

@@ -54,14 +54,28 @@ test("ผู้ดูแลสร้างและนำเข้าบัญ�
     ["/api/admin/students/import", { rows: [{ name: "Synthetic Two", studentId: importedId, email: `two-${run}@example.invalid`, studyYear: 1, section: "1" }] }],
     ["/api/admin/staff/import", { rows: [{ name: "Synthetic Three", email: `three-${run}@example.invalid`, roles: ["ADVISOR"] }] }],
   ] as const;
+  const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${address.port}${path}`, {
+    method: "POST", headers: { cookie: `accessToken=${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
   for (const [path, body] of requests) {
-    const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
-      method: "POST", headers: { cookie: `accessToken=${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+    const response = await post(path, body);
     const text = await response.text();
     assert.ok(response.ok, `${path} ${response.status} ${text}`);
     assert.doesNotMatch(text, /temporaryPassword|รหัสผ่าน/);
     assert.match(text, /KKU SSO/);
   }
   assert.equal(await prisma.user.count({ where: { email: { endsWith: `${run}@example.invalid` } } }), 4);
+
+  // ไฟล์รายชื่อรอบถัดไปมักไม่มีอีเมล ต้องไม่ลบอีเมลที่ได้จากการเข้าระบบด้วยบัญชี มข.
+  const reimport = async (row: object) => {
+    const response = await post("/api/admin/students/import", { rows: [{ name: "Synthetic Two", studentId: importedId, studyYear: 1, section: "1", ...row }] });
+    const { summary } = await response.json() as { summary: { updated: number; skipped: number } };
+    const { email, studyYear } = await prisma.user.findUniqueOrThrow({ where: { studentId: importedId }, select: { email: true, studyYear: true } });
+    return { updated: summary.updated, skipped: summary.skipped, email, studyYear };
+  };
+  const email = `two-${run}@example.invalid`;
+  assert.deepEqual(await reimport({ email: "" }), { updated: 0, skipped: 1, email, studyYear: 1 });
+  assert.deepEqual(await reimport({ studyYear: 2 }), { updated: 1, skipped: 0, email, studyYear: 2 });
+  assert.deepEqual(await reimport({ email: `new-${run}@example.invalid`, studyYear: 2 }),
+    { updated: 1, skipped: 0, email: `new-${run}@example.invalid`, studyYear: 2 });
 });

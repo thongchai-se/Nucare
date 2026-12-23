@@ -30,7 +30,7 @@ import { HOSPITAL_OUTCOME_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from
 import { notifyReferralReceived } from "../lib/referral-reminder";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
-import { buildAdvisorBusySlots, CONSULTATION_SLOT_BUFFER_MS, findConsultationScheduleConflict } from "../lib/consultation-schedule-conflict";
+import { buildAdvisorBusySlots, findConsultationScheduleConflict, overlappingSlot, studentHasOverlappingAppointment } from "../lib/consultation-schedule-conflict";
 import {
   buildConsultationRescheduleNotice,
   validateConsultationReschedule,
@@ -821,18 +821,19 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         ? cancelAdvisorNote
         : rawAdvisorNote || null;
 
+    let studentHasOtherAppointment = false;
     const updatedRequest = await prisma.$transaction(async (tx) => {
       if (nextStatus === ConsultationRequestStatus.SCHEDULED && scheduledAt) {
         await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1314210626, hashtext(${advisorId}))`;
         if (scheduledAt <= new Date()) return null;
         const scheduled = await tx.consultationRequest.findMany({
-          where: { teacherId: advisorId, status: ConsultationRequestStatus.SCHEDULED,
-            scheduledAt: { gt: new Date(scheduledAt.getTime() - CONSULTATION_SLOT_BUFFER_MS), lt: new Date(scheduledAt.getTime() + CONSULTATION_SLOT_BUFFER_MS) } },
+          where: { teacherId: advisorId, status: ConsultationRequestStatus.SCHEDULED, scheduledAt: overlappingSlot(scheduledAt) },
           select: { id: true, scheduledAt: true },
         });
         if (findConsultationScheduleConflict(scheduledAt, buildAdvisorBusySlots({
           excludeRequestId: existingRequest.id, scheduled, pendingOffers: [],
         })).conflict) return null;
+        studentHasOtherAppointment = await studentHasOverlappingAppointment(tx, existingRequest.studentId, scheduledAt, existingRequest.id);
       }
       const request = await tx.consultationRequest.update({
         where: {
@@ -969,6 +970,10 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       return;
     }
 
+    // บอกเฉพาะนักศึกษา อาจารย์ต้องไม่รู้ว่านักศึกษามีนัดกับใครอีก
+    const overlapNote = studentHasOtherAppointment
+      ? " · เวลานี้ใกล้กับนัดอื่นของคุณ หากไม่สะดวก ยกเลิกแล้วขอเวลาใหม่ได้"
+      : "";
     if (reschedule && existingRequest.scheduledAt && updatedRequest.scheduledAt) {
       const notice = buildConsultationRescheduleNotice({
         topic: updatedRequest.topic,
@@ -979,7 +984,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       await notifyStudent(updatedRequest.student, {
         actorUserId: advisorId,
         title: notice.title,
-        message: notice.message,
+        message: `${notice.message}${overlapNote}`,
         sourceType: "ConsultationRequest",
         sourceId: updatedRequest.id,
       });
@@ -1004,7 +1009,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       await notifyStudent(updatedRequest.student, {
         actorUserId: advisorId,
         title: `อัปเดตคำขอปรึกษา: ${statusLabel}`,
-        message: `${updatedRequest.topic} — ${detail}`,
+        message: `${updatedRequest.topic} — ${detail}${overlapNote}`,
         sourceType: "ConsultationRequest",
         sourceId: updatedRequest.id,
       });

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { countStudentCare, STUDENT_CARE_STATUSES, summarizeStudentCare } from "../lib/care-level";
 import { loadStudentScreeningProfiles } from "../lib/executive-analytics";
+import { emailRecipients } from "../lib/follow-up-notification";
+import { logger } from "../lib/logger";
 import { notifyUser } from "../lib/notify-user";
 import { prisma } from "../lib/prisma";
 import {
@@ -27,6 +29,15 @@ const reminderBody = z.object({
   advisorId: z.string().trim().min(1).max(120),
   message: z.string().trim().min(1).max(500),
 }).strict();
+
+/** แจ้งอาจารย์ทางอีเมลหลังบันทึกแล้ว ไม่มีชื่อนักศึกษาหรือข้อความที่ฝากถึง */
+async function emailCareReminder(advisorId: string): Promise<void> {
+  const advisor = await prisma.user.findUniqueOrThrow({ where: { id: advisorId }, select: { id: true, email: true } });
+  await emailRecipients([advisor], {
+    subject: "[NUCare] งานพัฒนานักศึกษาขอให้ติดตามนักศึกษา",
+    text: "กรุณาเข้าสู่ระบบ NUCare เพื่ออ่านข้อความและรับเรื่อง",
+  });
+}
 
 /** แสดงข้อมูลติดตามเท่าที่จำเป็นสำหรับงานพัฒนานิสิต */
 export async function listCareStudents(req: Request, res: Response): Promise<void> {
@@ -87,7 +98,7 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
       where: { sourceType: STUDENT_CARE_ALERT_SOURCE, OR: reminderPairs },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["studentId", "recipientUserId"],
-      select: { studentId: true, status: true, createdAt: true },
+      select: { studentId: true, status: true, createdAt: true, resolutionNote: true },
     }) : [];
     const remindersByStudent = new Map(reminders.map(({ studentId, ...reminder }) => [studentId, reminder]));
 
@@ -178,6 +189,7 @@ export async function sendCareAdvisorReminder(req: Request, res: Response): Prom
           res.status(409).json({ message: "อาจารย์ยังมีรายการติดตามนักศึกษาคนนี้อยู่" });
           return;
         case "sent":
+          void emailCareReminder(advisorId).catch(() => logger.error("student_care.reminder_email_failed"));
           res.status(201).json({ message: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว" });
           return;
       }

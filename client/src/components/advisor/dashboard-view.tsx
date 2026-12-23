@@ -41,6 +41,8 @@ type DashboardViewProps = {
   ) => void;
   onOpenStudent: (studentId: string) => void;
   onOpenSoap: (student: AdvisorStudent) => void;
+  /** รับทราบ บันทึกการติดตาม หรือส่งต่อจากหน้านี้แล้ว */
+  onReviewsChanged: () => void;
 };
 
 /** หน้าหลักที่ปรึกษา โครงเดียวกับหน้าหลักบทบาทอื่น: ชื่อหน้า → MetricCard → DashboardPanel แต่ละตัวเลขแสดงครั้งเดียว */
@@ -63,6 +65,7 @@ export function DashboardView(props: DashboardViewProps) {
     onNavigate,
     onOpenStudent,
     onOpenSoap,
+    onReviewsChanged,
   } = props;
 
   const hasHighRisk = highRiskStudents.length > 0;
@@ -133,7 +136,7 @@ export function DashboardView(props: DashboardViewProps) {
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-5">
         <div className="space-y-6 xl:col-span-3">
           {/* งานที่ต้องติดต่อมาก่อนรายชื่อที่ไว้ดูประกอบ */}
-          <ScreeningReviewQueue basePath="/api/advisor/screening-reviews" viewer="advisor" />
+          <ScreeningReviewQueue basePath="/api/advisor/screening-reviews" viewer="advisor" onChanged={onReviewsChanged} />
           <DashboardPanel
             title={hasHighRisk ? "นักศึกษาที่ควรดูก่อน" : "ผลประเมินล่าสุด"}
             description={

@@ -33,6 +33,7 @@ import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-porta
 import {
   escapeHtmlForEmail,
   isStudentDevelopmentPendingAssessment,
+  summarizeOpenRounds,
   summarizeScreeningProgress,
 } from "../lib/student-development-pending";
 import { decideWelfareClaim } from "../lib/student-development-claim";
@@ -51,6 +52,8 @@ const createReminderSchema = z
   .object({
     message: z.string().trim().min(1).max(4000),
     studentUserIds: z.array(z.string().trim().min(1)).max(500).optional(),
+    /** เตือนเฉพาะคนที่ค้างแบบของรอบนี้ ไม่ระบุ = ค้างแบบใดแบบหนึ่ง */
+    waveId: z.string().trim().min(1).max(120).optional(),
     sendInApp: z.boolean().optional().default(true),
     sendEmail: z.boolean().optional().default(false),
   })
@@ -102,11 +105,8 @@ const pendingStudentSelect = (unfinished: Prisma.SurveyAssignmentWhereInput) => 
   createdAt: true,
   surveyAssignments: {
     where: unfinished,
-    take: 5,
-    select: {
-      id: true,
-      waveId: true,
-    },
+    orderBy: { wave: { opensAt: "asc" as const } },
+    select: { waveId: true },
   },
   surveyResponses: {
     orderBy: { submittedAt: "desc" as const },
@@ -149,7 +149,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
 
   try {
     const where = screeningStudentWhere(new Date());
-    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWaves, openAlerts] =
+    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWaves, roundCounts, openAlerts] =
       await Promise.all([
         prisma.user.count({ where: where.active }),
         prisma.user.count({ where: where.assigned }),
@@ -217,8 +217,13 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
         }),
         prisma.surveyWave.findMany({
           where: where.wave,
-          select: { label: true },
+          select: { id: true, label: true, survey: { select: { title: true } } },
           orderBy: { opensAt: "asc" },
+        }),
+        prisma.surveyAssignment.groupBy({
+          by: ["waveId"],
+          where: { wave: where.wave, student: where.active },
+          _count: { _all: true, completedAt: true },
         }),
         prisma.alert.findMany({
           where: {
@@ -304,6 +309,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
           year: inferStudyYear(student.studentId, student.studyYear),
           section: student.section || "-",
           advisorName: advisor?.name ?? null,
+          pendingWaveIds: student.surveyAssignments.map(({ waveId }) => waveId),
           latestReminderAt,
           status: mapPendingStatus(latestReminderAt),
         };
@@ -359,8 +365,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       },
       screeningMeta: {
         hasOpenSurveyWave: openWaves.length > 0,
-        // ยอดค้างนับรวมทุกรอบที่เปิดอยู่ ชื่อที่แสดงจึงต้องบอกครบทุกรอบ
-        openWaveLabel: openWaves.map(({ label }) => label).join(" และ ") || null,
+        openWaves: summarizeOpenRounds(activeStudents, openWaves, roundCounts),
       },
       pendingStudents,
       riskInsights,
@@ -752,7 +757,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
         role: Role.STUDENT,
         isActive: true,
       },
-      select: pendingStudentSelect(screeningStudentWhere(new Date()).unfinished),
+      select: pendingStudentSelect({ ...screeningStudentWhere(new Date()).unfinished, waveId: parsed.data.waveId }),
       take: STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS,
     });
 
@@ -787,7 +792,7 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
       return;
     }
 
-    const subject = "โปรดทำแบบประเมินสุขภาพจิตในระบบ NuCare";
+    const subject = "โปรดทำแบบประเมินในระบบ NuCare";
     const clientOrigin = getPrimaryClientOrigin();
     const safeMessage = escapeHtmlForEmail(parsed.data.message);
     const delivery = await notifyManyUsers({

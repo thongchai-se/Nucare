@@ -30,7 +30,7 @@ import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
-import { getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
+import { buildReminderMessage, formatRoundName, getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
 import { getApiErrorMessage } from "@/lib/api-error";
 import type { CareLevel } from "@/lib/care-level";
 import {
@@ -89,6 +89,7 @@ type StudentDevelopmentDashboardResponse = {
     year: string;
     section: string;
     advisorName: string | null;
+    pendingWaveIds: string[];
     latestReminderAt: string | null;
     status: string;
   }>;
@@ -169,6 +170,7 @@ const emptyPendingStudent: PendingStudent = {
   year: "",
   section: "",
   advisorName: null,
+  pendingWaveIds: [],
   latestReminderAt: null,
   lastActive: "",
   status: "",
@@ -199,9 +201,11 @@ function StudentDevelopmentDashboardContent() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showReminderModal, setShowReminderModal] = useState(false);
   const [selectedReminderTarget, setSelectedReminderTarget] = useState<PendingStudent>(emptyPendingStudent);
+  const [reminderRoundId, setReminderRoundId] = useState<string | null>(null);
   const [reminderMessage, setReminderMessage] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
+  const [roundFilter, setRoundFilter] = useState<string | null>(null);
   const [initialDashboardReady, setInitialDashboardReady] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [serverError, setServerError] = useState("");
@@ -209,7 +213,7 @@ function StudentDevelopmentDashboardContent() {
   const [isUpdatingWelfare, setIsUpdatingWelfare] = useState(false);
   const [dashboardData, setDashboardData] = useState<StudentDevelopmentDashboardResponse>({
     screeningStats: emptyScreeningStats,
-    screeningMeta: { hasOpenSurveyWave: false, openWaveLabel: null },
+    screeningMeta: { hasOpenSurveyWave: false, openWaves: [] },
     pendingStudents: [],
     riskInsights: [],
     supportCases: [],
@@ -289,8 +293,9 @@ function StudentDevelopmentDashboardContent() {
   const screeningStats = dashboardData.screeningStats;
   const screeningMeta = dashboardData.screeningMeta ?? {
     hasOpenSurveyWave: false,
-    openWaveLabel: null,
+    openWaves: [],
   };
+  const reminderRound = screeningMeta.openWaves.find(({ id }) => id === reminderRoundId);
 
   const pendingStudents = useMemo<PendingStudent[]>(
     () =>
@@ -369,7 +374,8 @@ function StudentDevelopmentDashboardContent() {
 
     return pendingStudents.filter((student) => {
       const matchesYear = yearFilter === "ALL" || student.year === yearFilter;
-      if (!matchesYear) {
+      const matchesRound = !roundFilter || student.pendingWaveIds.includes(roundFilter);
+      if (!matchesYear || !matchesRound) {
         return false;
       }
 
@@ -390,17 +396,17 @@ function StudentDevelopmentDashboardContent() {
         .toLowerCase()
         .includes(keyword);
     });
-  }, [pendingStudents, searchKeyword, yearFilter]);
+  }, [pendingStudents, roundFilter, searchKeyword, yearFilter]);
 
-  const openReminderModal = (student: PendingStudent | null) => {
+  /** เตือนรายคน หรือทุกคนที่ค้าง โดยเลือกเฉพาะคนที่ค้างแบบใดแบบหนึ่งได้ */
+  const openReminderModal = (student: PendingStudent | null, roundId: string | null = null) => {
     setSelectedReminderTarget(student ?? emptyPendingStudent);
+    setReminderRoundId(student ? null : roundId);
 
-    const waveHint = screeningMeta.openWaveLabel ? ` (${screeningMeta.openWaveLabel})` : "";
-    const defaultMessage = student
-      ? `ประกาศจากงานพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} โดยเร็วที่สุด หากต้องการความช่วยเหลือสามารถติดต่อเจ้าหน้าที่ได้`
-      : `ประกาศจากงานพัฒนานักศึกษา: กรุณาเข้าสู่ระบบ NuCare เพื่อทำแบบประเมินสุขภาพจิต${waveHint} ให้ครบถ้วน ขอบคุณครับ/ค่ะ`;
-
-    setReminderMessage(defaultMessage);
+    const { openWaves } = screeningMeta;
+    const missing = openWaves.filter(({ id }) =>
+      student ? student.pendingWaveIds.includes(id) : openWaves.length === 1 || id === roundId);
+    setReminderMessage(buildReminderMessage(missing.map(formatRoundName)));
     setShowReminderModal(true);
   };
 
@@ -452,6 +458,7 @@ function StudentDevelopmentDashboardContent() {
         {
           message: reminderMessage.trim(),
           studentUserIds: hasSpecificTarget ? [selectedReminderTarget.id] : undefined,
+          waveId: reminderRoundId ?? undefined,
           sendInApp: sendViaAppNotification,
           sendEmail: sendViaEmail,
         }
@@ -693,6 +700,9 @@ function StudentDevelopmentDashboardContent() {
             {initialDashboardReady && activeView === "tracking" && (
               <TrackingView
                 filteredPendingStudents={filteredPendingStudents}
+                openRounds={screeningMeta.openWaves}
+                roundFilter={roundFilter}
+                onRoundFilterChange={setRoundFilter}
                 searchKeyword={searchKeyword}
                 yearFilter={yearFilter}
                 yearOptions={yearOptions}
@@ -762,7 +772,9 @@ function StudentDevelopmentDashboardContent() {
               <p className="mt-2 text-sm text-slate-600">
                 {selectedReminderTarget.id
                   ? `ผู้รับ: ${selectedReminderTarget.name}`
-                  : "ผู้รับ: นักศึกษาที่ค้างประเมินทั้งหมด"}
+                  : reminderRound
+                    ? `ผู้รับ: ${reminderRound.pending} คนที่ยังไม่ทำ “${formatRoundName(reminderRound)}”`
+                    : `ผู้รับ: นักศึกษาที่ค้างประเมินทั้งหมด ${screeningStats.pending} คน`}
               </p>
             </div>
           </div>

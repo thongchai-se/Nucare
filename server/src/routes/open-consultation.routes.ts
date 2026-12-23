@@ -17,6 +17,7 @@ import {
   startOpenConsultation,
   type OpenConsultationActor,
 } from "../lib/open-consultation";
+import { scheduleWaitingRoomEmail } from "../lib/waiting-room-email";
 import { openConsultationWriteRateLimit } from "../middleware/rate-limit.middleware";
 import { requireHealthDataConsent, sendHealthDataConsentError } from "../lib/health-data-consent";
 
@@ -73,7 +74,8 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
   }));
   if (author === "STUDENT") {
     router.post("/start", requireHealthDataConsent, openConsultationWriteRateLimit, handle(startSchema, "body", async (actor, input, res) => {
-      await startOpenConsultation(actor.id, input.mode);
+      const newRoomId = await startOpenConsultation(actor.id, input.mode);
+      if (newRoomId) scheduleWaitingRoomEmail(newRoomId);
       res.sendStatus(204);
     }));
     router.post("/reveal", requireHealthDataConsent, openConsultationWriteRateLimit, handle(roomSchema, "body", async (actor, input, res) => {

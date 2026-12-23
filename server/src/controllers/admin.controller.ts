@@ -236,6 +236,7 @@ type StudentRecord = {
 type ImportStudentRow = {
   studentId: string;
   name: string;
+  /** null = ไฟล์ไม่มีอีเมล (ไม่ลบค่าเดิม) */
   email: string | null;
   studyYear: number;
   section: string;
@@ -510,7 +511,7 @@ const hasStudentProfileChanges = (
   (row.guardianPhone !== undefined && row.guardianPhone !== student.guardianPhone) ||
   normalizePersonNameForRole(student.name, Role.STUDENT) !==
   normalizePersonNameForRole(row.name, Role.STUDENT) ||
-  normalizeEmail(student.email) !== normalizeEmail(row.email) ||
+  (row.email !== null && normalizeEmail(student.email) !== row.email) ||
   student.studyYear !== row.studyYear ||
   normalizeComparableSection(student.section) !== normalizeComparableSection(row.section) ||
   !student.isActive;
@@ -1856,7 +1857,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
             where: { id: existingById.id },
             data: {
               name: row.name,
-              email: row.email,
+              ...(row.email ? { email: row.email } : {}),
               studyYear: row.studyYear,
               section: row.section,
               ...(row.phone ? { phone: row.phone } : {}),

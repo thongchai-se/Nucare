@@ -22,7 +22,7 @@ import { notifyReferralReceived } from "./referral-reminder";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
 import { hasAssignedRole } from "./roles";
 import { latestAdvisorAssignmentOrder } from "./student-care";
-import { hasHelpRequest, isHelpRequestAnswer, isUrgentSurveyResult } from "./survey-scoring";
+import { hasHelpRequest, isHelpRequestAnswer, isUrgentSurveyResult, riskAssessedResponseWhere } from "./survey-scoring";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "./user-format";
 
 /** ระดับความเสี่ยงที่เข้าคิวทบทวน (ไม่รวม NORMAL) */
@@ -383,8 +383,8 @@ export async function listScreeningReviews(input: {
   const rows = await prisma.surveyResponse.findMany({
     where: {
       ...(showHelpRequests
-        ? { OR: [{ riskLevel: { in: riskLevels } }, { scoringSnapshot: { path: ["helpRequested"], equals: true } }] }
-        : { riskLevel: { in: riskLevels } }),
+        ? { OR: [{ riskLevel: { in: riskLevels }, ...riskAssessedResponseWhere }, { scoringSnapshot: { path: ["helpRequested"], equals: true } }] }
+        : { riskLevel: { in: riskLevels }, ...riskAssessedResponseWhere }),
       submittedAt: { gte: cutoff },
       student: buildStudentWhere(scope, input.actorUserId),
     },

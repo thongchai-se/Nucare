@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
-import type { StudentConsultationRequest } from "@/lib/student-dashboard";
+import { canStudentCancelConsultation, type StudentConsultationRequest } from "@/lib/student-dashboard";
 import { getAppointmentMeetingUrl, resolveAppointmentLocation, type StudentMentalHealthAppointmentPreview } from "@/lib/student-consultation-inbox";
 import { buildAppointmentMonthWeeks, groupConfirmedStudentAppointments, shiftAppointmentMonth } from "@/lib/appointment-calendar";
 import { UI_ACTION_DANGER_COMPACT } from "@/lib/ui-classes";
@@ -44,6 +44,7 @@ export function StudentAppointmentsCalendar({
   mentalHealthAppointments,
   detailsHref,
   onCancelSpecialist,
+  onCancelConsultation,
   className = "",
 }: {
   id?: string;
@@ -51,8 +52,9 @@ export function StudentAppointmentsCalendar({
   consultations: readonly StudentConsultationRequest[];
   mentalHealthAppointments: readonly StudentMentalHealthAppointmentPreview[];
   detailsHref?: string;
-  /** แสดงปุ่มยกเลิกเฉพาะนัดผู้เชี่ยวชาญที่ยังไม่ถึงเวลา */
+  /** แสดงปุ่มยกเลิกเฉพาะนัดที่ยังไม่ถึงเวลา */
   onCancelSpecialist?: (appointment: StudentMentalHealthAppointmentPreview) => void;
+  onCancelConsultation?: (request: StudentConsultationRequest) => void;
   className?: string;
 }) {
   const [displayMonth, setDisplayMonth] = useState<string | null>(null);
@@ -142,6 +144,9 @@ export function StudentAppointmentsCalendar({
                 const provider = item.kind === "mh" ? item.appointment.providerName : item.request.teacher.name;
                 const location = item.kind === "mh" ? item.appointment.location?.trim() : resolveAppointmentLocation(item.request);
                 const meetingUrl = getAppointmentMeetingUrl(location);
+                const cancel = item.kind === "mh"
+                  ? onCancelSpecialist && Date.parse(appointment.scheduledAt) > Date.now() ? () => onCancelSpecialist(item.appointment) : null
+                  : onCancelConsultation && canStudentCancelConsultation(item.request) ? () => onCancelConsultation(item.request) : null;
                 return (
                   <li key={`${item.kind}-${appointment.id}`} className="grid grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2.5 py-2.5">
                     <time dateTime={appointment.scheduledAt} className={`${styles.muted} text-sm font-medium leading-5 tabular-nums`}>
@@ -154,10 +159,10 @@ export function StudentAppointmentsCalendar({
                           เข้าร่วมนัดออนไลน์<span className="sr-only">กับ {provider} (เปิดแท็บใหม่)</span>
                         </a>
                       ) : location ? <p className={`${styles.muted} mt-0.5 text-xs leading-5`}>{location}</p> : null}
-                      {onCancelSpecialist && item.kind === "mh" && Date.parse(appointment.scheduledAt) > Date.now() ? (
+                      {cancel ? (
                         <button
                           type="button"
-                          onClick={() => onCancelSpecialist(item.appointment)}
+                          onClick={cancel}
                           aria-label={`ยกเลิกนัดกับ ${provider}`}
                           className={`${UI_ACTION_DANGER_COMPACT} mt-2 min-h-11`}
                         >

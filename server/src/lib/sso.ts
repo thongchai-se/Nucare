@@ -66,6 +66,13 @@ export function assertSsoReadyForEnvironment(): void {
 
 const redirectUri = (): string => `${getPrimaryClientOrigin()}${SSO_CALLBACK_PATH}`;
 
+/** ใช้ RS256 ตามค่าเริ่มต้นของ OIDC ถ้าผู้ให้บริการไม่ประกาศให้ใช้ชนิดที่ประกาศ เช่น ES384 ของ KKU ไม่รับ none และ HS* */
+function resolveIdTokenAlg(announced: unknown): string {
+  const algs: unknown[] = Array.isArray(announced) ? announced : [];
+  const usable = algs.filter((alg): alg is string => typeof alg === "string" && /^(?:RS|PS|ES)(?:256|384|512)$/.test(alg));
+  return usable.length === 0 || usable.includes("RS256") ? "RS256" : usable[0];
+}
+
 let cachedClient: Promise<Client> | null = null;
 
 async function discoverClient(): Promise<Client> {
@@ -77,6 +84,7 @@ async function discoverClient(): Promise<Client> {
     client_secret: requireEnv("OIDC_CLIENT_SECRET"),
     redirect_uris: [redirectUri()],
     response_types: ["code"],
+    id_token_signed_response_alg: resolveIdTokenAlg(issuer.metadata.id_token_signing_alg_values_supported),
     token_endpoint_auth_method: methods?.includes("client_secret_post") && !methods.includes("client_secret_basic")
       ? "client_secret_post"
       : "client_secret_basic",
@@ -196,6 +204,22 @@ type UserStore = {
   user: Pick<Prisma.TransactionClient["user"], "findUnique" | "findMany" | "updateMany">;
 };
 
+/** ค่าที่ต้องไม่ซ้ำถูกบัญชีอื่นใช้ไปแล้ว ให้ถือว่าไม่ได้บันทึก */
+const ignoreDuplicate = (error: { code?: string }): Prisma.BatchPayload => {
+  if (error.code === "P2002") return { count: 0 };
+  throw error;
+};
+
+/**
+ * รายชื่อที่นำเข้ามักไม่มีอีเมล จึงเติมจากบัญชีมหาวิทยาลัยที่ยืนยันแล้ว เพื่อให้ผู้ใช้ได้รับอีเมลแจ้งเตือน
+ * ไม่ทับอีเมลเดิม และถ้าบัญชีอื่นใช้อีเมลนี้อยู่ให้เข้าระบบต่อโดยไม่บันทึก
+ */
+async function fillMissingEmail(user: User, email: string | null, db: UserStore): Promise<User> {
+  if (user.email || !email?.includes("@")) return user;
+  const saved = await db.user.updateMany({ where: { id: user.id, email: null }, data: { email } }).catch(ignoreDuplicate);
+  return saved.count === 1 ? { ...user, email } : user;
+}
+
 /** หาบัญชีเดิมที่ตรงเพียงบัญชีเดียวแล้วผูก ไม่สร้างบัญชีและไม่เปลี่ยนบทบาท */
 export async function resolveSsoUser(identity: SsoIdentity, db: UserStore): Promise<User> {
   const { issuer, subject, email, studentId, employeeId } = identity;
@@ -204,7 +228,7 @@ export async function resolveSsoUser(identity: SsoIdentity, db: UserStore): Prom
   });
   if (linked) {
     if (!linked.isActive) throw new SsoError("inactive");
-    return linked;
+    return fillMissingEmail(linked, email, db);
   }
 
   const matchers: Prisma.UserWhereInput[] = [
@@ -213,10 +237,15 @@ export async function resolveSsoUser(identity: SsoIdentity, db: UserStore): Prom
     ...(employeeId ? [{ employeeId }] : []),
   ];
   if (matchers.length === 0) throw new SsoError("not_found");
-  const matches = await db.user.findMany({ where: { OR: matchers }, take: 2 });
+  // ทุกเงื่อนไขเป็นค่าที่ไม่ซ้ำ จึงตรงได้ไม่กี่บัญชี
+  const matches = await db.user.findMany({ where: { OR: matchers } });
   if (matches.length === 0) throw new SsoError("not_found");
-  if (matches.length > 1) throw new SsoError("ambiguous");
-  const [user] = matches;
+  // คนเดียวอาจมีบัญชี มข. หลายบัญชีที่ใช้อีเมลเดียวกัน บัญชีที่ผูกกับบัญชีอื่นแล้วและตรงแค่อีเมลจึงไม่ใช่บัญชีนี้
+  const candidates = matches.length === 1 ? matches : matches.filter((match) =>
+    !match.ssoSubject || (employeeId && match.employeeId === employeeId) ||
+    (studentId && match.studentId && studentIdForms(studentId).includes(match.studentId)));
+  if (candidates.length !== 1) throw new SsoError("ambiguous");
+  const [user] = candidates;
   if (!user.isActive) throw new SsoError("inactive");
   if (user.ssoSubject) throw new SsoError("subject_conflict");
 
@@ -224,10 +253,7 @@ export async function resolveSsoUser(identity: SsoIdentity, db: UserStore): Prom
   const claimed = await db.user.updateMany({
     where: { id: user.id, isActive: true, ssoSubject: null },
     data: { ssoIssuer: issuer, ssoSubject: subject },
-  }).catch((error: { code?: string }) => {
-    if (error.code === "P2002") return { count: 0 };
-    throw error;
-  });
+  }).catch(ignoreDuplicate);
   if (claimed.count !== 1) throw new SsoError("subject_conflict");
-  return user;
+  return fillMissingEmail(user, email, db);
 }

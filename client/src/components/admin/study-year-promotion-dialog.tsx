@@ -58,7 +58,7 @@ export function StudyYearPromotionDialog({ onClose, onDone }: {
 
   return (
     <AppDialogShell labelledBy={titleId} panelClassName="max-w-lg" zIndexClassName="z-[250]" onEscape={saving ? undefined : onClose}>
-      <AppDialogHeader titleId={titleId} title="เลื่อนชั้นปี" subtitle="ใช้ปีละครั้งเมื่อขึ้นปีการศึกษาใหม่" onClose={onClose} busy={saving} />
+      <AppDialogHeader titleId={titleId} title="เลื่อนชั้นปี" subtitle="ใช้ปีละครั้งเมื่อขึ้นปีการศึกษาใหม่ ก่อนนำเข้านักศึกษาใหม่" onClose={onClose} busy={saving} />
       <div className="min-h-0 space-y-4 overflow-y-auto p-5 sm:p-6">
         {error ? <InlineAlert>{error}</InlineAlert> : null}
         {plan ? (

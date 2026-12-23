@@ -106,7 +106,7 @@ export const STUDENT_COLUMNS: readonly RosterColumn<StudentColumnKey>[] = [
   {
     key: "studyYear",
     label: "ชั้นปี",
-    required: true,
+    required: false,
     aliases: ["ชั้นปีที่", "ปี", "studyyear", "year"],
     width: 8,
     example: "1",
@@ -115,7 +115,7 @@ export const STUDENT_COLUMNS: readonly RosterColumn<StudentColumnKey>[] = [
   {
     key: "section",
     label: "กลุ่ม/เซค",
-    required: true,
+    required: false,
     aliases: ["กลุ่ม", "เซค", "section", "sec", "group"],
     width: 12,
     example: "1",

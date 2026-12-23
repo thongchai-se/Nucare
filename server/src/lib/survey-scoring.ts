@@ -310,15 +310,53 @@ export function needsLegacySurveyScore({ totalScore, maxScore, scoredAt }: {
   return totalScore === null || (scoredAt === null && maxScore <= 0);
 }
 
+const riskSnapshotSchema = z.object({
+  riskAssessed: z.boolean().optional(),
+  instrumentCode: z.string().optional(),
+  customCutoffsApplied: z.boolean().optional(),
+  resultLabel: z.string().optional(),
+});
+
 /**
- * แบบสอบถามที่ไม่มีคะแนนเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงไม่ใช่ผลคัดกรอง
+ * ผล GHQ-28 ใช้วัดความเสี่ยงเสมอ แบบสอบถามอื่นใช้ได้เมื่อคะแนนเข้าเกณฑ์ที่คณะกำหนดไว้ก่อนนักศึกษาส่ง
+ * ผลที่ส่งก่อนมี riskAssessed ดูจากเกณฑ์ที่ตรึงไว้แทน
+ */
+export function isRiskAssessed({ instrument, surveyTitle, scoringSnapshot }: {
+  instrument: string | null;
+  surveyTitle?: string;
+  scoringSnapshot: unknown;
+}): boolean {
+  if (isGhq28SurveyTitle(instrument ?? surveyTitle)) return true;
+  const snapshot = riskSnapshotSchema.safeParse(scoringSnapshot);
+  if (!snapshot.success) return false;
+  const { riskAssessed, instrumentCode, customCutoffsApplied, resultLabel } = snapshot.data;
+  return riskAssessed
+    ?? (instrumentCode === SurveyInstrumentCode.GHQ28 || customCutoffsApplied === true || Boolean(resultLabel));
+}
+
+/** เงื่อนไขเดียวกับ isRiskAssessed สำหรับเลือกผลในฐานข้อมูล ไม่ให้แบบสอบถามทั่วไปทับผลสุขภาพจิต */
+export const riskAssessedResponseWhere = {
+  OR: [
+    { instrument: { contains: "GHQ-28" } },
+    { survey: { instrumentCode: SurveyInstrumentCode.GHQ28 } },
+    { survey: { title: { contains: "GHQ-28", mode: "insensitive" } } },
+    { survey: { title: { contains: "แบบทดสอบสุขภาพทั่วไป" } } },
+    { scoringSnapshot: { path: ["riskAssessed"], equals: true } },
+    { scoringSnapshot: { path: ["customCutoffsApplied"], equals: true } },
+    { scoringSnapshot: { path: ["resultLabel"], string_contains: "" } },
+  ],
+} satisfies Prisma.SurveyResponseWhereInput;
+
+/**
+ * แบบสอบถามที่ไม่มีคะแนนหรือไม่ใช้วัดความเสี่ยงเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงไม่ใช่ผลคัดกรอง
  * ห้ามนำไปแสดงหรือนับเป็น "ปกติ"
  */
-export function hasSurveyRiskResult({ totalScore, riskLevel }: {
+export function hasSurveyRiskResult({ totalScore, riskLevel, riskAssessed }: {
   totalScore: number | null;
   riskLevel: RiskLevel;
+  riskAssessed: boolean;
 }): boolean {
-  return totalScore !== null || riskLevel !== RiskLevel.NORMAL;
+  return riskAssessed && (totalScore !== null || riskLevel !== RiskLevel.NORMAL);
 }
 
 export const calculateSurveyScorePercent = (score: number | null, maxScore: number): number | null => {
@@ -419,7 +457,8 @@ export const getSurveyRiskLevel = (
     return maxScore > 0 ? getGhq28RiskLevel(score, ghq28SymptomCount) : RiskLevel.NORMAL;
   }
 
-  if (maxScore <= 0) return RiskLevel.NORMAL;
+  // คะแนนสูงของแบบสอบถามทั่วไปอาจหมายถึงเรื่องดี จึงจัดระดับเมื่อคณะกำหนดเกณฑ์แล้วเท่านั้น
+  if (maxScore <= 0 || !scoringRules?.riskCutoffs) return RiskLevel.NORMAL;
 
   const cutoffs = resolveRiskCutoffs(scoringRules, instrumentCode);
   const ratio = score / maxScore;
@@ -454,6 +493,8 @@ export const enrichSurveyResponseScores = (
   urgent: boolean;
   /** จำนวนข้อที่ตอบว่ามีอาการ มีเฉพาะ GHQ-28 */
   symptomCount: number | null;
+  /** GHQ-28 หรือคะแนนเข้าเกณฑ์ที่คณะกำหนด จึงใช้ riskLevel ได้ */
+  riskAssessed: boolean;
 } => {
   const ghq28 = options?.instrumentCode === SurveyInstrumentCode.GHQ28 || isGhq28SurveyTitle(surveyTitle);
   const scoringTitle = ghq28 ? "GHQ-28" : surveyTitle;
@@ -480,6 +521,7 @@ export const enrichSurveyResponseScores = (
     resultLabel: raised ? CRITICAL_ANSWER_LABEL : band?.label ?? null,
     urgent,
     symptomCount,
+    riskAssessed: ghq28 || Boolean(band || options?.scoringRules?.riskCutoffs),
   };
 };
 
@@ -501,6 +543,7 @@ export function buildStudentFacingSurveyResult(input: {
   totalScore: number | null;
   maxScore: number;
   surveyTitle: string;
+  /** null หมายถึงผลนี้ไม่ใช้วัดความเสี่ยง จึงไม่แสดงระดับ */
   riskLevel?: RiskLevel | null;
   resultLabel?: string | null;
 }): {
@@ -517,7 +560,7 @@ export function buildStudentFacingSurveyResult(input: {
       : null;
   const resolvedRisk =
     input.riskLevel ??
-    (input.totalScore != null && input.maxScore > 0
+    (isGhq28SurveyTitle(input.surveyTitle) && input.totalScore != null && input.maxScore > 0
       ? getSurveyRiskLevel(input.surveyTitle, input.totalScore, input.maxScore)
       : null);
   const riskLabel =

@@ -85,6 +85,16 @@ bash scripts/deploy-faculty.sh --seed-admin
 
    ถ้าไม่ใช่ `0` ให้หยุดและยังไม่อัปเดต
 
+   คัดลอกรูปที่เคยอัปโหลดออกมาด้วย รุ่นถึงวันที่ 21 พฤศจิกายน 2569 เก็บรูปไว้ใน container ซึ่งจะถูกลบตอนอัปเดต
+
+   ```bash
+   docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
+     cp server:/app/uploads/. ~/nucare-uploads-before-upgrade
+   ls ~/nucare-uploads-before-upgrade
+   ```
+
+   ถ้าขึ้นว่าไม่พบ `/app/uploads` แปลว่ายังไม่เคยอัปโหลดรูป ให้ข้ามได้
+
 2. เตรียมโดเมน HTTPS ที่ reverse proxy ส่งต่อมายัง `127.0.0.1:89` การเข้าด้วย `http://<IP>:89` จากเครื่องอื่นใช้ไม่ได้แล้ว
 3. ดึง commit ที่ผ่าน CI แล้วแก้ `.env.faculty`
 
@@ -114,6 +124,24 @@ bash scripts/deploy-faculty.sh --seed-admin
 
    ```bash
    docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --wait db backup
+   ```
+
+   ใส่รูปเดิมกลับและให้ระบบรุ่นใหม่เขียนไฟล์ได้ ทำขั้นนี้แม้ไม่มีรูปเดิม เพราะรุ่นใหม่ไม่ได้รันเป็น root แล้ว
+
+   ```bash
+   mkdir -p ~/nucare-uploads-before-upgrade
+   docker run --rm -v nucare_site_media:/site-media -v nucare_profiles:/profiles -v nucare_activity_photos:/activity-photos \
+     -v ~/nucare-uploads-before-upgrade:/old:ro alpine:3.20 sh -c '
+       for d in site-media profiles activity-photos; do
+         [ ! -d "/old/$d" ] || cp -R "/old/$d/." "/$d/"
+       done
+       chown -R 1000:1000 /site-media /profiles /activity-photos
+       ls /site-media | wc -l'
+   ```
+
+   ตัวเลขที่แสดงคือจำนวนรายการในโฟลเดอร์รูปของเว็บ จากนั้นอัปเดตระบบ แล้วเปิดหน้าแรกตรวจว่ารูปเดิมขึ้นครบ
+
+   ```bash
    bash scripts/deploy-faculty.sh
    ```
 
@@ -152,26 +180,38 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -
 
 ### เปิดใช้ KKU SSO
 
-ระบบรองรับ OpenID Connect ขอข้อมูลต่อไปนี้จากผู้ดูแล SSO ของมหาวิทยาลัย
+ระบบใช้ [KKU OAuth](https://oauth.kku.ac.th/docs) ซึ่งเป็น OpenID Connect ให้ผู้ดูแลโครงการของคณะสร้าง client ในหน้า Console ของ KKU OAuth แล้วตั้งค่าดังนี้
 
-- Issuer URL ที่เปิด `/.well-known/openid-configuration` ได้
-- Client ID และ Client secret
-- ชื่อ claim ของอีเมล รหัสนักศึกษา และรหัสบุคลากร พร้อมคำยืนยันว่าอีเมลที่ส่งมาเป็นของผู้ใช้จริง
+- **Redirect URI:** ใช้ origin เดียวกับ `NUCARE_PUBLIC_APP_ORIGIN` ต้องเป็น HTTPS และตรงทุกตัวอักษร
 
-แจ้ง Callback URL นี้ให้มหาวิทยาลัยลงทะเบียน โดยใช้ origin เดียวกับ `NUCARE_PUBLIC_APP_ORIGIN`
+  ```text
+  https://<โดเมนของระบบ>/api/auth/sso/callback
+  ```
+
+- **Scopes:** `openid`, `email`, `profile` และ `kku.account` ตั้งเป็น mandatory ทุกตัว ระบบใช้ `kku.account` จับคู่ด้วยรหัสนักศึกษาหรือรหัสบุคลากร
+- **Require PKCE:** เปิดไว้
+- **Allowed IPs:** ถ้าจำกัด ให้ใส่ IP ขาออกของเซิร์ฟเวอร์ และเซิร์ฟเวอร์ต้องต่อออกไปที่ `https://oauth.kku.ac.th` ได้
+
+`.env.faculty.example` มีค่าของ KKU ครบแล้ว ถ้าใช้ `.env.faculty` เดิม ให้แก้บรรทัดเหล่านี้
 
 ```text
-https://<โดเมนของระบบ>/api/auth/sso/callback
+NUCARE_OIDC_ISSUER_URL=https://oauth.kku.ac.th
+NUCARE_OIDC_SCOPES=openid email profile kku.account
+NUCARE_OIDC_STUDENT_ID_CLAIM=kku_cn
+NUCARE_OIDC_EMPLOYEE_ID_CLAIM=kku_cn
 ```
 
 หากกำหนด `NUCARE_CLIENT_ORIGIN` หลายค่า ระบบใช้ค่าแรกสร้าง Callback URL
 
 1. เก็บ Client secret ใน `./secrets/oidc_client_secret.txt` ด้วยสิทธิ์ `600` แล้วชี้ `NUCARE_OIDC_CLIENT_SECRET_FILE` ไปที่ไฟล์นี้
-2. กรอก `NUCARE_OIDC_ISSUER_URL` และ `NUCARE_OIDC_CLIENT_ID` ใน `.env.faculty` แล้วตั้ง `NUCARE_AUTH_LOGIN_MODE=both`
+2. กรอก `NUCARE_OIDC_CLIENT_ID` ใน `.env.faculty` แล้วตั้ง `NUCARE_AUTH_LOGIN_MODE=both`
 3. รัน `bash scripts/check-faculty-deploy.sh` แล้ว deploy ด้วย `bash scripts/deploy-faculty.sh` สคริปต์เลือก SSO และ SMTP overlay จากไฟล์ env ให้เอง
-4. ทดสอบบัญชีนักศึกษา บุคลากร และผู้ดูแลระบบอย่างละหนึ่งบัญชี เมื่อเข้าได้ครบให้เปลี่ยนเป็น `sso` แล้ว deploy อีกครั้ง
+4. สร้างผู้ดูแลระบบที่ใช้อีเมล KKU จริงอย่างน้อยหนึ่งคนในหน้าจัดการบุคลากร เพราะบัญชี `adminnucare@gmail.com` เข้าด้วย SSO ไม่ได้
+5. ทดสอบบัญชีนักศึกษา บุคลากร และผู้ดูแลระบบอย่างละหนึ่งบัญชี เมื่อเข้าได้ครบให้เปลี่ยนเป็น `sso` แล้ว deploy อีกครั้ง
 
-ระบบจับคู่เฉพาะบัญชีที่มีอยู่และเปิดใช้งาน โดยใช้อีเมลที่ยืนยันแล้วหรือรหัสจาก claim ที่ตั้งไว้ จึงต้องนำเข้ารายชื่อให้ครบก่อน หากมหาวิทยาลัยไม่ส่ง `email_verified` แต่ยืนยันว่าอีเมลเชื่อถือได้ ให้ตั้ง `NUCARE_OIDC_TRUST_EMAIL=true`
+ระบบจับคู่เฉพาะบัญชีที่มีอยู่และเปิดใช้งาน โดยใช้อีเมลที่ยืนยันแล้วหรือรหัสจาก claim ที่ตั้งไว้ จึงต้องนำเข้ารายชื่อให้ครบก่อน บุคลากรจับคู่ด้วยอีเมล KKU ส่วนนักศึกษาที่ไม่มีอีเมลในรายชื่อจับคู่ด้วยรหัสนักศึกษา หากมหาวิทยาลัยไม่ส่ง `email_verified` แต่ยืนยันว่าอีเมลเชื่อถือได้ ให้ตั้ง `NUCARE_OIDC_TRUST_EMAIL=true`
+
+ผู้ที่มีหลายโปรไฟล์ใน KKU เช่น เป็นทั้งนักศึกษาและบุคลากร ต้องเลือกโปรไฟล์เดิมทุกครั้ง ถ้าเลือกอีกโปรไฟล์ที่ใช้อีเมลเดียวกัน ระบบจะปฏิเสธด้วยเหตุผล `subject_conflict`
 
 เมื่อเปลี่ยนเป็น `sso` ผู้ที่เข้าด้วยรหัสผ่านอยู่ต้องเข้าสู่ระบบใหม่ หากผู้ใช้เข้าไม่ได้ ให้ดูรหัสเหตุผลของ `auth.login.failed` ในบันทึกการใช้งาน การแก้อีเมลหรือรหัสประจำตัวในหน้าผู้ดูแลจะล้างการผูกเดิมและจับคู่ใหม่ครั้งถัดไป
 

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { FacultyLogo } from "@/components/faculty-logo";
 import { facultyFullName } from "@/lib/brand";
+import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentMobileBottomNav } from "@/components/student-mobile-bottom-nav";
 import { StudentNavBadge, StudentUpdatesProvider } from "@/components/student/student-updates";
 import { StudentAccountMenu } from "@/components/student/student-account-menu";
@@ -185,13 +186,16 @@ export function StudentPageShell({
               </div>
             </div>
 
-            <StudentAccountMenu
-              name={user.name}
-              initials={userInitials}
-              image={user.image}
-              identifier={user.studentId ? `รหัสนักศึกษา: ${identifier}` : identifier}
-              onLogout={handleLogout}
-            />
+            <div className="flex shrink-0 items-center gap-2 xl:justify-self-end">
+              <StudentEmergencyHelp />
+              <StudentAccountMenu
+                name={user.name}
+                initials={userInitials}
+                image={user.image}
+                identifier={user.studentId ? `รหัสนักศึกษา: ${identifier}` : identifier}
+                onLogout={handleLogout}
+              />
+            </div>
           </div>
         </div>
       </nav>

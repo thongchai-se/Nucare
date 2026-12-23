@@ -7,6 +7,7 @@ import {
   WellnessTrendSignalCode,
 } from "@prisma/client";
 import { prisma } from "./prisma";
+import { riskAssessedResponseWhere } from "./survey-scoring";
 import {
   buildEligibilityProfiles,
   countEligibleStudents,
@@ -79,7 +80,7 @@ export async function loadAllStudentEligibilityProfiles(
   const [surveyRisks, assessmentRisks, wellness] = await Promise.all([
     needPriorRisk
       ? db.surveyResponse.findMany({
-          where: { studentId: { in: studentIds } },
+          where: { studentId: { in: studentIds }, ...riskAssessedResponseWhere },
           select: {
             studentId: true,
             riskLevel: true,

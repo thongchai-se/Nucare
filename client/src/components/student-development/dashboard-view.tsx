@@ -21,8 +21,10 @@ import { RiskSummaryCards } from "./risk-summary-cards";
 import { OverdueWorkPanel } from "./overdue-work-panel";
 import { CareOverviewPanel } from "./care-overview-panel";
 import { ContactFirstPanel } from "./contact-first-panel";
+import { PendingRounds } from "./pending-rounds";
 import type { ScreeningReviewItem } from "@/components/screening-review/screening-review-queue";
 import type {
+  OpenRound,
   PendingStudent,
   RiskGroup,
   RiskInsightCard,
@@ -42,12 +44,62 @@ type DashboardViewProps = {
   /** ผลรอบล่าสุดที่ยังไม่มีใครติดต่อ เรียงตามความเร่งด่วนจากเซิร์ฟเวอร์ */
   contactFirst: ScreeningReviewItem[];
   reviewsFailed: boolean;
-  onOpenReminder: (student: PendingStudent | null) => void;
+  onOpenReminder: (student: PendingStudent | null, roundId?: string | null) => void;
   onSelectRiskGroup: (group: RiskGroup) => void;
   onOpenCase: (caseId: string) => void;
   onFindStudent: (name: string) => void;
   onNavigate: (view: "care" | "tracking" | "reviews" | "wellness" | "welfare") => void;
 };
+
+/** ความคืบหน้าของแบบเดียว แสดงชื่อเมื่อเปิดหลายแบบพร้อมกัน */
+function RoundProgress({ round, named, onRemind }: { round: OpenRound; named: boolean; onRemind: () => void }) {
+  return (
+    <li className="flex flex-col gap-4 py-5 first:pt-0 last:pb-0">
+      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          {named ? (
+            <p className="mb-1 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+              {round.surveyTitle} <span className="font-normal text-slate-600">· {round.label}</span>
+            </p>
+          ) : null}
+          <p className="text-3xl font-semibold tabular-nums tracking-tight text-slate-950">{round.percentage}%</p>
+          <p className="mt-1 text-sm text-slate-600">
+            ทำแบบประเมินแล้ว {round.completed} จาก {round.totalTarget} คน
+            {round.pending > 0 ? <span className="text-amber-800"> · ค้าง {round.pending} คน</span> : null}
+          </p>
+          {round.notAssigned > 0 ? (
+            <p className="mt-1 text-sm text-slate-600">ไม่อยู่ในกลุ่มเป้าหมายรอบนี้ {round.notAssigned} คน</p>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          onClick={onRemind}
+          disabled={round.pending === 0}
+          className={`${UI_BUTTON_PRIMARY} shrink-0 self-start`}
+        >
+          <Megaphone className="h-4 w-4" aria-hidden />
+          ส่งแจ้งเตือนทั้งหมด
+        </button>
+      </div>
+      <div
+        role="progressbar"
+        aria-label={`ความคืบหน้า ${round.surveyTitle} ${round.label}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={round.percentage}
+        className="h-2.5 overflow-hidden rounded-full bg-slate-100"
+      >
+        <div
+          className="h-full rounded-full bg-[#0057A8] transition-[width] duration-300"
+          style={{ width: `${round.percentage}%` }}
+        />
+      </div>
+      {round.pending === 0 && round.totalTarget > 0 ? (
+        <p className="text-sm text-emerald-700">ครบทุกรายการในรอบนี้แล้ว</p>
+      ) : null}
+    </li>
+  );
+}
 
 export function DashboardView({
   screeningStats,
@@ -64,7 +116,7 @@ export function DashboardView({
   onFindStudent,
   onNavigate,
 }: DashboardViewProps) {
-  const waveLabel = screeningMeta?.openWaveLabel;
+  const openRounds = screeningMeta?.openWaves ?? [];
 
   let waitingWelfareCount = 0;
   let openWelfareCount = 0;
@@ -113,7 +165,8 @@ export function DashboardView({
           icon={ClipboardCheck}
           label="ค้างประเมิน"
           value={screeningMeta?.hasOpenSurveyWave ? screeningStats.pending : "—"}
-          subtitle={screeningMeta?.hasOpenSurveyWave ? undefined : "ไม่มีรอบที่เปิดอยู่"}
+          subtitle={!openRounds.length ? "ไม่มีรอบที่เปิดอยู่"
+            : openRounds.length > 1 ? `คนที่ค้างอย่างน้อย 1 จาก ${openRounds.length} แบบ` : undefined}
           onClick={screeningMeta?.hasOpenSurveyWave ? () => onNavigate("tracking") : undefined}
         />
       </div>
@@ -165,52 +218,17 @@ export function DashboardView({
       {/* แสดงความคืบหน้าและรายชื่อค้างประเมินเฉพาะตอนมีรอบเปิด ไม่ให้กล่องว่างซ้ำกันหลายกล่อง */}
       {screeningMeta?.hasOpenSurveyWave ? (
         <div className="grid gap-6 xl:grid-cols-2">
-        <DashboardPanel title={waveLabel ? `ความคืบหน้า · ${waveLabel}` : "ความคืบหน้าการคัดกรอง"} icon={ClipboardCheck}>
-            <div className="flex flex-col gap-4">
-              <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <p className="text-3xl font-semibold tabular-nums tracking-tight text-slate-950">
-                    {screeningStats.percentage}%
-                  </p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    ทำแบบประเมินแล้ว {screeningStats.completed} จาก {screeningStats.totalTarget} คน
-                    {screeningStats.pending > 0 ? (
-                      <span className="text-amber-800"> · ค้าง {screeningStats.pending} คน</span>
-                    ) : null}
-                  </p>
-                  {screeningStats.notAssigned > 0 ? (
-                    <p className="mt-1 text-sm text-slate-500">
-                      ไม่อยู่ในกลุ่มเป้าหมายรอบนี้ {screeningStats.notAssigned} คน
-                    </p>
-                  ) : null}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenReminder(null)}
-                  disabled={screeningStats.pending === 0}
-                  className={`${UI_BUTTON_PRIMARY} shrink-0 self-start`}
-                >
-                  <Megaphone className="h-4 w-4" aria-hidden />
-                  ส่งแจ้งเตือนทั้งหมด
-                </button>
-              </div>
-              <div
-                role="progressbar"
-                aria-label="ความคืบหน้าการคัดกรอง"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={screeningStats.percentage}
-                className="h-2.5 overflow-hidden rounded-full bg-slate-100"
-              >
-                <div
-                  className="h-full rounded-full bg-[#0057A8] transition-[width] duration-300"
-                  style={{ width: `${screeningStats.percentage}%` }}
-                />
-              </div>
-              {screeningStats.pending === 0 && screeningStats.totalTarget > 0 ? (
-                <p className="text-sm text-emerald-700">ครบทุกรายการในรอบนี้แล้ว</p>
-              ) : null}
-            </div>
+        <DashboardPanel title={openRounds.length === 1 ? `ความคืบหน้า · ${openRounds[0].label}` : "ความคืบหน้าของแต่ละแบบ"} icon={ClipboardCheck}>
+          <ul className="divide-y divide-slate-100">
+            {openRounds.map((round) => (
+              <RoundProgress
+                key={round.id}
+                round={round}
+                named={openRounds.length > 1}
+                onRemind={() => onOpenReminder(null, round.id)}
+              />
+            ))}
+          </ul>
         </DashboardPanel>
         <DashboardPanel
           flush
@@ -238,9 +256,7 @@ export function DashboardView({
                       <p className="mt-1 text-xs text-slate-500">
                         {student.studentCode || student.id} • ชั้นปี {student.year} • {student.lastActive}
                       </p>
-                      <span className="mt-2 inline-flex shrink-0 whitespace-nowrap rounded-md bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-                        {student.status}
-                      </span>
+                      <div className="mt-2"><PendingRounds student={student} openRounds={openRounds} /></div>
                     </div>
                   </div>
                   <button type="button" onClick={() => onOpenReminder(student)} className={UI_INLINE_ACTION}>

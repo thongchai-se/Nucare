@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Bot, CalendarClock, ChevronRight, CircleCheck, ClipboardList, MessagesSquare } from "lucide-react";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { StudentPageShell } from "@/components/student-page-shell";
-import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/components/student/student-appointments-calendar";
 import { StudentPendingRequestCard } from "@/components/student/student-pending-request-card";
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
@@ -173,10 +172,7 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
         <div className="grid min-w-0 gap-5 lg:gap-6">
           <StudentUpdatesSection className={sectionClass} />
           <section aria-labelledby="home-support">
-            <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
-              <h2 id="home-support" className="font-display text-lg font-medium text-slate-950">ช่องทางดูแลใจ</h2>
-              <StudentEmergencyHelp inline />
-            </div>
+            <h2 id="home-support" className="mb-3 font-display text-lg font-medium text-slate-950">ช่องทางดูแลใจ</h2>
             <div className={studentAiChatEnabled ? "grid gap-2.5 xl:grid-cols-2" : "grid gap-2.5"}>
               <SupportLink href={advisorPath} icon={MessagesSquare} title="ขอคำปรึกษา" description="นัดคุยหรือแชทกับทีมดูแล" />
               {studentAiChatEnabled ? (
