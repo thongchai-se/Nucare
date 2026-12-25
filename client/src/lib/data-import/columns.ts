@@ -91,7 +91,7 @@ export const STUDENT_COLUMNS: readonly RosterColumn<StudentColumnKey>[] = [
       "student_id",
     ],
     width: 16,
-    example: "693060126-7",
+    example: "690000001-1",
     inTemplate: true,
   },
   {
