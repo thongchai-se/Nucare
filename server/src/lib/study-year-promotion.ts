@@ -2,22 +2,22 @@ import { Role, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { accountStatusData, noOpenCareWhere, studentOnlyWhere } from "./account-retention";
 import { lockActiveAdminChanges } from "./active-admin-lock";
-import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
+import { MAX_STUDY_YEAR, MIN_STUDY_YEAR, PROGRAM_YEARS } from "./study-year";
 
 export const STUDY_YEAR_PROMOTION_ACTION = "admin.student.study-year.bulk-update";
 
 const activeStudentWhere = { role: Role.STUDENT, isActive: true } satisfies Prisma.UserWhereInput;
 
-/** ปีสุดท้ายที่จบได้ เว้นคนที่ยังมีเคสหรือนัดค้าง เพราะปิดบัญชีแล้วจะเข้ามาตามเรื่องไม่ได้ */
+/** ปีสุดท้ายของหลักสูตรถือว่าจบ เว้นคนที่ยังมีเคสหรือนัดค้าง เพราะปิดบัญชีแล้วจะเข้ามาตามเรื่องไม่ได้ */
 const graduatingWhere = {
-  ...studentOnlyWhere, isActive: true, studyYear: MAX_STUDY_YEAR, ...noOpenCareWhere,
+  ...studentOnlyWhere, isActive: true, studyYear: PROGRAM_YEARS, ...noOpenCareWhere,
 } satisfies Prisma.UserWhereInput;
 
 export type StudyYearPromotionPlan = {
   /** จำนวนบัญชีที่ใช้งานอยู่ เรียงจากปี 1 ถึงปีสุดท้าย */
   activeByYear: number[];
   graduating: number;
-  /** ปีสุดท้ายที่ยังเปิดบัญชีไว้ */
+  /** ปีสุดท้ายของหลักสูตรที่ยังเปิดบัญชีไว้ */
   staying: number;
 };
 
@@ -38,12 +38,13 @@ export async function planStudyYearPromotion(
   const graduating = await db.user.count({ where: graduatingWhere });
   const byYear = new Map(years.map((year) => [year.studyYear, year._count._all]));
   const activeByYear = Array.from({ length: MAX_STUDY_YEAR }, (_, index) => byYear.get(index + MIN_STUDY_YEAR) ?? 0);
-  return { activeByYear, graduating, staying: activeByYear[MAX_STUDY_YEAR - 1] - graduating };
+  return { activeByYear, graduating, staying: activeByYear[PROGRAM_YEARS - 1] - graduating };
 }
 
 /**
  * เลื่อนทุกชั้นปีในธุรกรรมเดียว คืน null เมื่อจำนวนไม่ตรงกับที่ผู้ดูแลยืนยัน
- * ระงับปีสุดท้ายก่อน แล้วไล่จากปีสูงลงมา แต่ละคนจึงขยับหนึ่งชั้นและรุ่นไม่ปนกัน
+ * ระงับปีสุดท้ายของหลักสูตรก่อน แล้วไล่จากปีสูงลงมา แต่ละคนจึงขยับหนึ่งชั้นและรุ่นไม่ปนกัน
+ * คนที่เรียนเกินหลักสูตรขยับขึ้นแต่ไม่ถูกระงับ เพราะระบบไม่รู้ว่าใครจบแล้ว ผู้ดูแลระงับเองรายคน
  */
 export async function promoteStudyYears(
   tx: Prisma.TransactionClient,
@@ -60,6 +61,7 @@ export async function promoteStudyYears(
   const graduated = await tx.user.updateMany({ where: graduatingWhere, data: accountStatusData(false, true, now) });
   let promoted = 0;
   for (let year = MAX_STUDY_YEAR - 1; year >= MIN_STUDY_YEAR; year--) {
+    if (year === PROGRAM_YEARS) continue;
     const moved = await tx.user.updateMany({
       where: { ...activeStudentWhere, studyYear: year }, data: { studyYear: year + 1 },
     });

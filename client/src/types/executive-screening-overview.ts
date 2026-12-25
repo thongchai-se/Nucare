@@ -1,6 +1,7 @@
+import type { StudyYearOption } from "@/lib/study-year";
 import type { ExecutiveYearFilter } from "@/types/executive";
 
-export type ScreeningOverviewStudyYearKey = "1" | "2" | "3" | "4";
+export type ScreeningOverviewStudyYearKey = `${StudyYearOption}`;
 
 export type ScreeningOverviewRoundPoint = {
   waveId: string;

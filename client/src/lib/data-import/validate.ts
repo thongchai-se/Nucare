@@ -105,7 +105,8 @@ export const validateStaffRows = (
   for (const person of staff) {
     const problems: string[] = [];
     if (person.name.trim().length < 2) problems.push("กรุณากรอกชื่อ");
-    if (!EMAIL_PATTERN.test(person.email)) problems.push("อีเมลไม่ถูกต้อง");
+    if (!person.email) problems.push("กรุณากรอกอีเมล");
+    else if (!EMAIL_PATTERN.test(person.email)) problems.push("อีเมลไม่ถูกต้อง");
     else if (seenEmails.has(person.email))
       problems.push(`อีเมลซ้ำในไฟล์: ${person.email}`);
     if (person.roles.length === 0) {

@@ -17,7 +17,7 @@ describe("ไฟล์รายชื่อที่ไม่ได้กรอ�
     const file = read([NAMES, ["693060001-1", "ใจดี", "ตัวอย่าง"], ["653060002-2", "ใจเย็น", "ตัวอย่าง"]]);
     assert.deepEqual([file.fileIssues, file.issues], [[], []]);
     const { rows, yearFrom } = fillStudentPlacement(file.rows, [], now);
-    assert.deepEqual(placed(rows), [[1, "1"], [4, "1"]]);
+    assert.deepEqual(placed(rows), [[1, "1"], [5, "1"]]);
     assert.deepEqual([...yearFrom.values()], ["id", "check"]);
   });
 
@@ -47,11 +47,11 @@ describe("ไฟล์รายชื่อที่ไม่ได้กรอ�
     const stored = [{ studentId: "663060005-5", studyYear: 3, section: "1" }];
     const review = reviewComputedYears(fillStudentPlacement(file.rows, stored, now));
     assert.deepEqual(review.rows.map((row) => row.studentId.slice(0, 2)), ["64", "68", "69", "66", "67"]);
-    assert.deepEqual(review.byYear, [[1, 1], [2, 1], [4, 1]]);
+    assert.deepEqual(review.byYear, [[1, 1], [2, 1], [6, 1]]);
   });
 
   it("ชั้นปีที่กรอกผิดยังต้องแก้ ไม่ถูกเติมทับ", () => {
-    for (const wrong of [5, "ปีหนึ่ง"]) {
+    for (const wrong of [8, "ปีหนึ่ง"]) {
       const file = read([[...NAMES, "ชั้นปี"], ["693060001-1", "ใจดี", "ตัวอย่าง", wrong]]);
       assert.equal(file.rows.length, 0);
       assert.match(file.issues[0].message, /ชั้นปีต้องอยู่ระหว่าง/);

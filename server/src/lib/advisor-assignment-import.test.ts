@@ -76,6 +76,33 @@ describe("planAdvisorAssignments", () => {
     assert.equal(plan.pairs.length, 1);
   });
 
+  it("จับคู่ด้วยชื่ออาจารย์ได้ ไม่สนคำนำหน้าและช่องว่าง", () => {
+    const named = [
+      { ...advisors[0], name: "รศ. ดร. สมใจ ตัวอย่าง" },
+      { ...advisors[1], name: "อ. มานะ สมมติ" },
+      { ...advisors[2], id: "a4", email: "a4@uni.test", name: "ผศ. มานะ สมมติ" },
+      { ...advisors[3], name: "ผู้บริหาร ทดสอบ" },
+    ];
+    const plan = planAdvisorAssignments(
+      [
+        { studentId: "690000001-1", advisorName: "รศ.ดร สมใจ  ตัวอย่าง", sourceRow: 2 },
+        { studentId: "690000001-1", advisorEmail: "a1@uni.test", sourceRow: 3 },
+        { studentId: "690000002-2", advisorName: "อ.มานะ สมมติ", sourceRow: 4 },
+        { studentId: "690000003-3", advisorName: "ไม่มี ในระบบ", sourceRow: 5 },
+        { studentId: "690000003-3", advisorName: "ผู้บริหาร ทดสอบ", sourceRow: 6 },
+        { studentId: "690000003-3", advisorName: "", sourceRow: 7 },
+      ],
+      students,
+      named,
+      []
+    );
+    assert.deepEqual(plan.pairs.map((pair) => [pair.studentId, pair.advisorEmail]), [["690000001-1", "a1@uni.test"]]);
+    assert.deepEqual(plan.errors.map((error) => error.sourceRow), [4, 5, 6, 7]);
+    assert.match(plan.errors[0].message, /มากกว่า 1 บัญชี/);
+    assert.match(plan.errors[1].message, /ไม่พบอาจารย์/);
+    assert.match(plan.errors[3].message, /ไม่มีชื่อหรืออีเมลอาจารย์/);
+  });
+
   it("schema ปฏิเสธฟิลด์ที่ไม่รู้จัก", () => {
     assert.equal(
       advisorAssignmentImportSchema.safeParse({ dryRun: true, rows: [{ studentId: "1", advisorEmail: "a", x: 1 }] })

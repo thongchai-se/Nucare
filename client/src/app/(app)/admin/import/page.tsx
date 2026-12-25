@@ -959,7 +959,9 @@ const toPairPayload = (pairs: readonly ParsedPair[], dryRun: boolean) => ({
   dryRun,
   rows: pairs.map((pair) => ({
     studentId: pair.studentId,
-    advisorEmail: pair.advisorEmail,
+    ...(pair.advisorEmail
+      ? { advisorEmail: pair.advisorEmail }
+      : { advisorName: pair.advisorName }),
     sourceRow: pair.source.row,
   })),
 });
@@ -1038,7 +1040,7 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
       dropLabel="เลือกไฟล์จับคู่ที่ปรึกษา"
       description={
         <p>
-          อัปโหลดไฟล์ที่มีคอลัมน์ <b>รหัสนักศึกษา</b> และ <b>อีเมลอาจารย์ที่ปรึกษา</b>{" "}
+          อัปโหลดไฟล์ที่มีคอลัมน์ <b>รหัสนักศึกษา</b> และ <b>ชื่อหรืออีเมลอาจารย์ที่ปรึกษา</b>{" "}
           นักศึกษาและอาจารย์ต้องนำเข้าในขั้นที่ 1–2 แล้ว ถ้านักศึกษามีที่ปรึกษาอยู่แล้ว
           ระบบจะเปลี่ยนเป็นอาจารย์ตามไฟล์
         </p>

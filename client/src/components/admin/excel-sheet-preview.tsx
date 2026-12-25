@@ -272,14 +272,14 @@ export function ExcelSheetPreview({ initialSheet }: { initialSheet: string }) {
             แถว 1 คือหัวตาราง พิมพ์ชื่อคอลัมน์ให้ตรงตามนี้
           </li>
           <li>
-            <span className="font-semibold text-red-600">*</span> ต้องกรอกทุกแถว
+            <span className="font-semibold text-red-600">*</span> ต้องกรอก
           </li>
           <li className="inline-flex items-center gap-1.5">
             <span
               className="h-3 w-3 rounded-sm border"
               style={{ background: LINK_FILL, borderColor: GRID }}
             />
-            อีเมลอาจารย์ในชีต 3 ต้องตรงกับชีต 1
+            ชื่ออาจารย์ในชีต 3 ต้องตรงกับชีต 1 แถวที่เว้นใช้ชื่อจากแถวบน
           </li>
           <li>ข้อมูลในตัวอย่างเป็นข้อมูลสมมติ</li>
         </ul>

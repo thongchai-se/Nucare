@@ -39,6 +39,7 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { getNameInitials } from "@/lib/name-prefix";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-dashboard";
+import { STUDY_YEAR_OPTIONS } from "@/lib/study-year";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
 import { formatLastAssessed, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
@@ -316,10 +317,9 @@ export function ExecutiveStudentLookup({
                 aria-label="กรองชั้นปี"
               >
                 <option value="ALL">ทุกชั้นปี</option>
-                <option value="1">ชั้นปี 1</option>
-                <option value="2">ชั้นปี 2</option>
-                <option value="3">ชั้นปี 3</option>
-                <option value="4">ชั้นปี 4</option>
+                {STUDY_YEAR_OPTIONS.map((year) => (
+                  <option key={year} value={year}>ชั้นปี {year}</option>
+                ))}
               </RosterSelectFilter>
             </RosterToolbarEnd>
           </>

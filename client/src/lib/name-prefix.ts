@@ -17,17 +17,17 @@ const studentPrefixRules: PrefixRule[] = [
   { canonical: "Miss", pattern: /^\s*Miss\s+/iu },
 ];
 
-/** คำนำหน้าบุคลากร/วิชาการ — เรียงยาวก่อนสั้น */
+/** คำนำหน้าบุคลากร/วิชาการ — เรียงยาวก่อนสั้น ("ดร" ไม่มีจุดต้องตามด้วยช่องว่าง ชื่ออย่าง "ดรุณี" จึงไม่ถูกตัด) */
 const staffPrefixRules: PrefixRule[] = [
-  { canonical: "ศ.ดร.", pattern: /^\s*ศ\.\s*ดร\.\s*/u },
+  { canonical: "ศ.ดร.", pattern: /^\s*ศ\.\s*ดร(?:\.\s*|\s+)/u },
   { canonical: "ศ.", pattern: /^\s*ศ\.\s*/u },
-  { canonical: "รศ.ดร.", pattern: /^\s*ร\.?\s*ศ\.\s*ดร\.\s*/u },
+  { canonical: "รศ.ดร.", pattern: /^\s*ร\.?\s*ศ\.\s*ดร(?:\.\s*|\s+)/u },
   { canonical: "รศ.", pattern: /^\s*ร\.?\s*ศ\.\s*/u },
-  { canonical: "ผศ.ดร.", pattern: /^\s*ผ\.?\s*ศ\.\s*ดร\.\s*/u },
+  { canonical: "ผศ.ดร.", pattern: /^\s*ผ\.?\s*ศ\.\s*ดร(?:\.\s*|\s+)/u },
   { canonical: "ผศ.", pattern: /^\s*ผ\.?\s*ศ\.\s*/u },
-  { canonical: "รส.ดร.", pattern: /^\s*รส\.\s*ดร\.\s*/u },
-  { canonical: "อ.ดร.", pattern: /^\s*อ\.\s*ดร\.\s*/u },
-  { canonical: "ดร.", pattern: /^\s*ดร\.\s*/u },
+  { canonical: "รส.ดร.", pattern: /^\s*รส\.\s*ดร(?:\.\s*|\s+)/u },
+  { canonical: "อ.ดร.", pattern: /^\s*อ\.\s*ดร(?:\.\s*|\s+)/u },
+  { canonical: "ดร.", pattern: /^\s*ดร(?:\.\s*|\s+)/u },
   { canonical: "อาจารย์", pattern: /^\s*อาจารย์\s*/u },
   { canonical: "อ.", pattern: /^\s*อ\.\s*/u },
 ];

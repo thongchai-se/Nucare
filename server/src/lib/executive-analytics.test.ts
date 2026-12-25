@@ -24,7 +24,8 @@ describe("executive analytics", () => {
   it("EA-01 getStudyYearLabel formats year and unknown", () => {
     assert.equal(getStudyYearLabel(1), "ชั้นปีที่ 1");
     assert.equal(getStudyYearLabel(4), "ชั้นปีที่ 4");
-    assert.equal(getStudyYearLabel(9), "ชั้นปีที่ 4");
+    assert.equal(getStudyYearLabel(5), "ชั้นปีที่ 5");
+    assert.equal(getStudyYearLabel(9), "ชั้นปีที่ 7");
     assert.equal(getStudyYearLabel(null), "ไม่ระบุ");
   });
 

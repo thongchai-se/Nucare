@@ -31,9 +31,11 @@ export const IMPORT_INSTRUCTIONS: string[] = [
   "นำเข้าทีละขั้นตามลำดับ ใช้ไฟล์นี้ไฟล์เดียวได้ทุกขั้น ระบบเลือกชีตที่ตรงกับขั้นให้เอง",
   `1. ชีต “${ROSTER_SHEET_ADVISORS}”: อาจารย์ 1 คนต่อ 1 แถว ใช้อีเมลมหาวิทยาลัยที่ใช้เข้าสู่ระบบ SSO (ไม่ใช้อีเมลส่วนตัว)`,
   "   คอลัมน์บทบาทเว้นว่างได้ (ถือเป็นอาจารย์ที่ปรึกษา) ถ้ามีหลายบทบาทให้คั่นด้วยจุลภาค เช่น อาจารย์ที่ปรึกษา, ผู้บริหาร",
-  `2. ชีต “${ROSTER_SHEET_STUDENTS}”: นักศึกษา 1 คนต่อ 1 แถว รหัสนักศึกษาใช้รูปแบบ 693060126-7 หรือ 6930601267`,
-  "   ชั้นปีและกลุ่ม/เซคเว้นว่างได้ ระบบคิดชั้นปีจากรหัสและใส่กลุ่มเป็น 1 ให้คนใหม่ คนที่ซ้ำชั้นหรือย้ายมาให้กรอกชั้นปีจริง แยกเป็นหลายชีตได้ (เช่น ชีตละชั้นปี) ถ้าหัวตารางเหมือนกัน",
-  `3. ชีต “${ROSTER_SHEET_PAIRS}”: นักศึกษา 1 คนต่อ 1 แถว ใส่รหัสนักศึกษาและอีเมลอาจารย์ที่ปรึกษาให้ตรงกับชีต 1 และ 2`,
+  `2. ชีต “${ROSTER_SHEET_STUDENTS}”: นักศึกษา 1 คนต่อ 1 แถว รหัสนักศึกษาใช้รูปแบบ 690000001-1 หรือ 6900000011`,
+  "   ชั้นปีและกลุ่ม/เซคเว้นว่างได้ ระบบคิดชั้นปีจากรหัสและใส่กลุ่มเป็น 1 ให้คนใหม่ คนที่ซ้ำชั้นหรือย้ายมาให้กรอกชั้นปีจริง (1–7) แยกเป็นหลายชีตได้ (เช่น ชีตละชั้นปี) ถ้าหัวตารางเหมือนกัน",
+  `3. ชีต “${ROSTER_SHEET_PAIRS}”: นักศึกษา 1 คนต่อ 1 แถว รหัสประจำตัวและชื่ออาจารย์ต้องตรงกับชีต 1 และ 2`,
+  "   ใส่ชื่ออาจารย์ที่นักศึกษาคนแรก แถวถัดไปของอาจารย์คนเดิมเว้นว่างได้ ถ้ามีอาจารย์ชื่อซ้ำกันให้เพิ่มคอลัมน์ อีเมลอาจารย์ที่ปรึกษา",
+  "ระบบไม่บันทึกคอลัมน์ลำดับและห้องพักอาจารย์ ใส่ไว้ดูเองได้",
   "ช่องที่มี * ต้องกรอก ข้อมูลที่มีในระบบอยู่แล้วจะถูกอัปเดต ไม่สร้างซ้ำ",
   "รหัสนักศึกษาและอีเมลอาจารย์ใช้ผูกบัญชีเมื่อเข้าสู่ระบบครั้งแรก จึงต้องตรงกับข้อมูลของมหาวิทยาลัย",
 ];
@@ -43,6 +45,8 @@ const ADVISOR_EMAILS = [
   "mana.s@university.ac.th",
   "wilai.j@university.ac.th",
 ];
+
+const PAIR_ADVISORS = ["ผศ.ดร. สมใจ ตัวอย่าง", "", "อ. มานะ สมมติ", "รศ. วิไล ใจงาม"];
 
 const STUDENT_ROWS: string[][] = [
   [
@@ -73,20 +77,23 @@ export const STEP_SHEETS: Record<ImportStepKey, ExampleSheet> = {
   staff: {
     name: ROSTER_SHEET_ADVISORS,
     columns: [
+      { label: "ลำดับ", width: 56 },
       { label: "คำนำหน้า/ตำแหน่ง", width: 130 },
-      { label: "ชื่อ-นามสกุล", required: true, width: 170 },
-      { label: "อีเมล", required: true, width: 210, link: true },
+      { label: "ชื่อ-นามสกุล", required: true, width: 170, link: true },
+      { label: "อีเมล", required: true, width: 210 },
       { label: "บทบาท", width: 220 },
+      { label: "ห้องพักอาจารย์", width: 120 },
     ],
     rows: [
-      ["ผศ.ดร.", "สมใจ ตัวอย่าง", ADVISOR_EMAILS[0], ""],
-      ["อ.", "มานะ สมมติ", ADVISOR_EMAILS[1], ""],
-      ["รศ.", "วิไล ใจงาม", ADVISOR_EMAILS[2], "อาจารย์ที่ปรึกษา, ผู้บริหาร"],
+      ["1", "ผศ.ดร.", "สมใจ ตัวอย่าง", ADVISOR_EMAILS[0], "", "6301"],
+      ["2", "อ.", "มานะ สมมติ", ADVISOR_EMAILS[1], "", "6302"],
+      ["3", "รศ.", "วิไล ใจงาม", ADVISOR_EMAILS[2], "อาจารย์ที่ปรึกษา, ผู้บริหาร", ""],
     ],
   },
   students: {
     name: ROSTER_SHEET_STUDENTS,
     columns: [
+      { label: "ลำดับ", width: 56 },
       { label: "รหัสนักศึกษา", required: true, width: 120 },
       { label: "ชื่อ-นามสกุล", required: true, width: 200 },
       { label: "ชั้นปี", width: 64 },
@@ -95,19 +102,23 @@ export const STEP_SHEETS: Record<ImportStepKey, ExampleSheet> = {
       { label: "เบอร์โทรศัพท์", width: 110 },
       { label: "เบอร์ผู้ปกครอง", width: 120 },
     ],
-    rows: STUDENT_ROWS,
+    rows: STUDENT_ROWS.map((row, index) => [String(index + 1), ...row]),
   },
   pairs: {
     name: ROSTER_SHEET_PAIRS,
     columns: [
-      { label: "รหัสนักศึกษา", required: true, width: 120 },
-      { label: "ชื่อ-นามสกุล", width: 200 },
-      { label: "อีเมลอาจารย์ที่ปรึกษา", required: true, width: 220, link: true },
+      { label: "ชื่ออาจารย์ที่ปรึกษา", required: true, width: 220, link: true },
+      { label: "รหัสประจำตัว", required: true, width: 120 },
+      { label: "ชั้นปี", width: 64 },
+      { label: "ชื่อนักศึกษา", width: 200 },
+      { label: "เบอร์โทรศัพท์", width: 110 },
     ],
-    rows: STUDENT_ROWS.map((row, index) => [
-      row[0],
-      row[1],
-      ADVISOR_EMAILS[[0, 0, 1, 2][index]],
+    rows: STUDENT_ROWS.map(([studentId, name, studyYear, , , phone], index) => [
+      PAIR_ADVISORS[index],
+      studentId,
+      studyYear,
+      name,
+      phone,
     ]),
   },
 };

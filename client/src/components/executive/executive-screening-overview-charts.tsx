@@ -7,8 +7,9 @@ import { ExecutiveSectionShell } from "@/components/executive/executive-section-
 import { MultiSeriesLineChart, type ChartSeries } from "@/components/executive/multi-series-line-chart";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import api from "@/lib/axios";
+import { PROGRAM_YEARS, STUDY_YEAR_OPTIONS } from "@/lib/study-year";
 import type { ExecutiveYearFilter } from "@/types/executive";
-import type { ScreeningOverviewResponse } from "@/types/executive-screening-overview";
+import type { ScreeningOverviewResponse, ScreeningOverviewStudyYearKey } from "@/types/executive-screening-overview";
 
 type OverviewMetric = "avgScore" | "completion" | "highRisk";
 type OverlayMode = "metrics" | "byYear";
@@ -17,11 +18,14 @@ type ExecutiveScreeningOverviewChartsProps = {
   yearFilter: ExecutiveYearFilter;
 };
 
-const YEAR_COLORS: Record<"1" | "2" | "3" | "4", string> = {
+const YEAR_COLORS: Record<ScreeningOverviewStudyYearKey, string> = {
   "1": "#2563eb",
   "2": "#0d9488",
   "3": "#d97706",
   "4": "#dc2626",
+  "5": "#7c3aed",
+  "6": "#475569",
+  "7": "#db2777",
 };
 
 const METRIC_COLORS = {
@@ -107,6 +111,11 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
       ];
     }
 
+    // ปีที่เกินหลักสูตรมีคนน้อย แสดงเส้นเฉพาะปีที่มีคำตอบ
+    const chartYears = STUDY_YEAR_OPTIONS.map((year) => `${year}` as const).filter(
+      (year) => Number(year) <= PROGRAM_YEARS || data.rounds.some((round) => round.byStudyYear[year].responseCount > 0),
+    );
+
     if (metric === "avgScore") {
       if (yearFilter !== "ALL") {
         return [
@@ -118,7 +127,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
           },
         ];
       }
-      return (["1", "2", "3", "4"] as const).map((year) => ({
+      return chartYears.map((year) => ({
         id: `year-${year}`,
         label: `ชั้นปี ${year}`,
         color: YEAR_COLORS[year],
@@ -137,7 +146,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
           },
         ];
       }
-      return (["1", "2", "3", "4"] as const).map((year) => ({
+      return chartYears.map((year) => ({
         id: `high-${year}`,
         label: `เสี่ยงสูง ปี ${year}`,
         color: YEAR_COLORS[year],

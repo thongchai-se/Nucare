@@ -1,3 +1,4 @@
+import { STUDY_YEAR_OPTIONS } from "./study-year";
 import type { ExecutiveYearFilter } from "@/types/executive";
 
 export type ExecutiveReportsPanel = "summary" | "comparison";
@@ -12,11 +13,8 @@ export type ExecutiveActiveView =
 
 /** อ่านค่า year จาก query ให้เป็นตัวกรองชั้นปีที่รองรับ */
 export function parseExecutiveYearFilter(raw: string | null | undefined): ExecutiveYearFilter {
-  if (raw === "1" || raw === "2" || raw === "3" || raw === "4") {
-    return raw;
-  }
-
-  return "ALL";
+  const year = STUDY_YEAR_OPTIONS.find((option) => String(option) === raw);
+  return year ? `${year}` : "ALL";
 }
 
 /** อ่านแท็บย่อยของรายงานเชิงลึกจาก query */

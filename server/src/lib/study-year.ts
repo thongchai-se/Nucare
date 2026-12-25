@@ -1,5 +1,7 @@
 export const MIN_STUDY_YEAR = 1;
-export const MAX_STUDY_YEAR = 4;
+export const MAX_STUDY_YEAR = 7;
+/** จำนวนปีตามหลักสูตร นักศึกษาที่เรียนเกินนี้อยู่ปี 5 ถึง MAX_STUDY_YEAR */
+export const PROGRAM_YEARS = 4;
 
 export const STUDY_YEAR_RANGE_MESSAGE = `Study year must be between ${MIN_STUDY_YEAR} and ${MAX_STUDY_YEAR}`;
 

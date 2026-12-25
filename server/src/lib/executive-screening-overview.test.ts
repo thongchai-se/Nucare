@@ -70,12 +70,14 @@ describe("executive screening overview", () => {
       responses: [
         { totalScore: 18, riskLevel: RiskLevel.HIGH, riskAssessed: true, studyYear: 1 },
         { totalScore: 12, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 3 },
+        { totalScore: 6, riskLevel: RiskLevel.NORMAL, riskAssessed: true, studyYear: 7 },
       ],
     });
 
     const series = buildScreeningOverviewSeries([round1, round2], "ALL");
     assert.equal(series.labels.length, 2);
-    assert.deepEqual(series.avgScoreOverall, [10, 15]);
+    assert.deepEqual(series.avgScoreOverall, [10, 12]);
+    assert.deepEqual(series.avgScoreByYear["7"], [null, 6]);
     assert.deepEqual(series.highRiskOverall, [0, 1]);
     assert.deepEqual(series.avgScoreByYear["1"], [10, 18]);
     assert.deepEqual(series.highRiskByYear["1"], [0, 1]);

@@ -8,7 +8,7 @@ export type StoredPlacement = {
   section: string | null;
 };
 
-/** ที่มาของชั้นปี: กรอกในไฟล์, ค่าเดิมในระบบ, คิดจากรหัส, คิดจากรหัสแต่เกินปีสุดท้าย */
+/** ที่มาของชั้นปี: กรอกในไฟล์, ค่าเดิมในระบบ, คิดจากรหัส, คิดจากรหัสแต่เกินหลักสูตร */
 export type StudyYearSource = "file" | "stored" | "id" | "check";
 
 export type PlacedStudents = {
@@ -23,8 +23,8 @@ const resolveStudyYear = (
 ): [number, StudyYearSource] => {
   if (row.studyYear !== null) return [row.studyYear, "file"];
   if (stored) return [stored, "stored"];
-  const { studyYear, beyondLastYear } = studyYearFromStudentId(row.studentId, now);
-  return [studyYear, beyondLastYear ? "check" : "id"];
+  const { studyYear, beyondProgram } = studyYearFromStudentId(row.studentId, now);
+  return [studyYear, beyondProgram ? "check" : "id"];
 };
 
 /**

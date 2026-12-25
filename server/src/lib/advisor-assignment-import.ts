@@ -1,5 +1,6 @@
 import { Role } from "@prisma/client";
 import { z } from "zod";
+import { stripKnownNamePrefix } from "./name-prefix";
 import { hasAssignedRole } from "./roles";
 
 export const ADVISOR_ASSIGNMENT_MAX_ROWS = 5000;
@@ -15,8 +16,10 @@ export const advisorAssignmentImportSchema = z
       .array(
         z
           .object({
-            studentId: z.string().trim().min(1).max(20),
-            advisorEmail: z.string().trim().min(1).max(320),
+            // ช่องว่างผ่านได้ เพื่อให้ planAdvisorAssignments แจ้งเป็นรายแถว
+            studentId: z.string().trim().max(20),
+            advisorEmail: z.string().trim().max(320).optional(),
+            advisorName: z.string().trim().max(200).optional(),
             sourceRow: z.number().int().min(1).max(1_000_000).optional(),
           })
           .strict()
@@ -56,7 +59,7 @@ export type PlannedAssignment = {
 export type AssignmentImportError = {
   index: number;
   sourceRow?: number;
-  field: "studentId" | "advisorEmail";
+  field: "studentId" | "advisorEmail" | "advisorName";
   message: string;
 };
 
@@ -67,10 +70,17 @@ export type AdvisorAssignmentPlan = {
   advisors: Array<{ email: string; name: string; studentCount: number }>;
 };
 
+/** ชื่ออาจารย์ที่ตัดคำนำหน้าและช่องว่างแล้ว ใช้เทียบชื่อในไฟล์กับชื่อในระบบ */
+const advisorNameKey = (name: string) => stripKnownNamePrefix(name).replace(/\s+/g, "").toLowerCase();
+
+const isAdvisor = (user: AssignmentAdvisor) =>
+  hasAssignedRole({ role: user.role, additionalRoles: user.additionalRoles }, Role.ADVISOR);
+
 /**
  * วางแผนจับคู่นักศึกษากับอาจารย์ที่ปรึกษา (ไม่แตะฐานข้อมูล)
  * — ทั้งนักศึกษาและอาจารย์ต้องมีบัญชีอยู่แล้ว (นำเข้าในขั้นที่ 1 และ 2 ก่อน)
  * — อาจารย์ต้องมีบทบาท ADVISOR (รวม INSTRUCTOR เดิม)
+ * — หาอาจารย์จากอีเมลก่อน ถ้าไม่มีอีเมลจึงใช้ชื่อ ชื่อที่ตรงมากกว่า 1 บัญชีเป็นข้อผิดพลาด ไม่เดาให้
  * — แถวซ้ำที่ชี้อาจารย์คนเดิมถูกข้าม แถวซ้ำที่ชี้คนละคนเป็นข้อผิดพลาด
  * — คู่ที่เหมือนเดิมเป็น unchanged ไม่ต้องเขียนใหม่
  */
@@ -82,6 +92,11 @@ export const planAdvisorAssignments = (
 ): AdvisorAssignmentPlan => {
   const studentById = new Map(students.map((student) => [student.studentId, student]));
   const advisorByEmail = new Map(advisors.map((advisor) => [advisor.email.toLowerCase(), advisor]));
+  const advisorsByName = new Map<string, AssignmentAdvisor[]>();
+  for (const advisor of advisors.filter(isAdvisor)) {
+    const key = advisorNameKey(advisor.name);
+    advisorsByName.set(key, [...(advisorsByName.get(key) ?? []), advisor]);
+  }
   const activeByStudent = new Map(activeAssignments.map((item) => [item.studentUserId, item]));
 
   const pairs: PlannedAssignment[] = [];
@@ -93,28 +108,42 @@ export const planAdvisorAssignments = (
       errors.push({ index, sourceRow: row.sourceRow, field, message });
 
     const studentId = normalizeAssignmentStudentId(row.studentId);
-    const advisorEmail = row.advisorEmail.trim().toLowerCase();
+    const email = (row.advisorEmail ?? "").trim().toLowerCase();
+    const advisorName = (row.advisorName ?? "").trim();
 
     if (!studentId) return fail("studentId", "รหัสนักศึกษาต้องเป็นรูปแบบ 663380696-6");
-    if (!EMAIL_PATTERN.test(advisorEmail)) return fail("advisorEmail", "อีเมลอาจารย์ไม่ถูกต้อง");
+    if (!email && !advisorName) return fail("advisorName", "ไม่มีชื่อหรืออีเมลอาจารย์");
+    if (email && !EMAIL_PATTERN.test(email)) return fail("advisorEmail", "อีเมลอาจารย์ไม่ถูกต้อง");
+
+    const sameName = email ? [] : (advisorsByName.get(advisorNameKey(advisorName)) ?? []);
+    if (sameName.length > 1) {
+      return fail("advisorName", `มีอาจารย์ชื่อ ${advisorName} มากกว่า 1 บัญชี ให้ใส่อีเมลอาจารย์แทน`);
+    }
+    const advisor = email ? advisorByEmail.get(email) : sameName[0];
+    const choice = advisor?.id ?? (email || advisorNameKey(advisorName));
 
     const previousChoice = chosenAdvisorByStudent.get(studentId);
     if (previousChoice !== undefined) {
-      if (previousChoice !== advisorEmail) {
+      if (previousChoice !== choice) {
         fail("studentId", `นักศึกษา ${studentId} ถูกจับคู่กับอาจารย์มากกว่า 1 คนในไฟล์`);
       }
       return;
     }
-    chosenAdvisorByStudent.set(studentId, advisorEmail);
+    chosenAdvisorByStudent.set(studentId, choice);
 
     const student = studentById.get(studentId);
     if (!student) return fail("studentId", `ไม่พบนักศึกษา ${studentId} ในระบบ นำเข้าในขั้นที่ 2 ก่อน`);
 
-    const advisor = advisorByEmail.get(advisorEmail);
-    if (!advisor) return fail("advisorEmail", `ไม่พบอาจารย์ ${advisorEmail} ในระบบ นำเข้าในขั้นที่ 1 ก่อน`);
-    if (!hasAssignedRole({ role: advisor.role, additionalRoles: advisor.additionalRoles }, Role.ADVISOR)) {
-      return fail("advisorEmail", `บัญชี ${advisorEmail} ไม่มีบทบาทอาจารย์ที่ปรึกษา`);
+    if (!advisor) {
+      return fail(
+        email ? "advisorEmail" : "advisorName",
+        `ไม่พบอาจารย์ ${email || advisorName} ในระบบ นำเข้าในขั้นที่ 1 ก่อน`
+      );
     }
+    if (!isAdvisor(advisor)) {
+      return fail("advisorEmail", `บัญชี ${email} ไม่มีบทบาทอาจารย์ที่ปรึกษา`);
+    }
+    const advisorEmail = advisor.email.toLowerCase();
 
     const active = activeByStudent.get(student.id);
     const status: AssignmentStatus = !active

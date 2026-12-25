@@ -8,15 +8,15 @@ import {
 } from "./executive-year-filter";
 
 describe("parseExecutiveYearFilter", () => {
-  it("รับชั้นปี 1–4", () => {
+  it("รับชั้นปี 1–7", () => {
     assert.equal(parseExecutiveYearFilter("1"), "1");
-    assert.equal(parseExecutiveYearFilter("4"), "4");
+    assert.equal(parseExecutiveYearFilter("7"), "7");
   });
 
   it("ค่าอื่นคืน ALL", () => {
     assert.equal(parseExecutiveYearFilter(null), "ALL");
     assert.equal(parseExecutiveYearFilter("ALL"), "ALL");
-    assert.equal(parseExecutiveYearFilter("9"), "ALL");
+    assert.equal(parseExecutiveYearFilter("8"), "ALL");
     assert.equal(parseExecutiveYearFilter(""), "ALL");
   });
 });

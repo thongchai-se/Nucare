@@ -13,7 +13,7 @@ import { hasSurveyRiskResult, isGhq28SurveyTitle, isRiskAssessed } from "./surve
 import { prisma } from "./prisma";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
-export type StudyYearKey = "1" | "2" | "3" | "4";
+export type StudyYearKey = "1" | "2" | "3" | "4" | "5" | "6" | "7";
 
 export type ScreeningOverviewRoundPoint = {
   waveId: string;
@@ -62,7 +62,10 @@ export type ScreeningOverviewPayload = {
 
 export type StudyYearOverviewFilter = number | null | "ALL";
 
-const STUDY_YEAR_KEYS: StudyYearKey[] = ["1", "2", "3", "4"];
+const STUDY_YEAR_KEYS: StudyYearKey[] = ["1", "2", "3", "4", "5", "6", "7"];
+
+const recordByYear = <T>(create: () => T): Record<StudyYearKey, T> =>
+  Object.fromEntries(STUDY_YEAR_KEYS.map((key) => [key, create()])) as Record<StudyYearKey, T>;
 
 /** คำนวณค่าเฉลี่ยทศนิยม 1 ตำแหน่ง หรือ null เมื่อไม่มีคะแนน */
 export function numberOrNullAvg(sum: number, count: number): number | null {
@@ -72,17 +75,12 @@ export function numberOrNullAvg(sum: number, count: number): number | null {
   return Math.round((sum / count) * 10) / 10;
 }
 
-/** สร้างถังว่างตามชั้นปี 1–4 สำหรับสะสมคะแนนรายรอบ */
+/** สร้างถังว่างทุกชั้นปีสำหรับสะสมคะแนนรายรอบ */
 export function createEmptyYearBuckets(): Record<
   StudyYearKey,
   { responseCount: number; scoreSum: number; scoreCount: number; highRiskCount: number }
 > {
-  return {
-    "1": { responseCount: 0, scoreSum: 0, scoreCount: 0, highRiskCount: 0 },
-    "2": { responseCount: 0, scoreSum: 0, scoreCount: 0, highRiskCount: 0 },
-    "3": { responseCount: 0, scoreSum: 0, scoreCount: 0, highRiskCount: 0 },
-    "4": { responseCount: 0, scoreSum: 0, scoreCount: 0, highRiskCount: 0 },
-  };
+  return recordByYear(() => ({ responseCount: 0, scoreSum: 0, scoreCount: 0, highRiskCount: 0 }));
 }
 
 type ResponseFixture = {
@@ -207,18 +205,8 @@ export function buildScreeningOverviewSeries(
     }).format(new Date(round.startsAt));
   });
 
-  const avgScoreByYear = {
-    "1": [] as Array<number | null>,
-    "2": [] as Array<number | null>,
-    "3": [] as Array<number | null>,
-    "4": [] as Array<number | null>,
-  };
-  const highRiskByYear = {
-    "1": [] as number[],
-    "2": [] as number[],
-    "3": [] as number[],
-    "4": [] as number[],
-  };
+  const avgScoreByYear = recordByYear((): Array<number | null> => []);
+  const highRiskByYear = recordByYear((): number[] => []);
 
   const avgScoreOverall: Array<number | null> = [];
   const completionOverall: number[] = [];
