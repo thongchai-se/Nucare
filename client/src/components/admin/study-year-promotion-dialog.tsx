@@ -7,10 +7,16 @@ import { InlineLoader } from "@/components/ui/page-loader";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { formatThaiDate } from "@/lib/student-dashboard";
+import { MAX_STUDY_YEAR, PROGRAM_YEARS } from "@/lib/study-year";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 type PromotionPlan = { activeByYear: number[]; graduating: number; staying: number };
 type PromotionPreview = { plan: PromotionPlan; lastPromotedAt: string | null };
+
+const promotionLabel = (year: number) => {
+  if (year === PROGRAM_YEARS) return `ปี ${year} จบ ระงับบัญชี`;
+  return year === MAX_STUDY_YEAR ? `ปี ${year} คงเดิม` : `ปี ${year} ไปปี ${year + 1}`;
+};
 
 /** เลื่อนทุกชั้นปีพร้อมกัน แสดงจำนวนจริงก่อนยืนยันและส่งกลับไปให้เซิร์ฟเวอร์เทียบอีกครั้ง */
 export function StudyYearPromotionDialog({ onClose, onDone }: {
@@ -52,9 +58,8 @@ export function StudyYearPromotionDialog({ onClose, onDone }: {
   };
 
   const plan = preview?.plan;
-  const finalYear = plan?.activeByYear.length ?? 0;
   const total = plan?.activeByYear.reduce((sum, value) => sum + value, 0) ?? 0;
-  const nothingToDo = !plan || total === plan.staying;
+  const nothingToDo = !plan || total === plan.staying + (plan.activeByYear[MAX_STUDY_YEAR - 1] ?? 0);
 
   return (
     <AppDialogShell labelledBy={titleId} panelClassName="max-w-lg" zIndexClassName="z-[250]" onEscape={saving ? undefined : onClose}>
@@ -69,22 +74,22 @@ export function StudyYearPromotionDialog({ onClose, onDone }: {
             <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
               {plan.activeByYear.map((count, index) => {
                 const year = index + 1;
-                const last = year === finalYear;
+                if (year > PROGRAM_YEARS && count === 0) return null;
                 return (
                   <div key={year} className="flex items-center justify-between gap-4 px-4 py-3">
-                    <dt className="font-medium text-slate-800">{last ? `ปี ${year} จบ ระงับบัญชี` : `ปี ${year} ไปปี ${year + 1}`}</dt>
-                    <dd className="shrink-0 font-semibold tabular-nums text-slate-950">{(last ? plan.graduating : count).toLocaleString()} คน</dd>
+                    <dt className="font-medium text-slate-800">{promotionLabel(year)}</dt>
+                    <dd className="shrink-0 font-semibold tabular-nums text-slate-950">{(year === PROGRAM_YEARS ? plan.graduating : count).toLocaleString()} คน</dd>
                   </div>
                 );
               })}
             </dl>
             {plan.staying > 0 ? (
               <InlineAlert tone="info">
-                ปี {finalYear} อีก {plan.staying.toLocaleString()} คนจะยังใช้งานได้ เพราะมีเคสหรือนัดค้าง หรือมีบทบาทบุคลากรด้วย
+                ปี {PROGRAM_YEARS} อีก {plan.staying.toLocaleString()} คนจะยังใช้งานได้ เพราะมีเคสหรือนัดค้าง หรือมีบทบาทบุคลากรด้วย
               </InlineAlert>
             ) : null}
             <p className="text-sm leading-6 text-slate-600">
-              บัญชีที่ระงับจะถูกลบเมื่อครบ 2 ปี นักศึกษาที่ซ้ำชั้นให้แก้ชั้นปีหรือเปิดบัญชีรายคนหลังเลื่อน
+              บัญชีที่ระงับจะถูกลบเมื่อครบ 2 ปี นักศึกษาที่ซ้ำชั้นหรือเรียนต่อปี 5 ให้แก้ชั้นปีและเปิดบัญชีรายคนหลังเลื่อน ปี 5 ขึ้นไปที่จบแล้วให้ระงับรายคน
             </p>
           </>
         ) : error ? null : <InlineLoader label="กำลังโหลดจำนวนนักศึกษา" />}

@@ -20,6 +20,8 @@ describe("stripKnownNamePrefix", () => {
     assert.equal(stripKnownNamePrefix("อ.ดร.สมชาย ใจดี"), "สมชาย ใจดี");
     assert.equal(stripKnownNamePrefix("ผศ.ดร. วิชัย ใจดี"), "วิชัย ใจดี");
     assert.equal(stripKnownNamePrefix("รศ.ดร.สมศรี ดีมาก"), "สมศรี ดีมาก");
+    assert.equal(stripKnownNamePrefix("รศ.ดร สมศรี ดีมาก"), "สมศรี ดีมาก");
+    assert.equal(stripKnownNamePrefix("อ.ดรุณี ดีมาก"), "ดรุณี ดีมาก");
     assert.equal(stripKnownNamePrefix("อาจารย์ สมปอง ใจดี"), "สมปอง ใจดี");
   });
 

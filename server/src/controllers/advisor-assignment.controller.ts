@@ -10,6 +10,7 @@ import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
+import { buildUserHasRoleWhere } from "../lib/roles";
 
 const TRANSACTION_TIMEOUT_MS = 120_000;
 const PREVIEW_PAIR_LIMIT = 500;
@@ -50,9 +51,11 @@ export const importAdvisorAssignments = async (req: Request, res: Response): Pro
     for (const row of rows) {
       const studentId = normalizeAssignmentStudentId(row.studentId);
       if (studentId) studentIds.add(studentId);
-      const email = row.advisorEmail.trim().toLowerCase();
+      const email = row.advisorEmail?.trim().toLowerCase();
       if (email) emails.add(email);
     }
+    // แถวที่ไม่มีอีเมลหาอาจารย์จากชื่อ จึงต้องโหลดบัญชีอาจารย์ที่ใช้งานอยู่ทั้งหมดมาเทียบ
+    const matchByName = rows.some((row) => !row.advisorEmail && row.advisorName);
 
     const [students, advisors] = await Promise.all([
       prisma.user.findMany({
@@ -60,7 +63,12 @@ export const importAdvisorAssignments = async (req: Request, res: Response): Pro
         select: { id: true, studentId: true, name: true },
       }),
       prisma.user.findMany({
-        where: { email: { in: [...emails], mode: "insensitive" } },
+        where: {
+          OR: [
+            { email: { in: [...emails], mode: "insensitive" } },
+            ...(matchByName ? [{ isActive: true, ...buildUserHasRoleWhere(Role.ADVISOR) }] : []),
+          ],
+        },
         select: { id: true, email: true, name: true, role: true, additionalRoles: true },
       }),
     ]);

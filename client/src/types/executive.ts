@@ -1,3 +1,5 @@
+import type { StudyYearOption } from "@/lib/study-year";
+
 export type Ghq28DistressLevel = "NORMAL" | "MILD" | "MODERATE" | "SEVERE";
 
 export type DistressCounts = {
@@ -70,7 +72,7 @@ export type ExecutiveDashboardResponse = {
   operations: ExecutiveOperationsStats;
 };
 
-export type ExecutiveYearFilter = "ALL" | "1" | "2" | "3" | "4";
+export type ExecutiveYearFilter = "ALL" | `${StudyYearOption}`;
 
 export type ScreeningRoundInfo = {
   id: string;

@@ -6,7 +6,7 @@ import { Role, type Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
-test("เลื่อนทุกชั้นปีพร้อมกันโดยรุ่นไม่ปนกัน และระงับเฉพาะปีสุดท้ายที่ไม่มีเรื่องค้าง", async (t) => {
+test("เลื่อนทุกชั้นปีพร้อมกันโดยรุ่นไม่ปนกัน และระงับเฉพาะปีสุดท้ายของหลักสูตรที่ไม่มีเรื่องค้าง", async (t) => {
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
@@ -61,6 +61,7 @@ test("เลื่อนทุกชั้นปีพร้อมกันโ�
   const years = [await create({ studyYear: 1 }), await create({ studyYear: 2 }), await create({ studyYear: 3 }), await create({ studyYear: 4 })];
   const inCare = await create({ studyYear: 4 });
   const dualRole = await create({ studyYear: 4, additionalRoles: [Role.ADVISOR] });
+  const overtime = [await create({ studyYear: 5 }), await create({ studyYear: 6 }), await create({ studyYear: 7 })];
   const suspended = await create({ studyYear: 2, isActive: false });
   await prisma.caseReferral.create({ data: { studentId: inCare.id, target: "COUNSELING_CENTER", reason: "Synthetic" } });
   const snapshot = async () => new Map((await prisma.user.findMany({
@@ -83,10 +84,11 @@ test("เลื่อนทุกชั้นปีพร้อมกันโ�
   const results = await Promise.all([request(adminCookie, plan), request(adminCookie, plan)]);
   assert.deepEqual(results.map(({ status }) => status).sort(), [200, 409]);
   const done = await results.find(({ status }) => status === 200)?.json();
-  assert.deepEqual(done, { promoted: plan.activeByYear[0] + plan.activeByYear[1] + plan.activeByYear[2], graduated: plan.graduating });
+  assert.deepEqual(done, { promoted: [0, 1, 2, 4, 5].reduce((sum, index) => sum + plan.activeByYear[index], 0), graduated: plan.graduating });
 
   const after = await snapshot();
   assert.deepEqual(years.map(({ id }) => [after.get(id)?.studyYear, after.get(id)?.isActive]), [[2, true], [3, true], [4, true], [4, false]]);
+  assert.deepEqual(overtime.map(({ id }) => [after.get(id)?.studyYear, after.get(id)?.isActive]), [[6, true], [7, true], [7, true]]);
   assert.ok(after.get(years[3].id)?.deactivatedAt);
   for (const { id } of [inCare, dualRole]) assert.deepEqual([after.get(id)?.studyYear, after.get(id)?.isActive], [4, true]);
   assert.deepEqual([after.get(suspended.id)?.studyYear, after.get(suspended.id)?.isActive], [2, false]);

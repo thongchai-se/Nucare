@@ -93,6 +93,20 @@ const findHeaderRow = <Key extends string>(
   return null;
 };
 
+/** แถวหัวตารางที่ซ้ำกลางชีต (ไฟล์ที่แยกหลายตารางในชีตเดียว) */
+const isRepeatedHeader = <Key extends string>(
+  row: RawCell[],
+  header: HeaderMatch<Key>,
+  columns: readonly RosterColumn<Key>[],
+  key: Key,
+): boolean => {
+  const index = header.columns.get(key);
+  return (
+    index !== undefined &&
+    buildHeaderLookup(columns).get(normalizeHeader(cellToText(row[index]))) === key
+  );
+};
+
 const isBlankRow = (row: RawCell[]): boolean =>
   row.every((cell) => cellToText(cell) === "");
 
@@ -124,7 +138,7 @@ const readStudentSheet = (
   const students: ParsedStudent[] = [];
   const flatAdvisors: ParsedAdvisor[] = [];
   sheet.rows.slice(header.rowIndex + 1).forEach((row, offset) => {
-    if (isBlankRow(row)) return;
+    if (isBlankRow(row) || isRepeatedHeader(row, header, STUDENT_COLUMNS, "studentId")) return;
     const studentId = text(row, "studentId");
     const name = text(row, "name");
     if (!studentId && !name) return;
@@ -223,7 +237,7 @@ const readStaffSheet = (
   };
   const staff: ParsedStaff[] = [];
   sheet.rows.slice(header.rowIndex + 1).forEach((row, offset) => {
-    if (isBlankRow(row)) return;
+    if (isBlankRow(row) || isRepeatedHeader(row, header, STAFF_COLUMNS, "email")) return;
     const name = get(row, "name");
     const email = get(row, "email").toLowerCase();
     if (!name && !email) return;
@@ -344,7 +358,9 @@ export type StudentStep = {
   issues: string[];
 };
 
-/** ขั้นที่ 2: ดึงรายชื่อนักศึกษาจากทุกชีตที่มีรหัสนักศึกษา (คอลัมน์อีเมลอาจารย์ถ้ามีจะถูกข้ามในขั้นนี้) */
+const studentKey = (studentId: string) => studentId.replace(/\D/g, "");
+
+/** ขั้นที่ 2: ดึงรายชื่อนักศึกษาจากทุกชีตที่มีรหัสนักศึกษา (คอลัมน์อาจารย์ถ้ามีจะถูกข้ามในขั้นนี้) */
 export const extractStudentStep = (
   sheets: readonly RawSheet[],
 ): StudentStep => {
@@ -352,13 +368,13 @@ export const extractStudentStep = (
   const students: ParsedStudent[] = [];
   const usedSheets: string[] = [];
   const found = findStudentSheets(sheets);
-  // ชีตจับคู่ (รหัส + อีเมลอาจารย์ ไม่มีชั้นปี/เซค) เป็นของขั้นที่ 3 ข้ามเมื่อไฟล์มีชีตรายชื่ออื่นแล้ว
-  const rosters = found.filter(
-    ({ header: { columns } }) =>
-      !columns.has("advisorEmail") ||
-      columns.has("studyYear") ||
-      columns.has("section"),
-  );
+  // ชีตจับคู่ (รหัส + อีเมลหรือชื่ออาจารย์) เป็นของขั้นที่ 3 ข้ามเมื่อไฟล์มีชีตรายชื่ออื่นแล้ว
+  // ชีตจับคู่ด้วยชื่ออาจารย์มีชั้นปีได้ จึงดูจากคอลัมน์กลุ่มแทน
+  const rosters = found.filter(({ header: { columns } }) => {
+    if (columns.has("section")) return true;
+    if (columns.has("advisorEmail")) return columns.has("studyYear");
+    return !columns.has("advisorName");
+  });
   for (const { sheet, header } of rosters.length > 0 ? rosters : found) {
     const missing = missingLabels(
       STUDENT_COLUMNS,
@@ -372,6 +388,16 @@ export const extractStudentStep = (
     students.push(...readStudentSheet(sheet, header).students);
     usedSheets.push(sheet.name);
   }
+  if (rosters.length > 0 && rosters.length < found.length) {
+    const phones = new Map<string, string>();
+    for (const item of found) {
+      if (rosters.includes(item)) continue;
+      for (const { studentId, phone } of readStudentSheet(item.sheet, item.header).students) {
+        if (phone) phones.set(studentKey(studentId), phone);
+      }
+    }
+    for (const student of students) student.phone ||= phones.get(studentKey(student.studentId));
+  }
   if (issues.length === 0 && students.length === 0) {
     issues.push(
       "ไม่พบรายชื่อนักศึกษา ต้องมีคอลัมน์ รหัสนักศึกษา และ ชื่อ-นามสกุล",
@@ -383,6 +409,8 @@ export const extractStudentStep = (
 export type ParsedPair = {
   studentId: string;
   advisorEmail: string;
+  /** ใช้หาอาจารย์เมื่อไม่มีอีเมล */
+  advisorName: string;
   source: RosterSource;
 };
 export type PairStep = {
@@ -391,26 +419,39 @@ export type PairStep = {
   issues: string[];
 };
 
-/** ขั้นที่ 3: ดึงคู่ รหัสนักศึกษา + อีเมลอาจารย์ที่ปรึกษา (ใช้ไฟล์จับคู่ 2 คอลัมน์ หรือไฟล์นักศึกษาที่มีอีเมลอาจารย์ก็ได้) */
+/**
+ * ขั้นที่ 3: ดึงคู่ รหัสนักศึกษา + ชื่อหรืออีเมลอาจารย์ที่ปรึกษา (ใช้ชีตจับคู่หรือไฟล์นักศึกษาที่มีคอลัมน์อาจารย์ก็ได้)
+ * ชีตที่มีแต่ชื่ออาจารย์ แถวที่เว้นชื่อใช้ชื่อจากแถวบน จนกว่าจะเจอแถวว่างหรือหัวตารางใหม่ นักศึกษาจึงไม่ไปอยู่กับอาจารย์ของตารางก่อนหน้า
+ */
 export const extractPairStep = (sheets: readonly RawSheet[]): PairStep => {
   const pairs: ParsedPair[] = [];
   const usedSheets: string[] = [];
   for (const sheet of dataSheetsOf(sheets)) {
-    const header = findHeaderRow(sheet.rows, STUDENT_COLUMNS, [
-      "studentId",
-      "advisorEmail",
-    ]);
+    const header =
+      findHeaderRow(sheet.rows, STUDENT_COLUMNS, ["studentId", "advisorEmail"]) ??
+      findHeaderRow(sheet.rows, STUDENT_COLUMNS, ["studentId", "advisorName"]);
     if (!header) continue;
-    const studentIndex = header.columns.get("studentId") as number;
-    const emailIndex = header.columns.get("advisorEmail") as number;
+    const get = (row: RawCell[], key: StudentColumnKey) => {
+      const index = header.columns.get(key);
+      return index === undefined ? "" : cellToText(row[index]);
+    };
+    const carriesName = !header.columns.has("advisorEmail");
+    let nameAbove = "";
     sheet.rows.slice(header.rowIndex + 1).forEach((row, offset) => {
-      if (isBlankRow(row)) return;
-      const studentId = cellToText(row[studentIndex]);
-      const advisorEmail = cellToText(row[emailIndex]).toLowerCase();
-      if (!studentId && !advisorEmail) return;
+      if (isBlankRow(row) || isRepeatedHeader(row, header, STUDENT_COLUMNS, "studentId")) {
+        nameAbove = "";
+        return;
+      }
+      const studentId = get(row, "studentId");
+      const advisorEmail = get(row, "advisorEmail").toLowerCase();
+      const advisorName = get(row, "advisorName") || (carriesName ? nameAbove : "");
+      nameAbove = advisorName;
+      // แถวที่มีแค่ชื่ออาจารย์เป็นหัวกลุ่ม แต่แถวที่มีชื่อนักศึกษาโดยไม่มีรหัสต้องแจ้งให้แก้
+      if (!studentId && !advisorEmail && !get(row, "name")) return;
       pairs.push({
         studentId,
         advisorEmail,
+        advisorName,
         source: { sheet: sheet.name, row: header.rowIndex + offset + 2 },
       });
     });
@@ -421,7 +462,7 @@ export const extractPairStep = (sheets: readonly RawSheet[]): PairStep => {
     sheets: usedSheets,
     issues:
       pairs.length === 0
-        ? ["ไม่พบข้อมูลจับคู่ ต้องมีคอลัมน์ รหัสนักศึกษา และ อีเมลอาจารย์ที่ปรึกษา"]
+        ? ["ไม่พบข้อมูลจับคู่ ต้องมีคอลัมน์ รหัสนักศึกษา และ ชื่อหรืออีเมลอาจารย์ที่ปรึกษา"]
         : [],
   };
 };

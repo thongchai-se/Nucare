@@ -6,9 +6,9 @@ const at = (date: string, studentId: string) => studyYearFromStudentId(studentId
 
 describe("studyYearFromStudentId", () => {
   it("คิดจากรหัสและปีการศึกษา ปีถัดไปจึงได้ชั้นสูงขึ้นหนึ่งปี", () => {
-    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "693060001-1"), { studyYear: 1, beyondLastYear: false });
-    assert.deepEqual(at("2027-12-23T12:00:00+07:00", "693060001-1"), { studyYear: 2, beyondLastYear: false });
-    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "663060001-1"), { studyYear: 4, beyondLastYear: false });
+    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "693060001-1"), { studyYear: 1, beyondProgram: false });
+    assert.deepEqual(at("2027-12-23T12:00:00+07:00", "693060001-1"), { studyYear: 2, beyondProgram: false });
+    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "663060001-1"), { studyYear: 4, beyondProgram: false });
   });
 
   it("ขึ้นปีการศึกษาใหม่วันที่ 1 มิถุนายน ตามเวลาไทย", () => {
@@ -16,8 +16,9 @@ describe("studyYearFromStudentId", () => {
     assert.equal(at("2027-06-01T00:00:00+07:00", "693060001-1").studyYear, 2);
   });
 
-  it("รหัสที่เกินปีสุดท้ายได้ปีสุดท้ายและต้องตรวจ รหัสของปีหน้าได้ปี 1", () => {
-    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "653060001-1"), { studyYear: 4, beyondLastYear: true });
-    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "703060001-1"), { studyYear: 1, beyondLastYear: false });
+  it("รหัสที่เกินหลักสูตรได้ปีจริงไม่เกินปี 7 และต้องตรวจ รหัสของปีหน้าได้ปี 1", () => {
+    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "653060001-1"), { studyYear: 5, beyondProgram: true });
+    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "603060001-1"), { studyYear: 7, beyondProgram: true });
+    assert.deepEqual(at("2026-12-23T12:00:00+07:00", "703060001-1"), { studyYear: 1, beyondProgram: false });
   });
 });
