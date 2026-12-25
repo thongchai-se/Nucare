@@ -13,7 +13,7 @@ import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
-import { getAssignedRoles, hasRole, roleLabelMap } from "@/lib/roles";
+import { canManageStaffProfile, getAssignedRoles, hasRole, roleLabelMap } from "@/lib/roles";
 import { readFileAsDataUrl } from "@/lib/site-media-api";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CARD } from "@/lib/ui-classes";
 
@@ -51,7 +51,7 @@ async function prepareAvatar(file: File): Promise<string> {
 
 export function AccountProfileSettings({ isStudent = false }: { isStudent?: boolean }) {
   const { user, refreshAuth } = useAuth();
-  const canEdit = Boolean(user && !hasRole(user, "ADMIN"));
+  const canEdit = isStudent ? hasRole(user, "STUDENT") : canManageStaffProfile(user);
   const { pushToast } = useDashboardToast();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [phone, setPhone] = useState("");

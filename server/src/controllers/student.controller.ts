@@ -687,12 +687,12 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
       prisma.user.findMany({
         where: { AND: [specialistRoleWhere, searchFilter] },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, image: true, role: true, additionalRoles: true },
+        select: { id: true, name: true, image: true },
       }),
     ]);
 
-    const contactPhone = async (provider: ConsultationTeacherRecord | Omit<ConsultationTeacherRecord, "employeeId">) =>
-      hasConsultationTeacherRole(provider, Role.ADMIN) ? null : (await readAccountProfileMetadata(provider.id, provider.image)).phone;
+    const contactPhone = async (provider: Pick<ConsultationTeacherRecord, "id" | "image">) =>
+      (await readAccountProfileMetadata(provider.id, provider.image)).phone;
     const [advisorCards, specialistCards] = await Promise.all([
       Promise.all(teachers.map(async (teacher) => ({
         ...mapConsultationTeacher(teacher, true),

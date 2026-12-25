@@ -58,7 +58,8 @@ async function main() {
     };
     const staffFixtures = [
       ...localTestAccounts.filter(({ role, additionalRoles }) =>
-        role !== Role.STUDENT && ![role, ...additionalRoles].includes(Role.ADMIN)),
+        role !== Role.STUDENT && [role, ...additionalRoles].some((assigned) => assigned !== Role.ADMIN)),
+      { name: "แอดมินที่เป็นที่ปรึกษา ตัวอย่าง", role: Role.ADMIN, additionalRoles: [Role.ADVISOR, Role.MENTAL_HEALTH] },
       { name: "อาจารย์ผู้สอนเดิม ตัวอย่าง", role: Role.INSTRUCTOR, additionalRoles: [] },
     ];
     const titles = ["อ.ดร.", "ร.ศ.ดร.", "นาย", "นางสาว", "ผ.ศ.ดร.", "ดร.", "ศ.ดร."];
@@ -137,6 +138,10 @@ async function main() {
     });
     await request(200, advisor.image, student.cookie);
     await request(200, specialist.image, student.cookie);
+    const adminSpecialist = staff.find(({ role }) => role === Role.ADMIN);
+    assert.ok(adminSpecialist);
+    assert.equal(providers.specialists.find(({ id }: { id: string }) => id === adminSpecialist.id)?.phone, adminSpecialist.phone);
+    await request(200, adminSpecialist.image, student.cookie);
     await request(404, otherAdvisor.image, student.cookie);
     await request(404, advisor.image, otherStudent.cookie);
     await request(400, profilePath, advisor.cookie, { imageDataUrl: "data:image/png;base64,AAAA" });

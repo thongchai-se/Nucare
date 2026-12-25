@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { LayoutDashboard, LogOut } from "lucide-react";
+import { LayoutDashboard, LogOut, UserRoundCog } from "lucide-react";
 import { resolveAccountAvatarUrl } from "@/lib/account-avatar";
 import { STUDENT_LOGOUT_LABEL } from "@/lib/student-chrome";
 import styles from "./student-account-menu.module.css";
@@ -13,7 +13,9 @@ type StudentAccountMenuProps = {
   image: string | null;
   identifier: string;
   dashboard?: { href: string; label: string };
-  onLogout: () => void;
+  profile?: { active: boolean; onOpen: () => void };
+  /** พอร์ทัลบุคลากรออกจากระบบจากแถบเมนูด้านข้าง จึงไม่ส่งค่านี้ */
+  onLogout?: () => void;
 };
 
 export function AccountAvatar({ image, initials, className }: Pick<StudentAccountMenuProps, "image" | "initials"> & { className: string }) {
@@ -28,7 +30,7 @@ export function AccountAvatar({ image, initials, className }: Pick<StudentAccoun
   );
 }
 
-export function StudentAccountMenu({ name, initials, image, identifier, dashboard, onLogout }: StudentAccountMenuProps) {
+export function StudentAccountMenu({ name, initials, image, identifier, dashboard, profile, onLogout }: StudentAccountMenuProps) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -99,7 +101,23 @@ export function StudentAccountMenu({ name, initials, image, identifier, dashboar
               {dashboard.label}
             </Link>
           )}
-          <button
+          {profile && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+                profile.onOpen();
+              }}
+              disabled={!open}
+              aria-current={profile.active ? "page" : undefined}
+              className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-800 motion-reduce:transition-none"
+            >
+              <UserRoundCog className="size-[18px] shrink-0" aria-hidden="true" />
+              ตั้งค่าโปรไฟล์
+            </button>
+          )}
+          {onLogout && <button
             type="button"
             onClick={onLogout}
             disabled={!open}
@@ -107,7 +125,7 @@ export function StudentAccountMenu({ name, initials, image, identifier, dashboar
           >
             <LogOut className="size-[18px] shrink-0" aria-hidden="true" />
             {STUDENT_LOGOUT_LABEL}
-          </button>
+          </button>}
         </div>
       </div>
     </div>

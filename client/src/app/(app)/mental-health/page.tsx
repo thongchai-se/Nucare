@@ -375,8 +375,7 @@ function MentalHealthDashboardContent() {
     }
   }, []);
 
-  const viewParam = searchParams.get("view");
-  const requestedView = viewParam === "profile" && hasRole(user, "ADMIN") ? null : viewParam;
+  const requestedView = searchParams.get("view");
   const profileView = requestedView === "profile";
 
   useEffect(() => {
@@ -1058,13 +1057,12 @@ function MentalHealthDashboardContent() {
           mobileOpen={isMobileMenuOpen}
           onMobileOpenChange={setIsMobileMenuOpen}
           onLogout={handleLogout}
-          profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
         >
           {navSections}
         </StaffSidebar>
 
         <div className={`flex min-w-0 flex-1 flex-col ${roomLayout.canvas}`}>
-          <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
+          <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} profile={{ active: profileView, onOpen: () => navigateTo("profile") }} />
 
           <main
             ref={mainContentRef}

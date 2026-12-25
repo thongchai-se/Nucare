@@ -54,6 +54,10 @@ export const getAssignedRoles = (user: Pick<User, "role" | "roles"> | null | und
 export const hasRole = (user: Pick<User, "role" | "roles"> | null | undefined, role: Role): boolean =>
   getAssignedRoles(user).includes(collapseLegacyStaffRole(role));
 
+/** บัญชีบุคลากรที่ตั้งโปรไฟล์ได้: มีบทบาทอื่นนอกจากแอดมิน และไม่ใช่นักศึกษา */
+export const canManageStaffProfile = (user: Pick<User, "role" | "roles"> | null | undefined): boolean =>
+  getAssignedRoles(user).some((role) => role !== "ADMIN" && role !== "STUDENT");
+
 export const getDefaultRole = (user: Pick<User, "role" | "roles"> | null | undefined): Role | null =>
   getAssignedRoles(user)[0] || null;
 

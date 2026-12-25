@@ -1,18 +1,25 @@
 "use client";
 
 import { Menu } from "lucide-react";
+import { StudentAccountMenu } from "@/components/student/student-account-menu";
+import { useAuth } from "@/context/auth.context";
+import { getNameInitials } from "@/lib/name-prefix";
+import { canManageStaffProfile } from "@/lib/roles";
 import { STAFF_SIDEBAR_FOCUS, STAFF_TOP_HEADER } from "@/lib/ui-classes";
 
 type StaffTopBarProps = {
   mobileMenuOpen: boolean;
   onOpenMenu: () => void;
+  profile: { active: boolean; onOpen: () => void };
 };
 
 /**
- * แถบบนพอร์ทัล staff — คงความสูงเส้นขอบกับ sidebar; มือถือมีแค่ปุ่มเมนู
- * (ไม่แสดงชื่อพอร์ทัล / สถานะ / โปรไฟล์ตามที่ล็อกไว้)
+ * แถบบนพอร์ทัล staff — คงความสูงเส้นขอบกับ sidebar; มือถือมีปุ่มเมนูทางซ้าย
+ * เมนูโปรไฟล์อยู่ขวาบน (ไม่แสดงชื่อพอร์ทัล / สถานะตามที่ล็อกไว้)
  */
-export function StaffTopBar({ mobileMenuOpen, onOpenMenu }: StaffTopBarProps) {
+export function StaffTopBar({ mobileMenuOpen, onOpenMenu, profile }: StaffTopBarProps) {
+  const { user } = useAuth();
+
   return (
     <header className={STAFF_TOP_HEADER}>
       <button
@@ -26,6 +33,17 @@ export function StaffTopBar({ mobileMenuOpen, onOpenMenu }: StaffTopBarProps) {
       >
         <Menu className="h-5 w-5" aria-hidden />
       </button>
+      {user && canManageStaffProfile(user) ? (
+        <div className="ml-auto">
+          <StudentAccountMenu
+            name={user.name}
+            initials={getNameInitials(user.name)}
+            image={user.image}
+            identifier={user.employeeId ?? user.email ?? ""}
+            profile={profile}
+          />
+        </div>
+      ) : null}
     </header>
   );
 }

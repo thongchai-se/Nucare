@@ -1,21 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppBrand } from "@/components/app-brand";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
 import { StaffRoleSwitcher } from "@/components/staff-role-switcher";
 import { StaffSidebarFooter } from "@/components/staff-sidebar-footer";
-import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
-import { StaffSidebarSection } from "@/components/staff-sidebar-section";
-import { useAuth } from "@/context/auth.context";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { getStaffSidebarCollapsed, setStaffSidebarCollapsed, subscribeStaffSidebar } from "@/lib/staff-sidebar-preference";
-import { hasRole } from "@/lib/roles";
 import {
   STAFF_SIDEBAR_ASIDE,
   STAFF_SIDEBAR_FOCUS,
@@ -31,7 +27,6 @@ type StaffSidebarProps = {
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
   onLogout: () => Promise<void> | void;
-  profile?: { active: boolean; onOpen: () => void };
 };
 
 function StaffMobileDrawer({ children, onClose }: { children: ReactNode; onClose: () => void }) {
@@ -63,18 +58,7 @@ function StaffMobileDrawer({ children, onClose }: { children: ReactNode; onClose
   );
 }
 
-export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChange, onLogout, profile }: StaffSidebarProps) {
-  const { user } = useAuth();
-  const navigation = (
-    <>
-      {children}
-      {profile && user && !hasRole(user, "ADMIN") && user.role !== "STUDENT" ? (
-        <StaffSidebarSection title="บัญชี">
-          <StaffSidebarNavButton active={profile.active} icon={<UserRound />} label="โปรไฟล์" onClick={profile.onOpen} />
-        </StaffSidebarSection>
-      ) : null}
-    </>
-  );
+export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChange, onLogout }: StaffSidebarProps) {
   const collapsed = useSyncExternalStore(subscribeStaffSidebar, getStaffSidebarCollapsed, () => false);
   const [hasToggled, setHasToggled] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -149,7 +133,7 @@ export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChan
         </div>
         <div id="staff-desktop-menu" className="flex min-h-0 flex-1 flex-col">
           <StaffRoleSwitcher />
-          <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{navigation}</nav>
+          <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{children}</nav>
           <StaffSidebarFooter onLogout={openLogout} />
         </div>
       </aside>
@@ -157,7 +141,7 @@ export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChan
       {mobileOpen && (
         <StaffMobileDrawer onClose={closeMobile}>
           <StaffRoleSwitcher onRoleSelect={closeMobile} />
-          <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{navigation}</nav>
+          <nav aria-label="เมนูบุคลากร" className={STAFF_SIDEBAR_NAV_SCROLL}>{children}</nav>
           <StaffSidebarFooter onLogout={openLogout} />
         </StaffMobileDrawer>
       )}

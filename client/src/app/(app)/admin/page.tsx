@@ -26,7 +26,7 @@ import {
   resolveAuditDisplayStatus,
 } from "@/lib/audit-status";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
-import { getRoleHomePath, hasRole } from "@/lib/roles";
+import { canManageStaffProfile, getRoleHomePath, hasRole } from "@/lib/roles";
 import {
   SECURITY_CRITICAL_ACK_STORAGE_KEY,
   shouldShowCriticalSecurityPopup,
@@ -36,6 +36,7 @@ import {
   isCriticalSecurityRedFlag,
   isSecurityRedFlagAction,
 } from "@/lib/security-red-flag";
+import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { AdminShell } from "@/components/admin-shell";
 import { AuditLogView } from "@/components/admin/audit-log-view";
 import { DashboardView } from "@/components/admin/dashboard-view";
@@ -46,7 +47,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import type { Role } from "@/types/auth";
 import { localDateInputValue } from "@/lib/schedule-datetime";
 
-type AdminRootView = "dashboard" | "audit" | "reports" | "settings";
+type AdminRootView = "dashboard" | "audit" | "reports" | "settings" | "profile";
 
 type StaffUser = {
   id: string;
@@ -395,8 +396,9 @@ function AdminDashboardContent() {
 
   const activeView = useMemo<AdminRootView>(() => {
     const value = searchParams.get("view");
+    if (value === "profile" && canManageStaffProfile(user)) return "profile";
     return value && adminOnlyViewSet.has(value as AdminRootView) ? (value as AdminRootView) : "dashboard";
-  }, [searchParams]);
+  }, [searchParams, user]);
 
   const isAdmin = hasRole(user, "ADMIN");
 
@@ -741,6 +743,7 @@ function AdminDashboardContent() {
             />
           )}
           {activeView === "settings" && <SettingsView />}
+          {activeView === "profile" && <AccountProfileSettings />}
         </>
       )}
     </AdminShell>

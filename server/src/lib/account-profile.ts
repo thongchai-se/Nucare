@@ -1,13 +1,21 @@
 import { Prisma, Role } from "@prisma/client";
 import { z } from "zod";
-import { buildUserHasRoleWhere } from "./roles";
+import { buildUserHasRoleWhere, getAssignedRoles } from "./roles";
 import { parseImageDataUrl } from "./site-media";
 import { normalizeStudentPhoneInput } from "./student-contact-phones";
 
-export const nonAdminProfileWhere = {
+const profileRoles = [Role.STUDENT, Role.EXECUTIVE, Role.STUDENT_DEVELOPMENT, Role.MENTAL_HEALTH, Role.ADVISOR];
+
+/** บัญชีที่มีโปรไฟล์: นักศึกษาหรือบุคลากรที่มีบทบาทอื่นนอกจากแอดมินอย่างน้อยหนึ่งบทบาท */
+export const accountProfileWhere = {
   isActive: true,
-  NOT: buildUserHasRoleWhere(Role.ADMIN),
+  OR: profileRoles.map(buildUserHasRoleWhere),
 } satisfies Prisma.UserWhereInput;
+
+/** ปฏิเสธเฉพาะบัญชีที่เป็นแอดมินอย่างเดียว บัญชีหลายบทบาทยังแก้โปรไฟล์ของตัวเองได้ */
+export function canManageAccountProfile(viewer: { role: Role; roles?: readonly Role[] | null }): boolean {
+  return getAssignedRoles({ role: viewer.role, additionalRoles: viewer.roles }).some((role) => role !== Role.ADMIN);
+}
 
 const maxAvatarBytes = 256 * 1024;
 const profileUpdateSchema = z.strictObject({
@@ -39,18 +47,22 @@ export function parseAccountProfileUpdate(input: unknown) {
 /** อนุญาตให้เจ้าของเห็นรูปตนเองและนิสิตเห็นรูปผู้ให้คำปรึกษาที่เลือกได้ */
 export function profileAvatarAccessWhere(viewerId: string, isStudent: boolean): Prisma.UserWhereInput {
   return {
-    ...nonAdminProfileWhere,
-    OR: [
-      { id: viewerId },
-      ...(isStudent ? [
-        { ...buildUserHasRoleWhere(Role.MENTAL_HEALTH) },
-        {
-          AND: [
-            buildUserHasRoleWhere(Role.ADVISOR),
-            { advisorAssignments: { some: { studentId: viewerId, isActive: true } } },
-          ],
-        },
-      ] : []),
+    AND: [
+      accountProfileWhere,
+      {
+        OR: [
+          { id: viewerId },
+          ...(isStudent ? [
+            { ...buildUserHasRoleWhere(Role.MENTAL_HEALTH) },
+            {
+              AND: [
+                buildUserHasRoleWhere(Role.ADVISOR),
+                { advisorAssignments: { some: { studentId: viewerId, isActive: true } } },
+              ],
+            },
+          ] : []),
+        ],
+      },
     ],
   };
 }

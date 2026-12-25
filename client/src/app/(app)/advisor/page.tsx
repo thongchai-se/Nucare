@@ -662,7 +662,7 @@ function AdvisorDashboardContent() {
     requestedConsultationTab === "pending"
       ? requestedConsultationTab
       : awaitingOutcomeCount ? "awaiting" : "pending";
-  const rawActiveView: ActiveView = isAdvisorView(requestedView) && (requestedView !== "profile" || !hasRole(user, "ADMIN"))
+  const rawActiveView: ActiveView = isAdvisorView(requestedView)
     ? requestedView : "dashboard";
   const redirectEmptyRoster = rawActiveView === "advisees" && initialAdvisorReady &&
     !hasAdvisees && !loadingStudents && !openedFromSignals;
@@ -1515,13 +1515,12 @@ function AdvisorDashboardContent() {
         mobileOpen={isMobileMenuOpen}
         onMobileOpenChange={setIsMobileMenuOpen}
         onLogout={handleLogout}
-        profile={{ active: profileView, onOpen: () => navigateTo("profile") }}
       >
         {navSections}
       </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} profile={{ active: profileView, onOpen: () => navigateTo("profile") }} />
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">

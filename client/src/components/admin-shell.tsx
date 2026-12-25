@@ -10,6 +10,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavLink } from "@/components/staff-sidebar-nav-item";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
@@ -22,7 +23,8 @@ type AdminNavKey =
   | "import"
   | "reports"
   | "audit"
-  | "settings";
+  | "settings"
+  | "profile";
 
 type HeaderSearchProps = {
   onChange: (value: string) => void;
@@ -106,6 +108,7 @@ export function AdminShell({
   onLogout,
   title,
 }: AdminShellProps) {
+  const router = useRouter();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   // เมื่อย้อนหรือเดินหน้าระหว่างเมนูใน URL เดียวกัน แผงมือถือจะปิดพร้อมกับการเปลี่ยนมุมมอง
@@ -161,7 +164,7 @@ export function AdminShell({
       </StaffSidebar>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} />
+        <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} profile={{ active: activeNav === "profile", onOpen: () => router.push("/admin?view=profile") }} />
 
         <main className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-7xl">{children}</div>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Role } from "@prisma/client";
-import { parseAccountProfileUpdate, profileAvatarAccessWhere } from "./account-profile";
+import { canManageAccountProfile, parseAccountProfileUpdate, profileAvatarAccessWhere } from "./account-profile";
 import { getNameInitials, normalizePersonNameForRole } from "./name-prefix";
 
 describe("account profile validation", () => {
@@ -39,8 +39,20 @@ describe("account profile validation", () => {
     }
   });
 
+  it("gives every account a profile except admin-only accounts", () => {
+    for (const viewer of [
+      { role: Role.STUDENT }, { role: Role.ADVISOR }, { role: Role.INSTRUCTOR },
+      { role: Role.ADMIN, roles: [Role.ADMIN, Role.ADVISOR] },
+      { role: Role.EXECUTIVE, roles: [Role.EXECUTIVE, Role.ADMIN] },
+    ]) assert.equal(canManageAccountProfile(viewer), true);
+    assert.equal(canManageAccountProfile({ role: Role.ADMIN }), false);
+    assert.equal(canManageAccountProfile({ role: Role.ADMIN, roles: [Role.ADMIN] }), false);
+  });
+
   it("only includes student-facing provider grants for student viewers", () => {
-    assert.deepEqual(profileAvatarAccessWhere("owner", false).OR, [{ id: "owner" }]);
+    const ownerAccess = profileAvatarAccessWhere("owner", false).AND;
+    assert.ok(Array.isArray(ownerAccess));
+    assert.deepEqual(ownerAccess[1], { OR: [{ id: "owner" }] });
     const serialized = JSON.stringify(profileAvatarAccessWhere("owner", true));
     assert.match(serialized, /MENTAL_HEALTH/);
     assert.match(serialized, /"advisorAssignments":\{"some":\{"studentId":"owner","isActive":true\}\}/);

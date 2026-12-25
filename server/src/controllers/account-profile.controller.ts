@@ -1,10 +1,9 @@
 import { Prisma, Role } from "@prisma/client";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { nonAdminProfileWhere, parseAccountProfileUpdate, profileAvatarAccessWhere } from "../lib/account-profile";
+import { accountProfileWhere, canManageAccountProfile, parseAccountProfileUpdate, profileAvatarAccessWhere } from "../lib/account-profile";
 import { displayAccountImage, readAccountAvatarFile, readAccountProfileMetadata, retireAccountProfile, stageAccountProfile } from "../lib/account-profile-storage";
 import { prisma } from "../lib/prisma";
-import { hasAssignedRole } from "../lib/roles";
 
 const profileSelect = { name: true, image: true, phone: true } as const;
 const avatarParams = z.strictObject({ userId: z.string().min(1).max(80) });
@@ -12,12 +11,12 @@ const avatarParams = z.strictObject({ userId: z.string().min(1).max(80) });
 /** โหลดเฉพาะข้อมูลโปรไฟล์ของเจ้าของบัญชี */
 export async function getAccountProfile(req: Request, res: Response): Promise<void> {
   const viewer = req.user;
-  if (!viewer || hasAssignedRole(viewer, Role.ADMIN)) {
+  if (!viewer || !canManageAccountProfile(viewer)) {
     res.status(403).json({ message: "บัญชีนี้ไม่มีเมนูโปรไฟล์" });
     return;
   }
   const profile = await prisma.user.findFirst({
-    where: { id: viewer.userId, ...nonAdminProfileWhere },
+    where: { id: viewer.userId, ...accountProfileWhere },
     select: profileSelect,
   });
   if (!profile) {
@@ -31,7 +30,7 @@ export async function getAccountProfile(req: Request, res: Response): Promise<vo
 /** บันทึกข้อมูลและรูปของเจ้าของบัญชีในคำสั่งเดียว */
 export async function updateAccountProfile(req: Request, res: Response): Promise<void> {
   const viewer = req.user;
-  if (!viewer || hasAssignedRole(viewer, Role.ADMIN)) {
+  if (!viewer || !canManageAccountProfile(viewer)) {
     res.status(403).json({ message: "บัญชีนี้ไม่มีเมนูโปรไฟล์" });
     return;
   }
@@ -49,7 +48,7 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
       // ให้การเปลี่ยนรูปและเบอร์พร้อมกันอ่านรุ่นล่าสุดของบัญชีเดียวกันทุกครั้ง
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${viewer.userId} FOR UPDATE`;
       const before = await tx.user.findUniqueOrThrow({
-        where: { id: viewer.userId, ...nonAdminProfileWhere },
+        where: { id: viewer.userId, ...accountProfileWhere },
         select: profileSelect,
       });
       const previous = await readAccountProfileMetadata(viewer.userId, before.image);
@@ -58,7 +57,7 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
         staged = await stageAccountProfile(viewer.userId, previous, { phone: contactPhone, image: input.image });
       }
       const updated = await tx.user.update({
-        where: { id: viewer.userId, ...nonAdminProfileWhere },
+        where: { id: viewer.userId, ...accountProfileWhere },
         data: { phone: isStudent ? input.phone : undefined, image: staged?.reference },
         select: profileSelect,
       });
