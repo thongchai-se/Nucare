@@ -175,21 +175,19 @@ export default function HomePage() {
         </section>
 
         <section id="emergency" className="relative z-0 mt-auto bg-red-600 py-6 sm:py-8">
-          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-5 px-4 sm:gap-6 sm:px-6 lg:flex-row lg:items-center lg:px-8">
-            <div className="flex items-start gap-3 text-white sm:gap-4 lg:items-center">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white/20 sm:size-12">
-                <PhoneCall className="size-5 sm:size-6" aria-hidden="true" />
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 sm:gap-6 sm:px-6 lg:px-8">
+            <div className="flex shrink-0 items-center gap-2 text-white sm:gap-4">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/20 sm:size-12">
+                <PhoneCall className="size-4 sm:size-6" aria-hidden="true" />
               </div>
-              <h3 className="text-xl font-bold sm:text-2xl">ช่วยเหลือด่วน</h3>
+              <h3 className="whitespace-nowrap text-base font-bold sm:text-2xl">ช่วยเหลือด่วน</h3>
             </div>
-            <div className="flex w-full shrink-0 flex-col gap-3 sm:flex-row sm:gap-4 lg:w-auto">
-              <a
-                href={`tel:${MENTAL_HEALTH_HOTLINE}`}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-white px-6 py-3 text-center text-sm font-bold text-red-600 shadow-md transition-colors hover:bg-red-50 sm:w-auto sm:px-8 sm:py-3.5 sm:text-[15px]"
-              >
-                <Phone className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true" /> สายด่วนสุขภาพจิต {MENTAL_HEALTH_HOTLINE}
-              </a>
-            </div>
+            <a
+              href={`tel:${MENTAL_HEALTH_HOTLINE}`}
+              className="flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-white px-3 text-xs font-bold text-red-600 shadow-md transition-colors hover:bg-red-50 min-[375px]:text-sm sm:min-h-12 sm:px-8 sm:text-[15px]"
+            >
+              <Phone className="hidden size-5 shrink-0 sm:block" aria-hidden="true" /> สายด่วนสุขภาพจิต {MENTAL_HEALTH_HOTLINE}
+            </a>
           </div>
         </section>
       </main>
