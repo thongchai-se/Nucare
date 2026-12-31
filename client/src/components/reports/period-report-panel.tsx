@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Activity, CircleCheck, ClipboardCheck, GitBranch } from "lucide-react";
+import { CareCoverageFigure } from "@/components/care-coverage-figure";
 import { ExecutiveSectionShell } from "@/components/executive/executive-section-shell";
 import { ExecutiveStatCard } from "@/components/executive/executive-stat-card";
 import { ReportTable } from "@/components/reports/report-table";
@@ -105,6 +106,7 @@ export function PeriodReportPanel({ endpoint, studyYear }: PeriodReportPanelProp
 
       {shown && overall && file ? (
         <div className="space-y-6" aria-busy={!current || undefined}>
+          <CareCoverageFigure coverage={shown.data.careCoverage} />
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <ExecutiveStatCard
               label="ประเมินแล้ว (คน)" value={count(overall.screened)} icon={<ClipboardCheck size={18} />}

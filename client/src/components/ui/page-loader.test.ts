@@ -22,3 +22,14 @@ test("inline previews announce their own data and hide decorative content", () =
   assert.ok(markup.includes("กำลังโหลดนัดหมาย</span><div aria-hidden=\"true\""));
   assert.doesNotMatch(markup, /data-document-loading|data-page-loading|animate-|<button|<textarea|tabindex=/i);
 });
+
+test("previews inside a card add no second frame, and paging previews cover the same number of rows", () => {
+  const render = (props: object) => renderToStaticMarkup(createElement(InlineLoader, { variant: "table", ...props }));
+  const rows = (markup: string) => markup.match(/items-center gap-3/g)?.length;
+  assert.match(render({}), /rounded-2xl border border-slate-200/);
+  assert.doesNotMatch(render({ flush: true }), /rounded-2xl|border-slate-200/);
+  const fill = render({ fill: true, rows: 10 });
+  assert.match(fill, /absolute inset-0/);
+  assert.doesNotMatch(fill, /rounded-2xl|border-slate-200|min-h-16/);
+  assert.equal(rows(fill), 10);
+});

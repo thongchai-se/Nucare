@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { importOnboardingHint, issuedCredential } from "../lib/issued-credential";
+import { officeRoomSchema } from "../lib/account-profile";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { deleteAdminManagedAccount } from "../lib/admin-account-deletion";
 import { isLastActiveAdmin, lockActiveAdminChanges } from "../lib/active-admin-lock";
@@ -159,6 +160,7 @@ const managedUserSchema = z
     studyYear: z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR).nullable().optional(),
     section: z.union([z.string().trim().max(50), z.literal(""), z.null(), z.undefined()]).optional(),
     program: z.string().trim().max(PROGRAM_MAX_LENGTH).nullable().optional(),
+    officeRoom: officeRoomSchema.optional(),
     name: z.string().trim().min(2).max(120),
     email: z.union([z.string().trim().email(), z.literal(""), z.undefined()]).optional(),
     status: studentStatusSchema,
@@ -211,7 +213,7 @@ const importStaffRowSchema = z
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().email(),
     roles: z.array(managedStaffRoleSchema).min(1).max(managedStaffRoleValues.length),
-    officeRoom: z.string().trim().max(120).optional(),
+    officeRoom: officeRoomSchema.optional(),
   })
   .strict();
 
@@ -596,6 +598,7 @@ const mapManagedUser = (user: {
   studyYear: number | null;
   section: string | null;
   program: string | null;
+  officeRoom: string | null;
   role: Role;
   additionalRoles?: Role[];
   isActive: boolean;
@@ -623,6 +626,7 @@ const mapManagedUser = (user: {
   studyYear: user.studyYear ?? null,
   section: user.section ?? null,
   program: user.program,
+  officeRoom: user.officeRoom,
   role: user.role,
   roles: getAssignedRoles({
     role: user.role,
@@ -702,6 +706,8 @@ const parseManagedUserPayload = (
     section: role === Role.STUDENT ? section : null,
     // undefined = ไม่ได้ส่งมา จึงคงหลักสูตรเดิม
     program: role === Role.STUDENT ? input.program === undefined ? undefined : normalizeProgram(input.program) : null,
+    // undefined = ไม่ได้ส่งมา จึงคงห้องพักเดิม
+    officeRoom: role === Role.STUDENT || input.officeRoom === undefined ? undefined : input.officeRoom || null,
     name: normalizePersonNameForRole(input.name, role),
     email,
     isActive: input.status === "active",
@@ -770,6 +776,7 @@ const managedUserSelect = {
   studyYear: true,
   section: true,
   program: true,
+  officeRoom: true,
   role: true,
   additionalRoles: true,
   isActive: true,
@@ -1131,6 +1138,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               studyYear: payload.studyYear,
               section: payload.section,
               program: payload.program,
+              officeRoom: payload.officeRoom,
               ...accountStatusData(payload.isActive),
               password: passwordHash,
               mustChangePassword: true,
@@ -1160,6 +1168,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               studyYear: true,
               section: true,
               program: true,
+              officeRoom: true,
               isActive: true,
               createdAt: true,
               updatedAt: true,
@@ -1451,6 +1460,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           studyYear: payload.studyYear,
           section: payload.section,
           program: payload.program,
+          officeRoom: payload.officeRoom,
           ...(identityChanged ? { ssoIssuer: null, ssoSubject: null } : {}),
           ...accountStatusData(payload.isActive, existing.isActive),
         },
@@ -1479,6 +1489,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           studyYear: true,
           section: true,
           program: true,
+          officeRoom: true,
           isActive: true,
           createdAt: true,
           updatedAt: true,

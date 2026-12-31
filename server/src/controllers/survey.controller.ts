@@ -33,6 +33,7 @@ import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
 import { assignInstruments, findNextAssessment, listSelfAssessments, repeatAvailableFrom, shouldAlertFollowUp } from "../lib/survey-follow-up";
 import { FOLLOW_UP_INSTRUMENTS, isFollowUpInstrument, nextInstruments, selectGroupResult, SELF_START_INSTRUMENTS } from "../lib/survey-instruments";
 import { validateCustomSchedule } from "../lib/survey-schedule";
+import { summarizeSurveyScores } from "../lib/survey-score-summary";
 import {
   buildStudentFacingSurveyResult,
   calculateSurveyMaxScore,
@@ -666,41 +667,10 @@ export const listAdminSurveyOverview = async (req: Request, res: Response): Prom
   }
 
   try {
-    // รวมผลในฐานข้อมูลครั้งเดียวเพื่อไม่ต้องส่งหรือโหลดข้อมูลทีละแบบสอบถาม
-    const summaries = await prisma.$queryRaw<Array<{
-      surveyId: string;
-      responseCount: number;
-      scoredCount: number;
-      averageScore: number | null;
-      maxScore: number | null;
-      scorePercentSum: number;
-      latestSubmittedAt: Date;
-    }>>`
-      WITH scores AS (
-        SELECT "surveyId", "submittedAt", "totalScore", "maxScore",
-          CASE WHEN "totalScore" IS NOT NULL AND "maxScore" > 0 THEN
-            COALESCE("scorePercent", GREATEST(0, LEAST(100,
-              ROUND("totalScore"::numeric * 100 / NULLIF("maxScore", 0))
-            )))
-          END AS percent
-        FROM "SurveyResponse"
-      )
-      SELECT "surveyId",
-        COUNT(*)::int AS "responseCount",
-        COUNT(percent)::int AS "scoredCount",
-        CASE WHEN MIN("maxScore") FILTER (WHERE percent IS NOT NULL)
-                = MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
-          THEN AVG("totalScore") FILTER (WHERE percent IS NOT NULL)
-        END::double precision AS "averageScore",
-        CASE WHEN MIN("maxScore") FILTER (WHERE percent IS NOT NULL)
-                = MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
-          THEN MAX("maxScore") FILTER (WHERE percent IS NOT NULL)
-        END AS "maxScore",
-        COALESCE(SUM(percent), 0)::double precision AS "scorePercentSum",
-        MAX("submittedAt") AS "latestSubmittedAt"
-      FROM scores
-      GROUP BY "surveyId"
-    `;
+    // คะแนนเข้ารหัสไว้ จึงรวมหลังอ่าน โดยดึงเฉพาะคอลัมน์ที่ใช้คำนวณ
+    const summaries = summarizeSurveyScores(await prisma.surveyResponse.findMany({
+      select: { surveyId: true, submittedAt: true, totalScore: true, maxScore: true, scorePercent: true },
+    }));
 
     res.set("Cache-Control", "private, no-store").status(200).json({ summaries });
   } catch (error) {

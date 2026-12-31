@@ -5,6 +5,7 @@ import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
   advisorReferralConflictMessage,
+  blockingReferralStatuses,
   isActiveReferralStatus,
   shouldBlockReferralForTarget,
 } from "./active-referral";
@@ -62,5 +63,12 @@ describe("shouldBlockReferralForTarget", () => {
       }),
       true
     );
+  });
+});
+
+describe("blockingReferralStatuses", () => {
+  it("งานพัฒนานักศึกษากันเฉพาะเรื่องที่ยังรอรับ หน่วยงานอื่นกันจนกว่าจะปิด", () => {
+    assert.deepEqual(blockingReferralStatuses(ReferralTarget.STUDENT_DEVELOPMENT), [ReferralStatus.PENDING]);
+    assert.deepEqual(blockingReferralStatuses(ReferralTarget.COUNSELING_CENTER), ACTIVE_REFERRAL_STATUSES);
   });
 });

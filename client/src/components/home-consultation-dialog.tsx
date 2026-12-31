@@ -9,7 +9,7 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { buildConsultationRequest, filterAdvisees } from "@/lib/home-care";
+import { buildConsultationRequest, filterAdvisees, type OutsideRecipient } from "@/lib/home-care";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { localDateInputValue } from "@/lib/schedule-datetime";
 import { UI_BUTTON_GHOST, UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
@@ -17,6 +17,11 @@ import { UI_BUTTON_GHOST, UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 export type ConsultationAdvisee = StudentSearchOption & { otherActiveReferrals?: OtherActiveReferral[] };
 
 const TARGETS: readonly ReferralTarget[] = ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"];
+const OUTSIDE_RECIPIENTS: ReadonlyArray<{ value: OutsideRecipient; label: string }> = [
+  { value: "STUDENT_DEVELOPMENT", label: "งานพัฒนานักศึกษา" },
+  { value: "ADVISOR", label: "อาจารย์ที่ปรึกษาของนักศึกษาคนนี้" },
+];
+const choiceClass = "flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5";
 const SEARCH_MIN_CHARS = 2;
 const LIST_MAX = 20;
 
@@ -35,6 +40,7 @@ export function HomeConsultationDialog({ advisees, fallbackFocusRef, onClose, on
   const [searching, setSearching] = useState(false);
   const [student, setStudent] = useState<StudentSearchOption | null>(null);
   const [target, setTarget] = useState<ReferralTarget>("COUNSELING_CENTER");
+  const [outsideRecipient, setOutsideRecipient] = useState<OutsideRecipient>("STUDENT_DEVELOPMENT");
   const [detail, setDetail] = useState("");
   const [isUrgent, setIsUrgent] = useState(false);
   const [error, setError] = useState("");
@@ -94,10 +100,11 @@ export function HomeConsultationDialog({ advisees, fallbackFocusRef, onClose, on
     setError("");
     try {
       const request = buildConsultationRequest(
-        { studentId: student.id, ownAdvisee: Boolean(own), target, detail, isUrgent }, localDateInputValue(),
+        { studentId: student.id, ownAdvisee: Boolean(own), target, outsideRecipient, detail, isUrgent }, localDateInputValue(),
       );
       const { data } = await api.post<{ message: string; notifiedAdvisorCount?: number }>(request.url, request.body);
       if (own) onSent(`ส่งเรื่องถึง${REFERRAL_TARGET_LABEL[target]}แล้ว`);
+      else if (outsideRecipient === "STUDENT_DEVELOPMENT") onSent(data.message);
       // นักศึกษาที่ยังไม่มีที่ปรึกษา ใช้ข้อความจากเซิร์ฟเวอร์ที่บอกผู้รับจริง
       else onSent(data.notifiedAdvisorCount ? "ส่งเรื่องถึงอาจารย์ที่ปรึกษาของนักศึกษาแล้ว" : data.message);
     } catch (cause) {
@@ -146,7 +153,7 @@ export function HomeConsultationDialog({ advisees, fallbackFocusRef, onClose, on
                 return (
                   <label
                     key={value}
-                    className={`flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5 ${available ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed bg-slate-50 text-slate-600"}`}
+                    className={`${choiceClass} ${available ? "cursor-pointer hover:bg-slate-50" : "cursor-not-allowed bg-slate-50 text-slate-600"}`}
                   >
                     <input
                       type="radio" name={`${id}-target`} value={value} className="size-4 shrink-0 accent-[#0057A8]"
@@ -160,7 +167,18 @@ export function HomeConsultationDialog({ advisees, fallbackFocusRef, onClose, on
               })}
             </fieldset>
           ) : student ? (
-            <InlineAlert tone="info">ส่งถึงอาจารย์ที่ปรึกษาของนักศึกษาคนนี้</InlineAlert>
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-sm font-semibold text-slate-700">ปรึกษาใคร</legend>
+              {OUTSIDE_RECIPIENTS.map(({ value, label }) => (
+                <label key={value} className={`${choiceClass} cursor-pointer hover:bg-slate-50`}>
+                  <input
+                    type="radio" name={`${id}-recipient`} value={value} className="size-4 shrink-0 accent-[#0057A8]"
+                    checked={outsideRecipient === value} disabled={sending} onChange={() => setOutsideRecipient(value)}
+                  />
+                  <span className="text-sm font-medium">{label}</span>
+                </label>
+              ))}
+            </fieldset>
           ) : null}
 
           <div>

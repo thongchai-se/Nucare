@@ -23,5 +23,7 @@ export type StudentChatMessage = {
 
 export const STUDENT_CHAT_PERSONA_STORAGE_KEY = "nucare_student_chat_persona";
 
-/** อาจารย์ที่โทรหาได้เมื่อพบความเสี่ยงสูง แอดมินเป็นผู้ตั้ง */
-export type ChatCounselor = { name: string; phone: string };
+type SupportContact = { name: string; phone: string };
+
+/** คนที่โทรหาได้เมื่อพบความเสี่ยงสูง: ที่ปรึกษาของนักศึกษา และผู้เชี่ยวชาญที่เซิร์ฟเวอร์สุ่มมาหนึ่งคน */
+export type ChatSupportContacts = { advisors: SupportContact[]; specialist: SupportContact | null };

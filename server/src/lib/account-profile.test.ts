@@ -21,16 +21,22 @@ describe("account profile validation", () => {
 
   it("supports partial updates and rejects user-supplied names, invalid phones, media and extra keys", () => {
     assert.deepEqual(parseAccountProfileUpdate({ phone: "081-234-5678" }), {
-      ok: true, phone: "0812345678", image: undefined,
+      ok: true, phone: "0812345678", officeRoom: undefined, image: undefined,
     });
     assert.deepEqual(parseAccountProfileUpdate({ phone: "", imageDataUrl: null }), {
-      ok: true, phone: null, image: null,
+      ok: true, phone: null, officeRoom: undefined, image: null,
+    });
+    assert.deepEqual(parseAccountProfileUpdate({ officeRoom: " 6504/1 " }), {
+      ok: true, phone: undefined, officeRoom: "6504/1", image: undefined,
+    });
+    assert.deepEqual(parseAccountProfileUpdate({ officeRoom: "  " }), {
+      ok: true, phone: undefined, officeRoom: null, image: undefined,
     });
     assert.deepEqual(parseAccountProfileUpdate({ name: "นางสาว ทดสอบ", phone: "0812345678" }), {
       ok: false, message: "ติดต่อผู้ดูแลระบบเพื่อแก้ไขชื่อ",
     });
     for (const changes of [
-      {}, { name: "นางสาว" }, { name: "1234" }, { phone: "081ab2345678" }, { phone: "12345" },
+      {}, { name: "นางสาว" }, { name: "1234" }, { phone: "081ab2345678" }, { phone: "12345" }, { officeRoom: "ก".repeat(121) }, { officeRoom: 6504 },
       { imageDataUrl: "data:image/svg+xml;base64,AAAA" },
       { imageDataUrl: "data:image/jpeg;base64,AAAA" }, { name: "ชื่อ ตัวอย่าง", role: "ADMIN" },
       { imageDataUrl: `data:image/png;base64,${"A".repeat(360000)}` },

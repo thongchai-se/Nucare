@@ -54,8 +54,6 @@ const nextConfig = {
     ];
   },
   async redirects() {
-    const kkuPdpaPolicyUrl =
-      "https://pdp.kku.ac.th/policy/680656708694016000?lang=th";
     return [
       {
         source: "/dashboard",
@@ -67,24 +65,10 @@ const nextConfig = {
         destination: "/:path*",
         permanent: true,
       },
-      {
-        source: "/privacy",
-        destination: kkuPdpaPolicyUrl,
-        permanent: false,
-      },
-      {
-        source: "/privacy/:path*",
-        destination: kkuPdpaPolicyUrl,
-        permanent: false,
-      },
+      // เงื่อนไขการใช้งานรวมอยู่ในหน้านโยบายของ NUCARE หน้าเดียว
       {
         source: "/terms",
-        destination: kkuPdpaPolicyUrl,
-        permanent: false,
-      },
-      {
-        source: "/terms/:path*",
-        destination: kkuPdpaPolicyUrl,
+        destination: "/privacy#terms",
         permanent: false,
       },
     ];

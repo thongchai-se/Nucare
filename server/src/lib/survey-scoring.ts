@@ -360,6 +360,9 @@ export const riskAssessedResponseWhere = {
   ],
 } satisfies Prisma.SurveyResponseWhereInput;
 
+/** ผลที่ไม่มีคะแนน คะแนนที่เข้ารหัสอยู่ในคอลัมน์คู่ จึงต้องว่างทั้งสองคอลัมน์ */
+export const noStoredScoreWhere = { totalScore: null, totalScoreEnc: null } satisfies Prisma.SurveyResponseWhereInput;
+
 /**
  * แบบสอบถามที่ไม่มีคะแนนหรือไม่ใช้วัดความเสี่ยงเก็บระดับ NORMAL เป็นค่าเริ่มต้น จึงไม่ใช่ผลคัดกรอง
  * ห้ามนำไปแสดงหรือนับเป็น "ปกติ"

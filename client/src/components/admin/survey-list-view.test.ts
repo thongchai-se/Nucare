@@ -23,7 +23,7 @@ const makeSurvey = (overrides: Partial<Survey> & Pick<Survey, "id" | "title">): 
   ...overrides,
 });
 
-test("SurveyListView shows open round count, round badge/details, and view/close action", () => {
+test("SurveyListView บอกสถานะจากรอบที่เปิด และมีปุ่มหลักตามสถานะ", () => {
   const withOpenRound = makeSurvey({
     id: "s-open",
     title: "GHQ-28 ต้นเทอม",
@@ -44,23 +44,19 @@ test("SurveyListView shows open round count, round badge/details, and view/close
     isActive: true,
     waves: [],
   });
-  const all = [withOpenRound, withoutOpenRound];
+  const followUp = makeSurvey({ id: "s-9q", title: "9Q", instrumentCode: "Q9", isActive: false, responseCount: 0 });
+  const all = [withOpenRound, withoutOpenRound, followUp];
 
   const html = renderToStaticMarkup(
     jsx(SurveyListView, {
-      surveys: all,
       activeSurveys: all,
       archivedSurveys: [],
       displaySurveys: all,
-      editorOpen: false,
       loadingData: false,
-      serverError: "",
       viewMode: "active",
       openMenuSurveyId: null,
       restoringId: null,
-      togglingSurveyId: null,
       duplicatingId: null,
-      statusLabels: { DRAFT: "ฉบับร่าง", PUBLISHED: "เผยแพร่", ARCHIVED: "เก็บถาวร" },
       formatThaiDateTime: (value: string | null) =>
         value?.startsWith("2026-12-30") ? "30 ธ.ค. 2569 23:59" : "10 ธ.ค. 2569 09:00",
       handleCreateNew: () => {},
@@ -71,17 +67,54 @@ test("SurveyListView shows open round count, round badge/details, and view/close
       handleDuplicateSurvey: () => {},
       handleRequestCreateWave: () => {},
       handleManageWaves: () => {},
+      handleViewResults: () => {},
       setViewMode: () => {},
       setOpenMenuSurveyId: () => {},
-      setServerError: () => {},
     })
   );
 
-  assert.match(html, /มีรอบเปิดอยู่/);
-  assert.doesNotMatch(html, /เปิดใช้งานอยู่/);
-  assert.match(html, /เปิดรอบอยู่/);
+  assert.match(html, /เปิดรับคำตอบ/);
   assert.match(html, /รอบต้นภาค 1\/2569/);
   assert.match(html, /ปิดรับ 30 ธ\.ค\. 2569 23:59/);
   assert.match(html, /ดู\/ปิดรอบ/);
-  assert.match(html, /ยังไม่มีรอบที่เปิด/);
+  // สถานะมาจากรอบเท่านั้น แม้แบบจะถูกตั้งเปิดค้างไว้โดยไม่มีรอบ
+  assert.match(html, /ยังไม่เปิดรับคำตอบ/);
+  assert.match(html, /ส่งให้อัตโนมัติตามผลประเมิน/);
+  // ดูผลได้เฉพาะแบบที่มีคำตอบแล้ว
+  assert.equal(html.match(/ดูผล</g)?.length, 2);
+  assert.doesNotMatch(html, /เก็บถาวร/);
+});
+
+test("SurveyListView แยกรายการเก็บถาวร มีแต่ปุ่มดึงกลับ", () => {
+  const archived = makeSurvey({ id: "s-old", title: "แบบเดิม", status: "ARCHIVED", isActive: false, responseCount: 0 });
+  const noop = () => {};
+
+  const html = renderToStaticMarkup(
+    jsx(SurveyListView, {
+      activeSurveys: [],
+      archivedSurveys: [archived],
+      displaySurveys: [archived],
+      loadingData: false,
+      viewMode: "archived",
+      openMenuSurveyId: null,
+      restoringId: null,
+      duplicatingId: null,
+      formatThaiDateTime: () => "",
+      handleCreateNew: noop,
+      handleSelectSurvey: noop,
+      handleToggleSurveyActive: noop,
+      handleRequestDeleteSurvey: noop,
+      handleRestoreSurvey: noop,
+      handleDuplicateSurvey: noop,
+      handleRequestCreateWave: noop,
+      handleManageWaves: noop,
+      handleViewResults: noop,
+      setViewMode: noop,
+      setOpenMenuSurveyId: noop,
+    })
+  );
+
+  assert.match(html, /ดึงกลับ/);
+  assert.match(html, /เก็บถาวร 1/);
+  assert.doesNotMatch(html, /เพิ่มแบบสอบถาม|เปิดรอบ/);
 });

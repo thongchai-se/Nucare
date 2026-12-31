@@ -94,6 +94,14 @@
       hsl(var(--background));
   }
 
+  /* ให้กรอบเลื่อนครอบข้อความ sr-only ข้างในด้วย ไม่อย่างนั้นข้อความจะหลุดไปยืดความสูงของทั้งหน้า */
+  .overflow-auto,
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-y-scroll {
+    position: relative;
+  }
+
   .font-display {
     font-family: var(--font-display-thai), var(--font-display-latin), "Mitr", sans-serif;
   }

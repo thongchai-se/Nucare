@@ -14,6 +14,7 @@ import {
   isGhq28SurveyTitle,
   isUrgentSurveyResult,
   needsLegacySurveyScore,
+  noStoredScoreWhere,
   readSurveyResultLabel,
   type SurveyQuestionForScore,
 } from "./survey-scoring";
@@ -52,7 +53,7 @@ export const getLatestSurveyResultsForStudents = async (
     where: {
       studentId: { in: uniqueStudentIds },
       ...riskAssessedResponseWhere,
-      NOT: { scoredAt: { not: null }, totalScore: null, riskLevel: RiskLevel.NORMAL },
+      NOT: { scoredAt: { not: null }, ...noStoredScoreWhere, riskLevel: RiskLevel.NORMAL },
     },
     orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
     distinct: ["studentId", "surveyId"],
@@ -172,7 +173,7 @@ export const listSurveyResultsSince = async (since: Date, until?: Date) => {
   const rows = await prisma.surveyResponse.findMany({
     where: {
       submittedAt: { gte: since, ...(until ? { lt: until } : {}) },
-      AND: [riskAssessedResponseWhere, { OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
+      AND: [riskAssessedResponseWhere, { OR: [{ NOT: noStoredScoreWhere }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
     },
     select: { studentId: true, submittedAt: true, riskLevel: true, surveyId: true, survey: { select: { instrumentCode: true } } },
   });

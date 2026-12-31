@@ -232,7 +232,8 @@ async function main() {
     assert.equal(after.surveys.find((item: { id: string }) => item.id === survey.id)?.count, 1);
     assert.equal(after.senders.advisor - before.senders.advisor, 1);
     assert.equal(after.senders.instructor - before.senders.instructor, 1);
-    assert.equal(after.instructorConsultations - before.instructorConsultations, 1);
+    assert.deepEqual(after.instructorConsultations, before.instructorConsultations);
+    assert.equal(after.extra.studentToInstructor - before.extra.studentToInstructor, 1);
     for (const key of ["referral", "direct", "identifiedChat"]) assert.equal(after.specialist[key] - before.specialist[key], 1);
     assert.equal(after.hospital.case - before.hospital.case, 1);
     assert.equal(after.hospital.chat - before.hospital.chat, 1);

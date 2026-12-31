@@ -2,6 +2,7 @@
 
 import {
   BrainCircuit,
+  BookOpen,
   Building2,
   Calendar,
   Cookie,
@@ -20,7 +21,9 @@ import LegalFooter from "@/components/legal-footer";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
+import { useSiteSettings } from "@/context/site-settings.context";
 import { facultyFullName } from "@/lib/brand";
+import { KKU_PDPA_POLICY_URL } from "@/lib/legal-links";
 
 type SectionId = "terms" | "privacy" | "cookies";
 
@@ -54,7 +57,21 @@ const SECTION_NAVIGATION_ITEMS: SectionNavigationItem[] = [
   },
 ];
 
+/** ระยะเวลาเก็บจริงของระบบ ต้องแก้พร้อมค่าในเซิร์ฟเวอร์ (account-retention, log-retention, open-consultation, backup) */
+const RETENTION_PERIODS = [
+  {
+    data: "บัญชีนักศึกษา ผลแบบประเมิน บันทึกการดูแล นัดหมาย และไฟล์โปรไฟล์",
+    period: "ตลอดเวลาที่บัญชีเปิดใช้งาน และอีก 2 ปีหลังปิดบัญชี จากนั้นระบบลบอัตโนมัติ หากยังมีเคสหรือนัดหมายค้างอยู่จะลบหลังปิดเรื่อง",
+  },
+  { data: "ข้อความแชทกับผู้เชี่ยวชาญ", period: "ลบเมื่อจบการสนทนา หรือเมื่อไม่มีข้อความใหม่ครบ 24 ชั่วโมง" },
+  { data: "ข้อความแชท AI", period: "ไม่บันทึกข้อความลงฐานข้อมูล สรุปแชทรุ่นเดิมถูกล้างเมื่อไม่อัปเดตเกิน 90 วัน" },
+  { data: "บันทึกการเข้าใช้และการทำรายการในระบบ", period: "อย่างน้อย 90 วัน และไม่เกิน 2 ปี" },
+  { data: "ประวัติความยินยอม", period: "เก็บเป็นหลักฐานจนกว่าจะลบบัญชี ความยินยอมคุกกี้ของผู้ที่ไม่ได้เข้าสู่ระบบไม่มีชื่อผู้ใช้" },
+  { data: "ไฟล์สำรองข้อมูล", period: "14 วัน ข้อมูลที่ลบแล้วจึงหมดไปจากไฟล์สำรองภายในเวลานี้" },
+] as const;
+
 export default function PrivacyPolicyPage() {
+  const { settings } = useSiteSettings();
   const [activeSection, setActiveSection] = useState<SectionId>("terms");
   const [isMobileTopicsOpen, setIsMobileTopicsOpen] = useState(false);
 
@@ -228,7 +245,7 @@ export default function PrivacyPolicyPage() {
                 <p className="mb-4 text-lg text-slate-600">ระบบจัดการและดูแลสุขภาวะนักศึกษา (Wellbeing System)</p>
                 <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
                   <span className="flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4" /> อัปเดตล่าสุด: 30 เมษายน 2026
+                    <Calendar className="h-4 w-4" /> อัปเดตล่าสุด: 31 ธันวาคม 2026
                   </span>
                 </div>
               </div>
@@ -362,7 +379,10 @@ export default function PrivacyPolicyPage() {
                     <p>
                       {facultyFullName} ให้ความสำคัญกับการคุ้มครองข้อมูลส่วนบุคคลของผู้ใช้งาน โดยเฉพาะข้อมูลสุขภาพ
                       และข้อมูลที่สะท้อนภาวะสุขภาวะซึ่งจัดเป็นข้อมูลอ่อนไหว ระบบจึงถูกออกแบบให้มีการคุ้มครองข้อมูลทั้งด้านเทคนิค
-                      ขั้นตอนการทำงาน และการกำกับสิทธิ์ของผู้เกี่ยวข้อง
+                      ขั้นตอนการทำงาน และการกำกับสิทธิ์ของผู้เกี่ยวข้อง ประกาศนี้ใช้กับระบบ NUCARE เพิ่มเติมจาก{" "}
+                      <a href={KKU_PDPA_POLICY_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 underline underline-offset-4">
+                        นโยบายคุ้มครองข้อมูลส่วนบุคคลของมหาวิทยาลัยขอนแก่น
+                      </a>
                     </p>
 
                     <div className="grid gap-4 md:grid-cols-2">
@@ -381,7 +401,7 @@ export default function PrivacyPolicyPage() {
                     </div>
 
                     <div>
-                      <h4 className="mb-2 mt-6 font-bold text-slate-800">1. ประเภทข้อมูลที่เก็บรวบรวม</h4>
+                      <h4 className="mb-2 mt-6 font-bold text-slate-800">1. ข้อมูลที่เก็บและวิธีการเก็บ</h4>
                       <ul className="list-disc space-y-2 pl-6">
                         <li>
                           <strong>ข้อมูลระบุตัวตน:</strong> ชื่อ-นามสกุล รหัสนักศึกษา รหัสบุคลากร อีเมล และข้อมูลสังกัด
@@ -395,6 +415,13 @@ export default function PrivacyPolicyPage() {
                         <li>
                           <strong>ข้อมูลทางเทคนิค:</strong> เวลาใช้งาน บันทึกเหตุการณ์ การเข้าสู่ระบบ และข้อมูลเพื่อความปลอดภัยของระบบ
                         </li>
+                      </ul>
+                      <p className="mt-4">ระบบได้ข้อมูลเหล่านี้จาก 4 ทาง</p>
+                      <ul className="mt-2 list-disc space-y-2 pl-6">
+                        <li>คณะนำเข้ารายชื่อนักศึกษา บุคลากร และอาจารย์ที่ปรึกษา</li>
+                        <li>นักศึกษากรอกเอง เช่น แบบประเมิน คำขอปรึกษา และข้อมูลติดต่อฉุกเฉินในโปรไฟล์</li>
+                        <li>อาจารย์ ผู้เชี่ยวชาญ และงานพัฒนานักศึกษาบันทึกระหว่างการดูแล</li>
+                        <li>ระบบบันทึกเองขณะใช้งาน เช่น เวลาเข้าสู่ระบบและหมายเลข IP</li>
                       </ul>
                     </div>
 
@@ -426,6 +453,14 @@ export default function PrivacyPolicyPage() {
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                           <p className="mb-1 text-sm font-bold text-slate-800">
+                            <BookOpen className="mr-1 inline-block h-4 w-4 text-cyan-700" /> อาจารย์ผู้สอน
+                          </p>
+                          <p className="text-xs text-slate-600">
+                            เห็นเรื่องที่ตนแจ้งหรือคุยกับงานพัฒนานักศึกษา และเรื่องที่ถูกขอให้ช่วยดูแล ไม่เห็นผลแบบประเมิน
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <p className="mb-1 text-sm font-bold text-slate-800">
                             <BrainCircuit className="mr-1 inline-block h-4 w-4 text-indigo-600" /> ผู้เชี่ยวชาญ/ทีมสุขภาพจิต
                           </p>
                           <p className="text-xs text-slate-600">
@@ -437,7 +472,8 @@ export default function PrivacyPolicyPage() {
                             <Users className="mr-1 inline-block h-4 w-4 text-emerald-700" /> งานพัฒนานักศึกษา
                           </p>
                           <p className="text-xs text-slate-600">
-                            เห็นผลแบบประเมินและคำขอความช่วยเหลือพร้อมชื่อของนักศึกษา เพื่อติดต่อและประสานความช่วยเหลือ
+                            เห็นผลแบบประเมินและคำขอความช่วยเหลือพร้อมชื่อของนักศึกษา รวมถึงอาการ ประเด็น และผลลัพธ์จากการติดตามเคสของทุกทีม
+                            แต่ไม่เห็นบันทึกส่วนตัวของผู้เชี่ยวชาญ
                           </p>
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -470,19 +506,17 @@ export default function PrivacyPolicyPage() {
 
                     <div>
                       <h4 className="mb-2 mt-6 font-bold text-slate-800">5. ระยะเวลาเก็บรักษาข้อมูล</h4>
-                      <p>
-                        ข้อมูลจะถูกเก็บรักษาตามระยะเวลาที่จำเป็นต่อวัตถุประสงค์ของการดูแล การตรวจสอบย้อนหลัง
-                        และข้อกำหนดทางกฎหมายหรือระเบียบของหน่วยงาน เมื่อพ้นระยะเวลาแล้ว ระบบจะดำเนินการลบ ทำลาย
-                        หรือแปลงข้อมูลให้อยู่ในรูปแบบที่ไม่สามารถระบุตัวตนได้ตามความเหมาะสม
-                      </p>
+                      <dl className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-slate-50 px-4">
+                        {RETENTION_PERIODS.map(({ data, period }) => (
+                          <div key={data} className="grid gap-1 py-3 text-sm md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-6">
+                            <dt className="font-bold text-slate-800">{data}</dt>
+                            <dd>{period}</dd>
+                          </div>
+                        ))}
+                      </dl>
                       <p className="mt-3">
-                        NUCare เก็บข้อความแชท AI รุ่นปัจจุบันชั่วคราวในหน้าสนทนา และไม่บันทึกข้อความเต็มลงฐานข้อมูล
-                        สรุปแชทรุ่นเดิมถูกล้างเมื่อไม่อัปเดตเกิน 90 วัน ส่วนข้อมูลแนวโน้มสุขภาพอาจเก็บไว้เพื่อการดูแล
+                        แนวโน้มสุขภาพที่สรุปจากแชท AI เก็บพร้อมข้อมูลการดูแลของนักศึกษา
                         ระยะเก็บข้อมูลฝั่ง KKU Gen ขึ้นอยู่กับข้อกำหนดของผู้ให้บริการ
-                      </p>
-                      <p className="mt-3">
-                        บัญชีนักศึกษาที่ปิดใช้งานครบ 2 ปีจะถูกลบโดยอัตโนมัติ พร้อมข้อมูลสุขภาพ ประวัติการดูแล และไฟล์โปรไฟล์
-                        หากยังมีเคสดูแลหรือนัดหมายค้างอยู่ ระบบจะลบหลังจากปิดเคสแล้ว
                       </p>
                     </div>
 
@@ -490,6 +524,8 @@ export default function PrivacyPolicyPage() {
                       <h4 className="mb-2 mt-6 font-bold text-slate-800">6. มาตรการคุ้มครองข้อมูล</h4>
                       <ul className="list-disc space-y-2 pl-6">
                         <li>การควบคุมสิทธิ์การเข้าถึงตามบทบาทและบันทึกประวัติการใช้งาน</li>
+                        <li>การเข้ารหัสคะแนน คำตอบ บันทึกการดูแล และข้อความที่นักศึกษาเขียนก่อนเก็บลงฐานข้อมูล รวมถึงไฟล์สำรอง</li>
+                        <li>การเข้ารหัสข้อมูลระหว่างอุปกรณ์กับระบบ (HTTPS)</li>
                         <li>การเข้ารหัสรหัสผ่านและการควบคุม session เพื่อเพิ่มความปลอดภัยของบัญชี</li>
                         <li>การออกแบบหน้าจอและรายงานให้ลดการเปิดเผยข้อมูลเกินความจำเป็น</li>
                         <li>การตรวจสอบเหตุผิดปกติและจำกัดการเข้าถึงข้อมูลอ่อนไหวในกรณีที่ยังไม่รับเคส</li>
@@ -498,10 +534,20 @@ export default function PrivacyPolicyPage() {
 
                     <div>
                       <h4 className="mb-2 mt-6 font-bold text-slate-800">7. สิทธิของเจ้าของข้อมูล</h4>
-                      <p>
-                        นักศึกษาสามารถดูข้อมูลของตนและถอนความยินยอมจากหน้าโปรไฟล์
-                        การถอนจะหยุดการเริ่มแบบประเมิน แชท AI และคำขอปรึกษาใหม่ ข้อมูลที่เก็บไว้ก่อนถอนอยู่ภายใต้นโยบายการเก็บรักษา
-                        นักศึกษาขอแก้ไขหรือขอลบข้อมูลได้จากหน้าโปรไฟล์ ส่วนการขอสำเนาข้อมูลและการใช้สิทธิอื่น ๆ ให้ติดต่อคณะโดยตรง การพิจารณาเป็นไปตามเงื่อนไขและข้อยกเว้นตามกฎหมาย
+                      <ul className="list-disc space-y-2 pl-6">
+                        <li>ดูข้อมูลของตน ขอแก้ไข ขอลบ และถอนความยินยอมได้จากหน้าโปรไฟล์</li>
+                        <li>ขอเข้าถึงหรือขอสำเนา ขอให้โอนย้าย คัดค้าน หรือขอระงับการใช้ข้อมูล โดยติดต่อคณะ</li>
+                        <li>ร้องเรียนต่อสำนักงานคณะกรรมการคุ้มครองข้อมูลส่วนบุคคล หากเห็นว่าข้อมูลถูกใช้ไม่ถูกต้อง</li>
+                      </ul>
+                      <p className="mt-3">
+                        การถอนความยินยอมจะหยุดการเริ่มแบบประเมิน แชท AI และคำขอปรึกษาใหม่ ข้อมูลที่เก็บไว้ก่อนถอนยังอยู่ตามระยะเวลาในข้อ 5
+                        การพิจารณาคำขอเป็นไปตามเงื่อนไขและข้อยกเว้นตามกฎหมาย
+                      </p>
+                      <p className="mt-3">
+                        ติดต่อ {facultyFullName} {settings.contactAddress} โทร{" "}
+                        <a href={`tel:${settings.contactPhoneTel}`} className="font-semibold text-blue-800 underline underline-offset-4">
+                          {settings.contactPhoneDisplay}
+                        </a>
                       </p>
                     </div>
 
@@ -561,8 +607,9 @@ export default function PrivacyPolicyPage() {
                     <div>
                       <h4 className="mb-2 mt-6 font-bold text-slate-800">3. ระยะเวลาเก็บคุกกี้</h4>
                       <p>
-                        ระบบจะเก็บคุกกี้ตามระยะเวลาที่จำเป็นต่อวัตถุประสงค์ของคุกกี้แต่ละประเภท โดยบางรายการอาจสิ้นสุดเมื่อปิดเบราว์เซอร์
-                        และบางรายการอาจคงอยู่ชั่วคราวเพื่อรองรับประสบการณ์ใช้งานที่ต่อเนื่องในครั้งถัดไป
+                        คุกกี้เข้าสู่ระบบหมดอายุภายใน 7 วันหลังใช้งานครั้งล่าสุด หรือทันทีเมื่อออกจากระบบ
+                        ตัวเลือกคุกกี้เก็บไว้ในเบราว์เซอร์จนกว่าผู้ใช้งานจะเปลี่ยนหรือล้างข้อมูลเว็บไซต์
+                        คุกกี้เชิงวิเคราะห์ของ Google Analytics มีอายุไม่เกิน 2 ปี และถูกลบเมื่อถอนความยินยอม
                       </p>
                     </div>
 

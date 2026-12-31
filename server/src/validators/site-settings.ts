@@ -126,12 +126,6 @@ export const patchSiteSettingsSchema = z
     chatDays: chatDaysSchema.optional(),
     chatStart: chatTimeSchema.optional(),
     chatEnd: chatTimeSchema.optional(),
-    counselorName: z.string().trim().max(120).optional(),
-    counselorPhone: z
-      .string()
-      .trim()
-      .regex(/^$|^(?=(?:\D*\d){9,15}\D*$)[0-9+()\-\s]{9,40}$/, "เบอร์โทรอาจารย์ไม่ถูกต้อง")
-      .optional(),
     gaMeasurementId: z
       .string()
       .trim()

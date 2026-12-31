@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { ScreeningReviewItem } from "@/components/screening-review/screening-review-queue";
+import { WaitingConsultationNotice } from "@/components/staff-consultation/waiting-consultation-notice";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { UI_ACTION_SECONDARY_COMPACT, UI_CARD, UI_TEXT_LINK } from "@/lib/ui-classes";
@@ -15,6 +16,9 @@ const THAI_DATE = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", w
 
 type DashboardViewProps = {
   currentUserId: string;
+  /** เรื่องจากอาจารย์ที่รอตอบ */
+  waitingConsultations: number;
+  onOpenConsultations: () => void;
   openRounds: OpenRound[];
   welfareTasks: WelfareTask[];
   /** ผลรอบล่าสุดที่ยังไม่มีใครติดต่อ null ระหว่างโหลดครั้งแรก */
@@ -59,7 +63,7 @@ function RoundProgress({ round, onRemind }: { round: OpenRound; onRemind: () => 
 
 /** หน้าหลักงานพัฒนานักศึกษา งานของตัวเองอยู่ในรายการเดียว งานของคนอื่นและความคืบหน้าแบบประเมินเป็นข้อมูลประกอบ */
 export function DashboardView({
-  currentUserId, openRounds, welfareTasks, contactFirst, reviewsFailed,
+  currentUserId, waitingConsultations, onOpenConsultations, openRounds, welfareTasks, contactFirst, reviewsFailed,
   onReviewsChanged, onOpenReminder, onOpenCase, onOpenTeamCases, onFindStudent, onOpenTracking,
 }: DashboardViewProps) {
   const [reportOpen, setReportOpen] = useState(false);
@@ -67,7 +71,8 @@ export function DashboardView({
     <div className="space-y-6">
       <WorkspaceHeading title="งานของฉันวันนี้" description={THAI_DATE.format(new Date())} />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-4">
+          <WaitingConsultationNotice side="STUDENT_DEVELOPMENT" waiting={waitingConsultations} onOpen={onOpenConsultations} />
           <MyWorkList
             reviews={contactFirst}
             reviewsFailed={reviewsFailed}

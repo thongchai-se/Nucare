@@ -72,6 +72,7 @@ import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import { hasAssignedRole } from "../lib/roles";
 import { getLatestSurveyResultsForStudents } from "../lib/survey-results";
 import { formatStudentIdForResponse, inferStudyYear, normalizeRiskLevel } from "../lib/user-format";
+import { CONSULTATION_NOTICE_SOURCE } from "../lib/consultation-reminder";
 import { logger } from "../lib/logger";
 
 const referralParamSchema = z.object({
@@ -293,8 +294,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
             { type: AlertType.HIGH_RISK_SCREENING },
             { type: AlertType.REFERRAL_RECEIVED },
             { type: AlertType.SOS_OPENED },
-            // ความคืบหน้าของเคสที่ดูแล เช่น มีผู้รับช่วง
-            { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: { in: ["CaseReferral", COUNSELING_TEAM_SOURCE, OVERDUE_WORK_SOURCE, "MentalHealthAppointment"] } },
+            // ความคืบหน้าของเคสที่ดูแล เช่น มีผู้รับช่วง และเรื่องที่แจ้งเพื่อทราบเมื่อนักศึกษาขอนัดฝ่ายอื่น
+            { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: { in: ["CaseReferral", CONSULTATION_NOTICE_SOURCE, COUNSELING_TEAM_SOURCE, OVERDUE_WORK_SOURCE, "MentalHealthAppointment"] } },
           ],
         },
         orderBy: { createdAt: "desc" },

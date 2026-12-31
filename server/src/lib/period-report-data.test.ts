@@ -17,8 +17,10 @@ it("โหลดเหตุการณ์ทุกแหล่งในช่�
     ]),
     surveyResponse: many([{ studentId: "a", submittedAt: at, riskLevel: RiskLevel.HIGH, surveyId: "g", survey: { instrumentCode: SurveyInstrumentCode.GHQ28 } }]),
     studentAssessment: many([{ studentId: "b", assessedAt: at, riskLevel: RiskLevel.NORMAL }]),
+    careRecord: many([]),
     caseReferral: {
       findMany: async (args) => {
+        if (args.where.acceptedByUserId) return [{ studentId: "a", status: ReferralStatus.ACCEPTED, updatedAt: at }];
         if (args.where.hospitalReferredAt) return [{ studentId: "a", hospitalReferredAt: at }];
         referralWithin = args.where.createdAt;
         return [{ studentId: "a", createdAt: at, status: ReferralStatus.ACCEPTED, target: ReferralTarget.COUNSELING_CENTER }];
@@ -41,6 +43,7 @@ it("โหลดเหตุการณ์ทุกแหล่งในช่�
     [2, 1, 1, 1, 1, 1, 1, 1],
   );
   assert.equal(all.progress.better, 1);
+  assert.deepEqual(all.careCoverage, { students: 1, cared: 1 });
 
   const scoped = await loadPeriodReport(range, { program: "หลักสูตร ก" }, now);
   assert.deepEqual([scoped.overall.screened, scoped.overall.opened, scoped.overall.consultations], [1, 0, 1]);

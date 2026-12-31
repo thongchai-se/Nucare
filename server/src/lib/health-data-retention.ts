@@ -36,6 +36,7 @@ export function inactiveHealthRetentionScope(cutoff: Date): Prisma.UserWhereInpu
     mentalHealthAppointmentsAsStudent: { none: { OR: [recent, { scheduledAt: { gte: cutoff } }, { status: "SCHEDULED" }] } },
     studentReferrals: { none: { OR: [recent, { status: { not: "CLOSED" } }] } },
     studentEmergencyCases: { none: { OR: [recent, { status: { not: "RESOLVED" } }] } },
+    studentStaffConsultations: { none: recent },
     studentCareRecords: { none: { OR: [recent, { careDate: { gte: cutoff } }] } },
     studentSpecializedCareRecords: { none: recent },
     surveyResponses: { none: { OR: [recent, { submittedAt: { gte: cutoff } }, { wave: { status: "OPEN" } }] } },
@@ -47,7 +48,7 @@ export function inactiveHealthRetentionScope(cutoff: Date): Prisma.UserWhereInpu
     OR: [
       { studentConsultationRequests: { some: {} } }, { mentalHealthAppointmentsAsStudent: { some: {} } },
       { studentReferrals: { some: {} } }, { studentEmergencyCases: { some: {} } },
-      { studentCareRecords: { some: {} } }, { studentSpecializedCareRecords: { some: {} } },
+      { studentCareRecords: { some: {} } }, { studentSpecializedCareRecords: { some: {} } }, { studentStaffConsultations: { some: {} } },
       { surveyResponses: { some: {} } }, { studentAssessments: { some: {} } },
       { studentChatMemories: { some: {} } }, { wellnessTrendSummaries: { some: {} } }, { wellnessTrendHits: { some: {} } },
     ],
@@ -80,6 +81,7 @@ export async function purgeExpiredStudentHealthData(db: Pick<PrismaClient, "user
         await tx.caseReferral.deleteMany({ where: { studentId } });
         await tx.emergencyCase.deleteMany({ where: { studentId } });
         await tx.careRecord.deleteMany({ where: { studentId } });
+        await tx.staffConsultation.deleteMany({ where: { studentId } });
         await tx.consultationRequest.deleteMany({ where: { studentId } });
         await tx.surveyResponse.deleteMany({ where: { studentId } });
         await tx.surveyAssignment.deleteMany({ where: { studentId, completedAt: { lt: cutoff }, wave: { status: { not: "OPEN" } } } });

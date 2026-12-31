@@ -11,6 +11,11 @@ export function isActiveReferralStatus(status: ReferralStatus): boolean {
   return status === ReferralStatus.PENDING || status === ReferralStatus.ACCEPTED;
 }
 
+/** สถานะของเคสเดิมที่กันการส่งเรื่องใหม่ งานพัฒนานักศึกษารับเรื่องเพิ่มได้เมื่อเรื่องก่อนมีผู้รับแล้ว โดยผู้ดูแลเดิมเป็นผู้รับต่อ */
+export function blockingReferralStatuses(target: ReferralTarget): ReferralStatus[] {
+  return target === ReferralTarget.STUDENT_DEVELOPMENT ? [ReferralStatus.PENDING] : ACTIVE_REFERRAL_STATUSES;
+}
+
 /** ข้อความปฏิเสธเมื่อมีเคสเปิดอยู่แล้วใน target เดียวกัน */
 export function activeReferralConflictMessage(
   status: ReferralStatus,

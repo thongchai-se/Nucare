@@ -11,17 +11,20 @@ import {
   ClipboardList,
   Flag,
   LayoutDashboard,
+  MessagesSquare,
   Send,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
 import { useConsultationPolling } from "@/hooks/use-consultation-polling";
+import { useWaitingConsultations } from "@/hooks/use-waiting-consultations";
+import { filterAdvisees } from "@/lib/home-care";
+import { CONSULTATION_SIDES } from "@/lib/staff-consultation";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { StaffSidebar } from "@/components/staff-sidebar";
-import { StaffSidebarGuideLink, StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
-import { useSiteSettings } from "@/context/site-settings.context";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
@@ -37,6 +40,8 @@ import {
   ConversationRecordDialog, ConversationReplyDialog, MatterChecklist,
 } from "@/components/advisor/conversation-record-dialog";
 import { DashboardView } from "@/components/advisor/dashboard-view";
+import type { SearchStudents } from "@/components/staff-consultation/new-consultation-dialog";
+import { StaffConsultationView } from "@/components/staff-consultation/staff-consultation-view";
 import { isCrisisSignal } from "@/components/advisor/types";
 import { CrisisContactDialog } from "@/components/crisis-contact-dialog";
 import { crisisCountText, openCrisisSignal, type CrisisContactSummary } from "@/lib/crisis-contact";
@@ -49,9 +54,9 @@ import {
   type ObservationStatus,
   type ObservationStudentOption,
 } from "@/components/advisor/observation-report-view";
-import { StudentSearchPicker } from "@/components/advisor/student-search-picker";
+import { StudentSearchPicker, type StudentSearchOption } from "@/components/advisor/student-search-picker";
 import { ReferralHistoryView } from "@/components/advisor/referral-history-view";
-import { availableReferralTargets, pickReferralForStudent } from "@/components/advisor/referral-active";
+import { availableReferralTargets, pickReferralForStudent, referralTargetsForStudent } from "@/components/advisor/referral-active";
 import {
   isUpcomingAppointment,
   sortScheduledByAppointment,
@@ -118,6 +123,7 @@ type ActiveView =
   | "academic"
   | "observations"
   | "learning"
+  | "development"
   | "profile";
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
@@ -169,6 +175,7 @@ const isAdvisorView = (value: string | null): value is ActiveView =>
   value === "academic" ||
   value === "observations" ||
   value === "learning" ||
+  value === "development" ||
   value === "profile";
 
 type WellnessSignalItem = {
@@ -461,7 +468,6 @@ function AdvisorDashboardContent() {
   const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
-  const { settings: { advisorGuideUrl } } = useSiteSettings();
   const { pushToast } = useDashboardToast();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -536,7 +542,9 @@ function AdvisorDashboardContent() {
     [selectedStudentId, students]
   );
 
-  const referralTargets = availableReferralTargets(selectedStudent?.otherActiveReferrals);
+  const referralTargets = selectedStudent
+    ? referralTargetsForStudent(referrals, selectedStudent.id, selectedStudent.otherActiveReferrals)
+    : availableReferralTargets();
   const referralMatters = selectedStudent
     ? conversationMatters({ studentId: selectedStudent.id, alerts: advisorAlerts, consultations: [], now: new Date() })
     : [];
@@ -671,6 +679,12 @@ function AdvisorDashboardContent() {
     requestedConsultationTab === "pending"
       ? requestedConsultationTab
       : awaitingOutcomeCount ? "awaiting" : "pending";
+  const [waitingConsultations, setWaitingConsultations] = useWaitingConsultations("TEACHER", !loading && hasRole(user, "ADVISOR"));
+  /** นักศึกษาในที่ปรึกษาก่อน แล้วคนอื่นทั้งคณะ */
+  const searchAnyStudent = useCallback<SearchStudents>(async (search, signal) => {
+    const { data } = await api.get<{ students: StudentSearchOption[] }>("/api/advisor/observation-students", { params: { search }, signal });
+    return [...filterAdvisees(students, search), ...data.students].slice(0, 20);
+  }, [students]);
   const rawActiveView: ActiveView = isAdvisorView(requestedView)
     ? requestedView : "dashboard";
   const redirectEmptyRoster = rawActiveView === "advisees" && initialAdvisorReady &&
@@ -1091,15 +1105,12 @@ function AdvisorDashboardContent() {
     )?.id);
   };
 
+  const isReferralBlocked = (student: AdvisorStudent) =>
+    referralTargetsForStudent(referrals, student.id, student.otherActiveReferrals).length === 0;
+
   const openReferralModal = (student: AdvisorStudent, alertId?: string) => {
-    const latestReferral = latestReferralByStudent.get(student.id);
-    if (latestReferral?.status === "PENDING" || latestReferral?.status === "ACCEPTED") {
-      showToast(
-        latestReferral.status === "ACCEPTED"
-          ? "ส่งต่อนักศึกษาคนนี้ไว้แล้ว ทีมปลายทางกำลังดูแล จึงส่งซ้ำไม่ได้"
-          : "ส่งต่อนักศึกษาคนนี้ไว้แล้ว รอทีมปลายทางรับเรื่อง จึงส่งซ้ำไม่ได้",
-        "error"
-      );
+    if (isReferralBlocked(student)) {
+      showToast("ยังส่งเพิ่มไม่ได้ ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว", "error");
       return;
     }
 
@@ -1427,6 +1438,13 @@ function AdvisorDashboardContent() {
 
       <StaffSidebarSection title="ติดตามและแจ้ง">
         <StaffSidebarNavButton
+          active={activeView === "development"}
+          badge={waitingConsultations || undefined}
+          icon={<MessagesSquare size={20} />}
+          label={CONSULTATION_SIDES.TEACHER.title}
+          onClick={() => navigateTo("development")}
+        />
+        <StaffSidebarNavButton
           active={activeView === "learning"}
           badge={learningActionCount || undefined}
           icon={<BookOpen size={20} />}
@@ -1446,7 +1464,6 @@ function AdvisorDashboardContent() {
           label="ข้อสังเกตที่ฉันแจ้ง"
           onClick={() => navigateTo("observations")}
         />
-        <StaffSidebarGuideLink url={advisorGuideUrl} />
       </StaffSidebarSection>
     </>
   );
@@ -1522,6 +1539,7 @@ function AdvisorDashboardContent() {
                 {activeView === "dashboard" && (
                   <DashboardView
                     students={students}
+                    waitingConsultations={waitingConsultations}
                     incomingAlerts={incomingAlerts}
                     consultationRequests={consultationRequests}
                     learningIssues={learningIssues ?? NO_LEARNING_ISSUES}
@@ -1542,6 +1560,9 @@ function AdvisorDashboardContent() {
                     }}
                   />
                 )}
+                {activeView === "development" && (
+                  <StaffConsultationView side="TEACHER" searchStudents={searchAnyStudent} onWaitingChange={setWaitingConsultations} />
+                )}
                 {activeView === "advisees" && showingAdviseeDetail && selectedStudent && (
                   <AdviseeDetailView
                     backLabel={adviseeBackLabel}
@@ -1550,6 +1571,7 @@ function AdvisorDashboardContent() {
                     formatThaiDateTime={formatThaiDateTime}
                     historyItems={historyFor === selectedStudent.id ? historyItems : []}
                     latestReferral={latestReferralByStudent.get(selectedStudent.id)}
+                    referralDisabled={isReferralBlocked(selectedStudent)}
                     loadingHistory={loadingHistory || historyFor !== selectedStudent.id}
                     openAlerts={incomingAlerts.filter(
                       ({ studentId, status }) => studentId === selectedStudent.id && status !== "CLOSED"
@@ -1597,6 +1619,7 @@ function AdvisorDashboardContent() {
                     filteredStudents={filteredStudents}
                     formatAssessmentSummary={formatAssessmentSummary}
                     latestReferralByStudent={latestReferralByStudent}
+                    isReferralBlocked={isReferralBlocked}
                     referralStatusMap={referralStatusMap}
                     riskMeta={riskMeta}
                     searchTerm={searchQuery}

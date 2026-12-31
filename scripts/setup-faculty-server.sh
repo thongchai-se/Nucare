@@ -17,7 +17,7 @@ command -v openssl >/dev/null 2>&1 || die "ไม่พบ openssl"
 [[ ! -e .env.faculty ]] || die ".env.faculty มีอยู่แล้ว จึงไม่เขียนทับ"
 
 dir=secrets/faculty
-names=(postgres_password database_url jwt_access_secret jwt_refresh_secret field_encryption_keys admin_seed_password)
+names=(postgres_password database_url jwt_access_secret jwt_refresh_secret field_encryption_keys admin_seed_password backup_passphrase)
 for name in "${names[@]}"; do
   [[ ! -e "$dir/$name.txt" ]] || die "$dir/$name.txt มีอยู่แล้ว จึงไม่เขียนทับ"
 done
@@ -33,6 +33,7 @@ openssl rand -base64 48 > "$dir/jwt_access_secret.txt"
 openssl rand -base64 48 > "$dir/jwt_refresh_secret.txt"
 printf 'k1:%s\n' "$(openssl rand -base64 32)" > "$dir/field_encryption_keys.txt"
 openssl rand -hex 12 > "$dir/admin_seed_password.txt"
+openssl rand -hex 32 > "$dir/backup_passphrase.txt"
 chmod 600 "$dir"/*.txt
 
 sed -e "s|^NUCARE_PUBLIC_APP_ORIGIN=.*|NUCARE_PUBLIC_APP_ORIGIN=$origin|" \
@@ -49,6 +50,8 @@ fi
 
 cat <<EOF
 OK  สร้าง .env.faculty และ secrets ใน $dir แล้ว
-สำคัญ: สำรอง $dir/field_encryption_keys.txt ไว้นอกเครื่องนี้ ถ้าหายจะอ่านข้อความสุขภาพที่เข้ารหัสไม่ได้
+สำคัญ: เก็บสำเนาสองไฟล์นี้ไว้นอกเครื่อง
+  $dir/field_encryption_keys.txt ถ้าหายจะอ่านข้อมูลสุขภาพที่เข้ารหัสไม่ได้
+  $dir/backup_passphrase.txt ถ้าหายจะเปิดไฟล์สำรองไม่ได้
 ขั้นต่อไป: bash scripts/deploy-faculty.sh
 EOF

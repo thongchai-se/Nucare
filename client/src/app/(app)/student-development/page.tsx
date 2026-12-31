@@ -6,15 +6,15 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowRightLeft,
+  Activity,
   BellPlus,
   ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
   Images,
   Megaphone,
+  MessagesSquare,
   Send,
-  ShieldAlert,
   SquarePen,
   Users,
   X,
@@ -38,17 +38,23 @@ import {
   UI_DIALOG_CLOSE,
   UI_DIALOG_PRIMARY,
 } from "@/lib/ui-classes";
+import { useWaitingConsultations } from "@/hooks/use-waiting-consultations";
+import { CONSULTATION_SIDES } from "@/lib/staff-consultation";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
+import { StaffConsultationView } from "@/components/staff-consultation/staff-consultation-view";
+import type { SearchStudents } from "@/components/staff-consultation/new-consultation-dialog";
+import { CaseDialog, type CaseStatusExtras } from "@/components/student-development/case-dialog";
+import { CaseStagesView } from "@/components/student-development/case-stages-view";
+import { PendingCases } from "@/components/student-development/pending-cases";
+import { parseCaseStage, type CaseStage } from "@/lib/case-stages";
 import { DashboardView } from "@/components/student-development/dashboard-view";
 import { StudentCareView } from "@/components/student-development/student-care-view";
 import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { PublicityView } from "@/components/student-development/publicity-view";
-import { ReviewsView } from "@/components/student-development/reviews-view";
 import type { ScreeningReviewItem } from "@/components/screening-review/screening-review-queue";
 import { needsContactFirst } from "@/lib/screening-follow-up";
 import { TrackingView } from "@/components/student-development/tracking-view";
-import { WelfareView } from "@/components/student-development/welfare-view";
 import { WellnessView } from "@/components/student-development/wellness-view";
 import type {
   ActiveView,
@@ -71,6 +77,14 @@ const AnnouncementSettings = dynamic(
   () => import("@/components/student-development/announcement-settings").then((module) => module.AnnouncementSettings),
   { loading: () => <InlineLoader variant="form" label="กำลังโหลดประกาศ" /> },
 );
+
+/** ค้นนักศึกษาที่ใช้งานอยู่ทุกคน เพื่อเริ่มเรื่องกับอาจารย์ */
+const searchCareStudents: SearchStudents = async (search, signal) => {
+  const { data } = await api.get<{ students: { id: string; name: string; studentCode: string | null }[] }>(
+    "/api/student-development/care-students", { params: { search }, signal },
+  );
+  return data.students.map(({ id, name, studentCode }) => ({ id, name, studentId: studentCode }));
+};
 
 type ToastState = {
   show: boolean;
@@ -109,6 +123,7 @@ type StudentDevelopmentDashboardResponse = {
     updatedAt: string;
     acceptedByUserId?: string | null;
     acceptedByName?: string | null;
+    holder?: { name: string; mine: boolean } | null;
     staffNote?: string | null;
     closedReason?: string | null;
     careLevel?: CareLevel | null;
@@ -139,9 +154,9 @@ type StudentDevelopmentDashboardResponse = {
 const isStudentDevelopmentView = (value: string | null): value is ActiveView =>
   value === "dashboard" ||
   value === "tracking" ||
-  value === "reviews" ||
   value === "wellness" ||
-  value === "welfare" ||
+  value === "monitor" ||
+  value === "teachers" ||
   value === "care" ||
   value === "publicity" ||
   value === "announcements" ||
@@ -255,12 +270,18 @@ function StudentDevelopmentDashboardContent() {
     }
   }, []);
 
+  const [waitingConsultations, setWaitingConsultations] = useWaitingConsultations(
+    "STUDENT_DEVELOPMENT", !loading && hasRole(user, "STUDENT_DEVELOPMENT"),
+  );
+
   const requestedView = searchParams.get("view");
-  const activeView: ActiveView = isStudentDevelopmentView(requestedView)
-    ? requestedView : "dashboard";
+  // ที่อยู่ของเมนูเดิมยังใช้ได้ พาเข้าหน้าติดตามเคสขั้นที่ตรงกัน
+  const activeView: ActiveView = requestedView === "reviews" || requestedView === "welfare"
+    ? "monitor" : isStudentDevelopmentView(requestedView) ? requestedView : "dashboard";
+  const caseStage = parseCaseStage({ view: requestedView, stage: searchParams.get("stage"), status: searchParams.get("status") });
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  const [caseRevision, setCaseRevision] = useState(0);
   const requestedRisk = RISK_GROUPS.find((group) => group === searchParams.get("risk")) ?? null;
-  const requestedCaseId = searchParams.get("case");
-  const teamCasesRequested = searchParams.get("status") === "ACCEPTED";
   const evaluationView = activeView === "evaluations";
   const profileView = activeView === "profile";
   const loadReviews = useCallback(async () => {
@@ -282,7 +303,7 @@ function StudentDevelopmentDashboardContent() {
   }, [onDashboard, loadReviews, loading, user]);
 
   const needsDashboard = activeView === "dashboard" || activeView === "tracking" ||
-    activeView === "wellness" || activeView === "welfare";
+    activeView === "wellness" || activeView === "monitor";
 
   useEffect(() => {
     if (!loading && needsDashboard && hasRole(user, "STUDENT_DEVELOPMENT")) {
@@ -346,12 +367,13 @@ function StudentDevelopmentDashboardContent() {
         updatedAtRaw: caseItem.updatedAt,
         createdAt: caseItem.createdAt,
         origin: caseItem.origin,
-        // เคสที่ยังไม่ได้รับ เซิร์ฟเวอร์ส่งป้ายแทนเหตุผล ไม่ต้องแสดงซ้ำทุกแถว
-        note: caseItem.detailRedacted ? "" : caseItem.reason,
+        // เคสของคนอื่น เซิร์ฟเวอร์ส่งป้ายแทนเหตุผล ไม่ต้องแสดงซ้ำทุกแถว ส่วนเคสรอรับส่งเรื่องจริงมา
+        note: caseItem.detailRedacted && caseItem.status !== "PENDING" ? "" : caseItem.reason,
         studentUserId: caseItem.student.id,
         isUrgent: caseItem.isUrgent,
         acceptedByUserId: caseItem.acceptedByUserId ?? null,
         acceptedByName: caseItem.acceptedByName ?? null,
+        holder: caseItem.holder ?? null,
         staffNote: caseItem.staffNote ?? null,
         closedReason: caseItem.closedReason ?? null,
         careLevel: caseItem.careLevel,
@@ -424,8 +446,8 @@ function StudentDevelopmentDashboardContent() {
     setCareSearch("");
     router.push(`/student-development?view=care&risk=${risk}`);
   };
-  const openCase = (caseId: string) => router.push(`/student-development?view=welfare&case=${encodeURIComponent(caseId)}`);
-  const openTeamCases = () => router.push("/student-development?view=welfare&status=ACCEPTED");
+  const openStage = (stage: CaseStage) => router.replace(`/student-development?view=monitor&stage=${stage}`);
+  const openTeamCases = () => router.push("/student-development?view=monitor&stage=active");
   // ชื่อนักศึกษาไม่ใส่ใน URL
   const findStudent = (name: string) => {
     setCareSearch(name);
@@ -491,7 +513,7 @@ function StudentDevelopmentDashboardContent() {
   const handleUpdateWelfareStatus = async (
     referralId: string,
     status: WelfareReferralStatus,
-    extras?: { staffNote?: string; closedReason?: string; advisorMessage?: string }
+    extras?: CaseStatusExtras
   ): Promise<boolean> => {
     if (isUpdatingWelfare) {
       return false;
@@ -508,6 +530,7 @@ function StudentDevelopmentDashboardContent() {
         ...(extras?.advisorMessage ? { advisorMessage: extras.advisorMessage } : {}),
       });
       await loadDashboard();
+      setCaseRevision((value) => value + 1);
       setToast({
         show: true,
         message:
@@ -545,6 +568,7 @@ function StudentDevelopmentDashboardContent() {
     try {
       await api.post(`/api/student-development/referrals/${referralId}/claim`, staffNote ? { staffNote } : {});
       await loadDashboard();
+      setCaseRevision((value) => value + 1);
       setToast({
         show: true,
         message: "รับช่วงเคสแล้ว",
@@ -561,6 +585,17 @@ function StudentDevelopmentDashboardContent() {
     } finally {
       setIsUpdatingWelfare(false);
     }
+  };
+
+  const openedCase = welfareTasks.find((task) => task.id === openCaseId) ?? null;
+  const openCase = (caseId: string) => {
+    if (!welfareTasks.some((task) => task.id === caseId)) return false;
+    setOpenCaseId(caseId);
+    return true;
+  };
+  /** รับแล้วเปิดเคสต่อทันที จะได้เห็นเหตุผล เบอร์ติดต่อ และปุ่มบันทึก */
+  const acceptCase = async (caseId: string) => {
+    if (await handleUpdateWelfareStatus(caseId, "ACCEPTED")) setOpenCaseId(caseId);
   };
 
   if (loading) {
@@ -590,27 +625,28 @@ function StudentDevelopmentDashboardContent() {
           label="ติดตามการทำแบบประเมิน"
           onClick={() => navigateTo("tracking")}
         />
+        <StaffSidebarNavButton
+          active={activeView === "teachers"}
+          badge={waitingConsultations || undefined}
+          icon={<MessagesSquare size={20} />}
+          label={CONSULTATION_SIDES.STUDENT_DEVELOPMENT.title}
+          onClick={() => navigateTo("teachers")}
+        />
       </StaffSidebarSection>
 
-      <StaffSidebarSection title="ผลคัดกรองและเคสส่งต่อ">
+      <StaffSidebarSection title="ผลคัดกรองและเคส">
         <StaffSidebarNavButton
-          active={activeView === "reviews"}
+          active={activeView === "monitor"}
           badge={contactFirst?.length || undefined}
-          icon={<ShieldAlert size={20} />}
-          label="ผลที่ควรทบทวน"
-          onClick={() => navigateTo("reviews")}
+          icon={<Activity size={20} />}
+          label="ติดตามเคส"
+          onClick={() => navigateTo("monitor")}
         />
         <StaffSidebarNavButton
           active={activeView === "wellness"}
           icon={<ClipboardCheck size={20} />}
           label="สรุปกลุ่มเสี่ยง"
           onClick={() => navigateTo("wellness")}
-        />
-        <StaffSidebarNavButton
-          active={activeView === "welfare"}
-          icon={<ArrowRightLeft size={20} />}
-          label="เคสส่งต่อ"
-          onClick={() => navigateTo("welfare")}
         />
       </StaffSidebarSection>
 
@@ -677,6 +713,8 @@ function StudentDevelopmentDashboardContent() {
             {initialDashboardReady && activeView === "dashboard" && (
               <DashboardView
                 currentUserId={user.id}
+                waitingConsultations={waitingConsultations}
+                onOpenConsultations={() => navigateTo("teachers")}
                 openRounds={screeningMeta.openWaves}
                 welfareTasks={welfareTasks}
                 contactFirst={contactFirst}
@@ -689,15 +727,6 @@ function StudentDevelopmentDashboardContent() {
                 onOpenTracking={() => navigateTo("tracking")}
               />
             )}
-            {activeView === "reviews" ? (
-              <ReviewsView
-                onChanged={() => void loadReviews()}
-                onCaseOpened={() => {
-                  setToast({ show: true, message: "เปิดเคสแล้ว", tone: "success" });
-                  void loadReviews();
-                }}
-              />
-            ) : null}
             {initialDashboardReady && activeView === "tracking" && (
               <TrackingView
                 filteredPendingStudents={filteredPendingStudents}
@@ -715,20 +744,27 @@ function StudentDevelopmentDashboardContent() {
               />
             )}
             {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} unscreenedCount={screeningStats.unscreenedRiskCount} onSelectGroup={openRiskGroup} />}
-            {initialDashboardReady && activeView === "welfare" && (
-              <WelfareView
-                key={requestedCaseId ?? (teamCasesRequested ? "team" : "all")}
-                initialTaskId={requestedCaseId}
-                showTeamCases={teamCasesRequested}
-                currentUserId={user.id}
-                welfareTasks={welfareTasks}
-                onUpdateStatus={handleUpdateWelfareStatus}
-                onClaimOwnership={handleClaimWelfare}
-                onFollowUpSaved={async () => {
-                  await loadDashboard();
-                  setToast({ show: true, message: "บันทึกการติดตามแล้ว", tone: "success" });
+            {initialDashboardReady && activeView === "monitor" && (
+              <CaseStagesView
+                stage={caseStage}
+                contactCount={contactFirst?.length ?? 0}
+                pendingCount={welfareTasks.filter((task) => task.referralStatus === "PENDING").length}
+                revision={caseRevision}
+                onStageChange={openStage}
+                onReviewsChanged={() => void loadReviews()}
+                onCaseOpened={() => {
+                  setToast({ show: true, message: "เปิดเคสแล้ว", tone: "success" });
+                  void loadReviews();
+                  void loadDashboard();
+                  setCaseRevision((value) => value + 1);
                 }}
-              />
+                onOpenCase={openCase}
+              >
+                <PendingCases tasks={welfareTasks} busy={isUpdatingWelfare} onAccept={(id) => void acceptCase(id)} onOpen={openCase} />
+              </CaseStagesView>
+            )}
+            {activeView === "teachers" && (
+              <StaffConsultationView side="STUDENT_DEVELOPMENT" searchStudents={searchCareStudents} onWaitingChange={setWaitingConsultations} />
             )}
             {activeView === "publicity" && <PublicityView />}
             {activeView === "surveys" && <SurveyManagementView />}
@@ -737,6 +773,23 @@ function StudentDevelopmentDashboardContent() {
           </div>
         </main>
       </div>
+
+      {openedCase ? (
+        <CaseDialog
+          key={openedCase.id}
+          task={openedCase}
+          currentUserId={user.id}
+          busy={isUpdatingWelfare}
+          onClose={() => setOpenCaseId(null)}
+          onUpdateStatus={handleUpdateWelfareStatus}
+          onClaim={handleClaimWelfare}
+          onFollowUpSaved={async () => {
+            await loadDashboard();
+            setCaseRevision((value) => value + 1);
+            setToast({ show: true, message: "บันทึกการติดตามแล้ว", tone: "success" });
+          }}
+        />
+      ) : null}
 
       {loadingData && needsDashboard && initialDashboardReady && <LoadingStatus />}
 

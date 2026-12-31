@@ -7,7 +7,7 @@ unset FIELD_ENCRYPTION_KEYS_FILE
 scratch="$(mktemp -d ./.env.faculty.preflight-XXXXXX)"
 prod="$scratch/.env.faculty"
 stage="$scratch/.env.faculty.staging"
-trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin,fields,oidc}.txt; rmdir "$scratch"' EXIT
+trap 'rm -f -- "$prod" "$stage" "$scratch"/{prod,stage}-{db,postgres,access,refresh,admin,fields,backup,oidc}.txt; rmdir "$scratch"' EXIT
 
 write_config() {
   local target=$1 scope=$2 prefix=$3 origin=$4 port=$5 database=$6 database_user=$7
@@ -23,6 +23,7 @@ NUCARE_JWT_ACCESS_SECRET_FILE='$scratch/$scope-access.txt'
 NUCARE_JWT_REFRESH_SECRET_FILE='$scratch/$scope-refresh.txt'
 FIELD_ENCRYPTION_KEYS_FILE='$scratch/$scope-fields.txt'
 NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE='$scratch/$scope-admin.txt'
+NUCARE_BACKUP_PASSPHRASE_SECRET_FILE='$scratch/$scope-backup.txt'
 EOF
 }
 
@@ -31,7 +32,7 @@ write_stage() { write_config "$stage" stage nucare-staging "$@"; }
 default_stage() { write_stage https://staging.example.test 189 nucare_stage nucare_stage; }
 default_stage
 for scope in prod stage; do
-  for kind in postgres access refresh admin; do
+  for kind in postgres access refresh admin backup; do
     printf '%s-%s-synthetic-fixture\n' "$scope" "$kind" > "$scratch/$scope-$kind.txt"
   done
   node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$scratch/$scope-fields.txt"
@@ -56,6 +57,10 @@ previous_field_key="$(<"$scratch/stage-fields.txt")"
 cp -- "$scratch/prod-fields.txt" "$scratch/stage-fields.txt"
 reject 'FIELD_ENCRYPTION_KEYS_FILE must be independent of production'
 printf '%s\n' "$previous_field_key" > "$scratch/stage-fields.txt"
+# ไฟล์สำรองต้องเข้ารหัสเสมอ จึงห้าม deploy เมื่อไม่มีรหัส
+rm -- "$scratch/stage-backup.txt"
+reject 'NUCARE_BACKUP_PASSPHRASE_SECRET_FILE file missing'
+printf 'stage-backup-synthetic-fixture\n' > "$scratch/stage-backup.txt"
 preflight "$scratch/absent.env" | grep -F 'checked local staging boundaries'
 ENV_FILE="$prod" CHECK_FACULTY_BUILD=0 bash scripts/check-faculty-deploy.sh | grep -F 'PASSED: faculty deploy checks'
 

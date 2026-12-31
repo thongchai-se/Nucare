@@ -63,14 +63,14 @@ describe("student development case view", () => {
       ["pending-urgent", "pending-old", "pending-new", "accepted-new", "accepted-old", "closed-urgent"]);
   });
 
-  it("เคสที่ยังไม่รับบอกที่มาแบบกว้าง แต่ไม่เผยเหตุผล", () => {
+  it("เคสที่ยังไม่รับบอกที่มาแบบกว้าง และยังไม่เผยเบอร์ติดต่อ", () => {
     const origins = [["SurveyResponse", "SCREENING"], ["StudentAssessment", "SCREENING"], ["StaffIntake", "INTAKE"],
       ["ConsultationRequest", "CONSULTATION"], [null, "DIRECT"]] as const;
     for (const [sourceType, origin] of origins) {
       const view = serializeWelfareCaseForActor(
         makeRow({ sourceType, status: ReferralStatus.PENDING, acceptedByUserId: null }), "sd-2");
       assert.equal(view.origin, origin);
-      assert.ok(!JSON.stringify(view).includes("ขาดแคลนทุน"));
+      assert.doesNotMatch(JSON.stringify(view), /0899999999|0811111111/);
     }
   });
 
@@ -101,14 +101,14 @@ describe("student development case view", () => {
     assert.equal(view.acceptedByName, "เจ้าหน้าที่ 1");
   });
 
-  it("SDV-03 เคสคิวที่ยังไม่มีเจ้าของ (PENDING) เห็นเฉพาะข้อมูลขั้นต่ำแม้เป็นเจ้าหน้าที่คนใดก็ตาม", () => {
+  it("SDV-03 เคสรอรับเห็นเรื่องที่ส่งมาก่อนรับ แต่ยังไม่เห็นเบอร์ติดต่อ", () => {
     const view = serializeWelfareCaseForActor(
       makeRow({ status: ReferralStatus.PENDING, acceptedByUserId: null, acceptedBy: null, staffNote: null }),
       "sd-1"
     );
     assert.equal(view.detailRedacted, true);
-    assert.equal(view.reason, "ส่งต่อถึงงานพัฒนานักศึกษา");
-    assert.doesNotMatch(JSON.stringify(view), /ขาดแคลนทุน|0899999999/);
+    assert.equal(view.reason, "ขาดแคลนทุน");
+    assert.doesNotMatch(JSON.stringify(view), /0899999999|0811111111|stu@example\.test/);
   });
 
   it("SDV-04 เคสที่ปิดแล้วของคนอื่นยังถูกปิดบังเหตุผลปิดและเบอร์ผู้ปกครอง", () => {

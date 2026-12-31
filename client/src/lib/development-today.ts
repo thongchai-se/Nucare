@@ -8,7 +8,11 @@ type Case = {
   id: string; studentUserId: string; studentName: string; studentCode: string; year: string;
   referralStatus: "PENDING" | "ACCEPTED" | "CLOSED"; isUrgent?: boolean; createdAt: string; updatedAtRaw?: string;
   acceptedByUserId?: string | null; careLevel?: CareLevel | null; followUpDueAt?: string | null;
+  holder?: { name: string; mine: boolean } | null;
 };
+
+/** เรื่องที่รอรับของนักศึกษาที่คนอื่นดูแลอยู่ ผู้ใช้รับไม่ได้จึงไม่นับเป็นงานของตน */
+const canAccept = ({ holder }: Pick<Case, "holder">) => holder?.mine !== false;
 
 /** contact = ติดต่อนักศึกษา · accept = รับเคสที่ส่งมา · followUp = ติดตามเคสของตัวเอง */
 export type DevelopmentAction = "contact" | "accept" | "followUp";
@@ -55,7 +59,7 @@ export function buildDevelopmentToday<R extends Review, C extends Case>(input: {
   }
   for (const item of input.cases) {
     if (item.referralStatus === "PENDING") {
-      add(item, { action: "accept", case: item, at: item.createdAt, rank: item.isUrgent ? 0 : 2 });
+      if (canAccept(item)) add(item, { action: "accept", case: item, at: item.createdAt, rank: item.isUrgent ? 0 : 2 });
     } else if (item.referralStatus === "ACCEPTED" && item.acceptedByUserId === input.currentUserId) {
       if (describeFollowUpDue(item.followUpDueAt, input.now)?.due) {
         add(item, { action: "followUp", case: item, at: item.followUpDueAt!, rank: 2 });
@@ -90,11 +94,11 @@ export const isLate = (at: string, now: Date): boolean => now.getTime() - Date.p
 /** งานค้างที่คนอื่นเป็นผู้ทำ ตัดเคสที่อยู่ในรายการงานของตัวเองแล้ว */
 export function othersOverdue<T extends { caseId: string | null }>(
   items: readonly T[],
-  cases: readonly Pick<Case, "id" | "referralStatus" | "acceptedByUserId">[],
+  cases: readonly Pick<Case, "id" | "referralStatus" | "acceptedByUserId" | "holder">[],
   currentUserId: string,
 ): T[] {
   const mine = new Set(cases
-    .filter(({ referralStatus, acceptedByUserId }) => referralStatus === "PENDING" || acceptedByUserId === currentUserId)
+    .filter((item) => (item.referralStatus === "PENDING" && canAccept(item)) || item.acceptedByUserId === currentUserId)
     .map(({ id }) => id));
   return items.filter(({ caseId }) => !caseId || !mine.has(caseId));
 }

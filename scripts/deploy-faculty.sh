@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ติดตั้งหรืออัปเดต NUCare บนเซิร์ฟเวอร์คณะ: ตรวจค่า → สำรองข้อมูลเดิม → build → เปิดระบบ → ตรวจสุขภาพ
+# ติดตั้งหรืออัปเดต NUCare บนเซิร์ฟเวอร์คณะ: ตรวจค่า → สำรองข้อมูลเดิม → build → เปิดระบบ → เข้ารหัสข้อมูลเดิม → ตรวจสุขภาพ
 # ใช้: bash scripts/deploy-faculty.sh            (อัปเดตหรือเปิดระบบ)
 #      bash scripts/deploy-faculty.sh --seed-admin (ติดตั้งครั้งแรก สร้างบัญชี Admin และแบบประเมิน GHQ-28 ด้วย)
 set -euo pipefail
@@ -13,10 +13,19 @@ case "${1:-}" in
   *) printf 'ERR ไม่รู้จักตัวเลือก %s\n' "$1" >&2; exit 2 ;;
 esac
 
-ENV_FILE="$ENV_FILE" bash scripts/check-faculty-deploy.sh
-
+[[ -f "$ENV_FILE" ]] || { printf 'ERR ไม่พบ %s\n' "$ENV_FILE" >&2; exit 1; }
 resolved="$(docker compose --env-file "$ENV_FILE" -f docker-compose.faculty.yml config --environment)"
 value() { sed -n "s/^$1=//p" <<< "${resolved//$'\r'/}" | tail -n 1; }
+
+# เซิร์ฟเวอร์ที่ติดตั้งก่อนมีการเข้ารหัสไฟล์สำรองยังไม่มีไฟล์นี้ สร้างให้ครั้งเดียวโดยไม่พิมพ์ค่า
+passphrase_file="$(value NUCARE_BACKUP_PASSPHRASE_SECRET_FILE)"
+passphrase_file="${passphrase_file:-./secrets/backup_passphrase.txt}"
+if [[ ! -e "$passphrase_file" ]]; then
+  (umask 077; set -o noclobber; mkdir -p "$(dirname "$passphrase_file")"; openssl rand -hex 32 > "$passphrase_file")
+  printf 'สำคัญ: สร้างรหัสไฟล์สำรองที่ %s แล้ว เก็บสำเนาไว้นอกเครื่อง ถ้าหายจะเปิดไฟล์สำรองไม่ได้\n' "$passphrase_file"
+fi
+
+ENV_FILE="$ENV_FILE" bash scripts/check-faculty-deploy.sh
 project="$(value NUCARE_RESOURCE_PREFIX)"
 compose=(docker compose -p "${project:-nucare}" --env-file "$ENV_FILE" -f docker-compose.faculty.yml)
 [[ "$(value NUCARE_EMAIL_PROVIDER)" != smtp ]] || compose+=(-f docker-compose.faculty.smtp.yml)
@@ -33,6 +42,7 @@ elif [[ -n "$("${compose[@]}" ps --all --quiet db)" ]]; then
 fi
 
 echo "-- build --"
+"${compose[@]}" build backup
 "${compose[@]}" build server
 "${compose[@]}" build client
 echo "-- start --"
@@ -42,6 +52,10 @@ if [[ "$seed_admin" == true ]]; then
   "${compose[@]}" exec -T server npm run prisma:seed
   "${compose[@]}" exec -T server npm run ghq28:seed
 fi
+
+# ข้อมูลที่บันทึกก่อนรุ่นนี้ยังอ่านได้ในฐานข้อมูล คำสั่งนี้ข้ามค่าที่เข้ารหัสแล้ว จึงรันซ้ำได้ทุกครั้งที่อัปเดต
+echo "-- encrypt existing health data --"
+"${compose[@]}" exec -T server node dist/lib/field-encryption-backfill.js
 
 "${compose[@]}" exec -T client node -e \
   "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>{console.log('ready',r.status);process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"

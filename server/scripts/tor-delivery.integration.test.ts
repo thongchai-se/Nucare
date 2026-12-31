@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Role, type Prisma } from "@prisma/client";
@@ -18,6 +21,10 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
     JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(),
     FIELD_ENCRYPTION_KEYS: `test:${Buffer.alloc(32, 7).toString("base64")}`,
   });
+
+  const uploads = await mkdtemp(join(tmpdir(), "nucare-tor-test-"));
+  process.env.UPLOADS_DIR = uploads;
+  t.after(() => rm(uploads, { recursive: true, force: true }));
 
   const mails: { to: string; subject: string; text: string; html: string | null }[] = [];
   const mailbox = createServer((incoming, outgoing) => {
@@ -40,14 +47,14 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
   const started = new Date();
   const accessIssuer = `https://${randomUUID()}.invalid`;
   const savedSettings = await prisma.siteSettings.findUnique({
-    where: { id: "default" }, select: { counselorName: true, counselorPhone: true, gaMeasurementId: true, seoPages: true, advisorGuideUrl: true, mentalHealthGuideUrl: true, hiddenHomeSections: true },
+    where: { id: "default" }, select: { gaMeasurementId: true, seoPages: true, advisorGuideUrl: true, mentalHealthGuideUrl: true, hiddenHomeSections: true },
   });
   t.after(async () => {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     try {
       await prisma.siteSettings.updateMany({ where: { id: "default" }, data: {
-        counselorName: "", counselorPhone: "", gaMeasurementId: "", advisorGuideUrl: "", mentalHealthGuideUrl: "", hiddenHomeSections: [], ...savedSettings, seoPages: (savedSettings?.seoPages ?? undefined) as Prisma.InputJsonValue | undefined,
+        gaMeasurementId: "", advisorGuideUrl: "", mentalHealthGuideUrl: "", hiddenHomeSections: [], ...savedSettings, seoPages: (savedSettings?.seoPages ?? undefined) as Prisma.InputJsonValue | undefined,
       } });
       const mine = { in: userIds };
       await prisma.alert.deleteMany({ where: { OR: [{ recipientUserId: mine }, { studentId: mine }] } });
@@ -199,23 +206,51 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
     process.env.EMAIL_PROVIDER = "http";
   });
 
-  await t.test("แอดมินตั้ง SEO, Google Analytics และเบอร์อาจารย์ โดยเบอร์เห็นเฉพาะนักศึกษาในแชท", async () => {
+  await t.test("แอดมินตั้ง SEO และ Google Analytics และตั้งเบอร์อาจารย์ในแชทเองไม่ได้แล้ว", async () => {
     const settings = "/api/admin/system/settings";
     const blank = { title: "", description: "" };
     const patch = {
-      gaMeasurementId: "G-FIXTURE1", counselorName: "อ.ตัวอย่าง", counselorPhone: "043-000-000",
+      gaMeasurementId: "G-FIXTURE1",
       seoPages: { "/": { title: "ชื่อหน้าแรก", description: "คำอธิบาย" }, "/activities": blank, "/videos": blank },
     };
     assert.equal((await call(developer.cookie, "PATCH", settings, patch)).status, 403);
     assert.equal((await call(admin.cookie, "PATCH", settings, { gaMeasurementId: "x" })).status, 400);
+    assert.equal((await call(admin.cookie, "PATCH", settings, { counselorPhone: "043-000-000" })).status, 400);
     assert.equal((await call(admin.cookie, "PATCH", settings, patch)).status, 200);
     const open = await call("", "GET", "/api/site-settings/public");
     assert.equal(open.data.gaMeasurementId, "G-FIXTURE1");
     assert.equal(open.data.seoPages["/"].title, "ชื่อหน้าแรก");
-    assert.doesNotMatch(JSON.stringify(open.data), /043-000-000|อ\.ตัวอย่าง/);
-    assert.deepEqual((await call(student.cookie, "GET", "/api/student/chat/personas")).data.counselor, { name: "อ.ตัวอย่าง", phone: "043-000-000" });
-    await call(admin.cookie, "PATCH", settings, { counselorPhone: "" });
-    assert.equal((await call(student.cookie, "GET", "/api/student/chat/personas")).data.counselor, null);
+  });
+
+  await t.test("แชท AI ส่งเบอร์ที่ปรึกษาของนักศึกษาคนนั้น และผู้เชี่ยวชาญที่สุ่มจากคนที่มีเบอร์", async () => {
+    const personas = "/api/student/chat/personas";
+    const contacts = async (person: Person) => (await call(person.cookie, "GET", personas)).data.supportContacts;
+    const specialists = [await signUp("Specialist One", Role.MENTAL_HEALTH), await signUp("Specialist Two", Role.MENTAL_HEALTH)];
+    assert.deepEqual(await contacts(student), { advisors: [], specialist: null });
+    assert.equal((await call(advisor.cookie, "GET", personas)).status, 403);
+
+    const assignment = await prisma.studentAdvisorAssignment.create({ data: { studentId: student.id, advisorId: advisor.id } });
+    for (const [person, phone] of [[advisor, "0810000001"], [specialists[0]!, "0820000001"], [specialists[1]!, "0820000002"]] as const) {
+      assert.equal((await call(person.cookie, "PATCH", "/api/auth/profile", { phone })).status, 200);
+    }
+    const seen = new Set<string>();
+    // โอกาสสุ่มได้คนเดิมทั้ง 30 ครั้งต่ำกว่า 1 ในห้าร้อยล้าน
+    for (let round = 0; round < 30; round += 1) {
+      const result = await contacts(student);
+      assert.deepEqual(result.advisors, [{ name: advisor.name, phone: "0810000001" }]);
+      seen.add(result.specialist.phone);
+    }
+    assert.deepEqual([...seen].sort(), ["0820000001", "0820000002"]);
+    const unassigned = await signUp("Unassigned", Role.STUDENT, 1);
+    const { data: { version } } = await call(unassigned.cookie, "GET", "/api/student/me/health-consent");
+    assert.equal((await call(unassigned.cookie, "PUT", "/api/student/me/health-consent", { version, granted: true })).status, 200);
+    assert.deepEqual((await contacts(unassigned)).advisors, []);
+
+    // ปิดบัญชีหรือยกเลิกการมอบหมายแล้วต้องไม่แสดงเบอร์
+    await prisma.studentAdvisorAssignment.delete({ where: { id: assignment.id } });
+    await prisma.user.updateMany({ where: { id: { in: specialists.map(({ id }) => id) } }, data: { isActive: false } });
+    assert.deepEqual(await contacts(student), { advisors: [], specialist: null });
+    await prisma.auditLog.deleteMany({ where: { action: "account.profile.update", actorUserId: { in: [advisor.id, ...specialists.map(({ id }) => id)] } } });
   });
 
   await t.test("ลิงก์วิดีโอสอนใช้งานและส่วนของหน้าแรกตั้งได้โดยแอดมินเท่านั้น", async () => {

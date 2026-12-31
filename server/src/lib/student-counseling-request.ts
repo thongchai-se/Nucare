@@ -67,8 +67,6 @@ export { ACTIVE_REFERRAL_STATUSES };
 export const STUDENT_COUNSELING_SOURCE = "StudentCounselingRequest";
 export const STUDENT_COUNSELING_NOTE_PREFIX = "นักศึกษาขอนัดผู้เชี่ยวชาญสุขภาพจิต: ";
 export const SELECTED_SPECIALIST_REQUEST_LABEL = "นักศึกษาขอปรึกษาผู้เชี่ยวชาญ";
-/** ข้อความที่บันทึกไว้ก่อนเปลี่ยนคำเรียก ยังต้องอ่านคำขอเดิมได้ */
-export const SELECTED_SPECIALIST_REQUEST_LABELS = [SELECTED_SPECIALIST_REQUEST_LABEL, "นิสิตขอปรึกษาผู้เชี่ยวชาญ"];
 
 /** หาเคสอาจารย์ที่ยังเปิดอยู่โดยไม่ขึ้นกับจำนวนรายการในประวัติ */
 export function findOpenAdvisorConsultation(

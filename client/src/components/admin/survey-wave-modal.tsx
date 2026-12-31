@@ -32,12 +32,20 @@ export function SurveyWaveModal({ survey, onClose, onCreate }: {
     const controller = new AbortController();
     void api.get<{ waves: SurveyWaveSummary[] }>(`/api/student-development/surveys/${encodeURIComponent(survey.id)}/waves`, { signal: controller.signal })
       .then(({ data }) => {
-        if (!controller.signal.aborted) setLastOpensAt(data.waves[0]?.opensAt ?? null);
+        if (controller.signal.aborted) return;
+        const previous = data.waves[0]?.opensAt ?? null;
+        setLastOpensAt(previous);
+        // ใส่ชื่อรอบให้ก่อน จะได้กดสร้างได้ทันที ส่วนวันเปิดปิดยังเป็นของผู้ใช้
+        const { label } = buildNextWaveDraft({
+          frequency, scheduleEvery: survey.scheduleEvery ?? null, scheduleUnit: survey.scheduleUnit ?? null,
+          lastOpensAt: previous ? new Date(previous) : null,
+        });
+        setDraft((current) => (current.label ? current : { ...current, label }));
       })
       .catch(() => { /* ใช้วันที่ปัจจุบันเป็นค่าแนะนำเมื่ออ่านรอบก่อนหน้าไม่ได้ */ })
       .finally(() => { if (!controller.signal.aborted) setLoadingSuggestion(false); });
     return () => controller.abort();
-  }, [survey.id]);
+  }, [frequency, survey.id, survey.scheduleEvery, survey.scheduleUnit]);
 
   const updateDraft = (change: Partial<typeof draft>) => {
     setDraft((current) => ({ ...current, ...change }));

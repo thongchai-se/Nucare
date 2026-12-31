@@ -57,8 +57,6 @@ export type PublicSiteSettings = {
   chatEnd: string;
   gaMeasurementId?: string;
   seoPages?: SeoPages;
-  advisorGuideUrl?: string;
-  mentalHealthGuideUrl?: string;
   hiddenHomeSections?: HomeSection[];
   homeTexts?: HomeTexts;
   updatedAt?: string;

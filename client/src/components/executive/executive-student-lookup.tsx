@@ -327,7 +327,7 @@ export function ExecutiveStudentLookup({
         }
       >
         {loading && !showRosterPreview && <LoadingStatus />}
-        {showRosterPreview ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนักศึกษา" /> : listError ? (
+        {showRosterPreview && !roster?.students.length ? <InlineLoader variant="table" flush label="กำลังโหลดรายชื่อนักศึกษา" /> : listError ? (
           <InlineAlert className="m-4">
             โหลดรายชื่อนักศึกษาไม่สำเร็จ{" "}
             <button type="button" className="font-semibold underline" onClick={() => setReload((value) => value + 1)}>
@@ -335,39 +335,96 @@ export function ExecutiveStudentLookup({
             </button>
           </InlineAlert>
         ) : (
-          <>
-            <RosterTable
-              scrollLabel="ตารางรายชื่อนักศึกษา"
-              columns={[
-                { key: "student", label: "นักศึกษา", width: "32%" },
-                { key: "risk", label: "ความเสี่ยง", width: "24%" },
-                { key: "summary", label: "ประเมินล่าสุด", width: "24%", wideOnly: true },
-                { key: "actions", label: "จัดการ", align: "center", width: "20%" },
-              ]}
-              emptyMessage={
-                search.trim() || riskFilter !== "all" || yearFilter !== "ALL" ? (
-                  "ไม่พบนักศึกษาตามเงื่อนไข"
-                ) : (
-                  <EmptyState
-                    icon={Users}
-                    title="ยังไม่มีรายชื่อนักศึกษา"
-                    description="เมื่อมีข้อมูลนักศึกษาในระบบ รายชื่อจะแสดงที่นี่"
-                  />
-                )
-              }
-            >
-              {roster?.students.map((student) => (
-                <RosterRow key={student.id} onClick={() => setSelectedId(student.id)}>
-                  <RosterTd>
-                    <RosterPersonCell
-                      name={student.name}
-                      meta={`${formatStudentIdDisplay(student.studentId)}${student.year ? ` · ปี ${student.year}` : ""}`}
-                      avatarText={getNameInitials(student.name, "นศ")}
-                      onClick={() => setSelectedId(student.id)}
+          <div className="relative">
+            {showRosterPreview ? <InlineLoader variant="table" fill rows={roster?.students.length} label="กำลังโหลดรายชื่อนักศึกษา" /> : null}
+            <div className={showRosterPreview ? "invisible" : undefined}>
+              <RosterTable
+                scrollLabel="ตารางรายชื่อนักศึกษา"
+                columns={[
+                  { key: "student", label: "นักศึกษา", width: "32%" },
+                  { key: "risk", label: "ความเสี่ยง", width: "24%" },
+                  { key: "summary", label: "ประเมินล่าสุด", width: "24%", wideOnly: true },
+                  { key: "actions", label: "จัดการ", align: "center", width: "20%" },
+                ]}
+                emptyMessage={
+                  search.trim() || riskFilter !== "all" || yearFilter !== "ALL" ? (
+                    "ไม่พบนักศึกษาตามเงื่อนไข"
+                  ) : (
+                    <EmptyState
+                      icon={Users}
+                      title="ยังไม่มีรายชื่อนักศึกษา"
+                      description="เมื่อมีข้อมูลนักศึกษาในระบบ รายชื่อจะแสดงที่นี่"
                     />
-                  </RosterTd>
-                  <RosterTd>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  )
+                }
+              >
+                {roster?.students.map((student) => (
+                  <RosterRow key={student.id} onClick={() => setSelectedId(student.id)}>
+                    <RosterTd>
+                      <RosterPersonCell
+                        name={student.name}
+                        meta={`${formatStudentIdDisplay(student.studentId)}${student.year ? ` · ปี ${student.year}` : ""}`}
+                        avatarText={getNameInitials(student.name, "นศ")}
+                        onClick={() => setSelectedId(student.id)}
+                      />
+                    </RosterTd>
+                    <RosterTd>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                        >
+                          {riskLabel[student.riskLevel]}
+                        </span>
+                        {student.needsContact ? (
+                          <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                            ติดต่อโดยเร็ว
+                          </span>
+                        ) : null}
+                      </div>
+                      <RosterWideFallback>
+                        <p className="truncate text-slate-600">
+                          {formatLastAssessed(student.lastAssessment)}
+                        </p>
+                      </RosterWideFallback>
+                    </RosterTd>
+                    <RosterTd wideOnly>
+                      <p className="truncate text-slate-600">
+                        {formatLastAssessed(student.lastAssessment)}
+                      </p>
+                    </RosterTd>
+                    <RosterTd align="center">
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setSelectedId(student.id);
+                        }}
+                        className={UI_ACTION_SECONDARY_COMPACT}
+                      >
+                        ดูรายละเอียด
+                      </button>
+                    </RosterTd>
+                  </RosterRow>
+                ))}
+              </RosterTable>
+
+              <RosterMobileList
+                emptyMessage={
+                  search.trim() || riskFilter !== "all" || yearFilter !== "ALL"
+                    ? "ไม่พบนักศึกษาตามเงื่อนไข"
+                    : "ยังไม่มีรายชื่อนักศึกษา"
+                }
+              >
+                {roster?.students.map((student) => (
+                  <RosterMobileCard key={student.id}>
+                    <button type="button" onClick={() => setSelectedId(student.id)} className="w-full text-left">
+                      <RosterPersonCell
+                        name={student.name}
+                        meta={`${formatStudentIdDisplay(student.studentId)} • ปี ${student.year || "-"}`}
+                        avatarText={getNameInitials(student.name, "นศ")}
+                      />
+                    </button>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
                       <span
                         className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
                       >
@@ -379,77 +436,23 @@ export function ExecutiveStudentLookup({
                         </span>
                       ) : null}
                     </div>
-                    <RosterWideFallback>
-                      <p className="truncate text-slate-600">
-                        {formatLastAssessed(student.lastAssessment)}
-                      </p>
-                    </RosterWideFallback>
-                  </RosterTd>
-                  <RosterTd wideOnly>
-                    <p className="truncate text-slate-600">
+                    <p className="mt-3 text-sm text-slate-600">
                       {formatLastAssessed(student.lastAssessment)}
                     </p>
-                  </RosterTd>
-                  <RosterTd align="center">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedId(student.id);
-                      }}
-                      className={UI_ACTION_SECONDARY_COMPACT}
-                    >
-                      ดูรายละเอียด
-                    </button>
-                  </RosterTd>
-                </RosterRow>
-              ))}
-            </RosterTable>
-
-            <RosterMobileList
-              emptyMessage={
-                search.trim() || riskFilter !== "all" || yearFilter !== "ALL"
-                  ? "ไม่พบนักศึกษาตามเงื่อนไข"
-                  : "ยังไม่มีรายชื่อนักศึกษา"
-              }
-            >
-              {roster?.students.map((student) => (
-                <RosterMobileCard key={student.id}>
-                  <button type="button" onClick={() => setSelectedId(student.id)} className="w-full text-left">
-                    <RosterPersonCell
-                      name={student.name}
-                      meta={`${formatStudentIdDisplay(student.studentId)} • ปี ${student.year || "-"}`}
-                      avatarText={getNameInitials(student.name, "นศ")}
-                    />
-                  </button>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    <span
-                      className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
-                    >
-                      {riskLabel[student.riskLevel]}
-                    </span>
-                    {student.needsContact ? (
-                      <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-                        ติดต่อโดยเร็ว
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-3 text-sm text-slate-600">
-                    {formatLastAssessed(student.lastAssessment)}
-                  </p>
-                  <div className="mt-4">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(student.id)}
-                      className={UI_ACTION_SECONDARY_COMPACT}
-                    >
-                      ดูรายละเอียด
-                    </button>
-                  </div>
-                </RosterMobileCard>
-              ))}
-            </RosterMobileList>
-          </>
+                    <div className="mt-4">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedId(student.id)}
+                        className={UI_ACTION_SECONDARY_COMPACT}
+                      >
+                        ดูรายละเอียด
+                      </button>
+                    </div>
+                  </RosterMobileCard>
+                ))}
+              </RosterMobileList>
+            </div>
+          </div>
         )}
 
         {roster && roster.total > 0 ? (

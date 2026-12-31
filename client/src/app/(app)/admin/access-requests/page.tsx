@@ -58,7 +58,7 @@ export default function AccessRequestsPage() {
             <InlineAlert>{error}</InlineAlert>
             <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setAttempt((value) => value + 1)}>ลองใหม่</button>
           </div>
-        ) : !data ? <InlineLoader variant="table" label="กำลังโหลดคำขอ" /> : !data.requests.length ? (
+        ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดคำขอ" /> : !data.requests.length ? (
           <p className="px-4 py-12 text-center text-sm text-slate-600">{status === "PENDING" ? "ไม่มีคนรออนุมัติ" : "ไม่มีคำขอในสถานะนี้"}</p>
         ) : (
           <>

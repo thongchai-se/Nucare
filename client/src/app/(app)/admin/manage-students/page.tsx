@@ -602,7 +602,7 @@ export default function ManageStudentsPage() {
           {loadingUsers && hasRequestedPage && <LoadingStatus />}
           <div className="relative overflow-hidden" aria-busy={loadingUsers && hasRequestedPage || undefined}>
             {showRosterPreview ? (
-              <InlineLoader variant="table" label="กำลังโหลดข้อมูลนักศึกษา" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+              <InlineLoader variant="table" label="กำลังโหลดข้อมูลนักศึกษา" flush fill={paginatedUsers.length > 0} rows={paginatedUsers.length || undefined} />
             ) : !rosterError && paginatedUsers.length === 0 ? (
               <p role="status" className="px-5 py-10 text-center text-sm text-slate-600">ไม่พบนักศึกษา</p>
             ) : null}

@@ -11,7 +11,7 @@ import { CARE_PLAN_OWNER_LABEL, isStepLate, planProgress, toPlanDraft, toPlanPay
 import { localDateInputValue } from "@/lib/schedule-datetime";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import {
-  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
+  UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
 } from "@/lib/ui-classes";
 
 const FIELD = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-600 sm:text-sm";
@@ -211,7 +211,7 @@ export function CarePlanPanel({ basePath, referralId, studentName, readOnly = fa
           {plan ? <p className="mt-1 text-sm text-slate-600">{hasPlan ? planProgress(plan.steps) : "ยังไม่มีแผน"}</p> : null}
         </div>
         {plan && !readOnly ? (
-          <button type="button" onClick={() => setEditing(true)} className={hasPlan ? UI_ACTION_SECONDARY_COMPACT : UI_ACTION_PRIMARY_COMPACT}>
+          <button type="button" onClick={() => setEditing(true)} className={UI_ACTION_SECONDARY_COMPACT}>
             {hasPlan ? "แก้ไขแผน" : "วางแผน"}
           </button>
         ) : null}

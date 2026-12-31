@@ -40,7 +40,7 @@ import {
 import {
   ACTIVE_REFERRAL_STATUSES,
   advisorReferralConflictMessage,
-  isActiveReferralStatus,
+  blockingReferralStatuses,
 } from "../lib/active-referral";
 import { ADVISOR_ROADMAP_WORDS, buildReferralRoadmap, DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
@@ -1527,7 +1527,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
             where: {
               studentId: student.id,
               target: parsedBody.data.target,
-              status: { in: ACTIVE_REFERRAL_STATUSES },
+              status: { in: blockingReferralStatuses(parsedBody.data.target) },
             },
             select: {
               id: true,
@@ -1537,7 +1537,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
             orderBy: { createdAt: "desc" },
           });
 
-          if (openReferral && isActiveReferralStatus(openReferral.status)) {
+          if (openReferral) {
             const error = new Error(
               advisorReferralConflictMessage(openReferral.status, openReferral.target)
             );

@@ -14,6 +14,15 @@ const build = (reviews: ReturnType<typeof review>[], cases: Parameters<typeof bu
   buildDevelopmentToday({ reviews, cases, currentUserId: "me", now });
 
 describe("buildDevelopmentToday", () => {
+  it("เรื่องของนักศึกษาที่คนอื่นดูแลอยู่ไม่นับเป็นงานรอรับของฉัน", () => {
+    const pending = { referralStatus: "PENDING" as const, acceptedByUserId: null };
+    const { people } = build([], [
+      item("held", { ...pending, holder: { name: "B", mine: false } }),
+      item("mine", { ...pending, holder: { name: "ฉัน", mine: true } }),
+    ]);
+    assert.deepEqual(people.map(({ name }) => name), ["mine"]);
+  });
+
   it("lists only my work and leaves teammates' and closed cases out", () => {
     const { people, upcoming } = build([], [
       item("pending", { referralStatus: "PENDING", acceptedByUserId: null }),

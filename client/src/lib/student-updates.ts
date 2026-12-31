@@ -12,6 +12,7 @@ const linkBySource = new Map([
   ["LearningIssue", "/student#learning-plan"],
   ["PrivacyRequest", "/student/profile"],
   ["MentalHealthAppointment", "/student/advisor#upcoming-appointments"],
+  ["StudentMeeting", "/student#appointments"],
 ]);
 
 /** ลิงก์ปลายทางจากรายการที่อนุญาตเท่านั้น แหล่งที่ไม่รู้จักไม่มีลิงก์ */

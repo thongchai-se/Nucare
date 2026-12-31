@@ -8,7 +8,10 @@ import {
   type RiskCounts,
   type StudentScreeningProfile,
 } from "./executive-analytics";
+import { academicYearOf, loadTermCalendar } from "./academic-calendar";
+import { loadPeriodReport } from "./period-report";
 import { prisma } from "./prisma";
+import { resolveReportRange } from "./report-period";
 
 type OpenReferral = { studentId: string; status: ReferralStatus };
 
@@ -66,13 +69,17 @@ export function buildHomeCareSummary(
 }
 
 /** โหลดผลคัดกรองล่าสุดจากแหล่งเดียวกับแดชบอร์ดผู้บริหาร เพื่อให้ตัวเลขสองหน้าตรงกัน */
-export async function loadHomeCareSummary(): Promise<HomeCareSummary> {
-  const [{ profiles }, referrals] = await Promise.all([
+export async function loadHomeCareSummary(now = new Date()) {
+  const calendar = await loadTermCalendar();
+  const year = resolveReportRange({ kind: "year", value: String(academicYearOf(calendar, now)) }, calendar);
+  const [{ profiles }, referrals, { careCoverage }] = await Promise.all([
     loadStudentScreeningProfiles(),
     prisma.caseReferral.findMany({
       where: { status: { in: ACTIVE_REFERRAL_STATUSES }, student: { role: Role.STUDENT, isActive: true } },
       select: { studentId: true, status: true },
     }),
+    // ตัวชี้วัดปีการศึกษานี้ใช้การคำนวณเดียวกับรายงานตามช่วงเวลา
+    loadPeriodReport(year, {}, now),
   ]);
-  return buildHomeCareSummary(profiles, referrals);
+  return { ...buildHomeCareSummary(profiles, referrals), careCoverage: { ...careCoverage, label: year.label } };
 }

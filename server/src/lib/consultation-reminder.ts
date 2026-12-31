@@ -40,12 +40,12 @@ export async function notifyStaffOfConsultation(tx: Prisma.TransactionClient, re
   const staff = await tx.user.findMany({
     where: { ...activeRecipientWhere(Role.STUDENT_DEVELOPMENT), id: { not: request.teacher.id } }, select: selectRecipient,
   });
-  return recordFollowUp(tx, staff, {
+  return { staffIds: staff.map(({ id }) => id), send: await recordFollowUp(tx, staff, {
     actorUserId: request.student.id, studentId: request.student.id, type: AlertType.ADVISOR_FOLLOW_UP,
     priority: AlertPriority.MEDIUM, sourceType: CONSULTATION_NOTICE_SOURCE, sourceId: request.id,
     title: `${request.student.name} ขอปรึกษาอาจารย์`,
     message: `ส่งคำขอถึง ${request.teacher.name} แล้ว ระบบจะแจ้งอีกครั้งหากอาจารย์ยังไม่ตอบ`,
-  }, { subject: "[NUCare] มีนักศึกษาขอปรึกษาอาจารย์", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด" });
+  }, { subject: "[NUCare] มีนักศึกษาขอปรึกษาอาจารย์", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด" }) };
 }
 
 /** เตือนอาจารย์ซ้ำ ตั้งแต่ครั้งที่สองแจ้งเจ้าหน้าที่และนิสิตด้วย ล็อกคำขอเพื่อไม่ให้ชนกับการกดรับ */

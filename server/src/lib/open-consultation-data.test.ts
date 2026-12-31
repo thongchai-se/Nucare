@@ -15,10 +15,11 @@ function setup(t: TestContext, state: { granted?: boolean; lastSequence?: number
   useFakePrisma(t, {
     healthDataConsent: { findFirst: async () => ({ version: HEALTH_DATA_CONSENT_VERSION, granted: state.granted ?? true, createdAt: new Date() }) },
     openConsultationRoom: {
-      updateManyAndReturn: async (args) => { writes.push(["claim", args]); return state.lastSequence === null ? [] : [{ lastSequence: state.lastSequence ?? 3 }]; },
+      updateManyAndReturn: async (args) => { writes.push(["claim", args]); return state.lastSequence === null ? [] : [{ lastSequence: state.lastSequence ?? 3, mode: "IDENTIFIED" }]; },
       update: async (args) => { writes.push(["undo", args]); return { id: "room" }; },
     },
     openConsultationMessage: { upsert: async (args) => { writes.push(["message", args]); return { sequence: state.messageSequence ?? 3 }; } },
+    auditLog: { create: async ({ data }) => { writes.push(["audit", data]); return data; } },
   });
   return writes;
 }
@@ -27,7 +28,10 @@ describe("open consultation messages", () => {
   it("OC-10 บันทึกข้อความในห้องของตนที่จับคู่แล้ว", async (t) => {
     const writes = setup(t, {});
     await sendOpenConsultationMessage(student, input);
-    assert.deepEqual(writes.map(([kind]) => kind), ["claim", "message"]);
+    assert.deepEqual(writes.map(([kind]) => kind), ["claim", "message", "audit"]);
+    const { action, actorUserId, entityId } = writes[2][1];
+    assert.deepEqual([action, actorUserId, entityId], ["consultation-room.message", "student", "room"]);
+    assert.equal(JSON.stringify(writes[2][1]).includes("ข้อความสมมติ"), false);
     assert.deepEqual(writes[0][1].where.AND, [{ specialistId: { not: null } }, { studentId: "student" }]);
     assert.deepEqual(writes[1][1].create, { roomId: "room", author: "STUDENT", clientMessageId: "m1", sequence: 3, body: "ข้อความสมมติ" });
   });
@@ -56,7 +60,9 @@ describe("open consultation messages", () => {
     let count = 1;
     let args: any;
     const totals: any[] = [];
+    const audits: string[] = [];
     useFakePrisma(t, {
+      auditLog: { create: async ({ data }) => { audits.push(data.action); return data; } },
       openConsultationRoom: { updateMany: async (input) => { args = input; return { count }; } },
       identifiedConsultationDailyTotal: { upsert: async (input) => { totals.push(input); return {}; } },
     });
@@ -66,6 +72,7 @@ describe("open consultation messages", () => {
     count = 0;
     await assert.rejects(referIdentifiedRoomToHospital("mh", "room"), (e: unknown) => e instanceof OpenConsultationError && e.status === 404);
     assert.equal(totals.length, 1);
+    assert.deepEqual(audits, ["consultation-room.hospital-referral"]);
   });
 
   it("OC-15 ล้างเฉพาะห้องที่หมดอายุและคืนจำนวน", async (t) => {

@@ -3,10 +3,10 @@ import type { CareLevel } from "@/lib/care-level";
 export type ActiveView =
   | "dashboard"
   | "tracking"
-  | "reviews"
   | "care"
   | "wellness"
-  | "welfare"
+  | "monitor"
+  | "teachers"
   | "publicity"
   | "announcements"
   | "surveys"
@@ -74,6 +74,8 @@ export type WelfareTask = {
   isUrgent?: boolean;
   acceptedByUserId?: string | null;
   acceptedByName?: string | null;
+  /** ผู้ที่ดูแลนักศึกษาคนนี้อยู่แล้ว มีเฉพาะเรื่องที่รอรับ */
+  holder?: { name: string; mine: boolean } | null;
   staffNote?: string | null;
   closedReason?: string | null;
   careLevel?: CareLevel | null;

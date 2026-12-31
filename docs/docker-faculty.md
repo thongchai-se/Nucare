@@ -107,16 +107,18 @@ bash scripts/deploy-faculty.sh --seed-admin
    NUCARE_AUTH_COOKIE_ALLOW_INSECURE=false
    FIELD_ENCRYPTION_KEYS_FILE=./secrets/faculty/field_encryption_keys.txt
    NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=./secrets/faculty/admin_seed_password.txt
+   NUCARE_BACKUP_PASSPHRASE_SECRET_FILE=./secrets/faculty/backup_passphrase.txt
    ```
 
    แก้บรรทัดเดิมที่ชื่อซ้ำ ไม่ใช่เพิ่มอีกบรรทัด ห้ามเหลือที่อยู่ `http://` ใน `NUCARE_CLIENT_ORIGIN` เพราะระบบจะไม่เปิด และใช้รหัสผ่านฐานข้อมูลกับ JWT ชุดเดิม
 
    แชต AI ปิดอยู่เป็นค่าเริ่มต้นในรุ่นนี้ เมื่อได้ key แล้วให้ตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=true`
 
-4. สร้างกุญแจเข้ารหัสครั้งเดียว ถ้ามีไฟล์นี้อยู่แล้วให้ใช้ไฟล์เดิม แล้วสำรองไว้นอกเครื่อง
+4. สร้างกุญแจเข้ารหัสข้อมูลสุขภาพและรหัสไฟล์สำรองครั้งเดียว ถ้ามีไฟล์อยู่แล้วให้ใช้ไฟล์เดิม แล้วเก็บสำเนาทั้งสองไฟล์ไว้นอกเครื่อง
 
    ```bash
    (umask 077; set -o noclobber; printf 'k1:%s\n' "$(openssl rand -base64 32)" > secrets/faculty/field_encryption_keys.txt)
+   (umask 077; set -o noclobber; openssl rand -hex 32 > secrets/faculty/backup_passphrase.txt)
    sudo chown 1000:1000 secrets/faculty/*.txt
    ```
 
@@ -145,14 +147,14 @@ bash scripts/deploy-faculty.sh --seed-admin
    bash scripts/deploy-faculty.sh
    ```
 
-6. เข้ารหัสข้อความสุขภาพเดิมหนึ่งครั้ง ข้อความใหม่เข้ารหัสเองอยู่แล้ว แต่ข้อความจากรุ่นเดิมจะยังเป็นข้อความธรรมดาจนกว่าจะรันคำสั่งนี้
+6. ตรวจว่าข้อมูลสุขภาพเดิมเข้ารหัสครบ สคริปต์ deploy เข้ารหัสคะแนน คำตอบ และข้อความจากรุ่นเดิมให้แล้ว
 
    ```bash
    docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml exec server \
-     node dist/lib/field-encryption-backfill.js
+     node dist/lib/field-encryption-backfill.js --dry-run
    ```
 
-   รันซ้ำโดยเติม `--dry-run` ต่อท้าย ทุกบรรทัดต้องเป็น `candidates=0`
+   ทุกบรรทัดต้องเป็น `candidates=0` ถ้าไม่ใช่ ให้รันคำสั่งเดิมโดยเอา `--dry-run` ออก
 
 ขั้นตอนที่ 1 ถึง 5 ด้านล่างใช้เมื่อต้องการตั้งค่าเองทีละขั้น
 
@@ -245,6 +247,9 @@ openssl rand -base64 48 | tr -d '\n' > secrets/faculty/jwt_refresh_secret.txt
 
 # กุญแจเข้ารหัสข้อความสุขภาพ — สำรองไว้นอกเครื่องด้วย
 printf 'k1:%s\n' "$(openssl rand -base64 32)" > secrets/faculty/field_encryption_keys.txt
+
+# รหัสไฟล์สำรอง — สำรองไว้นอกเครื่องด้วย
+openssl rand -hex 32 > secrets/faculty/backup_passphrase.txt
 
 # รหัสผ่านบัญชี Admin (adminnucare@gmail.com) — หนึ่งบรรทัด ไม่มีช่องว่างหัวท้าย
 nano secrets/faculty/admin_seed_password.txt
@@ -378,7 +383,7 @@ docker ps --format '{{.Names}}\t{{.Ports}}'
 
 ## 7) Backup ฐานข้อมูลและไฟล์อัปโหลด
 
-`docker-compose.faculty.yml` มี service `backup` (`postgres:15-alpine`) รัน `scripts/backup-loop.sh` อัตโนมัติทุกคืน (ค่าเริ่มต้น 02:00 `Asia/Bangkok`, เก็บย้อนหลัง `NUCARE_BACKUP_RETENTION_DAYS=14` วัน) บันทึกทั้ง `pg_dump -Fc` และ `.tar.gz` ของ `site_media`, `profiles`, `activity_photos` ลง volume `backups` รองรับเข้ารหัสผ่าน `NUCARE_BACKUP_PASSPHRASE_FILE`
+`docker-compose.faculty.yml` มี service `backup` (`postgres:15-alpine` ที่เพิ่ม `openssl`) รัน `scripts/backup-loop.sh` อัตโนมัติทุกคืน (ค่าเริ่มต้น 02:00 `Asia/Bangkok`, เก็บย้อนหลัง `NUCARE_BACKUP_RETENTION_DAYS=14` วัน) บันทึกทั้ง `pg_dump -Fc` และ `.tar.gz` ของ `site_media`, `profiles`, `activity_photos` ลง volume `backups` ทุกไฟล์เข้ารหัสด้วยรหัสใน `NUCARE_BACKUP_PASSPHRASE_SECRET_FILE` และลงท้าย `.enc` ถ้าไม่มีรหัส การสำรองจะล้มเหลวแทนการเก็บไฟล์ที่อ่านได้
 
 ขั้นตอนสำรองอัตโนมัติ/ด้วยมือ สำเนาออกนอกเครื่อง กู้คืนครบทั้ง DB และ upload volumes และซ้อมกู้คืนประจำเดือนอยู่ใน [คู่มือสำรองและกู้คืน](faculty-backup-runbook.md)
 
@@ -389,7 +394,7 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
   exec -T backup env NUCARE_BACKUP_RUN_ONCE=true /bin/sh /usr/local/bin/backup-loop.sh
 ```
 
-ซ้อมกู้ dump และไฟล์อัปโหลดในฐานใหม่โดยไม่แตะ volume ที่ใช้งาน:
+ถอดรหัสไฟล์ตาม[คู่มือสำรองและกู้คืน](faculty-backup-runbook.md)ก่อน แล้วซ้อมกู้ dump และไฟล์อัปโหลดในฐานใหม่โดยไม่แตะ volume ที่ใช้งาน:
 
 ```bash
 bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump \

@@ -11,6 +11,7 @@ import { canAccessStudent } from "./access-control";
 import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
+  blockingReferralStatuses,
   advisorReferralConflictMessage,
   isActiveReferralStatus,
 } from "./active-referral";
@@ -256,7 +257,7 @@ export function findBlockingReferral(
 ): ScreeningReviewReferralInfo | null {
   return (
     referrals.find(
-      (referral) => referral.target === target && isActiveReferralStatus(referral.status)
+      (referral) => referral.target === target && blockingReferralStatuses(target).includes(referral.status)
     ) ?? null
   );
 }
@@ -813,11 +814,11 @@ export async function createReferralFromScreening(input: {
     referral = await prisma.$transaction(
       async (tx) => {
         const open = await tx.caseReferral.findFirst({
-          where: { studentId, target: input.target, status: { in: ACTIVE_REFERRAL_STATUSES } },
+          where: { studentId, target: input.target, status: { in: blockingReferralStatuses(input.target) } },
           select: { id: true, status: true, target: true },
           orderBy: { createdAt: "desc" },
         });
-        if (open && isActiveReferralStatus(open.status)) {
+        if (open) {
           const error = new Error((input.viewer === "advisor" ? advisorReferralConflictMessage : activeReferralConflictMessage)(open.status, open.target));
           (error as Error & { code?: string }).code = "ACTIVE_REFERRAL";
           throw error;

@@ -1,11 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, Role, type OpenConsultationAuthor, type OpenConsultationMode } from "@prisma/client";
+import { writeAuditLog } from "./audit-log";
+import { formatAuditMetadata } from "./audit-metadata";
 import { prisma } from "./prisma";
 import { requireHealthDataConsentForWrite } from "./health-data-consent";
 import { buildUserHasRoleWhere } from "./roles";
 import { bangkokCareDate } from "./care-report-period";
 import { evaluateChatHours, getChatHoursSnapshot } from "./site-settings";
 
-export type OpenConsultationActor = { id: string; author: OpenConsultationAuthor };
+export type OpenConsultationActor = { id: string; author: OpenConsultationAuthor; ipAddress?: string | null };
 export type OpenConsultationCursor = { roomId?: string; after?: number; before?: number };
 
 export const OPEN_CONSULTATION_MESSAGE_LIMIT = 2000;
@@ -46,6 +49,28 @@ const waitingWhere = (specialistId: string, now: Date) => ({
   studentId: { not: specialistId },
   student: studentEligible,
 });
+
+type RoomEvent = "start" | "claim" | "message" | "reveal" | "end" | "hospital-referral";
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * บันทึกทุกรายการของห้องในธุรกรรมเดียวกับรายการนั้น โดยไม่มีข้อความที่คุยกัน
+ * ห้องไม่ระบุตัวตนไม่เก็บตัวนักศึกษา รหัสห้อง และ IP และปัดเวลาเป็นต้นชั่วโมง เพื่อไม่ให้เทียบกับบันทึกอื่นจนรู้ว่าเป็นใคร
+ */
+async function auditRoom(
+  tx: Pick<Prisma.TransactionClient, "auditLog">, event: RoomEvent, actor: OpenConsultationActor,
+  room: { id: string; mode: OpenConsultationMode }, now: Date,
+) {
+  const anonymous = room.mode === "ANONYMOUS";
+  await writeAuditLog({
+    action: `consultation-room.${event}`, entityType: "OpenConsultationRoom",
+    description: formatAuditMetadata({ mode: room.mode, side: actor.author }),
+    actorUserId: anonymous && actor.author === "STUDENT" ? null : actor.id,
+    ...(anonymous
+      ? { id: randomUUID(), requestId: "", createdAt: new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS) }
+      : { entityId: room.id, ipAddress: actor.ipAddress }),
+  }, tx);
+}
 
 async function countIdentifiedService(
   tx: Pick<Prisma.TransactionClient, "identifiedConsultationDailyTotal">,
@@ -174,6 +199,7 @@ export async function startOpenConsultation(
   mode: OpenConsultationMode,
   options: {
     now?: Date;
+    ipAddress?: string | null;
     db?: Pick<typeof prisma, "$transaction">;
   } = {},
 ): Promise<string | null> {
@@ -199,7 +225,9 @@ export async function startOpenConsultation(
     if (room?.mode !== mode) {
       throw new OpenConsultationError(409, "คุณมีห้องที่เปิดอยู่แล้ว กรุณากลับเข้าห้องเดิม");
     }
-    return created.count === 1 ? room.id : null;
+    if (created.count !== 1) return null;
+    await auditRoom(tx, "start", { id: studentId, author: "STUDENT", ipAddress: options.ipAddress }, room, now);
+    return room.id;
   });
 }
 
@@ -235,6 +263,7 @@ export async function revealOpenConsultationIdentity(
     });
     if (updated.count === 1) {
       await countIdentifiedService(tx, now, "acceptedCount");
+      await auditRoom(tx, "reveal", actor, { id: roomId, mode: "IDENTIFIED" }, now);
       return;
     }
 
@@ -251,7 +280,7 @@ export async function revealOpenConsultationIdentity(
 }
 
 /** รับห้องแบบอะตอมมิก ผู้เชี่ยวชาญรับได้ทีละห้องและรับห้องของตนเองไม่ได้ */
-export async function claimOpenConsultation(specialistId: string, roomId: string): Promise<void> {
+export async function claimOpenConsultation(specialistId: string, roomId: string, ipAddress?: string | null): Promise<void> {
   const now = new Date();
   try {
     await prisma.$transaction(async (tx) => {
@@ -268,7 +297,8 @@ export async function claimOpenConsultation(specialistId: string, roomId: string
         select: { mode: true },
       });
       if (claimed?.mode === "IDENTIFIED") await countIdentifiedService(tx, now, "acceptedCount");
-      if (!claimed) {
+      if (claimed) await auditRoom(tx, "claim", { id: specialistId, author: "SPECIALIST", ipAddress }, { id: roomId, mode: claimed.mode }, now);
+      else {
         const sameRoom = await tx.openConsultationRoom.findFirst({
           where: { id: roomId, specialistId, expiresAt: { gt: now } },
           select: { id: true },
@@ -300,7 +330,7 @@ export async function sendOpenConsultationMessage(
         AND: [{ specialistId: { not: null } }, ownerWhere(actor)],
       },
       data: { lastSequence: { increment: 1 }, expiresAt: expiredAt(now) },
-      select: { lastSequence: true },
+      select: { lastSequence: true, mode: true },
     });
     if (!room) throw roomMissing();
     const key = { roomId: input.roomId, author: actor.author, clientMessageId: input.clientMessageId };
@@ -317,7 +347,9 @@ export async function sendOpenConsultationMessage(
         data: { lastSequence: { decrement: 1 } },
         select: { id: true },
       });
+      return;
     }
+    await auditRoom(tx, "message", actor, { id: input.roomId, mode: room.mode }, now);
   });
 }
 
@@ -329,9 +361,10 @@ export async function endOpenConsultation(actor: OpenConsultationActor, roomId: 
     const [room] = await tx.openConsultationRoom.updateManyAndReturn({
       where: { ...scope, closingBy: null },
       data: { closingBy: actor.author, expiresAt: new Date(now.getTime() + CLOSING_MS) },
-      select: { specialistId: true },
+      select: { specialistId: true, mode: true },
     });
     if (room) {
+      await auditRoom(tx, "end", actor, { id: roomId, mode: room.mode }, now);
       if (!room.specialistId) await tx.openConsultationRoom.delete({ where: { id: roomId }, select: { id: true } });
       return;
     }
@@ -341,7 +374,7 @@ export async function endOpenConsultation(actor: OpenConsultationActor, roomId: 
 }
 
 /** ปิดห้องระบุตัวตนของผู้เชี่ยวชาญและเพิ่มเฉพาะยอดรายวันในธุรกรรมเดียว */
-export async function referIdentifiedRoomToHospital(specialistId: string, roomId: string): Promise<void> {
+export async function referIdentifiedRoomToHospital(specialistId: string, roomId: string, ipAddress?: string | null): Promise<void> {
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     const result = await tx.openConsultationRoom.updateMany({
@@ -350,6 +383,7 @@ export async function referIdentifiedRoomToHospital(specialistId: string, roomId
     });
     if (!result.count) throw roomMissing();
     await countIdentifiedService(tx, now, "hospitalCount");
+    await auditRoom(tx, "hospital-referral", { id: specialistId, author: "SPECIALIST", ipAddress }, { id: roomId, mode: "IDENTIFIED" }, now);
   });
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { CirclePlay, Globe, LayoutTemplate, Phone } from "lucide-react";
+import { Globe, LayoutTemplate } from "lucide-react";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
@@ -12,12 +12,8 @@ import { SEO_PAGES, type SeoPages } from "@/lib/seo-pages";
 import { UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 
 export type WebsiteSettingsValue = {
-  counselorName?: string;
-  counselorPhone?: string;
   gaMeasurementId?: string;
   seoPages?: SeoPages;
-  advisorGuideUrl?: string;
-  mentalHealthGuideUrl?: string;
   hiddenHomeSections?: HomeSection[];
   homeTexts?: HomeTexts;
 };
@@ -44,8 +40,6 @@ function TextField({ id, label, value, onChange, hint, multiline = false, ...inp
   );
 }
 
-const isHttpsUrl = (value: string) => URL.canParse(value) && new URL(value).protocol === "https:";
-
 /** บันทึกทีละการ์ด ค่าที่พิมพ์ค้างในการ์ดอื่นจึงไม่ถูกส่งไปด้วย */
 function useSettingsSave(success: string) {
   const { pushToast } = useDashboardToast();
@@ -68,29 +62,14 @@ function useSettingsSave(success: string) {
   return { saving, error, setError, save };
 }
 
-/** ส่วนของหน้าแรก วิดีโอสอนใช้งาน เบอร์อาจารย์ในแชท AI, Meta ของหน้าสาธารณะ และรหัส Google Analytics */
+/** ส่วนของหน้าแรก Meta ของหน้าสาธารณะ และรหัส Google Analytics */
 export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }) {
-  const [contact, setContact] = useState({ counselorName: settings.counselorName ?? "", counselorPhone: settings.counselorPhone ?? "" });
   const [seoPages, setSeoPages] = useState<SeoPages>(() => ({ ...emptySeo(), ...settings.seoPages }));
   const [gaMeasurementId, setGaMeasurementId] = useState(settings.gaMeasurementId ?? "");
-  const contactSave = useSettingsSave("บันทึกเบอร์อาจารย์แล้ว");
-  const [guides, setGuides] = useState({ advisorGuideUrl: settings.advisorGuideUrl ?? "", mentalHealthGuideUrl: settings.mentalHealthGuideUrl ?? "" });
   const [hiddenSections, setHiddenSections] = useState<HomeSection[]>(settings.hiddenHomeSections ?? []);
   const [homeTexts, setHomeTexts] = useState<HomeTexts>(() => ({ heading: "", assessmentTitle: "", assessmentDescription: "", supportHeading: "", ...settings.homeTexts }));
-  const guideSave = useSettingsSave("บันทึกลิงก์วิดีโอแล้ว");
   const homeSave = useSettingsSave("บันทึกหน้าแรกแล้ว");
   const webSave = useSettingsSave("บันทึกการตั้งค่าเว็บไซต์แล้ว");
-
-  const saveContact = async (event: FormEvent) => {
-    event.preventDefault();
-    const digits = contact.counselorPhone.replace(/\D/g, "").length;
-    if (contact.counselorPhone.trim() && (digits < 9 || digits > 15)) {
-      contactSave.setError("กรุณาใส่เบอร์โทร 9–15 หลัก หรือเว้นว่างไว้");
-      return;
-    }
-    const data = await contactSave.save(contact);
-    if (data) setContact({ counselorName: data.counselorName ?? "", counselorPhone: data.counselorPhone ?? "" });
-  };
 
   const saveWebsite = async (event: FormEvent) => {
     event.preventDefault();
@@ -104,16 +83,6 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
       setGaMeasurementId(data.gaMeasurementId ?? "");
       setSeoPages({ ...emptySeo(), ...data.seoPages });
     }
-  };
-
-  const saveGuides = async (event: FormEvent) => {
-    event.preventDefault();
-    if (Object.values(guides).some((url) => url.trim() && !isHttpsUrl(url.trim()))) {
-      guideSave.setError("ลิงก์วิดีโอต้องขึ้นต้นด้วย https://");
-      return;
-    }
-    const data = await guideSave.save(guides);
-    if (data) setGuides({ advisorGuideUrl: data.advisorGuideUrl ?? "", mentalHealthGuideUrl: data.mentalHealthGuideUrl ?? "" });
   };
 
   const saveHome = async (event: FormEvent) => {
@@ -155,38 +124,6 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
         </fieldset>
         {homeSave.error ? <InlineAlert className="mt-3">{homeSave.error}</InlineAlert> : null}
         <button type="submit" className={`${UI_BUTTON_PRIMARY} mt-4`} disabled={homeSave.saving}>บันทึกหน้าแรก</button>
-      </form>
-
-      <form id="settings-guides" noValidate className={card} onSubmit={saveGuides}>
-        <div className="mb-1 flex items-center gap-2">
-          <CirclePlay className="h-5 w-5 text-[#0057A8]" aria-hidden />
-          <h3 className="font-bold text-slate-800">วิดีโอสอนใช้งาน</h3>
-        </div>
-        <p className="mb-4 text-sm leading-6 text-slate-600">ลิงก์จะอยู่ในเมนูของบุคลากรแต่ละกลุ่ม เว้นว่างไว้เมนูจะไม่แสดง</p>
-        <div className="grid gap-4 md:grid-cols-2">
-          <TextField id="advisor-guide-url" label="สำหรับอาจารย์" type="url" placeholder="https://" value={guides.advisorGuideUrl} maxLength={500} disabled={guideSave.saving}
-            onChange={(advisorGuideUrl) => { guideSave.setError(""); setGuides({ ...guides, advisorGuideUrl }); }} />
-          <TextField id="mental-health-guide-url" label="สำหรับผู้เชี่ยวชาญสุขภาพจิต" type="url" placeholder="https://" value={guides.mentalHealthGuideUrl} maxLength={500} disabled={guideSave.saving}
-            onChange={(mentalHealthGuideUrl) => { guideSave.setError(""); setGuides({ ...guides, mentalHealthGuideUrl }); }} />
-        </div>
-        {guideSave.error ? <InlineAlert className="mt-3">{guideSave.error}</InlineAlert> : null}
-        <button type="submit" className={`${UI_BUTTON_PRIMARY} mt-4`} disabled={guideSave.saving}>บันทึกลิงก์วิดีโอ</button>
-      </form>
-
-      <form id="settings-counselor" noValidate className={card} onSubmit={saveContact}>
-        <div className="mb-1 flex items-center gap-2">
-          <Phone className="h-5 w-5 text-[#0057A8]" aria-hidden />
-          <h3 className="font-bold text-slate-800">อาจารย์ให้คำปรึกษาในแชท AI</h3>
-        </div>
-        <p className="mb-4 text-sm leading-6 text-slate-600">แชทจะแสดงเบอร์นี้เมื่อพบข้อความเสี่ยงสูง เว้นว่างไว้จะแสดงเฉพาะสายด่วน</p>
-        <div className="grid gap-4 md:grid-cols-2">
-          <TextField id="counselor-name" label="ชื่อที่แสดง" value={contact.counselorName} maxLength={120} disabled={contactSave.saving}
-            onChange={(counselorName) => { contactSave.setError(""); setContact({ ...contact, counselorName }); }} />
-          <TextField id="counselor-phone" label="เบอร์โทร" type="tel" value={contact.counselorPhone} maxLength={40} disabled={contactSave.saving}
-            onChange={(counselorPhone) => { contactSave.setError(""); setContact({ ...contact, counselorPhone }); }} />
-        </div>
-        {contactSave.error ? <InlineAlert className="mt-3">{contactSave.error}</InlineAlert> : null}
-        <button type="submit" className={`${UI_BUTTON_PRIMARY} mt-4`} disabled={contactSave.saving}>บันทึกเบอร์อาจารย์</button>
       </form>
 
       <form id="settings-website" noValidate className={card} onSubmit={saveWebsite}>

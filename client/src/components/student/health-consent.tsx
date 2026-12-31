@@ -7,6 +7,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { PRIVACY_POLICY_PATH } from "@/lib/legal-links";
 import { HEALTH_CONSENT_REQUIRED_EVENT, HEALTH_CONSENT_URL, type HealthConsentRequest, type HealthConsentState } from "@/lib/student-privacy";
 import { UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 
@@ -51,7 +52,7 @@ export function HealthConsentDialog({ version, onAccept, onDecline }: {
           <p>คุณปฏิเสธได้ และถอนความยินยอมได้จากโปรไฟล์ การถอนจะหยุดการเริ่มใช้งานใหม่และเก็บข้อมูลเดิมไว้ตามนโยบาย</p>
           <p>เมื่อบัญชีปิดใช้งานครบ 2 ปี ระบบจะลบบัญชีและข้อมูลสุขภาพถาวร ยกเว้นกรณีที่ยังมีการดูแลหรือนัดหมายค้างอยู่</p>
         </div>
-        <Link href="/privacy#privacy" target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 underline underline-offset-4">
+        <Link href={PRIVACY_POLICY_PATH} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-800 underline underline-offset-4">
           อ่านประกาศความเป็นส่วนตัว
         </Link>
         <p className="text-xs text-slate-600">ฉบับ {version}</p>

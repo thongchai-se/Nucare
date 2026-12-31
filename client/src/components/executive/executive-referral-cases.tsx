@@ -447,7 +447,7 @@ export function ExecutiveReferralCases({
           <div className={`relative ${emptyTable ? "md:flex md:flex-1 md:flex-col" : ""}`}>
             {loading && !showTablePreview && <LoadingStatus />}
             {showTablePreview ? (
-              <InlineLoader variant="table" label="กำลังโหลดเคสส่งต่อ" className={items.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+              <InlineLoader variant="table" label="กำลังโหลดเคสส่งต่อ" flush fill={items.length > 0} rows={items.length || PAGE_SIZE} />
             ) : null}
             {!showTablePreview || items.length > 0 ? (
               <div className={emptyTable ? "md:flex md:flex-1 md:flex-col" : showTablePreview ? "invisible" : undefined}>

@@ -13,7 +13,9 @@ const UNREACHED = "ยังติดต่อไม่ได้";
 const CONTACT_TYPES = ["พบตัว", "โทรศัพท์", "ออนไลน์", UNREACHED] as const;
 
 /** บันทึกว่าได้ติดต่อนักศึกษาแล้วอย่างไร ใช้ร่วมกันทั้งอาจารย์และเจ้าหน้าที่ */
-export function ScreeningFollowUpDialog({ basePath, item, onClose, onSaved }: {
+export function ScreeningFollowUpDialog({ basePath, item, onClose, onSaved, title = "บันทึกการติดตาม" }: {
+  /** งานพัฒนานักศึกษาใช้ "บันทึกการติดต่อ" ให้ไม่ซ้ำกับการติดตามเคส */
+  title?: string;
   basePath: string;
   item: ScreeningReviewItem;
   onClose: () => void;
@@ -46,7 +48,7 @@ export function ScreeningFollowUpDialog({ basePath, item, onClose, onSaved }: {
 
   return (
     <AppDialogShell labelledBy="screening-follow-up-title" onEscape={saving ? undefined : onClose} panelClassName="max-w-lg">
-      <AppDialogHeader titleId="screening-follow-up-title" title="บันทึกการติดตาม" subtitle={item.studentName} onClose={onClose} busy={saving} />
+      <AppDialogHeader titleId="screening-follow-up-title" title={title} subtitle={item.studentName} onClose={onClose} busy={saving} />
       <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
           <fieldset>

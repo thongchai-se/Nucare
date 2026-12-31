@@ -3,9 +3,8 @@
  * รัน: npx tsx scripts/cleanup-test-duplicate-referrals.ts
  */
 import "dotenv/config";
-import { PrismaClient, ReferralStatus } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { ReferralStatus } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
 
 const TEST_REASON_MARKERS = [
   "ควรโดนบล็อก",
@@ -20,11 +19,12 @@ const TEST_REASON_MARKERS = [
 ];
 
 async function main() {
-  const testWhere = {
-    OR: TEST_REASON_MARKERS.map((marker) => ({ reason: { contains: marker } })),
-  };
-
-  const deletedTest = await prisma.caseReferral.deleteMany({ where: testWhere });
+  // เหตุผลส่งต่อเข้ารหัสไว้ ค้นในฐานข้อมูลไม่ได้ จึงอ่านแล้วเทียบคำในโค้ด
+  const referrals = await prisma.caseReferral.findMany({ select: { id: true, reason: true } });
+  const testIds = referrals
+    .filter(({ reason }) => TEST_REASON_MARKERS.some((marker) => reason.includes(marker)))
+    .map(({ id }) => id);
+  const deletedTest = await prisma.caseReferral.deleteMany({ where: { id: { in: testIds } } });
   console.log(`deleted test-marker referrals: ${deletedTest.count}`);
 
   // เหลือเคสเปิดได้คนละ 1 ใบ — ใบเก่ากว่าปิดทิ้ง

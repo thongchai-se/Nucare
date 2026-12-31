@@ -500,7 +500,16 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         mapMentalHealthScheduleOffer(offer, userId)
       ) ?? [];
 
+    // นัดพบจากงานพัฒนานักศึกษา แสดงในปฏิทินจนพ้นวันนัด
+    const staffMeetings = await prisma.studentMeeting.findMany({
+      where: { studentId: userId, cancelledAt: null, meetAt: { gt: new Date(Date.now() - 12 * 60 * 60 * 1000) } },
+      orderBy: { meetAt: "asc" },
+      take: 10,
+      select: { id: true, meetAt: true, place: true },
+    });
+
     res.status(200).json({
+      staffMeetings: staffMeetings.map(({ id, meetAt, place }) => ({ id, scheduledAt: meetAt, location: place })),
       student: student
         ? {
             ...student,
@@ -946,8 +955,12 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         description: formatAuditMetadata({ teacherId: teacher.id, channel: parsed.data.preferredChannel }),
         ipAddress: getRequestIpAddress(req),
       }, tx);
-      const sendStaffEmail = await notifyStaffOfConsultation(tx, { id: request.id, student: { id: userId, name: student.name }, teacher });
-      return { kind: "created", consultationRequest, sendStaffEmail } as const;
+      const requester = { id: userId, name: student.name };
+      const staff = await notifyStaffOfConsultation(tx, { id: request.id, student: requester, teacher });
+      const sendSpecialists = await notifyCareTeamOfRequest(tx, {
+        requestId: request.id, student: requester, requested: "อาจารย์", exceptIds: [teacher.id, ...staff.staffIds], parties: ["SPECIALIST"],
+      });
+      return { kind: "created", consultationRequest, sends: [staff.send, sendSpecialists] } as const;
     }, { timeout: 15000 });
 
     if (outcome.kind === "unassigned") {
@@ -960,7 +973,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
     }
     const { consultationRequest } = outcome;
     sendConsultationRequestEmail(teacher);
-    void outcome.sendStaffEmail().catch(() => logger.error("consultation.staff_email_failed"));
+    for (const send of outcome.sends) void send().catch(() => logger.error("consultation.staff_email_failed"));
 
     res.status(201).json({
       message: "ส่งคำขอรับคำปรึกษาสำเร็จ",
@@ -1337,7 +1350,7 @@ async function requestSelectedSpecialist(
       sourceId: referral.id,
     });
     const sendNotice = await notifyCareTeamOfRequest(tx, {
-      requestId: referral.id, student, requested: "ผู้เชี่ยวชาญ", exceptIds: [specialist.id], includeStaff: true,
+      requestId: referral.id, student, requested: "ผู้เชี่ยวชาญ", exceptIds: [specialist.id], parties: ["ADVISOR", "STUDENT_DEVELOPMENT"],
     });
     await writeAuditLog({
       actorUserId: student.id,
@@ -1444,13 +1457,17 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
         },
         select: { id: true, reason: true, status: true, createdAt: true },
       });
-      return { kind: "created", referral } as const;
+      const sendNotice = await notifyCareTeamOfRequest(tx, {
+        requestId: referral.id, student, requested: "ผู้เชี่ยวชาญ", exceptIds: [], parties: ["ADVISOR", "STUDENT_DEVELOPMENT"],
+      });
+      return { kind: "created", referral, sendNotice } as const;
     }, { timeout: 15000 });
     if (outcome.kind === "conflict") {
       res.status(409).json(outcome.conflict);
       return;
     }
     const { referral } = outcome;
+    void outcome.sendNotice().catch(() => logger.error("specialist_request.email_failed"));
 
     const mentalHealthUsers = await prisma.user.findMany({
       where: specialistRoleWhere,

@@ -18,10 +18,11 @@ import {
 import { getApiErrorMessage } from "@/lib/api-error";
 import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
-import { CARE_STATUS, careStatusHint, type StudentCareStatus } from "@/lib/care-level";
+import type { StudentCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING } from "@/lib/ui-classes";
+import { CareStatusFilter } from "./care-status-filter";
 import { RISK_GROUPS, type RiskGroup } from "./types";
 
 const CARE_PATH = "/api/student-development/care-students";
@@ -44,9 +45,6 @@ const riskFilterLabel: Record<RiskGroup, string> = {
   normal: "ปกติ",
   none: "ยังไม่มีผล",
 };
-
-/** เรียงจากที่ต้องติดตามถี่ที่สุด */
-const careFilters: StudentCareStatus[] = ["RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "UNSET"];
 
 type CareStudent = {
   id: string;
@@ -273,31 +271,14 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
         <p className="text-sm text-slate-700">
           <span className="font-semibold text-slate-900">สีการติดตาม</span> คือรอบที่ผู้ดูแลเคสตั้งไว้ ไม่ใช่ผลคัดกรอง
         </p>
-        <div role="group" aria-label="กรองตามสีการติดตาม" className="flex flex-wrap gap-2">
-          {careFilters.map((status) => {
-            const selected = careFilter === status;
-            const hint = careStatusHint(status);
-            return (
-              <button
-                key={status}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => {
-                  setCareFilter(selected ? null : status);
-                  setPage(1);
-                }}
-                className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 ${
-                  selected ? "border-[#0057A8] bg-blue-50 text-[#0057A8]" : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
-                }`}
-              >
-                <span className={`size-3 rounded-full ${CARE_STATUS[status].dot}`} aria-hidden />
-                {CARE_STATUS[status].label}
-                {hint ? <span className="text-xs font-normal text-slate-600">{hint}</span> : null}
-                <span className="tabular-nums">{roster?.careCounts[status] ?? 0}</span>
-              </button>
-            );
-          })}
-        </div>
+        <CareStatusFilter
+          selected={careFilter}
+          counts={roster?.careCounts}
+          onSelect={(status) => {
+            setCareFilter(careFilter === status ? null : status);
+            setPage(1);
+          }}
+        />
       </div>
       <RosterTableCard toolbar={
         <>
@@ -331,7 +312,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
         <div aria-busy={pending}>
           {pending && roster ? <LoadingStatus /> : null}
           {error ? <InlineAlert className="m-4">{error}</InlineAlert> : null}
-          {!roster && pending ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อนักศึกษา" /> : null}
+          {!roster && pending ? <InlineLoader variant="table" flush label="กำลังโหลดรายชื่อนักศึกษา" /> : null}
           {roster ? (
             <>
               <RosterTable
@@ -415,7 +396,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
             setIntake(null);
             headingRef.current?.focus({ preventScroll: true });
             pushToast({
-              title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่เมนูเคสส่งต่อ" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
+              title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่เมนูติดตามเคส" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
               tone: "success",
               durationMs: SHORT_TOAST_DURATION_MS,
             });

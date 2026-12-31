@@ -30,6 +30,7 @@ async function main() {
     where: { id: SITE_SETTINGS_ID },
     data: { chatEnabled: true, chatDays: [1, 2, 3, 4, 5, 6, 7], chatStart: "00:00", chatEnd: "23:59" },
   });
+  const earlierAudits = (await prisma.auditLog.findMany({ where: { entityType: "OpenConsultationRoom" }, select: { id: true } })).map(({ id }) => id);
   const http = app.listen(0, "127.0.0.1");
   const users: string[] = [];
   try {
@@ -186,6 +187,20 @@ async function main() {
     assert.equal((await read(staffPath, winner.cookie)).room, null);
     assert.equal(await prisma.trafficLog.count({ where: { path: { contains: "/consultation-room" }, actorUserId: { in: users } } }), 0);
 
+    // ทุกรายการอยู่ใน Audit Log แต่ห้องไม่ระบุตัวตนไม่บอกว่านักศึกษาคือใคร ห้องไหน หรือเวลาที่แน่นอน
+    const roomAudits = () => prisma.auditLog.findMany({ where: { entityType: "OpenConsultationRoom", id: { notIn: earlierAudits } } });
+    const anonymousAudits = (await roomAudits()).filter((row) => row.description?.includes("mode=ANONYMOUS"));
+    assert.deepEqual(anonymousAudits.map(({ action }) => action).sort(), [
+      "consultation-room.claim", "consultation-room.end", "consultation-room.message", "consultation-room.message", "consultation-room.start",
+    ]);
+    for (const row of anonymousAudits) {
+      assert.equal(row.actorUserId, row.description?.includes("side=SPECIALIST") ? winner.id : null);
+      assert.deepEqual([row.entityId, row.ipAddress, row.createdAt.getTime() % 3_600_000], [null, null, 0]);
+      assert.doesNotMatch(row.description ?? "", /reqId/);
+    }
+    hideAccounts(anonymousAudits, student);
+    assert.equal(JSON.stringify(anonymousAudits).includes(roomId), false);
+
     assert.equal((await request(studentPath + "/start", other.cookie, { mode: "IDENTIFIED" })).status, 204);
     assert.equal((await request(staffPath, other.cookie)).status, 403);
     const identified = await read(staffPath, winner.cookie);
@@ -197,6 +212,10 @@ async function main() {
     assert.equal((await request(studentPath + "/messages", other.cookie, {
       ...note, roomId: identified.nextRoom.id, clientMessageId: nonce(),
     })).status, 204);
+    const identifiedAudits = (await roomAudits()).filter((row) => row.entityId === identified.nextRoom.id);
+    assert.deepEqual(identifiedAudits.map(({ action }) => action).sort(), ["consultation-room.claim", "consultation-room.message", "consultation-room.start"]);
+    assert.deepEqual(new Set(identifiedAudits.map(({ actorUserId }) => actorUserId)), new Set([other.id, winner.id]));
+    assert.equal(JSON.stringify(await roomAudits()).includes("ข้อความทดสอบ"), false);
     const expiry = new Date();
     await prisma.openConsultationRoom.update({ where: { id: identified.nextRoom.id }, data: { expiresAt: expiry } });
     assert.equal((await read(studentPath, other.cookie)).room, null);
@@ -212,6 +231,7 @@ async function main() {
   } finally {
     try {
       await prisma.siteSettings.update({ where: { id: SITE_SETTINGS_ID }, data: { chatEnabled, chatDays, chatStart, chatEnd } });
+      await prisma.auditLog.deleteMany({ where: { entityType: "OpenConsultationRoom", id: { notIn: earlierAudits } } });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
     } finally {
       await new Promise<void>((resolve, reject) => http.close((error) => error ? reject(error) : resolve()));

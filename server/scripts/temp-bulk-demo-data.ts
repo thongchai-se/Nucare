@@ -131,24 +131,24 @@ async function cleanupTaggedCases() {
       { sourceType: "StudentDevelopmentReminder", sourceId: { startsWith: "bulk-reminder-" } },
     ] },
   });
-  await prisma.consultationScheduleOffer.deleteMany({
-    where: { OR: [{ note: tag }, { location: tag }] },
-  });
-  await prisma.mentalHealthScheduleOffer.deleteMany({
-    where: { OR: [{ note: tag }, { location: tag }] },
-  });
-  await prisma.consultationRequest.deleteMany({ where: { topic: tag } });
-  await prisma.caseReferralDecline.deleteMany({
-    where: { referral: { reason: tag } },
-  });
-  await prisma.mentalHealthAppointment.deleteMany({ where: { note: tag } });
+  await prisma.consultationScheduleOffer.deleteMany({ where: { location: tag } });
+  await prisma.mentalHealthScheduleOffer.deleteMany({ where: { location: tag } });
   // ลบเคสแท็กบนบัญชีตัวอย่างที่เก็บไว้ ส่วนบัญชี bulk ถูกลบพร้อมเคสใน cleanup()
   const exampleScope = { student: { email: { in: [...EXAMPLE_STUDENT_EMAILS] } } };
-  const [care, emergencies, observations] = await Promise.all([
+  // ช่องข้อความเข้ารหัสไว้ ค้นในฐานข้อมูลไม่ได้ จึงอ่านแล้วเทียบแท็กในโค้ด
+  const tagged = (rows: { id: string; text: string | null }[]) =>
+    ({ id: { in: rows.filter(({ text }) => text?.includes(BULK_TAG)).map(({ id }) => id) } });
+  const [requests, appointments, referrals, careRecords, care, emergencies, observations] = await Promise.all([
+    prisma.consultationRequest.findMany({ select: { id: true, topic: true } }),
+    prisma.mentalHealthAppointment.findMany({ select: { id: true, note: true } }),
+    prisma.caseReferral.findMany({ select: { id: true, reason: true } }),
+    prisma.careRecord.findMany({ select: { id: true, topic: true } }),
     prisma.specializedCareRecord.findMany({ where: exampleScope, select: { id: true, summary: true } }),
     prisma.emergencyCase.findMany({ where: exampleScope, select: { id: true, summary: true } }),
     prisma.behaviorRecord.findMany({ where: exampleScope, select: { id: true, details: true } }),
   ]);
+  await prisma.consultationRequest.deleteMany({ where: tagged(requests.map(({ id, topic }) => ({ id, text: topic }))) });
+  await prisma.mentalHealthAppointment.deleteMany({ where: tagged(appointments.map(({ id, note }) => ({ id, text: note }))) });
   await prisma.specializedCareRecord.deleteMany({
     where: { id: { in: care.filter(({ summary }) => summary.includes(BULK_TAG)).map(({ id }) => id) } },
   });
@@ -158,8 +158,8 @@ async function cleanupTaggedCases() {
   await prisma.behaviorRecord.deleteMany({
     where: { id: { in: observations.filter(({ details }) => details.includes(BULK_TAG)).map(({ id }) => id) } },
   });
-  await prisma.caseReferral.deleteMany({ where: { reason: tag } });
-  await prisma.careRecord.deleteMany({ where: { topic: tag } });
+  await prisma.caseReferral.deleteMany({ where: tagged(referrals.map(({ id, reason }) => ({ id, text: reason }))) });
+  await prisma.careRecord.deleteMany({ where: tagged(careRecords.map(({ id, topic }) => ({ id, text: topic }))) });
   await prisma.studentAssessment.deleteMany({
     where: { student: { email: { startsWith: "bulk.student" } } },
   });
@@ -283,7 +283,7 @@ async function seedAuditGallery(staff: StaffBundle) {
 /** ใส่ผลแบบประเมิน MEDIUM/HIGH เพื่อให้คิวทบทวนมีรายการ */
 async function seedSurveyResponses(studentIds: string[]) {
   const survey = await prisma.survey.findFirst({
-    where: { status: "PUBLISHED" },
+    where: { status: "PUBLISHED", waves: { some: { status: SurveyWaveStatus.OPEN } } },
     include: {
       waves: { where: { status: SurveyWaveStatus.OPEN }, take: 1, orderBy: { createdAt: "desc" } },
       versions: { where: { status: "PUBLISHED" }, take: 1 },

@@ -58,20 +58,30 @@ function CardPreviews({ media, rows, grid = "sm:grid-cols-2 lg:grid-cols-3" }: {
   );
 }
 
-function RowPreviews({ table, rows }: { table?: boolean; rows: number }) {
+/** ขอบเขตของโครงแถว: การ์ดของตัวเอง ส่วนหนึ่งของการ์ดที่ครอบอยู่ หรือเต็มความสูงของรายการเดิม */
+type RowFrame = "card" | "flush" | "fill";
+
+const rowFrameClassName: Record<RowFrame, string> = {
+  card: `${panelClassName} overflow-hidden`,
+  flush: "min-w-0",
+  fill: "flex h-full min-w-0 flex-col",
+};
+
+function RowPreviews({ table, rows, frame = "card" }: { table?: boolean; rows: number; frame?: RowFrame }) {
+  const rowHeight = frame === "fill" ? "min-h-0 flex-1 overflow-hidden" : "min-h-16";
   const rowClassName = table
-    ? "grid min-h-16 grid-cols-[minmax(0,1fr)_4rem] items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5rem]"
-    : "flex min-h-16 items-center gap-3 px-4 py-3";
+    ? "grid grid-cols-[minmax(0,1fr)_4rem] items-center gap-3 px-4 py-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5rem]"
+    : "flex items-center gap-3 px-4 py-3";
 
   return (
-    <div className={`${panelClassName} divide-y divide-slate-100 overflow-hidden`}>
+    <div className={`divide-y divide-slate-100 ${rowFrameClassName[frame]}`}>
       {table && (
         <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_5rem] gap-3 bg-slate-50 px-4 py-3 md:grid">
           {[0, 1, 2, 3].map((index) => <SkeletonBlock key={index} className="h-2.5 w-3/4 max-w-24" />)}
         </div>
       )}
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className={rowClassName}>
+        <div key={index} className={`${rowClassName} ${rowHeight}`}>
           {table ? (
             <>
               <SkeletonLines />
@@ -129,7 +139,7 @@ function ChatPreview({ rows }: { rows: number }) {
   );
 }
 
-function Preview({ variant, rows }: { variant: PlaceholderVariant; rows?: number }) {
+function Preview({ variant, rows, frame }: { variant: PlaceholderVariant; rows?: number; frame?: RowFrame }) {
   switch (variant) {
     case "dashboard":
     case "dashboard-chart":
@@ -154,8 +164,8 @@ function Preview({ variant, rows }: { variant: PlaceholderVariant; rows?: number
         )}
       </div>
     );
-    case "table": return <RowPreviews table rows={rows ?? 4} />;
-    case "list": return <RowPreviews rows={rows ?? 3} />;
+    case "table": return <RowPreviews table rows={rows ?? 4} frame={frame} />;
+    case "list": return <RowPreviews rows={rows ?? 3} frame={frame} />;
     case "cards": return <CardPreviews rows={rows ?? 3} />;
     case "media": return <CardPreviews media rows={rows ?? 3} />;
     case "form": return <FormPreview rows={rows ?? 3} />;
@@ -204,16 +214,22 @@ export function PageLoader({ label = "กำลังโหลดหน้า", 
   );
 }
 
-/** โครงรอข้อมูลเฉพาะพื้นที่ ปรับตามรูปแบบเนื้อหาที่จะปรากฏ */
-export function InlineLoader({ label, variant = "list", rows, className }: {
+/**
+ * โครงรอข้อมูลเฉพาะพื้นที่ ปรับตามรูปแบบเนื้อหาที่จะปรากฏ
+ * flush ใช้เมื่ออยู่ในการ์ดที่มีกรอบแล้ว ส่วน fill วางทับรายการเดิมขณะเปลี่ยนหน้า ใส่ rows เท่าจำนวนแถวเดิม
+ * และให้กล่องที่ครอบเป็น relative
+ */
+export function InlineLoader({ label, variant = "list", rows, className = "", flush = false, fill = false }: {
   label?: string;
   variant?: PlaceholderVariant;
   rows?: number;
   className?: string;
+  flush?: boolean;
+  fill?: boolean;
 }) {
   return (
-    <SkeletonRegion label={label} className={className}>
-      <Preview variant={variant} rows={rows} />
+    <SkeletonRegion label={label} className={fill ? `absolute inset-0 overflow-hidden [&>div]:h-full ${className}` : className}>
+      <Preview variant={variant} rows={rows} frame={fill ? "fill" : flush ? "flush" : "card"} />
     </SkeletonRegion>
   );
 }

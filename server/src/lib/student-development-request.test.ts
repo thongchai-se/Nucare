@@ -63,7 +63,7 @@ test("ไม่รับคำขอซ้ำ และไม่บันทึ�
 test("แจ้งเพื่อทราบครั้งเดียวต่อคน แม้เป็นทั้งที่ปรึกษาและเจ้าหน้าที่", async () => {
   const { tx, alerts } = fixture();
   await notifyCareTeamOfRequest(tx, {
-    requestId: "r", student: { id: "student", name: "นักศึกษา ตัวอย่าง" }, requested: "ผู้เชี่ยวชาญ", exceptIds: ["staff2"], includeStaff: true,
+    requestId: "r", student: { id: "student", name: "นักศึกษา ตัวอย่าง" }, requested: "ผู้เชี่ยวชาญ", exceptIds: ["staff2"], parties: ["ADVISOR", "STUDENT_DEVELOPMENT"],
   });
   assert.deepEqual(alerts.map(({ recipientUserId }) => recipientUserId), ["advisor", "staff1"]);
 });

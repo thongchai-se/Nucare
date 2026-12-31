@@ -66,22 +66,25 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml l
 
 เมื่อ service เริ่มทำงานแล้วพบว่ารอบก่อนล้มเหลวหรือเลยกำหนด จะสำรองให้ทันที หากเปลี่ยน `NUCARE_BACKUP_INTERVAL_SECONDS` ให้นานกว่า 24 ชั่วโมง ต้องปรับเกณฑ์ 26 ชั่วโมงใน `scripts/backup-loop.sh` และ `server/src/lib/backup-status.ts` ด้วย
 
-### 1.2 การเข้ารหัสชุดสำรอง (ทางเลือก)
+### 1.2 การเข้ารหัสชุดสำรอง
 
-หากต้องการเข้ารหัสไฟล์ก่อนเขียนลง volume `backups` ให้ mount ไฟล์ passphrase (สิทธิ์ `0600`) เข้า container `backup` ผ่าน Compose override แล้วตั้ง `NUCARE_BACKUP_PASSPHRASE_FILE` ชี้ไปยัง path ใน container (เช่น `/run/secrets/backup_passphrase`):
+ไฟล์สำรองทุกไฟล์เข้ารหัสเสมอด้วยรหัสใน `secrets/faculty/backup_passphrase.txt` (ตั้ง path ที่ `NUCARE_BACKUP_PASSPHRASE_SECRET_FILE`) สคริปต์ติดตั้งและ deploy สร้างไฟล์นี้ให้เมื่อยังไม่มี **ถ้าไฟล์นี้หายจะเปิดไฟล์สำรองไม่ได้** ให้เก็บสำเนาในคลังรหัสของคณะ แยกจากไฟล์สำรอง ไฟล์ที่สำรองไว้ก่อนเปิดใช้การเข้ารหัสยังเป็นไฟล์ธรรมดาและถูกลบเองเมื่อครบ 14 วัน
 
 - สคริปต์จะใช้ `age` (กรณีไฟล์เป็น public key `age1...` และมีไบนารี `age`) หรือ `openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt` (สร้างไฟล์ลงท้าย `.enc` และลบไฟล์ไม่เข้ารหัสทันที)
-- ตัวอย่างถอดรหัสไฟล์ `.enc` ก่อนนำไปกู้คืนหรือซ้อมกู้:
+- ถอดรหัสทั้งชุดก่อนนำไปกู้คืนหรือซ้อมกู้ แล้วลบไฟล์ที่ถอดแล้วเมื่อใช้เสร็จ:
 
 ```bash
 umask 077
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-  -pass file:secrets/faculty/backup_passphrase.txt \
-  -in backups/nucare-YYYYMMDD-HHMMSS.dump.enc \
-  -out backups/nucare-YYYYMMDD-HHMMSS.dump
+for file in backups/nucare-*YYYYMMDD-HHMMSS*.enc; do
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+    -pass file:secrets/faculty/backup_passphrase.txt \
+    -in "$file" -out "${file%.enc}"
+done
 ```
 
 ### 1.3 สำรองด้วยมือลงเครื่องโฮสต์โดยตรง
+
+ไฟล์จากวิธีนี้ไม่ได้เข้ารหัส ใช้เฉพาะเมื่อ service `backup` ใช้ไม่ได้ และลบไฟล์เมื่อใช้เสร็จ
 
 รันจาก root โปรเจกต์ที่มี `.env.faculty` และ `docker-compose.faculty.yml`:
 
@@ -115,7 +118,7 @@ volume `nucare_backups` อยู่บนดิสก์เครื่อง�
    docker run --rm -v nucare_backups:/backups:ro -v /var/backups/nucare-export:/out \
      alpine:3.20 sh -c 'cp -au /backups/nucare-* /out/ 2>/dev/null || true'
    ```
-2. ส่งไฟล์ไปยังที่เก็บแยกเครื่องที่คณะอนุมัติ (NAS คณะ / backup server แยกเครื่อง / object storage ภายใน) ด้วยช่องทางเข้ารหัส (`rsync -az --remove-source-files -e ssh`, `scp`, หรือ `rclone`) และเปิดใช้ `NUCARE_BACKUP_PASSPHRASE_FILE` หากปลายทางไม่ใช่พื้นที่เข้ารหัสที่ควบคุมสิทธิ์เฉพาะทีม IT
+2. ส่งไฟล์ไปยังที่เก็บแยกเครื่องที่คณะอนุมัติ (NAS คณะ / backup server แยกเครื่อง / object storage ภายใน) ด้วยช่องทางเข้ารหัส (`rsync -az --remove-source-files -e ssh`, `scp`, หรือ `rclone`)
 3. แยกเก็บไฟล์ passphrase และ `secrets/faculty/field_encryption_keys.txt` ในคลังรหัสของคณะ คนละตำแหน่งกับไฟล์ dump
 4. กำหนด retention ฝั่ง off-site (เช่น รายวัน 14–30 วัน และ snapshot รายเดือนตามนโยบายคณะ)
 

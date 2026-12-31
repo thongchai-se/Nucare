@@ -1,3 +1,4 @@
+import { CARE_COVERAGE_LABEL, CARE_COVERAGE_NOTE, careCoveragePercent, careCoverageText, type CareCoverage } from "./care-coverage";
 import { CARE_PROGRESS_LABELS } from "./care-record";
 import { REFERRAL_TARGET_LABEL } from "./referral-labels";
 import type { ReportDocument } from "./report-export";
@@ -21,6 +22,8 @@ export type PeriodReport = {
   from: string;
   to: string;
   overall: PeriodCounts;
+  /** ตัวชี้วัด OKR 08 ของช่วงและขอบเขตที่เลือก */
+  careCoverage: CareCoverage;
   targets: { counselingCenter: number; studentDevelopment: number };
   /** จำนวนคนตามอาการที่ผู้เชี่ยวชาญบันทึกครั้งล่าสุดของช่วง ไม่มีในเซิร์ฟเวอร์รุ่นเดิม */
   progress?: { better: number; same: number; worse: number };
@@ -81,6 +84,7 @@ export function periodReportDocument(report: PeriodReport, scope: string): Repor
     {
       title: "สรุป", columns: ["รายการ", "จำนวน", "หน่วย"],
       rows: [
+        [`OKR 08 ${CARE_COVERAGE_LABEL}`, careCoveragePercent(report.careCoverage), careCoverageText(report.careCoverage)],
         ...PERIOD_FIELDS.map(({ key, label, unit }) => [label, report.overall[key], unit]),
         [`เคสที่ส่งถึง${REFERRAL_TARGET_LABEL.COUNSELING_CENTER}`, report.targets.counselingCenter, "เคส"],
         [`เคสที่ส่งถึง${REFERRAL_TARGET_LABEL.STUDENT_DEVELOPMENT}`, report.targets.studentDevelopment, "เคส"],
@@ -101,6 +105,7 @@ export function periodReportDocument(report: PeriodReport, scope: string): Repor
     notes: [
       `${scope} · ${periodDates(report)} · ออกรายงาน ${formatDate(report.generatedAt)}`,
       "สถานะเคส ชั้นปี หลักสูตร และกลุ่มเป็นข้อมูล ณ วันที่ออกรายงาน",
+      `OKR 08 ${CARE_COVERAGE_NOTE}`,
     ],
     filename: `nucare-report-${bangkokDate(new Date(report.from).getTime())}-${bangkokDate(new Date(report.to).getTime() - 1)}`,
     tables: [...tables, ...(progress.rows.length ? [progress] : [])],

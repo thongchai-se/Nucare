@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { ReactNode } from "react";
-import { CirclePlay } from "lucide-react";
 import {
   STAFF_SIDEBAR_NAV_ITEM_ACTIVE,
   STAFF_SIDEBAR_NAV_ITEM_BASE,
@@ -49,17 +48,6 @@ export function StaffSidebarNavButton({ active, badge, icon, label, onClick }: S
     <button type="button" onClick={onClick} className={getNavItemClassName(active)} aria-current={active ? "page" : undefined} title={label}>
       <StaffSidebarNavItemContent badge={badge} icon={icon} label={label} />
     </button>
-  );
-}
-
-/** วิดีโอสอนใช้งานที่แอดมินตั้งไว้ ซ่อนเมื่อยังไม่มีลิงก์ */
-export function StaffSidebarGuideLink({ url }: { url?: string }) {
-  if (!url) return null;
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={getNavItemClassName(false)} title="วิดีโอสอนใช้งาน">
-      <StaffSidebarNavItemContent icon={<CirclePlay size={20} />} label="วิดีโอสอนใช้งาน" />
-      <span className="sr-only">(เปิดในแท็บใหม่)</span>
-    </a>
   );
 }
 

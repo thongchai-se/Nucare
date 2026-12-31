@@ -7,7 +7,7 @@ import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "./case-follow-up.
 
 const list = makeListCaseFollowUps("STUDENT_DEVELOPMENT");
 const create = makeCreateCaseFollowUp("STUDENT_DEVELOPMENT");
-const body = { careLevel: "RED", followUpDays: 7, contactType: "โทรศัพท์", note: "โทรคุยแล้ว" };
+const body = { careLevel: "RED", followUpDays: 7, contactType: "โทรศัพท์", symptoms: "เครียด", issue: "การเรียน", outcome: "นัดคุยต่อ", note: "เฉพาะผู้ดูแล" };
 const as = (userId: string, extra: object = {}) => ({ role: "STUDENT_DEVELOPMENT" as const, userId, params: { referralId: "case" }, body, ...extra });
 
 test("เฉพาะผู้ดูแลเคสอ่านประวัติและบันทึกการติดตามได้", async (t) => {

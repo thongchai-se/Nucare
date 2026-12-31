@@ -23,7 +23,7 @@ cleanup() {
     fi
     "${compose[@]}" down --volumes --timeout 10 || result=1
   fi
-  rm -f -- "$fixture"/{postgres,database,access,refresh,admin,fields}.txt "$env_file"
+  rm -f -- "$fixture"/{postgres,database,access,refresh,admin,fields,backup}.txt "$env_file"
   rmdir -- "$fixture"
   exit "$result"
 }
@@ -33,10 +33,11 @@ openssl rand -hex 32 > "$fixture/postgres.txt"
 openssl rand -hex 32 > "$fixture/access.txt"
 openssl rand -hex 32 > "$fixture/refresh.txt"
 openssl rand -hex 24 > "$fixture/admin.txt"
+openssl rand -hex 32 > "$fixture/backup.txt"
 node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$fixture/fields.txt"
 printf 'postgresql://nucare:%s@db:5432/nucare?schema=public\n' "$(<"$fixture/postgres.txt")" > "$fixture/database.txt"
 # ไดเรกทอรี $fixture เป็น 0700 จาก umask 077; เปิดอ่านให้ uid 1000 (node) ใน container อ่าน /run/secrets/* ได้
-chmod 644 "$fixture"/{postgres,database,access,refresh,admin,fields}.txt
+chmod 644 "$fixture"/{postgres,database,access,refresh,admin,fields,backup}.txt
 cat > "$env_file" <<EOF
 NUCARE_RESOURCE_PREFIX=$project
 NUCARE_POSTGRES_DB=nucare
@@ -57,6 +58,7 @@ NUCARE_JWT_ACCESS_SECRET_FILE=$fixture/access.txt
 NUCARE_JWT_REFRESH_SECRET_FILE=$fixture/refresh.txt
 FIELD_ENCRYPTION_KEYS_FILE=$fixture/fields.txt
 NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=$fixture/admin.txt
+NUCARE_BACKUP_PASSPHRASE_SECRET_FILE=$fixture/backup.txt
 EOF
 
 set -a
@@ -214,6 +216,15 @@ JS
 "${compose[@]}" exec -T server node -e \
   "require('./dist/lib/backup-status').readBackupStatus().then((s)=>{if(s?.state!=='ok')throw new Error('backup state '+s?.state)}).catch((e)=>{console.error(e.message);process.exitCode=1})"
 echo "PASS Faculty Compose: backup status reaches the API"
+# ไฟล์สำรองทุกไฟล์ต้องเข้ารหัส และถอดกลับเป็น dump ของ PostgreSQL ได้
+"${compose[@]}" exec -T backup sh -c '
+  set -eu
+  [ -z "$(find /backups -type f -name "nucare-*" ! -name "*.enc")" ]
+  dump="$(find /backups -name "nucare-*.dump.enc" | tail -n 1)"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$NUCARE_BACKUP_PASSPHRASE_FILE" -in "$dump" -out /tmp/check.dump
+  pg_restore --list /tmp/check.dump > /dev/null
+  rm -f /tmp/check.dump'
+echo "PASS Faculty Compose: backup files are encrypted and can be decrypted"
 
 # ซ้อม API หยุดทำงานและกลับมาพร้อม โดยใช้ container และฐานสังเคราะห์เดิม
 await_client_health() {

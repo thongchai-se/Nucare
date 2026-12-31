@@ -90,7 +90,7 @@ function ConsentLogList({ kind }: { kind: ConsentKind }) {
           <InlineAlert>{error}</InlineAlert>
           <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setAttempt((value) => value + 1)}>ลองใหม่</button>
         </div>
-      ) : !data ? <InlineLoader variant="table" label="กำลังโหลดประวัติความยินยอม" /> : (
+      ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดประวัติความยินยอม" /> : (
         <div aria-busy={loading} className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
           <RosterMobileList emptyMessage={empty}>
             {data.logs.map((log) => {

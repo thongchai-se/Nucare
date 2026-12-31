@@ -2,6 +2,7 @@ import type { OpenConsultationAuthor } from "@prisma/client";
 import { Router, type RequestHandler, type Response } from "express";
 import { z } from "zod";
 import { createRoomIntake } from "../controllers/case-intake.controller";
+import { getRequestIpAddress } from "../lib/audit-log";
 import { FRIENDLY_INTERNAL_ERROR } from "../lib/http-error-message";
 import { logger } from "../lib/logger";
 import {
@@ -55,7 +56,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
         return;
       }
       try {
-        await operation({ id: req.user.userId, author }, parsed.data, res);
+        await operation({ id: req.user.userId, author, ipAddress: getRequestIpAddress(req) }, parsed.data, res);
       } catch (error) {
         if (sendHealthDataConsentError(error, res)) return;
         if (error instanceof OpenConsultationError) {
@@ -74,7 +75,7 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
   }));
   if (author === "STUDENT") {
     router.post("/start", requireHealthDataConsent, openConsultationWriteRateLimit, handle(startSchema, "body", async (actor, input, res) => {
-      const newRoomId = await startOpenConsultation(actor.id, input.mode);
+      const newRoomId = await startOpenConsultation(actor.id, input.mode, { ipAddress: actor.ipAddress });
       if (newRoomId) scheduleWaitingRoomEmail(newRoomId);
       res.sendStatus(204);
     }));
@@ -87,12 +88,12 @@ export function openConsultationRoutes(author: OpenConsultationAuthor) {
       res.json({ count: await countWaitingOpenConsultations(actor.id) });
     }));
     router.post("/claim", openConsultationWriteRateLimit, handle(roomSchema, "body", async (actor, input, res) => {
-      await claimOpenConsultation(actor.id, input.roomId);
+      await claimOpenConsultation(actor.id, input.roomId, actor.ipAddress);
       res.sendStatus(204);
     }));
     router.post("/case", openConsultationWriteRateLimit, createRoomIntake);
     router.post("/hospital-referral", openConsultationWriteRateLimit, handle(roomSchema, "body", async (actor, input, res) => {
-      await referIdentifiedRoomToHospital(actor.id, input.roomId);
+      await referIdentifiedRoomToHospital(actor.id, input.roomId, actor.ipAddress);
       res.sendStatus(204);
     }));
   }

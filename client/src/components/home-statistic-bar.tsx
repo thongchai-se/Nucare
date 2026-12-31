@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { CareCoverageFigure } from "@/components/care-coverage-figure";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import type { CareCoverage } from "@/lib/care-coverage";
 import { RISK_LABELS } from "@/lib/risk-labels";
 import { UI_BUTTON_SECONDARY, UI_INLINE_ACTION } from "@/lib/ui-classes";
 
@@ -15,6 +17,8 @@ type HomeCareSummary = {
   needsCare: number;
   inCare: number;
   openReferrals: number;
+  /** OKR 08 ของปีการศึกษาปัจจุบัน */
+  careCoverage: CareCoverage & { label: string };
   risk: RiskCounts;
   byStudyYear: Array<{ studyYear: number | null; label: string; totalStudents: number; risk: RiskCounts }>;
 };
@@ -72,7 +76,7 @@ export function HomeStatisticBar() {
 
   const figures = summary ? [
     { label: "ต้องการการดูแล", value: summary.needsCare, unit: "คน", hint: "ผลเสี่ยงปานกลางขึ้นไป หรือมีการส่งต่อที่ยังไม่ปิด" },
-    { label: "ได้รับการดูแล", value: summary.inCare, unit: "คน", hint: "มีทีมรับเคสแล้ว" },
+    { label: "มีผู้ดูแลตอนนี้", value: summary.inCare, unit: "คน", hint: "มีทีมรับเคสแล้วและยังไม่ปิด" },
     { label: "การส่งต่อที่ยังไม่ปิด", value: summary.openReferrals, unit: "เคส", hint: "รวมเคสที่รอรับ" },
   ] : [];
 
@@ -108,6 +112,8 @@ export function HomeStatisticBar() {
                 </div>
               ))}
             </dl>
+
+            <CareCoverageFigure coverage={summary.careCoverage} period={summary.careCoverage.label} className="border-t-0" />
 
             <h3 className="mt-7 text-lg font-semibold text-slate-900 sm:text-xl">ผลคัดกรองล่าสุด</h3>
             {summary.totalStudents ? (

@@ -30,6 +30,7 @@ test("นักศึกษาขอนัดงานพัฒนานัก�
       const mine = { in: userIds };
       await prisma.alert.deleteMany({ where: { OR: [{ recipientUserId: mine }, { studentId: mine }] } });
       await prisma.healthDataConsent.deleteMany({ where: { studentId: mine } });
+      await prisma.consultationRequest.deleteMany({ where: { studentId: mine } });
       await prisma.caseReferral.deleteMany({ where: { studentId: mine } });
       await prisma.studentAdvisorAssignment.deleteMany({ where: { studentId: mine } });
       await prisma.auditLog.deleteMany({ where: { actorUserId: mine } });
@@ -69,7 +70,8 @@ test("นักศึกษาขอนัดงานพัฒนานัก�
   const alerts = async (person: Person, sourceId: string): Promise<AlertRow[]> =>
     (await call(person.cookie, "GET", "/api/alerts/me")).data.alerts.filter((row: AlertRow) => row.sourceId === sourceId);
   const welfare = async (id: string) => {
-    const { data } = await call(developer.cookie, "GET", "/api/student-development/dashboard");
+    const { status, data } = await call(developer.cookie, "GET", "/api/student-development/dashboard");
+    assert.equal(status, 200, JSON.stringify(data));
     const found: Record<string, unknown>[] = [];
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) value.forEach(walk);
@@ -95,7 +97,7 @@ test("นักศึกษาขอนัดงานพัฒนานัก�
   });
 
   let id = "";
-  await t.test("ทีมได้รับเรื่อง อาจารย์รู้เพียงว่าขอนัด และข้อความเห็นหลังรับเคสเท่านั้น", async () => {
+  await t.test("ทีมได้รับเรื่องและอ่านข้อความได้ก่อนรับ อาจารย์รู้เพียงว่าขอนัด", async () => {
     const [first, second] = await Promise.all([call(student.cookie, "POST", path, body), call(student.cookie, "POST", path, body)]);
     assert.deepEqual([first.status, second.status].sort(), [201, 409]);
     id = (first.data.request ?? second.data.request).id;
@@ -107,11 +109,13 @@ test("นักศึกษาขอนัดงานพัฒนานัก�
     assert.equal(forTeam.type, "REFERRAL_RECEIVED");
     const [forAdvisor] = await alerts(advisor, id);
     assert.equal(forAdvisor.sourceType, "ConsultationNotice");
-    assert.doesNotMatch(JSON.stringify([forTeam, forAdvisor]), new RegExp(secret));
+    const [forSpecialist] = await alerts(specialist, id);
+    assert.equal(forSpecialist.sourceType, "ConsultationNotice");
+    assert.doesNotMatch(JSON.stringify([forTeam, forAdvisor, forSpecialist]), new RegExp(secret));
 
     const waiting = await welfare(id);
     assert.equal(waiting.origin, "STUDENT");
-    assert.doesNotMatch(JSON.stringify(waiting), new RegExp(secret));
+    assert.match(String(waiting.reason), new RegExp(secret));
   });
 
   await t.test("งานตามเวลาไม่ปิดแจ้งเตือนระหว่างรอ และปิดหลังรับเรื่อง", async () => {
@@ -169,5 +173,30 @@ test("นักศึกษาขอนัดงานพัฒนานัก�
     const cancelled = await call(third.cookie, "POST", `/api/student/counseling-requests/${referral.id}/cancel`);
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.data));
     assert.equal(await prisma.alert.count({ where: { sourceId: referral.id, sourceType: "ConsultationNotice", status: { not: "CLOSED" } } }), 0);
+  });
+
+  await t.test("ขอนัดโดยไม่เลือกผู้เชี่ยวชาญ หรือขอนัดอาจารย์ อีกสองฝ่ายรู้ทันทีเช่นกัน", async () => {
+    const general = await call(third.cookie, "POST", "/api/student/counseling-requests", { note: secret });
+    assert.equal(general.status, 201, JSON.stringify(general.data));
+    const referral = await prisma.caseReferral.findFirstOrThrow({
+      where: { studentId: third.id, target: "COUNSELING_CENTER", status: "PENDING" }, select: { id: true },
+    });
+    // นัดอาจารย์ได้หลังไม่มีเคสผู้เชี่ยวชาญค้างอยู่
+    const noticesOfGeneral = await Promise.all([advisor, developer].map((person) => alerts(person, referral.id)));
+    assert.equal((await call(third.cookie, "POST", `/api/student/counseling-requests/${referral.id}/cancel`)).status, 200);
+    const teacherRequest = await call(third.cookie, "POST", "/api/student/consultation-requests", {
+      teacherId: advisor.id, teacherKind: "ADVISOR", topic: "สุขภาพใจและความเครียด", preferredChannel: "ONLINE", note: secret,
+    });
+    assert.equal(teacherRequest.status, 201, JSON.stringify(teacherRequest.data));
+    const consultation = await prisma.consultationRequest.findFirstOrThrow({ where: { studentId: third.id }, select: { id: true } });
+    const noticesOfConsultation = await Promise.all([developer, specialist].map((person) => alerts(person, consultation.id)));
+    // ผู้เชี่ยวชาญต้องเห็นบนหน้าหลัก ไม่ใช่มีแค่ในฐานข้อมูล
+    const dashboard = await call(specialist.cookie, "GET", "/api/mental-health/dashboard");
+    assert.equal(dashboard.status, 200, JSON.stringify(dashboard.data));
+    assert.ok((dashboard.data.alerts as { sourceId: string | null }[]).some(({ sourceId }) => sourceId === consultation.id));
+    for (const found of [...noticesOfGeneral, ...noticesOfConsultation]) {
+      assert.deepEqual(found.map(({ sourceType }) => sourceType), ["ConsultationNotice"]);
+      assert.doesNotMatch(JSON.stringify(found), new RegExp(secret));
+    }
   });
 });

@@ -88,10 +88,19 @@ export function canViewWelfareCaseDetail(
   return Boolean(acceptedByUserId) && acceptedByUserId === actorUserId;
 }
 
+/** เรื่องของเคสที่ยังไม่มีคนรับ ทั้งทีมอ่านได้เพื่อเลือกคนรับให้ตรงเรื่อง หลังรับแล้วเหลือเฉพาะผู้รับเคส */
+export function isWelfareReasonDisclosed(
+  row: Pick<WelfareCaseRow, "status" | "acceptedByUserId">,
+  actorUserId: string,
+): boolean {
+  return row.status === "PENDING" || canViewWelfareCaseDetail(row.acceptedByUserId, actorUserId);
+}
+
 /**
  * แปลงเคสเป็น payload ตามสิทธิ์ผู้เรียก
  * - owner: ได้รายละเอียดเต็ม (บันทึกเจ้าหน้าที่ เหตุผลปิด เบอร์โทร ผลคัดกรอง)
- * - คนอื่น/เคสที่ยังไม่มีเจ้าของ: เฉพาะชื่อ รหัส ป้ายประเภทเคส ที่มาของเคส และวันที่สร้าง
+ * - เคสรอรับ: เพิ่มเรื่องที่ส่งมา ยังไม่มีเบอร์ติดต่อ
+ * - คนอื่น: เฉพาะชื่อ รหัส ป้ายประเภทเคส ที่มาของเคส และวันที่สร้าง
  *   (ยังส่งสถานะและชื่อเจ้าของเคสเพื่อให้ UI แสดงปุ่มรับเคส/รับช่วงได้)
  */
 export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: string) {
@@ -99,7 +108,7 @@ export function serializeWelfareCaseForActor(row: WelfareCaseRow, actorUserId: s
     id: row.id,
     status: row.status,
     isUrgent: row.isUrgent,
-    reason: visibleWelfareReferralReason({ ...row, target: ReferralTarget.STUDENT_DEVELOPMENT }, actorUserId),
+    reason: isWelfareReasonDisclosed(row, actorUserId) ? row.reason : WELFARE_REFERRAL_LABEL,
     origin: welfareCaseOrigin(row.sourceType),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -154,7 +163,8 @@ export async function auditWelfareDetailRead(
   input: { actorUserId: string; cases: WelfareCasePayload[]; ipAddress?: string | null },
   db?: Pick<Prisma.TransactionClient, "auditLog">
 ): Promise<boolean> {
-  const referralIds = input.cases.filter((item) => !item.detailRedacted).map((item) => item.id);
+  // นับเคสรอรับด้วย เพราะเรื่องที่ส่งมาถูกส่งออกไปแล้ว
+  const referralIds = input.cases.filter((item) => !item.detailRedacted || item.status === "PENDING").map((item) => item.id);
   if (referralIds.length === 0) {
     return false;
   }

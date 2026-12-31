@@ -177,7 +177,7 @@ export function AuditLogView(props: AuditLogViewProps) {
           </p>
         </div>
         {auditLoading && !showAuditPreview && <LoadingStatus label="กำลังอัปเดตบันทึกระบบ" />}
-        {showAuditPreview ? <InlineLoader variant="table" label="กำลังโหลดบันทึกระบบ" /> : auditError ? (
+        {showAuditPreview ? <InlineLoader variant="table" flush label="กำลังโหลดบันทึกระบบ" /> : auditError ? (
           <InlineAlert className="m-4">{auditError}</InlineAlert>
         ) : (
           <>

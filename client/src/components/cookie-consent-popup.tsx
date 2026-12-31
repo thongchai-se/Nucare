@@ -8,7 +8,7 @@ import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
 import { COOKIE_PREFERENCES_EVENT, COOKIE_PREFERENCES_KEY } from "@/lib/analytics-consent";
 import api from "@/lib/axios";
-import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
+import { OPEN_COOKIE_SETTINGS_EVENT, PRIVACY_POLICY_PATH } from "@/lib/legal-links";
 import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 const COOKIE_CONSENT_KEY = "nucare_cookie_consent_v1";
@@ -187,7 +187,7 @@ export default function CookieConsentPopup() {
                     ระบบ Nucare ใช้คุกกี้เพื่อจดจำการเข้าสู่ระบบและพัฒนาประสบการณ์ใช้งาน ข้อมูลของคุณจะถูกดูแลอย่างปลอดภัยตาม{" "}
                   </span>
                   <a
-                    href={KKU_PDPA_POLICY_URL}
+                    href={PRIVACY_POLICY_PATH}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={`text-cyan-300 underline transition-colors hover:text-white ${BANNER_FOCUS}`}

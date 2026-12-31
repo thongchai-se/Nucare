@@ -25,6 +25,7 @@ done < <(grep -E '^[A-Z_]+_FILE=\./' "$env_file")
 grep -qF "$(<"$secrets/postgres_password.txt")" "$secrets/database_url.txt"
 [[ "$(<"$secrets/jwt_access_secret.txt")" != "$(<"$secrets/jwt_refresh_secret.txt")" ]]
 [[ "$(sed 's/^k1://' "$secrets/field_encryption_keys.txt" | openssl base64 -d -A | wc -c)" -eq 32 ]]
+[[ "$(tr -d '\r\n' < "$secrets/backup_passphrase.txt" | wc -c)" -eq 64 ]]
 for file in "$secrets"/*.txt; do [[ "$output" != *"$(<"$file")"* ]]; done
 
 before="$(cat "$secrets"/*.txt | openssl dgst -sha256)"

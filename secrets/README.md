@@ -25,6 +25,7 @@
 - `oidc_client_secret.txt` ใช้ Client secret จาก SSO ของมหาวิทยาลัยสำหรับ Faculty ที่เปิด SSO
 - `ai_api_key.txt` ใช้ API key จาก KKU Gen AI สำหรับ Production และ Faculty ที่เปิด AI chat
 - `admin_seed_password.txt` ใช้รหัสตั้งต้นของผู้ดูแลสำหรับ Faculty
+- `backup_passphrase.txt` ใช้เข้ารหัสไฟล์สำรองของ Faculty สร้างด้วย `openssl rand -hex 32` ถ้าหายจะเปิดไฟล์สำรองไม่ได้ ให้เก็บสำเนาไว้นอกเครื่อง
 
 ตั้งค่า `NUCARE_*_SECRET_FILE` ใน `.env.production` หรือ `.env.faculty` ให้ชี้ไปที่ไฟล์จริงตามไฟล์ `.env.*.example` หาก Faculty เดิมใช้ `secrets/faculty/` ให้ระบุ path เดิมโดยตรง รวมถึง `NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE` หากรันหลาย deployment บนโฮสต์เดียวกัน ให้แยกโฟลเดอร์และใช้ JWT คนละชุดในแต่ละ deployment
 

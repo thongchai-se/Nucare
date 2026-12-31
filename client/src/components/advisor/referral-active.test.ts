@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { availableReferralTargets, hasActiveReferral, pickReferralForStudent } from "./referral-active";
+import { availableReferralTargets, hasActiveReferral, pickReferralForStudent, referralTargetsForStudent } from "./referral-active";
 import type { AdvisorReferralItem } from "./types";
 
 const base = {
@@ -49,8 +49,22 @@ describe("availableReferralTargets", () => {
     assert.deepEqual(availableReferralTargets([{ target: "STUDENT_DEVELOPMENT", status: "PENDING" }]), ["COUNSELING_CENTER"]);
     assert.deepEqual(availableReferralTargets([{ target: "STUDENT_DEVELOPMENT", status: "CLOSED" }]), ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]);
     assert.deepEqual(availableReferralTargets([
-      { target: "STUDENT_DEVELOPMENT", status: "ACCEPTED" },
-      { target: "COUNSELING_CENTER", status: "PENDING" },
+      { target: "STUDENT_DEVELOPMENT", status: "PENDING" },
+      { target: "COUNSELING_CENTER", status: "ACCEPTED" },
     ]), []);
+  });
+
+  it("งานพัฒนานักศึกษารับเรื่องเพิ่มได้เมื่อเรื่องก่อนมีผู้รับแล้ว", () => {
+    assert.deepEqual(availableReferralTargets([{ target: "STUDENT_DEVELOPMENT", status: "ACCEPTED" }]),
+      ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]);
+  });
+
+  it("นับเรื่องของนักศึกษาคนนั้นทั้งที่ตนส่งและคนอื่นส่ง", () => {
+    const own: AdvisorReferralItem[] = [
+      { ...base, id: "mine", studentId: "s1", status: "PENDING" },
+      { ...base, id: "other-student", studentId: "s2", status: "PENDING", target: "STUDENT_DEVELOPMENT" },
+    ];
+    assert.deepEqual(referralTargetsForStudent(own, "s1"), ["STUDENT_DEVELOPMENT"]);
+    assert.deepEqual(referralTargetsForStudent(own, "s1", [{ target: "STUDENT_DEVELOPMENT", status: "PENDING" }]), []);
   });
 });

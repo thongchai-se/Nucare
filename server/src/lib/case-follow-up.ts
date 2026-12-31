@@ -5,16 +5,28 @@ import { getLevelDays } from "./care-level";
 import { DAY_MS } from "./escalation-config";
 import { SCREENING_CONTACT_TYPES, UNREACHED_CONTACT } from "./screening-follow-up";
 
-/** ผลการติดตามหนึ่งรอบ รอบถัดไปต้องอยู่ในช่วงของสีที่เลือก */
+const detail = z.string().trim().max(1000).optional();
+
+/**
+ * ผลการติดตามหนึ่งรอบ รอบถัดไปต้องอยู่ในช่วงของสีที่เลือก
+ * อาการ ประเด็น และผลลัพธ์แบ่งให้งานพัฒนานักศึกษาในหน้าติดตาม ส่วน note เห็นเฉพาะผู้ดูแลเคส
+ */
 export const caseFollowUpSchema = z.strictObject({
   careLevel: z.nativeEnum(CareLevel),
   followUpDays: z.number().int().nullable(),
   contactType: z.enum(SCREENING_CONTACT_TYPES),
-  note: z.string().trim().min(1).max(2000),
-}).superRefine(({ careLevel, followUpDays, contactType }, context) => {
+  symptoms: detail,
+  issue: detail,
+  outcome: z.string().trim().min(1).max(1000),
+  note: z.string().trim().max(2000).optional(),
+}).superRefine(({ careLevel, followUpDays, contactType, symptoms, issue }, context) => {
   const allowed = getLevelDays(careLevel);
   if (allowed.length ? followUpDays === null || !allowed.includes(followUpDays) : followUpDays !== null) {
     context.addIssue({ code: "custom", path: ["followUpDays"], message: "รอบติดตามไม่ตรงกับสีที่เลือก" });
+  }
+  // ยังไม่ได้คุยกันจึงยังไม่รู้อาการและประเด็น
+  if (contactType !== UNREACHED_CONTACT && (!symptoms || !issue)) {
+    context.addIssue({ code: "custom", path: [symptoms ? "issue" : "symptoms"], message: "กรุณาบันทึกอาการและประเด็นที่ติดตาม" });
   }
   // สีเขียวหยุดเตือนตามรอบ จึงต้องได้พบหรือคุยกับนักศึกษาก่อน
   if (careLevel === CareLevel.GREEN && contactType === UNREACHED_CONTACT) {
@@ -59,7 +71,8 @@ export async function recordCaseFollowUp(
   return tx.caseFollowUp.create({
     data: {
       referralId: referral.id, recordedByUserId: scope.actorUserId, careLevel: input.careLevel,
-      contactType: input.contactType, note: input.note, nextDueAt: followUpDueAt, createdAt: now,
+      contactType: input.contactType, symptoms: input.symptoms || null, issue: input.issue || null, outcome: input.outcome,
+      note: input.note || null, nextDueAt: followUpDueAt, createdAt: now,
     },
     select: { id: true, careLevel: true, nextDueAt: true },
   });

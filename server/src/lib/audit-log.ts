@@ -16,7 +16,11 @@ type WriteAuditLogInput = {
   entityId?: string | null;
   description: string;
   ipAddress?: string | null;
+  /** ข้อความว่างคือไม่ผูกกับคำขอ HTTP */
   requestId?: string | null;
+  id?: string;
+  /** ค่าเริ่มต้นคือเวลาที่เขียน */
+  createdAt?: Date;
 };
 
 const KEY_VALUE_PAIR_PATTERN = /^[A-Za-z0-9_.-]+=\S+$/;
@@ -57,6 +61,8 @@ export const writeAuditLog = async (
   const requestId = input.requestId ?? getCurrentRequestId() ?? null;
   await db.auditLog.create({
     data: {
+      ...(input.id ? { id: input.id } : {}),
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
       actorUserId: input.actorUserId || null,
       action: input.action,
       entityType: input.entityType,

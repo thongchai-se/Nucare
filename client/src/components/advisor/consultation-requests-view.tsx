@@ -163,7 +163,7 @@ export function ConsultationRequestsView({
 
       <RosterTableCard>
         {loadingConsultationRequests && consultationRequests.length === 0 ? (
-          <InlineLoader variant="table" label="กำลังโหลดคำขอปรึกษา" />
+          <InlineLoader variant="table" flush label="กำลังโหลดคำขอปรึกษา" />
         ) : (
           <>
             <RosterTable

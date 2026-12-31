@@ -1,5 +1,6 @@
 "use client";
 
+import { WaitingConsultationNotice } from "@/components/staff-consultation/waiting-consultation-notice";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { groupAgendaByDay } from "@/lib/advisor-today";
@@ -16,6 +17,8 @@ const THAI_DATE = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", w
 
 type DashboardViewProps = {
   students: AdvisorStudent[];
+  /** เรื่องจากงานพัฒนานักศึกษาที่รอตอบ */
+  waitingConsultations: number;
   incomingAlerts: AdvisorAlertItem[];
   consultationRequests: AdvisorConsultationRequestItem[];
   learningIssues: LearningIssue[];
@@ -24,7 +27,7 @@ type DashboardViewProps = {
   updatingAlertId: string | null;
   /** ข่าวการส่งต่อที่ยังไม่ได้อ่าน */
   referralNews: { id: string; title: string }[];
-  onNavigate: (view: "consultations" | "referrals", options?: { tab?: "scheduled" }) => void;
+  onNavigate: (view: "consultations" | "referrals" | "development", options?: { tab?: "scheduled" }) => void;
   onScheduleConsultation: (requestId: string) => void;
   onOpenStudent: (studentId: string) => void;
   onAcknowledgeAlert: (alertId: string) => void;
@@ -36,7 +39,7 @@ type DashboardViewProps = {
 
 /** หน้าหลักที่ปรึกษา งานที่ต้องทำอยู่ในรายการเดียว นัดและความคืบหน้าส่งต่อเป็นข้อมูลประกอบ */
 export function DashboardView({
-  students, incomingAlerts, consultationRequests, learningIssues, upcomingAppointments, updatingAlertId, referralNews,
+  students, waitingConsultations, incomingAlerts, consultationRequests, learningIssues, upcomingAppointments, updatingAlertId, referralNews,
   onNavigate, onScheduleConsultation, onOpenLearningIssue, onOpenStudent, onAcknowledgeAlert, onRecordContact, onRecordConversation, reviewsVersion, onReviewsChanged,
 }: DashboardViewProps) {
   const now = new Date();
@@ -48,7 +51,8 @@ export function DashboardView({
     <div className="space-y-6">
       <WorkspaceHeading title="งานวันนี้" description={description} />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-4">
+          <WaitingConsultationNotice side="TEACHER" waiting={waitingConsultations} onOpen={() => onNavigate("development")} />
           <TodayWorkList
             students={students}
             alerts={incomingAlerts}

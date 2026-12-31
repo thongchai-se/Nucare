@@ -1,42 +1,14 @@
 "use client";
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type Dispatch,
-  type FormEvent,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { Fragment, useEffect, useId, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { flushSync } from "react-dom";
+import { SurveyQuestionList, type SurveyQuestionActions, type SurveyQuestionForm } from "@/components/admin/survey-question-list";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader } from "@/components/ui/page-loader";
-import {
-  AlertCircle,
-  AlignLeft,
-  ArrowDown,
-  ArrowUp,
-  CalendarDays,
-  CheckCircle2,
-  CheckSquare,
-  ChevronDown,
-  ClipboardList,
-  Copy,
-  Eye,
-  Hash,
-  Layers,
-  Loader2,
-  Plus,
-  SlidersHorizontal,
-  Trash2,
-  Type,
-  Users,
-  X,
-} from "lucide-react";
+import { UiChipGroup } from "@/components/ui/ui-chip-group";
+import { AlertCircle, Copy, Eye, Layers, Loader2, Plus, Trash2, Users, X } from "lucide-react";
 import type {
   Survey,
   SurveyAssignmentRosterState,
@@ -46,9 +18,6 @@ import type {
   SurveyEligibilityRule,
   SurveyFrequency,
   SurveyInstrumentCode,
-  SurveyQuestion,
-  SurveyQuestionOption,
-  SurveyQuestionType,
   SurveyRiskLevel,
   SurveyScheduleUnit,
   SurveyStatus,
@@ -60,32 +29,14 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { FOLLOW_UP_RULES, getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
 import { pickLatestVersion } from "@/lib/survey-scoring-rules-input";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
-import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import { UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 import { RISK_LABELS } from "@/lib/risk-labels";
 
-function SurveyEditorSection({ id, title, openByDefault = false, children }: {
-  id?: string;
-  title: string;
-  openByDefault?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <details id={id} open={openByDefault} className="group scroll-mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-      onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
-      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 group-open:border-b group-open:border-slate-200 [&::-webkit-details-marker]:hidden">
-        <h3 className="text-base font-bold text-slate-900">{title}</h3>
-        <ChevronDown aria-hidden className="size-5 shrink-0 text-slate-600 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-      </summary>
-      <div className="p-4 sm:p-5">{children}</div>
-    </details>
-  );
-}
+export type { SurveyQuestionForm };
 
-export type SurveyQuestionForm = Omit<SurveyQuestion, "id" | "order"> & {
-  clientId: string;
-  id?: string;
-  order?: number;
-};
+type EditorTab = "questions" | "settings" | "waves";
+
+const GROUP_HEADING = "text-base font-bold text-slate-900 lg:col-span-2";
 
 export type SurveyFormState = {
   id?: string;
@@ -159,35 +110,10 @@ const riskLevelLabels: Record<SurveyRiskLevel, string> = {
   HIGH: RISK_LABELS.high,
 };
 
-const questionTypeLabels: Record<SurveyQuestionType, string> = {
-  TEXT: "คำตอบสั้น",
-  TEXTAREA: "คำตอบยาว",
-  SINGLE_CHOICE: "เลือกได้ข้อเดียว",
-  MULTIPLE_CHOICE: "เลือกได้หลายข้อ",
-  SCALE: "คะแนน/ระดับ",
-  NUMBER: "ตัวเลข",
-  DATE: "วันที่",
-};
-
-const questionTypeQuickActions = [
-  { type: "TEXT", label: "คำตอบสั้น", icon: Type },
-  { type: "TEXTAREA", label: "คำตอบยาว", icon: AlignLeft },
-  { type: "SINGLE_CHOICE", label: "เลือกข้อเดียว", icon: CheckCircle2 },
-  { type: "MULTIPLE_CHOICE", label: "เลือกหลายข้อ", icon: CheckSquare },
-  { type: "SCALE", label: "คะแนน", icon: SlidersHorizontal },
-  { type: "NUMBER", label: "ตัวเลข", icon: Hash },
-  { type: "DATE", label: "วันที่", icon: CalendarDays },
-] satisfies Array<{
-  icon: typeof Type;
-  label: string;
-  type: SurveyQuestionType;
-}>;
-
-type SurveyEditorViewProps = {
+type SurveyEditorViewProps = SurveyQuestionActions & {
   editorOpen: boolean;
   form: SurveyFormState;
   setForm: Dispatch<SetStateAction<SurveyFormState>>;
-  activeQuestion: SurveyQuestionForm | null;
   activeQuestionClientId: string | null;
   loadingData: boolean;
   saving: boolean;
@@ -198,19 +124,6 @@ type SurveyEditorViewProps = {
   isCurrentSurveyGhq28: boolean;
   statusLabels: Record<SurveyStatus, string>;
   formatThaiDateTime: (value: string | null) => string;
-  focusQuestion: (clientId: string) => void;
-  changeQuestionType: (clientId: string, type: SurveyQuestionType) => void;
-  addQuestion: (type?: SurveyQuestionType, afterClientId?: string) => void;
-  removeQuestion: (clientId: string) => void;
-  moveQuestion: (clientId: string, direction: -1 | 1) => void;
-  updateQuestion: (clientId: string, nextQuestion: Partial<SurveyQuestionForm>) => void;
-  updateQuestionOption: (
-    questionClientId: string,
-    optionIndex: number,
-    nextOption: Partial<SurveyQuestionOption>
-  ) => void;
-  addQuestionOption: (questionClientId: string) => void;
-  removeQuestionOption: (questionClientId: string, optionIndex: number) => void;
   handleSave: (event: FormEvent<HTMLFormElement>) => void | Promise<void>;
   handleRequestDeleteSurvey: (survey: Survey) => void | Promise<void>;
   selectedSurvey: Survey | null;
@@ -232,8 +145,10 @@ type SurveyEditorViewProps = {
   onPreviewSurvey?: () => void | Promise<void>;
   onDuplicateSurvey?: (survey: Survey) => void | Promise<void>;
   onOpenPublishVersion?: () => void;
-  /** กางและเลื่อนไปยังส่วน "รอบเปิด" ทันทีเมื่อเปิดหน้าแก้ไขจากปุ่มดู/ปิดรอบ */
+  /** เปิดที่แท็บ "รอบเปิด" ทันทีเมื่อเข้าจากปุ่มดู/ปิดรอบ */
   openWavesSection?: boolean;
+  /** เพิ่มค่าเมื่อบันทึกไม่ผ่านการตรวจ เพื่อพากลับไปแท็บคำถาม */
+  validationAttempt?: number;
 };
 
 export function SurveyEditorView(props: SurveyEditorViewProps) {
@@ -241,7 +156,6 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     editorOpen,
     form,
     setForm,
-    activeQuestion,
     activeQuestionClientId,
     selectedSurvey,
     loadingData,
@@ -270,6 +184,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     onDuplicateSurvey,
     onOpenPublishVersion,
     openWavesSection = false,
+    validationAttempt = 0,
     statusLabels,
     formatThaiDateTime,
     focusQuestion,
@@ -306,15 +221,15 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setConfirmCancelWaveId(null);
   }, [editorOpen, form.id]);
 
+  const [tab, setTab] = useState<EditorTab>("questions");
   useEffect(() => {
-    if (!editorOpen || loadingData || !openWavesSection) return;
-    const timer = window.setTimeout(() => {
-      const section = document.getElementById("survey-waves");
-      if (section instanceof HTMLDetailsElement) section.open = true;
-      section?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 60);
-    return () => window.clearTimeout(timer);
-  }, [editorOpen, form.id, loadingData, openWavesSection]);
+    if (editorOpen) setTab(openWavesSection ? "waves" : "questions");
+  }, [editorOpen, openWavesSection]);
+  useEffect(() => {
+    if (validationAttempt) setTab("questions");
+  }, [validationAttempt]);
+  // ช่องที่เบราว์เซอร์ตีตกอาจอยู่แท็บที่ซ่อน ต้องเปิดทันทีก่อนเบราว์เซอร์ย้ายโฟกัส
+  const showTab = (next: EditorTab) => flushSync(() => setTab(next));
 
   /** เปิด/พับแผงรายชื่อมอบหมายของรอบ — เปิดแล้วโหลดแท็บ "ทั้งหมด" ใหม่ทุกครั้ง */
   const toggleRoster = (waveId: string) => {
@@ -349,125 +264,37 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setServerError("");
   };
 
+  const tabs: Array<{ value: EditorTab; label: string }> = [
+    { value: "questions", label: loadingData ? "คำถาม" : `คำถาม ${form.questions.length.toLocaleString()} ข้อ` },
+    { value: "settings", label: "ตั้งค่า" },
+    ...(form.id ? [{ value: "waves" as const, label: "รอบเปิด" }] : []),
+  ];
+
   return editorOpen ? (
-    <AppDialogShell labelledBy={titleId} panelClassName="max-w-6xl">
-          <AppDialogHeader titleId={titleId} title={form.id ? "แก้ไขแบบสอบถาม" : "สร้างแบบสอบถามใหม่"}
-            subtitle={form.title.trim()} onClose={closeEditor} closeLabel="ปิดหน้าต่างแก้ไขแบบสอบถาม" busy={saving} />
-          {serverError ? (
-            <div className="flex shrink-0 items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 sm:px-5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-              <p className="min-w-0 flex-1 text-sm font-semibold text-red-700 [overflow-wrap:anywhere]">{serverError}</p>
-              <button
-                type="button"
-                onClick={() => setServerError("")}
-                className="rounded-md p-0.5 text-red-600 transition-colors hover:bg-red-100 hover:text-red-600"
-                aria-label="ปิด"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-5">
-            <div id="survey-workspace" className="mx-auto max-w-7xl space-y-6 pb-6">
-      {loadingData ? (
-        <InlineLoader variant="form" label="กำลังโหลดข้อมูลแบบสอบถาม" />
-      ) : (
-        <form id="admin-survey-form" onSubmit={handleSave} className="space-y-5 pb-10 lg:pb-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                  {form.id ? "แก้ไขแบบสอบถาม" : "แบบสอบถามใหม่"}
-                </p>
-                <p className="truncate text-sm font-black text-slate-900">
-                  {form.questions.length.toLocaleString()} คำถาม
-                  {activeQuestion ? ` · กำลังแก้ข้อ ${form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) + 1}` : ""}
-                </p>
-                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                  <p className="truncate text-xs font-medium text-slate-600">
-                    {form.id
-                      ? `เลขอ้างอิง ${formatOfficialRecordCode({ id: form.id, entityType: "Survey" })}`
-                      : "ยังไม่ได้บันทึก"}
-                  </p>
-                  {form.id && latestVersion ? (
-                    <span
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700"
-                      title={`เวอร์ชันล่าสุด ${latestVersion.questionCount.toLocaleString()} คำถาม · ${latestVersion.responseCount.toLocaleString()} คำตอบ`}
-                    >
-                      <Layers className="h-3 w-3" />
-                      เวอร์ชัน {latestVersion.version.toLocaleString()}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-                {form.id ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void onPreviewSurvey?.()}
-                      disabled={!onPreviewSurvey}
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-                      title="ดูแบบสอบถามตามที่นักศึกษาจะเห็น (ตามที่บันทึกล่าสุด)"
-                    >
-                      <Eye className="h-4 w-4" />
-                      พรีวิว
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (selectedSurvey) {
-                          void onDuplicateSurvey?.(selectedSurvey);
-                        }
-                      }}
-                      disabled={!onDuplicateSurvey || !selectedSurvey || duplicating}
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
-                      title="ทำสำเนาจากฉบับที่บันทึกแล้ว เป็นฉบับร่างใหม่ (การแก้ไขที่ยังไม่บันทึกจะไม่ถูกคัดลอก)"
-                    >
-                      {duplicating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Copy className="h-4 w-4" />}
-                      ทำสำเนา
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPublishVersion?.()}
-                      disabled={!onOpenPublishVersion}
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100 disabled:opacity-60"
-                      title="ตั้งเกณฑ์คะแนนสำหรับรอบใหม่"
-                    >
-                      <Layers className="h-4 w-4" />
-                      เกณฑ์คะแนน
-                    </button>
-                  </>
-                ) : null}
-                {form.id ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (selectedSurvey) {
-                        void handleRequestDeleteSurvey(selectedSurvey);
-                      }
-                    }}
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-sm font-bold text-red-600 transition-colors hover:bg-red-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    ลบ
-                  </button>
-                ) : null}
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-70"
-                >
-                  <ConfirmSubmitLabel busy={saving}>บันทึกแบบสอบถาม</ConfirmSubmitLabel>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <SurveyEditorSection id="survey-settings" title="รายละเอียดแบบสอบถาม" openByDefault={!form.id}>
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="lg:col-span-2">
+    <AppDialogShell labelledBy={titleId} panelClassName="max-w-3xl h-[calc(100dvh-2rem)]">
+      <AppDialogHeader titleId={titleId} title={form.id ? "แก้ไขแบบสอบถาม" : "สร้างแบบสอบถามใหม่"}
+        subtitle={form.title.trim()} onClose={closeEditor} closeLabel="ปิดหน้าต่างแก้ไขแบบสอบถาม" busy={saving} />
+      <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-2 sm:px-6">
+        <UiChipGroup options={tabs} value={tab} onChange={setTab} />
+      </div>
+      {serverError ? (
+        <div role="alert" className="flex shrink-0 items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 sm:px-6">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+          <p className="min-w-0 flex-1 text-sm font-semibold text-red-700 [overflow-wrap:anywhere]">{serverError}</p>
+          <button type="button" onClick={() => setServerError("")} aria-label="ปิดข้อความ"
+            className="rounded-md p-0.5 text-red-600 transition-colors hover:bg-red-100">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-5">
+        {loadingData ? (
+          <InlineLoader variant="form" label="กำลังโหลดข้อมูลแบบสอบถาม" />
+        ) : (
+          <form id="admin-survey-form" onSubmit={handleSave}>
+            <div hidden={tab !== "questions"} onInvalidCapture={() => showTab("questions")} className="space-y-4">
+              <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+              <div>
                 <label htmlFor="survey-title" className="mb-2 block text-sm font-bold text-slate-700">
                   ชื่อแบบสอบถาม
                 </label>
@@ -481,7 +308,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 />
               </div>
 
-              <div className="lg:col-span-2">
+              <div>
                 <label htmlFor="survey-description" className="mb-2 block text-sm font-bold text-slate-700">
                   คำอธิบาย
                 </label>
@@ -489,12 +316,24 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   id="survey-description"
                   value={form.description}
                   onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-                  rows={3}
+                  rows={2}
                   maxLength={4000}
                   className="w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
                 />
               </div>
+              </div>
+              <SurveyQuestionList
+                questions={form.questions} activeClientId={activeQuestionClientId} usesGhqScoring={usesGhqScoring}
+                focusQuestion={focusQuestion} changeQuestionType={changeQuestionType} addQuestion={addQuestion}
+                removeQuestion={removeQuestion} moveQuestion={moveQuestion} updateQuestion={updateQuestion}
+                updateQuestionOption={updateQuestionOption} addQuestionOption={addQuestionOption}
+                removeQuestionOption={removeQuestionOption}
+              />
+            </div>
 
+            <div hidden={tab !== "settings"} onInvalidCapture={() => showTab("settings")} className="space-y-4">
+              <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:grid-cols-2">
+                <h3 className={GROUP_HEADING}>การเปิดให้ทำ</h3>
               <div>
                 <label htmlFor="survey-status" className="mb-2 block text-sm font-bold text-slate-700">
                   สถานะ
@@ -638,32 +477,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 </div>
               ) : null}
 
-              <div>
-                <label htmlFor="survey-instrument" className="mb-2 block text-sm font-bold text-slate-700">
-                  เครื่องมือ
-                </label>
-                <select
-                  id="survey-instrument"
-                  value={form.instrumentCode}
-                  disabled={Boolean(followUpInstrument)}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      instrumentCode: event.target.value as SurveyInstrumentCode,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-                >
-                  {followUpInstrument ? <option value={form.instrumentCode}>{followUpInstrument}</option> : (
-                    <>
-                      <option value="GHQ28">GHQ-28</option>
-                      <option value="CUSTOM">กำหนดเอง</option>
-                    </>
-                  )}
-                </select>
-                {followUpInstrument ? <p className="mt-2 text-sm text-slate-600">{FOLLOW_UP_RULES[followUpInstrument]}</p> : null}
-              </div>
-
+              <h3 className={`${GROUP_HEADING} border-t border-slate-200 pt-4`}>ผู้ที่ต้องทำ</h3>
               <div className="lg:col-span-2">
                 <label htmlFor="survey-audience" className="mb-2 block text-sm font-bold text-slate-700">
                   กลุ่มเป้าหมาย
@@ -820,11 +634,71 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   </div>
                 </div>
               ) : null}
-            </div>
-          </SurveyEditorSection>
+              <h3 className={`${GROUP_HEADING} border-t border-slate-200 pt-4`}>การให้คะแนน</h3>
+              <div>
+                <label htmlFor="survey-instrument" className="mb-2 block text-sm font-bold text-slate-700">
+                  เครื่องมือ
+                </label>
+                <select
+                  id="survey-instrument"
+                  value={form.instrumentCode}
+                  disabled={Boolean(followUpInstrument)}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      instrumentCode: event.target.value as SurveyInstrumentCode,
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+                >
+                  {followUpInstrument ? <option value={form.instrumentCode}>{followUpInstrument}</option> : (
+                    <>
+                      <option value="GHQ28">GHQ-28</option>
+                      <option value="CUSTOM">กำหนดเอง</option>
+                    </>
+                  )}
+                </select>
+                {followUpInstrument ? <p className="mt-2 text-sm text-slate-600">{FOLLOW_UP_RULES[followUpInstrument]}</p> : null}
+              </div>
 
-          {form.id ? (
-            <SurveyEditorSection id="survey-waves" title="รอบเปิด" openByDefault={openWavesSection}>
+              {form.id ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <button type="button" onClick={() => onOpenPublishVersion?.()} disabled={!onOpenPublishVersion}
+                    className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
+                    <Layers className="size-4" aria-hidden /> เกณฑ์คะแนน
+                  </button>
+                  {latestVersion ? (
+                    <span className="pb-3 text-sm text-slate-600"
+                      title={`เวอร์ชันล่าสุด ${latestVersion.questionCount.toLocaleString()} คำถาม · ${latestVersion.responseCount.toLocaleString()} คำตอบ`}>
+                      เวอร์ชัน {latestVersion.version.toLocaleString()}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              </div>
+
+              {form.id ? (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-slate-600">เลขอ้างอิง {formatOfficialRecordCode({ id: form.id, entityType: "Survey" })}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}
+                      title="ทำสำเนาจากฉบับที่บันทึกแล้ว เป็นฉบับร่างใหม่ (การแก้ไขที่ยังไม่บันทึกจะไม่ถูกคัดลอก)"
+                      disabled={!onDuplicateSurvey || !selectedSurvey || duplicating}
+                      onClick={() => { if (selectedSurvey) void onDuplicateSurvey?.(selectedSurvey); }}>
+                      {duplicating ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+                      ทำสำเนา
+                    </button>
+                    <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 !text-red-700`}
+                      onClick={() => { if (selectedSurvey) void handleRequestDeleteSurvey(selectedSurvey); }}>
+                      <Trash2 className="size-4" aria-hidden /> ลบแบบสอบถาม
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {form.id ? (
+              <div id="survey-waves" hidden={tab !== "waves"} className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
               <button type="button" onClick={onRequestCreateWave} disabled={!onRequestCreateWave || waveActionLoading}
                 className={`${UI_ACTION_SECONDARY_COMPACT} mb-4`}>
                 <Plus className="size-4" aria-hidden /> เปิดรอบใหม่
@@ -845,7 +719,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         <th className="whitespace-nowrap px-3 py-2">สถานะ</th>
                         <th className="min-w-24 px-3 py-2">เปิด</th>
                         <th className="min-w-24 px-3 py-2">ปิด</th>
-                        <th className="px-3 py-2">เทอม</th>
+                        <th className="whitespace-nowrap px-3 py-2">เทอม</th>
                         <th className="whitespace-nowrap px-3 py-2">ส่งแล้ว</th>
                         <th className="px-3 py-2">จัดการ</th>
                       </tr>
@@ -1051,371 +925,22 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   </table>
                 </div>
               )}
-            </SurveyEditorSection>
-          ) : (
-            <SurveyEditorSection title="รอบเปิด">
-              <p className="text-sm text-slate-600">บันทึกแบบสอบถามก่อนสร้างรอบ</p>
-            </SurveyEditorSection>
-          )}
-
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid lg:min-h-[34rem] lg:grid-cols-[minmax(15rem,18rem)_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)]">
-            <aside className="border-b border-slate-200 bg-white lg:border-b-0 lg:border-r">
-              <div className="border-b border-slate-200 bg-slate-50/70 p-4">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-black text-slate-900">โครงสร้างคำถาม</h2>
-                    <p className="mt-0.5 text-xs font-medium text-slate-600">
-                      {form.questions.length.toLocaleString()} ข้อ
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addQuestion("TEXT", activeQuestionClientId || undefined)}
-                    className="inline-flex h-9 items-center justify-center rounded-lg bg-blue-700 px-3 text-xs font-bold text-white transition-colors hover:bg-blue-800"
-                  >
-                    <Plus className="mr-1.5 h-3.5 w-3.5" />
-                    เพิ่ม
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-7 lg:grid-cols-4">
-                  {questionTypeQuickActions.map(({ icon: Icon, label, type }) => (
-                    <button
-                      key={`panel-add-${type}`}
-                      type="button"
-                      onClick={() => addQuestion(type, activeQuestionClientId || undefined)}
-                      className="flex min-h-[3.25rem] flex-col items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 py-2 text-[10px] font-bold text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                      title={label}
-                    >
-                      <Icon className="mb-1 h-4 w-4" />
-                      <span className="max-w-full truncate">{label}</span>
-                    </button>
-                  ))}
-                </div>
               </div>
-
-              <div className="max-h-72 space-y-2 overflow-y-auto p-3 lg:max-h-[30rem] xl:max-h-[34rem]">
-                {form.questions.map((question, questionIndex) => {
-                  const isActiveQuestion = question.clientId === activeQuestionClientId;
-
-                  return (
-                    <div
-                      key={`structure-${question.clientId}`}
-                      className={`group rounded-xl border p-3 transition-colors ${
-                        isActiveQuestion
-                          ? "border-blue-500 bg-blue-50 shadow-sm"
-                          : "border-slate-200 bg-white hover:border-blue-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => focusQuestion(question.clientId)}
-                        className="block w-full text-left"
-                      >
-                        <span className="mb-1 flex items-center gap-2">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
-                              isActiveQuestion
-                                ? "bg-blue-100 text-blue-700"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            ข้อ {questionIndex + 1}
-                          </span>
-                          <span className="truncate text-[10px] font-bold text-slate-600">
-                            {questionTypeLabels[question.type]}
-                          </span>
-                          {question.isRequired ? (
-                            <span className="ml-auto text-xs font-black text-red-600">*</span>
-                          ) : null}
-                        </span>
-                        <span
-                          className={`line-clamp-2 text-sm leading-5 [overflow-wrap:anywhere] ${
-                            isActiveQuestion
-                              ? "font-black text-blue-800"
-                              : "font-semibold text-slate-800"
-                          }`}
-                        >
-                          {question.prompt.trim() || "ยังไม่ได้ใส่คำถาม"}
-                        </span>
-                      </button>
-
-                      <div className="mt-3 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => moveQuestion(question.clientId, -1)}
-                          disabled={questionIndex === 0}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
-                          title="เลื่อนขึ้น"
-                        >
-                          <ArrowUp className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveQuestion(question.clientId, 1)}
-                          disabled={questionIndex === form.questions.length - 1}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
-                          title="เลื่อนลง"
-                        >
-                          <ArrowDown className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => addQuestion("TEXT", question.clientId)}
-                          className="ml-auto inline-flex h-8 items-center justify-center rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-slate-600 transition-colors hover:border-blue-200 hover:text-blue-700"
-                        >
-                          <Plus className="mr-1 h-3.5 w-3.5" />
-                          ต่อ
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </aside>
-
-            <div id="survey-question-editor" className="min-w-0 bg-slate-50/60 p-4 sm:p-5 lg:max-h-[38rem] lg:overflow-y-auto lg:p-6 xl:max-h-[42rem]">
-              {activeQuestion ? (
-                <div className="mx-auto max-w-2xl space-y-5">
-                  <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <span className="inline-flex items-center gap-2 rounded-full bg-blue-100 px-3 py-1 text-xs font-black text-blue-700">
-                        <ClipboardList className="h-3.5 w-3.5" />
-                        กำลังแก้ข้อ {form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) + 1}
-                      </span>
-                      <h3 className="mt-2 text-xl font-black text-slate-900">
-                        {questionTypeLabels[activeQuestion.type]}
-                      </h3>
-                    </div>
-
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => moveQuestion(activeQuestion.clientId, -1)}
-                        disabled={form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) === 0}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        title="เลื่อนขึ้น"
-                      >
-                        <ArrowUp className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveQuestion(activeQuestion.clientId, 1)}
-                        disabled={form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) === form.questions.length - 1}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        title="เลื่อนลง"
-                      >
-                        <ArrowDown className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeQuestion(activeQuestion.clientId)}
-                        disabled={form.questions.length <= 1}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        title="ลบคำถาม"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-                    <div className="grid gap-5">
-                      <div>
-                        <label className="mb-2 block text-sm font-black text-slate-800">
-                          คำถาม
-                        </label>
-                        <textarea
-                          rows={3}
-                          value={activeQuestion.prompt}
-                          onChange={(event) => updateQuestion(activeQuestion.clientId, { prompt: event.target.value })}
-                          maxLength={800}
-                          placeholder="พิมพ์คำถามที่ต้องการถาม"
-                          className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-base font-semibold leading-7 text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
-                        />
-                      </div>
-
-                      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_14rem]">
-                        <div>
-                          <label className="mb-2 block text-sm font-black text-slate-800">
-                            คำอธิบายใต้คำถาม
-                          </label>
-                          <input
-                            type="text"
-                            value={activeQuestion.description || ""}
-                            onChange={(event) => updateQuestion(activeQuestion.clientId, { description: event.target.value })}
-                            maxLength={1200}
-                            placeholder="เว้นว่างได้"
-                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="mb-2 block text-sm font-black text-slate-800">
-                            ชนิดคำถาม
-                          </label>
-                          <select
-                            value={activeQuestion.type}
-                            onChange={(event) => changeQuestionType(activeQuestion.clientId, event.target.value as SurveyQuestionType)}
-                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-                          >
-                            {Object.entries(questionTypeLabels).map(([type, label]) => (
-                              <option key={type} value={type}>
-                                {label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      {!usesGhqScoring && activeQuestion.type !== "SINGLE_CHOICE" && activeQuestion.type !== "MULTIPLE_CHOICE" ? (
-                        <div className="max-w-xs">
-                          <label className="block text-sm font-semibold text-slate-700">
-                            คะแนนคงที่เมื่อตอบ
-                            <input type="number" min={-100000} max={100000} step={1}
-                              value={activeQuestion.pointsWhenAnswered ?? ""}
-                              onChange={(event) => updateQuestion(activeQuestion.clientId, { pointsWhenAnswered: event.target.value === "" ? null : Number(event.target.value) })}
-                              className="mt-2 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                            />
-                          </label>
-                          <p className="mt-1 text-xs text-slate-600">
-                            {activeQuestion.type === "SCALE" || (activeQuestion.type === "NUMBER" && (activeQuestion.maxValue ?? 0) > 0)
-                              ? "เว้นว่างเพื่อใช้ตัวเลขที่ตอบเป็นคะแนน"
-                              : "เว้นว่างหากข้อนี้ไม่มีคะแนน"}
-                          </p>
-                        </div>
-                      ) : null}
-                      <div className="flex flex-wrap gap-2">
-                        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-700">
-                          <AnimatedCheckbox
-                            checked={activeQuestion.isRequired}
-                            onChange={(event) => updateQuestion(activeQuestion.clientId, { isRequired: event.target.checked })}
-                          />
-                          จำเป็นต้องตอบ
-                        </label>
-                        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold text-slate-700">
-                          <AnimatedCheckbox
-                            checked={activeQuestion.retainAnswer ?? false}
-                            onChange={(event) => updateQuestion(activeQuestion.clientId, { retainAnswer: event.target.checked })}
-                          />
-                          เก็บคำตอบข้อนี้
-                        </label>
-                      </div>
-                      {activeQuestion.retainAnswer ? null : (
-                        <p className="text-sm text-slate-700">คำตอบข้อนี้จะไม่ถูกบันทึก เหลือเฉพาะคะแนน และเปิดดูย้อนหลังไม่ได้</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {activeQuestion.type === "SINGLE_CHOICE" || activeQuestion.type === "MULTIPLE_CHOICE" ? (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                      <div className="ui-split-row flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                          <h4 className="text-sm font-black text-slate-900">ตัวเลือกคำตอบ</h4>
-                          <p className="mt-0.5 text-xs font-medium text-slate-600">
-                            {activeQuestion.options.length.toLocaleString()} ตัวเลือก
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => addQuestionOption(activeQuestion.clientId)}
-                          className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition-colors hover:border-blue-200 hover:text-blue-700"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          เพิ่มตัวเลือก
-                        </button>
-                      </div>
-
-                      <div id={`question-options-${activeQuestion.clientId}`} className="max-h-[24rem] space-y-2 overflow-y-auto p-3 sm:p-4">
-                        {activeQuestion.options.map((option, optionIndex) => (
-                          <div
-                            key={`${activeQuestion.clientId}-${optionIndex}`}
-                            className="grid grid-cols-[minmax(0,1fr)_2.75rem] items-end gap-2 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-[minmax(0,1fr)_6.5rem_2.75rem]"
-                          >
-                            <label className="col-span-2 min-w-0 text-xs font-semibold text-slate-700 sm:col-span-1">
-                              ตัวเลือก {optionIndex + 1}
-                              <input type="text" value={option.label}
-                                onChange={(event) => updateQuestionOption(activeQuestion.clientId, optionIndex, { label: event.target.value })}
-                                className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                              />
-                            </label>
-                            <label className="min-w-0 text-xs font-semibold text-slate-700">
-                              <span aria-hidden>คะแนน</span>
-                              <input type="number" aria-label={`คะแนนตัวเลือก ${optionIndex + 1}`} min={-100000} max={100000} step={1}
-                                readOnly={usesGhqScoring} value={usesGhqScoring ? optionIndex : option.score ?? ""}
-                                onChange={(event) => updateQuestionOption(activeQuestion.clientId, optionIndex, { score: event.target.value === "" ? null : Number(event.target.value) })}
-                                className="mt-1 min-h-11 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100 read-only:bg-slate-50"
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => removeQuestionOption(activeQuestion.clientId, optionIndex)}
-                              disabled={activeQuestion.options.length <= 2}
-                              className="inline-flex size-11 items-center justify-center rounded-lg border border-red-200 text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
-                              aria-label={`ลบตัวเลือก ${optionIndex + 1}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {activeQuestion.type === "SCALE" || activeQuestion.type === "NUMBER" ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <h4 className="text-sm font-black text-slate-900">ช่วงตัวเลขที่ตอบได้</h4>
-                      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-2 block text-sm font-bold text-slate-700">
-                            ค่าต่ำสุด
-                          </label>
-                          <input
-                            type="number"
-                            value={activeQuestion.minValue ?? ""}
-                            onChange={(event) => updateQuestion(activeQuestion.clientId, { minValue: event.target.value === "" ? null : Number(event.target.value) })}
-                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-2 block text-sm font-bold text-slate-700">
-                            ค่าสูงสุด
-                          </label>
-                          <input
-                            type="number"
-                            value={activeQuestion.maxValue ?? ""}
-                            onChange={(event) => updateQuestion(activeQuestion.clientId, { maxValue: event.target.value === "" ? null : Number(event.target.value) })}
-                            className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <button
-                    type="button"
-                    onClick={() => addQuestion("TEXT", activeQuestion.clientId)}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 sm:w-auto"
-                  >
-                    <Plus className="h-4 w-4" />
-                    เพิ่มคำถามต่อจากข้อนี้
-                  </button>
-                </div>
-              ) : (
-                <div className="flex min-h-[24rem] items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm font-medium text-slate-600">
-                  เลือกคำถามจากด้านซ้ายเพื่อแก้ไข
-                </div>
-              )}
-            </div>
-          </section>
-
-
-
-        </form>
-      )}
-
-            </div>
-          </div>
+            ) : null}
+          </form>
+        )}
+      </div>
+      <footer className="flex shrink-0 justify-center gap-2 border-t border-slate-200 bg-white px-4 py-3">
+        {form.id ? (
+          <button type="button" onClick={() => void onPreviewSurvey?.()} disabled={!onPreviewSurvey || loadingData}
+            title="ดูแบบสอบถามตามที่นักศึกษาจะเห็น (ตามที่บันทึกล่าสุด)" className={`${UI_DIALOG_CANCEL} gap-2`}>
+            <Eye className="size-4" aria-hidden /> พรีวิว
+          </button>
+        ) : null}
+        <button type="submit" form="admin-survey-form" disabled={saving || loadingData} className={UI_DIALOG_PRIMARY}>
+          <ConfirmSubmitLabel busy={saving}>บันทึกแบบสอบถาม</ConfirmSubmitLabel>
+        </button>
+      </footer>
     </AppDialogShell>
   ) : null;
 }

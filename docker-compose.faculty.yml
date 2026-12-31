@@ -196,7 +196,9 @@ services:
     mem_limit: 512m
 
   backup:
-    image: postgres:15-alpine
+    build:
+      context: ./scripts
+      dockerfile: backup.Dockerfile
     container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-backup
     depends_on:
       db:
@@ -213,7 +215,7 @@ services:
       NUCARE_BACKUP_STATUS_DIR: /status
       NUCARE_BACKUP_RETENTION_DAYS: ${NUCARE_BACKUP_RETENTION_DAYS:-14}
       NUCARE_BACKUP_HOUR: ${NUCARE_BACKUP_HOUR:-2}
-      NUCARE_BACKUP_PASSPHRASE_FILE: ${NUCARE_BACKUP_PASSPHRASE_FILE:-}
+      NUCARE_BACKUP_PASSPHRASE_FILE: /run/secrets/backup_passphrase
       TZ: ${TZ:-Asia/Bangkok}
     healthcheck:
       test: ["CMD-SHELL", "NUCARE_BACKUP_CHECK=true /bin/sh /usr/local/bin/backup-loop.sh"]
@@ -228,6 +230,7 @@ services:
     mem_limit: 256m
     secrets:
       - postgres_password
+      - backup_passphrase
     volumes:
       - ./scripts/backup-loop.sh:/usr/local/bin/backup-loop.sh:ro
       - backups:/backups
@@ -256,6 +259,8 @@ secrets:
     file: ${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}
   admin_seed_password:
     file: *admin_seed_password_source
+  backup_passphrase:
+    file: ${NUCARE_BACKUP_PASSPHRASE_SECRET_FILE:-./secrets/backup_passphrase.txt}
 
 volumes:
   postgres_data:

@@ -4,7 +4,7 @@ import { countStudentCare, summarizeStudentCare, type CareCaseRow } from "./care
 import { caseFollowUpSchema, followUpDueFrom, nextFollowUpDue } from "./case-follow-up";
 
 const now = new Date("2026-12-20T09:00:00Z");
-const valid = { careLevel: "RED", followUpDays: 7, contactType: "พบตัว", note: "สมมติ" };
+const valid = { careLevel: "RED", followUpDays: 7, contactType: "พบตัว", symptoms: "นอนไม่หลับ", issue: "การนอน", outcome: "ดีขึ้น" };
 const accepts = (change: object) => caseFollowUpSchema.safeParse({ ...valid, ...change }).success;
 
 describe("case follow-up", () => {
@@ -19,8 +19,18 @@ describe("case follow-up", () => {
     assert.equal(accepts({ careLevel: "BLUE", followUpDays: null }), false);
   });
 
-  it("needs a note and does not let an unreached student become green", () => {
-    assert.equal(accepts({ note: "  " }), false);
+  it("needs symptoms, issue and outcome once the student was reached, and keeps the private note optional", () => {
+    for (const field of ["symptoms", "issue", "outcome"]) {
+      assert.equal(accepts({ [field]: "  " }), false, field);
+      assert.equal(accepts({ [field]: undefined }), false, field);
+      assert.equal(accepts({ [field]: "ก".repeat(1001) }), false, field);
+    }
+    assert.equal(accepts({ note: "เฉพาะผู้ดูแล" }), true);
+    assert.equal(accepts({ contactType: "ยังติดต่อไม่ได้", symptoms: undefined, issue: undefined }), true);
+    assert.equal(accepts({ contactType: "ยังติดต่อไม่ได้", outcome: "" }), false);
+  });
+
+  it("does not let an unreached student become green", () => {
     assert.equal(accepts({ extra: 1 }), false);
     assert.equal(accepts({ careLevel: "GREEN", followUpDays: null, contactType: "ยังติดต่อไม่ได้" }), false);
     assert.equal(accepts({ contactType: "ยังติดต่อไม่ได้" }), true);

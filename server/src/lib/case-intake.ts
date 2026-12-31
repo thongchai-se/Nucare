@@ -1,10 +1,11 @@
 import { AlertStatus, AlertType, ReferralStatus, ReferralTarget, Role, type Prisma } from "@prisma/client";
 import { z } from "zod";
-import { ACTIVE_REFERRAL_STATUSES, activeReferralConflictMessage } from "./active-referral";
+import { activeReferralConflictMessage, blockingReferralStatuses } from "./active-referral";
 import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { resolveReferralSenderKind } from "./care-teacher";
 import { recordFollowUp } from "./follow-up-notification";
+import { HELD_BY_OTHER_MESSAGE, heldByOtherWhere } from "./student-development-claim";
 import { OBSERVATION_SOURCE } from "./observation-notify";
 import { prisma } from "./prisma";
 import { notifyReferralReceived } from "./referral-reminder";
@@ -75,10 +76,14 @@ export async function createIntakeCase(tx: Prisma.TransactionClient, input: Inta
   });
   if (!student) throw new CaseIntakeError(404, "ไม่พบนักศึกษาที่เปิดใช้งาน");
   const open = await tx.caseReferral.findFirst({
-    where: { studentId: student.id, target: input.target, status: { in: ACTIVE_REFERRAL_STATUSES } },
+    where: { studentId: student.id, target: input.target, status: { in: blockingReferralStatuses(input.target) } },
     select: { status: true },
   });
   if (open) throw new CaseIntakeError(409, activeReferralConflictMessage(open.status, input.target));
+  if (input.target === ReferralTarget.STUDENT_DEVELOPMENT
+    && await tx.caseReferral.findFirst({ where: heldByOtherWhere(student.id, input.actorUserId), select: { id: true } })) {
+    throw new CaseIntakeError(409, HELD_BY_OTHER_MESSAGE);
+  }
 
   const referral = await tx.caseReferral.create({
     data: {

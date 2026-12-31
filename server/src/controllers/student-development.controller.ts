@@ -39,7 +39,7 @@ import {
   summarizeOpenRounds,
   summarizeScreeningProgress,
 } from "../lib/student-development-pending";
-import { decideWelfareClaim } from "../lib/student-development-claim";
+import { decideWelfareClaim, HELD_BY_OTHER_MESSAGE, heldByOtherWhere, holdersByStudent } from "../lib/student-development-claim";
 import {
   auditWelfareDetailRead,
   compareWelfareCases,
@@ -347,8 +347,12 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
     ];
 
     // เคสที่ไม่ใช่ของตนเห็นเฉพาะข้อมูลขั้นต่ำ รายละเอียดอ่อนไหวเฉพาะผู้รับประสาน
+    const holders = holdersByStudent(referrals, userId);
     const supportCases = referrals
-      .map((referral) => serializeWelfareCaseForActor(referral, userId))
+      .map((referral) => ({
+        ...serializeWelfareCaseForActor(referral, userId),
+        holder: referral.status === ReferralStatus.PENDING ? holders.get(referral.student.id) ?? null : null,
+      }))
       .sort(compareWelfareCases);
 
     // บันทึก audit เมื่อส่งรายละเอียดอ่อนไหวของเคสที่ตนเป็นเจ้าของ ก่อนตอบ (เขียนไม่ได้ = 500 ไม่ส่งข้อมูล)
@@ -463,24 +467,6 @@ export const updateStudentDevelopmentReferralStatus = async (
       return;
     }
 
-    if (nextStatus === ReferralStatus.ACCEPTED) {
-      const otherAccepted = await prisma.caseReferral.findFirst({
-        where: {
-          studentId: existingReferral.student.id,
-          target: ReferralTarget.STUDENT_DEVELOPMENT,
-          status: ReferralStatus.ACCEPTED,
-          id: { not: existingReferral.id },
-        },
-        select: { id: true },
-      });
-      if (otherAccepted) {
-        res.status(409).json({
-          message: "นักศึกษาคนนี้มีเคสที่กำลังประสานการดูแลอยู่แล้ว",
-        });
-        return;
-      }
-    }
-
     const staffNote = parsedBody.data.staffNote?.trim() || undefined;
     const closedReason =
       nextStatus === ReferralStatus.CLOSED
@@ -494,15 +480,32 @@ export const updateStudentDevelopmentReferralStatus = async (
       return;
     }
 
-    const claimed = await prisma.caseReferral.updateMany({
-      where: welfareStatusUpdateWhere(existingReferral.id, existingReferral.status, userId),
-      data: {
-        status: nextStatus,
-        ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
-        ...(staffNote !== undefined ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
-        ...(closedReason !== undefined ? { closedReason, advisorMessage: advisorMessage || null } : {}),
-      },
+    const claimed = await prisma.$transaction(async (tx) => {
+      if (nextStatus === ReferralStatus.ACCEPTED) {
+        const studentId = existingReferral.student.id;
+        // ล็อกบัญชีนักศึกษา กันสองคนรับคนละเรื่องของคนเดียวกันพร้อมกัน
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${studentId} FOR UPDATE`;
+        const held = await tx.caseReferral.findFirst({
+          where: { ...heldByOtherWhere(studentId, userId), id: { not: existingReferral.id } },
+          select: { id: true },
+        });
+        if (held) return null;
+      }
+      return tx.caseReferral.updateMany({
+        where: welfareStatusUpdateWhere(existingReferral.id, existingReferral.status, userId),
+        data: {
+          status: nextStatus,
+          ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
+          ...(staffNote !== undefined ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
+          ...(closedReason !== undefined ? { closedReason, advisorMessage: advisorMessage || null } : {}),
+        },
+      });
     });
+
+    if (!claimed) {
+      res.status(409).json({ message: HELD_BY_OTHER_MESSAGE });
+      return;
+    }
 
     if (claimed.count === 0) {
       const latest = await prisma.caseReferral.findUnique({
@@ -683,17 +686,24 @@ export const claimStudentDevelopmentReferral = async (
 
     const previousOwner = existingReferral.acceptedBy;
 
-    const updated = await prisma.caseReferral.updateMany({
-      where: {
-        id: existingReferral.id,
+    const updated = await prisma.$transaction(async (tx) => {
+      const studentId = existingReferral.student.id;
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${studentId} FOR UPDATE`;
+      const owned = {
         target: ReferralTarget.STUDENT_DEVELOPMENT,
         status: ReferralStatus.ACCEPTED,
         acceptedByUserId: existingReferral.acceptedByUserId,
-      },
-      data: {
-        acceptedByUserId: userId,
-        ...(staffNote ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
-      },
+      };
+      const claimed = await tx.caseReferral.updateMany({
+        where: { ...owned, id: existingReferral.id },
+        data: {
+          acceptedByUserId: userId,
+          ...(staffNote ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
+        },
+      });
+      // เรื่องอื่นของนักศึกษาคนเดียวกันย้ายตามผู้รับช่วง ไม่ให้สองคนดูแลซ้อนกัน
+      if (claimed.count) await tx.caseReferral.updateMany({ where: { ...owned, studentId }, data: { acceptedByUserId: userId } });
+      return claimed;
     });
 
     if (updated.count === 0) {

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarClock } from "lucide-react";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { StudentPageShell } from "@/components/student-page-shell";
+import type { StudentStaffMeeting } from "@/lib/appointment-calendar";
 import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/components/student/student-appointments-calendar";
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
 import { StudentUpdatesSection } from "@/components/student/student-updates";
@@ -39,6 +40,7 @@ import { getPendingStudentSurveys, type StudentSurveyItem } from "@/lib/student-
 import { UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 type StudentDashboardResponse = {
+  staffMeetings?: StudentStaffMeeting[];
   consultationRequests?: StudentConsultationRequest[];
   openCounselingReferral?: StudentCounselingRequest | null;
   mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
@@ -191,6 +193,7 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
             today={appointmentDay}
             consultations={appointmentState.data.consultationRequests ?? []}
             mentalHealthAppointments={appointmentState.data.mentalHealthAppointments ?? []}
+            staffMeetings={appointmentState.data.staffMeetings}
             detailsHref={`${advisorPath}#upcoming-appointments`}
           />
         ) : (

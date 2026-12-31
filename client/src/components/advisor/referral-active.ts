@@ -7,13 +7,27 @@ export function hasActiveReferral(status: ReferralStatus | null | undefined): bo
 
 const REFERRAL_TARGETS: readonly ReferralTarget[] = ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"];
 
-/** ปลายทางที่ยังส่งได้ — ปิดเฉพาะหน่วยงานที่มีเคสเปิดอยู่ เพื่อไม่ขวางการส่งต่ออีกหน่วยงาน */
+/** งานพัฒนานักศึกษารับเรื่องเพิ่มได้เมื่อเรื่องก่อนมีผู้รับแล้ว หน่วยงานอื่นกันไว้จนกว่าจะปิดเคส */
+function blocksNewReferral({ target, status }: Pick<OtherActiveReferral, "target" | "status">): boolean {
+  return target === "STUDENT_DEVELOPMENT" ? status === "PENDING" : hasActiveReferral(status);
+}
+
+/** ปลายทางที่ยังส่งได้ — ปิดเฉพาะหน่วยงานที่ยังรับเรื่องใหม่ไม่ได้ เพื่อไม่ขวางการส่งต่ออีกหน่วยงาน */
 export function availableReferralTargets(
   others: readonly Pick<OtherActiveReferral, "target" | "status">[] = []
 ): ReferralTarget[] {
   return REFERRAL_TARGETS.filter(
-    (target) => !others.some((referral) => referral.target === target && hasActiveReferral(referral.status))
+    (target) => !others.some((referral) => referral.target === target && blocksNewReferral(referral))
   );
+}
+
+/** ปลายทางที่ยังส่งได้ของนักศึกษาคนหนึ่ง นับทั้งเรื่องที่ตนส่งและเรื่องที่คนอื่นส่ง */
+export function referralTargetsForStudent(
+  own: readonly AdvisorReferralItem[],
+  studentId: string,
+  others: readonly Pick<OtherActiveReferral, "target" | "status">[] = []
+): ReferralTarget[] {
+  return availableReferralTargets([...own.filter((referral) => referral.studentId === studentId), ...others]);
 }
 
 /**

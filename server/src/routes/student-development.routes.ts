@@ -1,7 +1,12 @@
 import { makeCarePlanHandlers } from "../controllers/care-plan.controller";
-import { ReferralTarget, Role } from "@prisma/client";
+import { ReferralTarget, Role, StaffConsultationSide } from "@prisma/client";
 import { Router } from "express";
 import { createStaffIntake } from "../controllers/case-intake.controller";
+import {
+  getStudentMeetings, postCancelStudentMeeting, postStudentMeeting,
+} from "../controllers/student-meeting.controller";
+import { getCareMonitorCase, listCareMonitor } from "../controllers/care-monitor.controller";
+import { makeStaffConsultationHandlers } from "../controllers/staff-consultation.controller";
 import { listCareStudents, sendCareAdvisorReminder } from "../controllers/student-care.controller";
 import {
   claimStudentDevelopmentReferral,
@@ -69,7 +74,23 @@ router.get("/group-protocol", getGroupProtocol);
 router.put("/group-protocol", updateGroupProtocol);
 router.get("/care-students", listCareStudents);
 router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
+router.get("/care-monitor", listCareMonitor);
+router.get("/care-monitor/:referralId", getCareMonitorCase);
 router.post("/case-intakes", createStaffIntake);
+router.get("/meetings", getStudentMeetings);
+router.post("/meetings", postStudentMeeting);
+router.post("/meetings/:meetingId/cancel", postCancelStudentMeeting);
+
+/** เรื่องที่คุยกับอาจารย์โดยตรง */
+const consultations = makeStaffConsultationHandlers(StaffConsultationSide.STUDENT_DEVELOPMENT);
+router.get("/staff-consultations", consultations.list);
+router.get("/staff-consultations/summary", consultations.summary);
+router.get("/staff-consultations/teachers", consultations.teachers);
+router.get("/staff-consultations/:consultationId", consultations.read);
+router.post("/staff-consultations", consultations.create);
+router.post("/staff-consultations/:consultationId/messages", consultations.reply);
+router.post("/staff-consultations/:consultationId/close", consultations.close);
+
 router.post("/screening-reminders", createStudentDevelopmentReminder);
 router.get("/service-evaluations", makeListEvaluations(true));
 router.post("/service-evaluations", createEvaluation);

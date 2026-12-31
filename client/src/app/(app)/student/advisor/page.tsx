@@ -44,6 +44,7 @@ import {
   UI_DIALOG_CLOSE,
 } from "@/lib/ui-classes";
 import styles from "./advisor.module.css";
+import type { StudentStaffMeeting } from "@/lib/appointment-calendar";
 import { StudentAppointmentsCalendar } from "@/components/student/student-appointments-calendar";
 import {
   STUDENT_CANCEL_REASONS,
@@ -213,6 +214,7 @@ function StudentAdvisorContent() {
   const [mentalHealthAppointments, setMentalHealthAppointments] = useState<
     StudentMentalHealthAppointmentPreview[]
   >([]);
+  const [staffMeetings, setStaffMeetings] = useState<StudentStaffMeeting[]>([]);
   const [escalationHours, setEscalationHours] = useState<number | null>(null);
   const [specialists, setSpecialists] = useState<StudentSpecialist[]>([]);
   const [loadingProviders, setLoadingProviders] = useState(true);
@@ -252,6 +254,7 @@ function StudentAdvisorContent() {
         consultationRequests?: StudentConsultationRequest[];
         mentalHealthAppointmentHistory?: SpecialistHistoryItem[];
         mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
+        staffMeetings?: StudentStaffMeeting[];
       }>("/api/student/dashboard");
 
       setOpenAdvisorConsultation(data.openAdvisorConsultation ?? null);
@@ -259,6 +262,7 @@ function StudentAdvisorContent() {
       setConsultationRequests(data.consultationRequests ?? []);
       setSpecialistHistory(data.mentalHealthAppointmentHistory ?? []);
       setMentalHealthAppointments(data.mentalHealthAppointments ?? []);
+      setStaffMeetings(data.staffMeetings ?? []);
       return true;
     } catch (error) {
       setServerError(getApiErrorMessage(error, "ไม่สามารถโหลดข้อมูลที่ปรึกษาได้"));
@@ -718,6 +722,7 @@ function StudentAdvisorContent() {
             today={appointmentDay}
             consultations={consultationRequests}
             mentalHealthAppointments={mentalHealthAppointments}
+            staffMeetings={staffMeetings}
             onCancelSpecialist={setPendingAppointment}
             onCancelConsultation={({ id }) => handleCancelConsultationRequest(id)}
             className={`${styles.appointments} scroll-mt-28`}

@@ -45,6 +45,9 @@ export function createFieldEncryption(rawKeys: string | undefined, required = fa
   }
 
   return {
+    /** ไม่มีกุญแจจะเก็บเป็นข้อความเดิม ใช้ได้เฉพาะเครื่องพัฒนา */
+    enabled: Boolean(active),
+
     encrypt<T extends string | null | undefined>(value: T): string | Extract<T, null | undefined> {
       if (value == null || !active) return value as string | Extract<T, null | undefined>;
       const [id, key] = active;

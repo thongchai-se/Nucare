@@ -47,18 +47,20 @@ export async function findOpenDevelopmentRequest(
 
 const teamEmail = { subject: "[NUCare] มีนักศึกษาขอนัดงานพัฒนานักศึกษา", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูและรับเรื่อง" };
 
-/** บอกอาจารย์ที่ปรึกษาและงานพัฒนานักศึกษาว่านักศึกษาขอนัดใคร ไม่ส่งข้อความที่นักศึกษาเขียน */
+type CareTeamParty = "ADVISOR" | "STUDENT_DEVELOPMENT" | "SPECIALIST";
+const teamRole = { STUDENT_DEVELOPMENT: Role.STUDENT_DEVELOPMENT, SPECIALIST: Role.MENTAL_HEALTH } as const;
+
+/** บอกฝ่ายอื่นในทีมดูแลว่านักศึกษาขอนัดใคร แจ้งเพื่อทราบ ไม่ส่งข้อความที่นักศึกษาเขียน คนที่มีหลายบทบาทได้ครั้งเดียว */
 export async function notifyCareTeamOfRequest(tx: Prisma.TransactionClient, input: {
-  requestId: string; student: { id: string; name: string }; requested: string; exceptIds: readonly string[]; includeStaff: boolean;
+  requestId: string; student: { id: string; name: string }; requested: string; exceptIds: readonly string[]; parties: readonly CareTeamParty[];
 }) {
+  const teams = input.parties.flatMap((party) => party === "ADVISOR" ? [] : [activeRecipientWhere(teamRole[party])]);
   const [assignment, staff] = await Promise.all([
-    tx.studentAdvisorAssignment.findFirst({
+    input.parties.includes("ADVISOR") ? tx.studentAdvisorAssignment.findFirst({
       where: { studentId: input.student.id, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
       orderBy: latestAdvisorAssignmentOrder, select: { advisor: { select: { id: true, email: true } } },
-    }),
-    input.includeStaff ? tx.user.findMany({
-      where: activeRecipientWhere(Role.STUDENT_DEVELOPMENT), select: { id: true, email: true },
-    }) : [],
+    }) : null,
+    teams.length ? tx.user.findMany({ where: { OR: teams }, select: { id: true, email: true } }) : [],
   ]);
   const users = [...new Map([...(assignment ? [assignment.advisor] : []), ...staff].map((user) => [user.id, user])).values()]
     .filter(({ id }) => !input.exceptIds.includes(id));
@@ -71,7 +73,7 @@ export async function notifyCareTeamOfRequest(tx: Prisma.TransactionClient, inpu
 
 /**
  * บันทึกคำขอเป็นเคสของงานพัฒนานักศึกษาและแจ้งทั้งทีม
- * ถ้าทีมดูแลเคสอื่นของคนนี้อยู่แล้ว ส่งต่อถึงผู้ดูแลเดิมแทน เพราะรับได้คนละหนึ่งเคส
+ * ถ้าทีมดูแลเคสอื่นของคนนี้อยู่แล้ว ส่งต่อถึงผู้ดูแลเดิมแทน เพราะเรื่องของนักศึกษาคนนี้รับได้เฉพาะผู้ดูแลเดิม
  */
 export async function createDevelopmentRequest(tx: Prisma.TransactionClient, studentId: string, input: DevelopmentRequestInput) {
   await requireHealthDataConsentForWrite(tx, studentId);
@@ -110,10 +112,10 @@ export async function createDevelopmentRequest(tx: Prisma.TransactionClient, stu
     title: `${student.name} ขอนัดงานพัฒนานักศึกษา`, message: "กรุณารับเรื่องและติดต่อนักศึกษา",
     sourceType: "CaseReferral", sourceId: row.id,
   }, teamEmail);
-  const sendAdvisor = await notifyCareTeamOfRequest(tx, {
-    requestId: row.id, student, requested: "งานพัฒนานักศึกษา", exceptIds: team.map(({ id }) => id), includeStaff: false,
+  const sendNotice = await notifyCareTeamOfRequest(tx, {
+    requestId: row.id, student, requested: "งานพัฒนานักศึกษา", exceptIds: team.map(({ id }) => id), parties: ["ADVISOR", "SPECIALIST"],
   });
-  return { kind: "created", referralId: row.id, request: toStudentView(row), sends: [sendTeam, sendAdvisor] } as const;
+  return { kind: "created", referralId: row.id, request: toStudentView(row), sends: [sendTeam, sendNotice] } as const;
 }
 
 /** ยกเลิกได้เฉพาะคำขอของตนเองที่ยังไม่มีผู้รับ และปิดแจ้งเตือนที่ค้างของคำขอนั้น */

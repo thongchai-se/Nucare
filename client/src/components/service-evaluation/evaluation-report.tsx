@@ -112,12 +112,15 @@ export function EvaluationResults({ endpoint, id }: { endpoint: string; id: stri
       {data.evaluation.collectComment ? (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-label="ความคิดเห็นเพิ่มเติม">
           <h3 className="px-4 pt-4 text-lg font-semibold text-slate-950 sm:px-6">ความคิดเห็นเพิ่มเติม ({integer.format(data.comments.total)})</h3>
-          {showCommentPreview ? <InlineLoader label="กำลังโหลดความคิดเห็นเพิ่มเติม" /> : data.comments.items.length ? (
-            <ul className="divide-y divide-slate-200 px-4 sm:px-6">
-              {data.comments.items.map(({ id: commentId, comment }) => (
-                <li key={commentId} className="whitespace-pre-wrap py-3 text-sm leading-6 text-slate-800 [overflow-wrap:anywhere]">{comment}</li>
-              ))}
-            </ul>
+          {data.comments.items.length ? (
+            <div className="relative">
+              {showCommentPreview ? <InlineLoader fill rows={data.comments.items.length} label="กำลังโหลดความคิดเห็นเพิ่มเติม" /> : null}
+              <ul className={`divide-y divide-slate-200 px-4 sm:px-6 ${showCommentPreview ? "invisible" : ""}`}>
+                {data.comments.items.map(({ id: commentId, comment }) => (
+                  <li key={commentId} className="whitespace-pre-wrap py-3 text-sm leading-6 text-slate-800 [overflow-wrap:anywhere]">{comment}</li>
+                ))}
+              </ul>
+            </div>
           ) : <p className="px-4 py-4 text-sm text-slate-600 sm:px-6">ยังไม่มีความคิดเห็นเพิ่มเติม</p>}
           <EvaluationPagination data={data.comments} busy={loading} onPageChange={setPage} />
         </section>

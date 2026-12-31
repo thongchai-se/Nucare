@@ -2,7 +2,7 @@
 
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, ClipboardCheck, ClipboardPen, Phone, Send, ShieldAlert, X } from "lucide-react";
+import { CalendarPlus, Check, ClipboardCheck, ClipboardPen, Phone, Send, ShieldAlert, X } from "lucide-react";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -16,7 +16,8 @@ import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
-import { followUpLabel } from "@/lib/screening-follow-up";
+import { followUpLabel, needsContactFirst } from "@/lib/screening-follow-up";
+import { availableReferralTargets } from "@/components/advisor/referral-active";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
   UI_ACTION_PRIMARY_COMPACT,
@@ -29,6 +30,7 @@ import {
   UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 import { ScreeningFollowUpDialog } from "./screening-follow-up-dialog";
+import { MeetingDialog, meetingSummary, useStudentMeetings } from "@/components/student-development/meeting-dialog";
 import { RISK_LABELS } from "@/lib/risk-labels";
 
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
@@ -71,7 +73,7 @@ type ScreeningReviewQueueProps = {
   onChanged?: () => void;
 };
 
-type RiskFilter = "ALL" | "high" | "medium" | "help";
+type RiskFilter = "first" | "ALL" | "high" | "medium" | "help";
 
 const TARGET_LABEL: Record<ReferralTarget, string> = {
   COUNSELING_CENTER: REFERRAL_TARGET_LABEL.COUNSELING_CENTER,
@@ -91,6 +93,7 @@ const FOLLOW_UP_CLASS: Record<FollowUpState, string> = {
 };
 
 const RISK_FILTERS: Array<{ value: RiskFilter; label: string }> = [
+  { value: "first", label: "ต้องติดต่อก่อน" },
   { value: "ALL", label: "ทั้งหมด" },
   { value: "high", label: RISK_LABELS.high },
   { value: "medium", label: RISK_LABELS.medium },
@@ -143,11 +146,15 @@ export function ScreeningReviewQueue({
   const [loadedScope, setLoadedScope] = useState("");
   const [loadError, setLoadError] = useState("");
   const { pushToast } = useDashboardToast();
-  const [riskFilter, setRiskFilter] = useState<RiskFilter>("ALL");
+  const [pickedFilter, setRiskFilter] = useState<RiskFilter>(viewer === "staff" ? "first" : "ALL");
+  // ติดต่อครบแล้วให้เห็นรายการที่เหลือ ไม่ขึ้นว่าว่าง
+  const riskFilter: RiskFilter = pickedFilter === "first" && !items.some(needsContactFirst) ? "ALL" : pickedFilter;
   const [includeReferred, setIncludeReferred] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [referTarget, setReferTarget] = useState<ScreeningReviewItem | null>(null);
   const [followUpTarget, setFollowUpTarget] = useState<ScreeningReviewItem | null>(null);
+  const [meetingTarget, setMeetingTarget] = useState<ScreeningReviewItem | null>(null);
+  const meetings = useStudentMeetings(viewer === "staff");
   const latestRequest = useRef<AbortController | null>(null);
   const scope = `${basePath}:${includeReferred}`;
   const showQueuePreview = loading && loadedScope !== scope;
@@ -190,7 +197,8 @@ export function ScreeningReviewQueue({
   }, [load]);
 
   const visibleItems = useMemo(
-    () => (riskFilter === "ALL" ? items : items.filter((item) => riskFilter === "help" ? item.helpRequest : item.riskLevel === riskFilter)),
+    () => (riskFilter === "ALL" ? items : items.filter((item) => riskFilter === "first" ? needsContactFirst(item)
+      : riskFilter === "help" ? item.helpRequest : item.riskLevel === riskFilter)),
     [items, riskFilter]
   );
   const pagination = useListPagination(visibleItems, `${basePath}:${riskFilter}:${includeReferred}`, { fixedRowsPerPage: 10 });
@@ -235,7 +243,7 @@ export function ScreeningReviewQueue({
     >
       <div className="ui-split-row flex flex-col gap-3 border-b border-slate-100 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <div className="flex flex-wrap gap-2" role="group" aria-label="กรองตามระดับความเสี่ยง">
-          {RISK_FILTERS.filter(({ value }) => value !== "help" || viewer === "staff").map((option) => (
+          {RISK_FILTERS.filter(({ value }) => (value !== "help" && value !== "first") || viewer === "staff").map((option) => (
             <button
               key={option.value}
               type="button"
@@ -269,7 +277,7 @@ export function ScreeningReviewQueue({
           </button>
         </div>
       ) : showQueuePreview ? (
-        <InlineLoader variant="table" label="กำลังโหลดคิวทบทวนผลคัดกรอง" />
+        <InlineLoader variant="table" flush label="กำลังโหลดคิวทบทวนผลคัดกรอง" />
       ) : visibleItems.length === 0 ? (
         <EmptyState
           icon={ClipboardCheck}
@@ -287,9 +295,7 @@ export function ScreeningReviewQueue({
           {pagination.pageItems.map((item) => {
             const busy = busyId === item.responseId;
             const referrals = item.activeReferrals;
-            const canRefer = allowedTargets.some(
-              (target) => !referrals.some((referral) => referral.target === target)
-            );
+            const canRefer = availableReferralTargets(referrals).some((target) => allowedTargets.includes(target));
             return (
               <li
                 key={item.responseId}
@@ -331,6 +337,11 @@ export function ScreeningReviewQueue({
                     </p>
                   ) : null}
                   <ContactPhones item={item} />
+                  {meetings.byStudent.has(item.studentUserId) ? (
+                    <p className="mt-1 text-xs font-semibold text-blue-900 [overflow-wrap:anywhere]">
+                      {meetingSummary(meetings.byStudent.get(item.studentUserId)!)}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {item.status === "PENDING" && item.followUp !== "FOLLOWED_UP" ? (
@@ -351,8 +362,14 @@ export function ScreeningReviewQueue({
                     className={item.followUp === "FOLLOWED_UP" ? UI_ACTION_SECONDARY_COMPACT : UI_ACTION_PRIMARY_COMPACT}
                   >
                     <ClipboardPen className="h-3.5 w-3.5" aria-hidden />
-                    บันทึกการติดตาม
+                    {viewer === "staff" ? "บันทึกการติดต่อ" : "บันทึกการติดตาม"}
                   </button>
+                  {viewer === "staff" ? (
+                    <button type="button" disabled={busy} onClick={() => setMeetingTarget(item)} className={UI_ACTION_SECONDARY_COMPACT}>
+                      <CalendarPlus className="h-3.5 w-3.5" aria-hidden />
+                      {meetings.byStudent.has(item.studentUserId) ? "แก้ไขนัด" : "นัดพบ"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     disabled={busy || !canRefer}
@@ -387,6 +404,7 @@ export function ScreeningReviewQueue({
         <ScreeningFollowUpDialog
           basePath={basePath}
           item={followUpTarget}
+          title={viewer === "staff" ? "บันทึกการติดต่อ" : undefined}
           onClose={() => setFollowUpTarget(null)}
           onSaved={(message) => {
             setFollowUpTarget(null);
@@ -395,6 +413,12 @@ export function ScreeningReviewQueue({
             onChanged?.();
           }}
         />
+      ) : null}
+
+      {meetingTarget ? (
+        <MeetingDialog studentId={meetingTarget.studentUserId} studentName={meetingTarget.studentName}
+          meeting={meetings.byStudent.get(meetingTarget.studentUserId) ?? null}
+          onClose={() => setMeetingTarget(null)} onChanged={() => void meetings.reload()} />
       ) : null}
 
       {referTarget ? (
@@ -431,8 +455,8 @@ export function ScreeningReferralModal({
   onClose,
   onCreated,
 }: ScreeningReferralModalProps) {
-  const blockedTargets = new Set(item.activeReferrals.map((referral) => referral.target));
-  const firstOpenTarget = allowedTargets.find((target) => !blockedTargets.has(target)) ?? null;
+  const openTargets = availableReferralTargets(item.activeReferrals);
+  const firstOpenTarget = allowedTargets.find((target) => openTargets.includes(target)) ?? null;
   const [target, setTarget] = useState<ReferralTarget | null>(firstOpenTarget);
   const [reason, setReason] = useState("");
   const [isUrgent, setIsUrgent] = useState(item.riskLevel === "high");
@@ -493,7 +517,7 @@ export function ScreeningReferralModal({
           <fieldset className="space-y-2">
             <legend className="text-xs font-bold text-slate-700">ส่งต่อไปที่</legend>
             {allowedTargets.map((option) => {
-              const blocked = blockedTargets.has(option);
+              const blocked = !openTargets.includes(option);
               return (
                 <label
                   key={option}

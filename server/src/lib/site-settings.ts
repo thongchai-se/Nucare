@@ -88,8 +88,6 @@ export type SiteSettingsPublicDto = {
 };
 
 export type SiteSettingsAdminDto = SiteSettingsPublicDto & {
-  counselorName: string;
-  counselorPhone: string;
   updatedByUserId: string | null;
 };
 
@@ -109,8 +107,6 @@ export type SiteSettingsPatchInput = {
   chatDays?: number[];
   chatStart?: string;
   chatEnd?: string;
-  counselorName?: string;
-  counselorPhone?: string;
   gaMeasurementId?: string;
   seoPages?: SeoPages;
   homeTexts?: HomeTexts;
@@ -236,12 +232,10 @@ export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDt
   };
 }
 
-/** แปลงแถว SiteSettings เป็น DTO สำหรับแอดมิน เบอร์อาจารย์ไม่อยู่ในข้อมูลสาธารณะ */
+/** แปลงแถว SiteSettings เป็น DTO สำหรับแอดมิน */
 export function toAdminSiteSettingsDto(row: SiteSettings): SiteSettingsAdminDto {
   return {
     ...toPublicSiteSettingsDto(row),
-    counselorName: row.counselorName ?? "",
-    counselorPhone: row.counselorPhone ?? "",
     updatedByUserId: row.updatedByUserId,
   };
 }
@@ -317,7 +311,7 @@ export function buildSiteSettingsUpdateData(
   if (patch.chatEnd !== undefined && patch.chatEnd !== current.chatEnd) {
     next.chatEnd = patch.chatEnd;
   }
-  for (const field of ["counselorName", "counselorPhone", "gaMeasurementId", "advisorGuideUrl", "mentalHealthGuideUrl"] as const) {
+  for (const field of ["gaMeasurementId", "advisorGuideUrl", "mentalHealthGuideUrl"] as const) {
     if (patch[field] !== undefined && patch[field] !== current[field]) next[field] = patch[field];
   }
   if (patch.seoPages && JSON.stringify(patch.seoPages) !== JSON.stringify(readSeoPages(current.seoPages))) {
@@ -402,16 +396,6 @@ export async function getChatHoursSnapshot(
     chatHoursSnapshotCache = { at: Date.now(), hours };
   }
   return { ...hours, chatDays: [...hours.chatDays] };
-}
-
-/** เบอร์อาจารย์ที่ปรึกษาสำหรับนักศึกษาในห้องแชท AI คืน null เมื่อยังไม่ได้ตั้ง */
-export async function getCounselorContact(
-  db: Pick<Prisma.TransactionClient, "siteSettings"> = prisma,
-): Promise<{ name: string; phone: string } | null> {
-  const row = await db.siteSettings.findUnique({
-    where: { id: SITE_SETTINGS_ID }, select: { counselorName: true, counselorPhone: true },
-  });
-  return row?.counselorPhone ? { name: row.counselorName, phone: row.counselorPhone } : null;
 }
 
 /** อ่านเฉพาะสถานะปิดปรับปรุงสำหรับ middleware และแคชผลช่วงสั้น */

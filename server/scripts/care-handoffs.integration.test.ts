@@ -335,6 +335,82 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     assert.deepEqual([(await overdue()).length, (await reminded()).length], [0, 0]);
   });
 
+  await t.test("เคสรอรับเห็นเรื่องก่อนรับ และนัดพบถึงนักศึกษาโดยคนอื่นยกเลิกแทนไม่ได้", async () => {
+    const student = await createStudent("Meeting");
+    const colleague = await createUser("Colleague", Role.STUDENT_DEVELOPMENT);
+    const sd = "/api/student-development";
+    const referral = await prisma.caseReferral.create({ data: {
+      studentId: student.id, target: "STUDENT_DEVELOPMENT", reason: "Tuition help", status: "PENDING",
+    } });
+    const staffCookie = await login(staff.email);
+    const colleagueCookie = await login(colleague.email);
+    const studentCookie = await login(student.email);
+
+    const dashboard = await (await request(`${sd}/dashboard`, colleagueCookie)).json() as {
+      supportCases: { id: string; reason: string; student: { phone?: string } }[];
+    };
+    const pending = dashboard.supportCases.find(({ id }) => id === referral.id);
+    assert.equal(pending?.reason, "Tuition help");
+    assert.equal(pending?.student.phone, undefined);
+
+    const meetAt = new Date(+now + 3 * DAY).toISOString();
+    const body = { studentId: student.id, meetAt, place: "Room 101", channel: "IN_APP" };
+    assert.equal((await request(`${sd}/meetings`, await login(teacher.email), "POST", body)).status, 403);
+    assert.equal((await request(`${sd}/meetings`, staffCookie, "POST", { ...body, meetAt: ago(1).toISOString() })).status, 400);
+    assert.equal((await request(`${sd}/meetings`, staffCookie, "POST", body)).status, 200);
+    assert.equal((await request(`${sd}/meetings`, colleagueCookie, "POST", body)).status, 409);
+
+    const seen = await (await request("/api/student/dashboard", studentCookie)).json() as {
+      staffMeetings: { id: string; location: string }[];
+    };
+    assert.deepEqual(seen.staffMeetings.map(({ location }) => location), ["Room 101"]);
+    assert.equal(await prisma.alert.count({ where: { recipientUserId: student.id, sourceType: "StudentMeeting", status: "OPEN" } }), 1);
+
+    const meetingId = seen.staffMeetings[0].id;
+    assert.equal((await request(`${sd}/meetings/${meetingId}/cancel`, colleagueCookie, "POST")).status, 403);
+    assert.equal((await request(`${sd}/meetings/${meetingId}/cancel`, staffCookie, "POST")).status, 200);
+    const after = await (await request("/api/student/dashboard", studentCookie)).json() as { staffMeetings: unknown[] };
+    assert.equal(after.staffMeetings.length, 0);
+    await prisma.studentMeeting.deleteMany({ where: { studentId: student.id } });
+    await prisma.caseReferral.delete({ where: { id: referral.id } });
+  });
+
+  await t.test("ผู้ดูแลเดิมรับเรื่องเพิ่มของนักศึกษาได้ คนอื่นรับหรือเปิดซ้อนไม่ได้ และรับช่วงย้ายทุกเรื่อง", async () => {
+    const student = await createStudent("Topics");
+    const colleague = await createUser("Topic colleague", Role.STUDENT_DEVELOPMENT);
+    await assign(student.id, teacher.id);
+    const sd = "/api/student-development";
+    const first = await prisma.caseReferral.create({ data: {
+      studentId: student.id, target: "STUDENT_DEVELOPMENT", reason: "Dorm", status: "ACCEPTED", acceptedByUserId: staff.id,
+    } });
+    const staffCookie = await login(staff.email);
+    const colleagueCookie = await login(colleague.email);
+    const teacherCookie = await login(teacher.email);
+    const refer = () => request(`/api/advisor/students/${student.id}/referrals`, teacherCookie, "POST",
+      { target: "STUDENT_DEVELOPMENT", reason: "Tuition" });
+    const intake = (cookie: string) => request(`${sd}/case-intakes`, cookie, "POST",
+      { studentId: student.id, channel: "โทรศัพท์", reason: "Another", destination: "SELF" });
+
+    assert.equal((await intake(colleagueCookie)).status, 409);
+    assert.equal((await refer()).status, 201);
+    assert.equal((await refer()).status, 409);
+    const second = await prisma.caseReferral.findFirstOrThrow({ where: { studentId: student.id, status: "PENDING" } });
+
+    const { supportCases } = await (await request(`${sd}/dashboard`, colleagueCookie)).json() as {
+      supportCases: { id: string; holder: { mine: boolean } | null }[];
+    };
+    assert.equal(supportCases.find(({ id }) => id === second.id)?.holder?.mine, false);
+    const accept = (cookie: string) => request(`${sd}/referrals/${second.id}/status`, cookie, "PATCH", { status: "ACCEPTED" });
+    assert.equal((await accept(colleagueCookie)).status, 409);
+    assert.equal((await accept(staffCookie)).status, 200);
+
+    assert.equal((await request(`${sd}/referrals/${first.id}/claim`, colleagueCookie, "POST", {})).status, 200);
+    const owners = await prisma.caseReferral.findMany({ where: { studentId: student.id }, select: { acceptedByUserId: true } });
+    assert.deepEqual(owners.map(({ acceptedByUserId }) => acceptedByUserId), [colleague.id, colleague.id]);
+    assert.equal((await intake(colleagueCookie)).status, 201);
+    await prisma.caseReferral.deleteMany({ where: { studentId: student.id } });
+  });
+
   await t.test("เคสสวัสดิการที่รอนานไม่หลุดจากรายการเมื่อมีเคสปิดแล้วจำนวนมาก", async () => {
     const student = await createStudent("Long wait");
     const referral = { studentId: student.id, target: "STUDENT_DEVELOPMENT" as const, reason: "Synthetic" };
@@ -364,7 +440,7 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
       studentId: student.id, target: "STUDENT_DEVELOPMENT", reason: "Synthetic", status: "ACCEPTED", acceptedByUserId: staff.id,
     } });
     const path = (base: string, id: string) => `${base}/referrals/${id}/follow-ups`;
-    const red = { careLevel: "RED", followUpDays: 14, contactType: "โทรศัพท์", note: "Synthetic private note" };
+    const red = { careLevel: "RED", followUpDays: 14, contactType: "โทรศัพท์", symptoms: "Synthetic symptoms", issue: "Synthetic issue", outcome: "Synthetic outcome", note: "Synthetic private note" };
     const status = async (...args: Parameters<typeof request>) => (await request(...args)).status;
     const load = () => prisma.caseReferral.findUniqueOrThrow({ where: { id: counseling.id } });
     const overdue = async (at = new Date()) => (await listOverdueWork(at)).filter((item) => item.student.id === student.id).map(({ kind, id }) => `${kind}:${id}`);
@@ -384,10 +460,32 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     assert.ok(first);
     const days = (first.getTime() - Date.now()) / DAY;
     assert.ok(days > 13 && days <= 14);
-    const [stored] = await prisma.$queryRaw<{ note: string }[]>`SELECT note FROM "CaseFollowUp" WHERE "referralId" = ${counseling.id}`;
-    assert.ok(stored && !stored.note.includes("private"));
+    const [stored] = await prisma.$queryRaw<object[]>`SELECT note, symptoms, issue, outcome FROM "CaseFollowUp" WHERE "referralId" = ${counseling.id}`;
+    assert.ok(stored && !JSON.stringify(stored).includes("Synthetic"));
     const history = await (await request(path(mh, counseling.id), specialistCookie)).json();
     assert.deepEqual([history.items.length, history.items[0].note, history.items[0].recordedByName], [1, red.note, specialist.name]);
+
+    // หน้าติดตามของงานพัฒนานักศึกษาเห็นอาการ ประเด็น และผลลัพธ์ แต่ไม่เห็นบันทึกส่วนตัวของผู้ดูแล
+    const monitorPath = `${sd}/care-monitor`;
+    const search = encodeURIComponent(student.name);
+    assert.equal(await status(monitorPath, specialistCookie), 403);
+    assert.equal(await status(monitorPath, teacherCookie), 403);
+    assert.equal(await status(`${monitorPath}?care=PINK`, staffCookie), 400);
+    const monitorResponse = await request(`${monitorPath}?search=${search}`, staffCookie);
+    const monitor = await monitorResponse.json();
+    assert.deepEqual([monitor.total, monitor.cases[0].id, monitor.cases[0].care, monitor.cases[0].carerName], [1, counseling.id, "RED", specialist.name]);
+    assert.deepEqual([monitor.cases[0].latest.symptoms, monitor.cases[0].latest.issue, monitor.cases[0].latest.outcome], [red.symptoms, red.issue, red.outcome]);
+    const yellow = await (await request(`${monitorPath}?care=YELLOW&search=${search}`, staffCookie)).json();
+    assert.deepEqual(yellow.cases.map(({ id }: { id: string }) => id), [welfare.id]);
+    const detail = await (await request(`${monitorPath}/${counseling.id}`, staffCookie)).json();
+    assert.deepEqual([detail.followUps.length, detail.followUps[0].recordedByName], [1, specialist.name]);
+    assert.equal(JSON.stringify([monitor, detail]).includes("private"), false);
+    assert.equal(await status(`${monitorPath}/${randomUUID()}`, staffCookie), 404);
+    // ของฉัน = เฉพาะเคสที่ตัวเองรับ
+    const mine = await (await request(`${monitorPath}?scope=mine&search=${search}`, staffCookie)).json();
+    assert.deepEqual([mine.total, mine.counts.RED, mine.counts.YELLOW], [0, 0, 1]);
+    assert.equal(await status(`${monitorPath}?scope=team`, staffCookie), 400);
+    assert.equal(await prisma.auditLog.count({ where: { action: "care-monitor.read", actorUserId: staff.id, entityId: counseling.id } }), 1);
 
     assert.deepEqual(await overdue(new Date(+first - 1)), []);
     assert.deepEqual(await overdue(first), [due]);

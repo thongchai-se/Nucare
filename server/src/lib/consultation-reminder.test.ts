@@ -55,8 +55,9 @@ describe("telling the student development team about a new request", () => {
     const mails: { subject: string; text: string }[] = [];
     t.mock.method(getEmailProvider(), "send", async (mail: { subject: string; text: string }) => { mails.push(mail); return { ok: true as const }; });
     const { tx, created } = fixture({});
-    const send = await notifyStaffOfConsultation(tx, { id: "request", student: user("student"), teacher: user("teacher") });
+    const { send, staffIds } = await notifyStaffOfConsultation(tx, { id: "request", student: user("student"), teacher: user("teacher") });
     await send();
+    assert.deepEqual(staffIds, ["staff"]);
     assert.deepEqual(created.map((alert) => [alert.recipientUserId, alert.sourceType, alert.sourceId]), [["staff", CONSULTATION_NOTICE_SOURCE, "request"]]);
     assert.match(`${created[0].title}${created[0].message}`, /ชื่อ student.*ชื่อ teacher/);
     assert.equal(mails.length, 1);

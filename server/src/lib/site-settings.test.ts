@@ -216,25 +216,24 @@ describe("site-settings", () => {
     assert.equal(ok.success, true);
   });
 
-  it("SS-09 ค่า SEO, Google Analytics และเบอร์อาจารย์ตรวจรูปแบบ และเบอร์อาจารย์ไม่ออกสู่สาธารณะ", () => {
+  it("SS-09 ค่า SEO และ Google Analytics ตรวจรูปแบบ และไม่รับเบอร์อาจารย์แบบตั้งเองอีก", () => {
     const seoPages = {
       "/": { title: "หน้าแรก", description: "" }, "/activities": { title: "", description: "" }, "/videos": { title: "", description: "" },
     };
-    const parsed = patchSiteSettingsSchema.parse({ gaMeasurementId: " g-abc1234 ", counselorPhone: "043-202-407", counselorName: "อ.ตัวอย่าง", seoPages });
+    const parsed = patchSiteSettingsSchema.parse({ gaMeasurementId: " g-abc1234 ", seoPages });
     assert.equal(parsed.gaMeasurementId, "G-ABC1234");
-    for (const empty of [{ gaMeasurementId: "" }, { counselorPhone: "" }]) assert.equal(patchSiteSettingsSchema.safeParse(empty).success, true);
+    assert.equal(patchSiteSettingsSchema.safeParse({ gaMeasurementId: "" }).success, true);
     for (const bad of [
-      { gaMeasurementId: "UA-1234" }, { gaMeasurementId: "G-1'</script>" }, { counselorPhone: "12345" }, { counselorPhone: "ไม่มี" },
+      { gaMeasurementId: "UA-1234" }, { gaMeasurementId: "G-1'</script>" }, { counselorPhone: "043-202-407" }, { counselorName: "อ.ตัวอย่าง" },
       { seoPages: { "/": { title: "x", description: "" } } }, { seoPages: { ...seoPages, "/admin": { title: "x", description: "" } } },
       { seoPages: { ...seoPages, "/": { title: "x".repeat(71), description: "" } } },
     ]) assert.equal(patchSiteSettingsSchema.safeParse(bad).success, false);
 
     const row = sampleRow({ gaMeasurementId: "G-ABC1234", counselorPhone: "043202407", counselorName: "อ.ตัวอย่าง", seoPages });
     const publicDto = toPublicSiteSettingsDto(row);
-    assert.equal("counselorPhone" in publicDto || "counselorName" in publicDto, false);
+    assert.equal("counselorPhone" in publicDto || "counselorPhone" in toAdminSiteSettingsDto(row), false);
     assert.equal(publicDto.gaMeasurementId, "G-ABC1234");
     assert.equal(publicDto.seoPages["/"].title, "หน้าแรก");
-    assert.equal(toAdminSiteSettingsDto(row).counselorPhone, "043202407");
     assert.equal(toPublicSiteSettingsDto(sampleRow({ seoPages: { "/": "broken" } })).seoPages["/"].title, "");
     // ค่าที่บันทึกก่อนมีหน้าหลักสูตร ต้องอ่านได้และไม่นับว่าเปลี่ยน
     const complete = parsed.seoPages!;

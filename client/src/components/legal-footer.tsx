@@ -7,7 +7,7 @@ import { AppBrand } from "@/components/app-brand";
 import { useSiteSettings } from "@/context/site-settings.context";
 import api from "@/lib/axios";
 import { contentPageHref, type PublicPageLink } from "@/lib/content-pages";
-import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
+import { OPEN_COOKIE_SETTINGS_EVENT, PRIVACY_POLICY_PATH } from "@/lib/legal-links";
 
 /** ลิงก์ไปหน้าที่แอดมินเผยแพร่ โหลดไม่ได้ให้ท้ายเว็บแสดงส่วนอื่นตามปกติ */
 function useContentPageLinks() {
@@ -95,14 +95,9 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
         <div className="flex flex-col items-center justify-between gap-4 border-t border-blue-800 pt-6 text-xs text-blue-200 md:flex-row">
           <p>© 2026 {settings.facultyEnglishFullName}. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
-            <a
-              href={KKU_PDPA_POLICY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-white"
-            >
+            <Link href={PRIVACY_POLICY_PATH} className="transition-colors hover:text-white">
               นโยบายความเป็นส่วนตัว (Privacy)
-            </a>
+            </Link>
             <button type="button" aria-haspopup="dialog" className="min-h-11 transition-colors hover:text-white"
               onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_SETTINGS_EVENT))}>
               ตั้งค่าคุกกี้

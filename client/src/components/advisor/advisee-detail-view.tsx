@@ -16,7 +16,6 @@ import {
   UI_STATUS_ACTIVE,
   UI_STATUS_DANGER,
 } from "@/lib/ui-classes";
-import { hasActiveReferral } from "./referral-active";
 import { StudentOpenMatters } from "./student-open-matters";
 import type {
   AdvisorAlertItem,
@@ -38,6 +37,7 @@ type AdviseeDetailViewProps = {
   historyItems: AdvisorHistoryItem[];
   loadingHistory: boolean;
   latestReferral: AdvisorReferralItem | undefined;
+  referralDisabled: boolean;
   openAlerts: AdvisorAlertItem[];
   openConsultations: AdvisorConsultationRequestItem[];
   openLearningIssues: LearningIssue[];
@@ -83,6 +83,7 @@ export function AdviseeDetailView({
   historyItems,
   loadingHistory,
   latestReferral,
+  referralDisabled,
   openAlerts,
   openConsultations,
   openLearningIssues,
@@ -102,7 +103,6 @@ export function AdviseeDetailView({
   onOpenLearningIssue,
 }: AdviseeDetailViewProps) {
   const studentRiskMeta = riskMeta[student.riskLevel];
-  const referralDisabled = hasActiveReferral(latestReferral?.status);
   const wellnessSignals: WellnessSignalItem[] = student.wellnessSignals ?? [];
   const crisisSignal = openCrisisSignal(wellnessSignals);
   const [showAllFor, setShowAllFor] = useState<string | null>(null);
@@ -156,13 +156,7 @@ export function AdviseeDetailView({
               type="button"
               onClick={onOpenReferral}
               disabled={referralDisabled}
-              title={
-                referralDisabled
-                  ? latestReferral?.status === "ACCEPTED"
-                    ? "ส่งต่อไว้แล้ว ทีมปลายทางกำลังดูแล"
-                    : "ส่งต่อไว้แล้ว รอทีมปลายทางรับเรื่อง"
-                  : "ส่งต่อ"
-              }
+              title={referralDisabled ? "ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว" : "ส่งต่อ"}
               className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11 sm:text-sm`}
             >
               <Send className="h-3.5 w-3.5 shrink-0" />

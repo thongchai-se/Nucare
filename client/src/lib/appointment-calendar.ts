@@ -1,6 +1,10 @@
 import type { StudentConsultationRequest } from "./student-dashboard";
 import type { StudentMentalHealthAppointmentPreview, UpcomingAppointmentPreviewItem } from "./student-consultation-inbox";
 
+/** นัดพบที่งานพัฒนานักศึกษานัดไว้ */
+export type StudentStaffMeeting = { id: string; scheduledAt: string; location: string };
+export type CalendarAppointment = UpcomingAppointmentPreviewItem | { kind: "staff"; meeting: StudentStaffMeeting };
+
 const bangkokDateFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Bangkok",
   year: "numeric",
@@ -19,20 +23,23 @@ export function getAppointmentDateKey(scheduledAt: string | null): string | null
 export function groupConfirmedStudentAppointments(
   consultations: readonly StudentConsultationRequest[],
   mentalHealth: readonly StudentMentalHealthAppointmentPreview[],
-): Map<string, UpcomingAppointmentPreviewItem[]> {
-  const entries: UpcomingAppointmentPreviewItem[] = [
+  staffMeetings: readonly StudentStaffMeeting[] = [],
+): Map<string, CalendarAppointment[]> {
+  const entries: CalendarAppointment[] = [
+    ...staffMeetings.map((meeting) => ({ kind: "staff" as const, meeting })),
     ...mentalHealth.map((appointment) => ({ kind: "mh" as const, appointment })),
     ...consultations.filter((request) => request.status === "SCHEDULED")
       .map((request) => ({ kind: "consult" as const, request })),
   ];
   const timed = entries.flatMap((item) => {
-    const scheduledAt = item.kind === "mh" ? item.appointment.scheduledAt : item.request.scheduledAt;
+    const scheduledAt = item.kind === "mh" ? item.appointment.scheduledAt
+      : item.kind === "staff" ? item.meeting.scheduledAt : item.request.scheduledAt;
     const day = getAppointmentDateKey(scheduledAt);
     return day && scheduledAt ? [{ day, at: Date.parse(scheduledAt), item }] : [];
   });
   timed.sort((left, right) => left.at - right.at);
 
-  const byDay = new Map<string, UpcomingAppointmentPreviewItem[]>();
+  const byDay = new Map<string, CalendarAppointment[]>();
   for (const { day, item } of timed) {
     const group = byDay.get(day);
     if (group) group.push(item);

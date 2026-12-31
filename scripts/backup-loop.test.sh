@@ -35,3 +35,19 @@ expect unhealthy "failed run"
 rm "$scratch/status/last-failure"; expect healthy "recovered"
 echo $((now - 100000)) > "$scratch/status/last-success"; expect unhealthy "overdue"
 echo "PASS backup status"
+
+# ตั้งรหัสแล้วต้องเหลือเฉพาะไฟล์ที่เข้ารหัส และถอดกลับได้เท่าต้นฉบับ
+rm -f "$scratch"/backups/nucare-*
+openssl rand -hex 32 > "$scratch/passphrase"
+mkdir "$scratch/uploads/profiles"; echo photo > "$scratch/uploads/profiles/a.txt"
+NUCARE_BACKUP_PASSPHRASE_FILE="$scratch/passphrase" NUCARE_BACKUP_RUN_ONCE=true sh "$loop" > /dev/null
+[ -z "$(find "$scratch/backups" -type f ! -name '*.enc')" ] || { echo "FAIL plaintext backup left behind" >&2; exit 1; }
+[ "$(find "$scratch/backups" -name '*.enc' | wc -l)" -eq 2 ]
+restored=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$scratch/passphrase" -in "$(find "$scratch/backups" -name 'nucare-*.dump.enc')")
+[ "$restored" = "synthetic dump" ] || { echo "FAIL decrypted dump differs" >&2; exit 1; }
+
+# ไฟล์รหัสหายต้องล้มเหลวและไม่ทิ้งไฟล์ที่อ่านได้ไว้
+rm -f "$scratch"/backups/nucare-*
+if NUCARE_BACKUP_PASSPHRASE_FILE="$scratch/missing" NUCARE_BACKUP_RUN_ONCE=true sh "$loop" > /dev/null 2>&1; then echo "FAIL backup without passphrase returned success" >&2; exit 1; fi
+[ -z "$(find "$scratch/backups" -type f)" ] || { echo "FAIL unencrypted backup kept" >&2; exit 1; }
+echo "PASS backup encryption"

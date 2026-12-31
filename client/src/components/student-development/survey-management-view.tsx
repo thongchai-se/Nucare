@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { BarChart3, FileText } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { SurveyEditorView } from "@/components/admin/survey-editor-view";
 import { SurveyResponseSummary } from "@/components/admin/survey-response-summary";
 import { SurveyResultsOverview } from "@/components/admin/survey-results-overview";
@@ -13,7 +13,10 @@ import { DeleteSurveyDialog } from "@/components/delete-survey-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast, type RoleToastTone } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
+import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
+import { UiChipGroup } from "@/components/ui/ui-chip-group";
+import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import { describeSurveyOpening, describeWaveNotification, waveOpenedTitle, type WaveNotifyResult } from "@/lib/wave-notification";
 import api from "@/lib/axios";
 import { getApiErrorMessage as getErrorMessage } from "@/lib/api-error";
@@ -43,6 +46,7 @@ import type {
   SurveyVersionSummary,
   SurveyWaveSummary,
 } from "@/types/survey";
+import { getOpenSurveyWave } from "@/lib/survey-open-wave";
 import type { SurveyFormState } from "@/components/admin/survey-editor-view";
 import { localDateInputValue } from "@/lib/schedule-datetime";
 
@@ -493,6 +497,14 @@ const buildSurveyPayload = (form: SurveyForm) => ({
   })),
 });
 
+type SurveyTab = "surveys" | "results" | "groups";
+
+const SURVEY_TABS: Array<{ value: SurveyTab; label: string; hint: string }> = [
+  { value: "surveys", label: "แบบสอบถาม", hint: "กดเปิดรอบเพื่อส่งแบบสอบถามให้นักศึกษา" },
+  { value: "results", label: "ผลคำตอบ", hint: "เลือกแบบสอบถามเพื่อดูคำตอบและดาวน์โหลด" },
+  { value: "groups", label: "ส่งตามกลุ่มเสี่ยง", hint: "ให้ระบบส่ง GHQ-28 ซ้ำเองเมื่อครบรอบของแต่ละกลุ่ม" },
+];
+
 export function SurveyManagementView() {
   const templateTitleId = useId();
   const [surveys, setSurveys] = useState<Survey[]>([]);
@@ -507,6 +519,7 @@ export function SurveyManagementView() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [focusWavesSection, setFocusWavesSection] = useState(false);
+  const [validationAttempt, setValidationAttempt] = useState(0);
   const [summaryChoice, setSummaryChoice] = useState<string | null>(null);
   const [summaryAttempt, setSummaryAttempt] = useState(0);
   const [summaryResult, setSummaryResult] = useState<{
@@ -538,6 +551,7 @@ export function SurveyManagementView() {
   const exportInFlight = useRef(false);
   const [backupError, setBackupError] = useState("");
   const [viewMode, setViewMode] = useState<"active" | "archived">("active");
+  const [tab, setTab] = useState<SurveyTab>("surveys");
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [activeQuestionClientId, setActiveQuestionClientId] = useState<string | null>(
     () => form.questions[0]?.clientId || null
@@ -583,11 +597,6 @@ export function SurveyManagementView() {
     }
   }, []);
 
-  const activeQuestion = useMemo(
-    () => form.questions.find((question) => question.clientId === activeQuestionClientId) || null,
-    [activeQuestionClientId, form.questions]
-  );
-
   const isCurrentSurveyGhq28 = isGhq28SurveyTitle(form.title);
 
   const activeSurveys = useMemo(
@@ -608,7 +617,7 @@ export function SurveyManagementView() {
     : null;
 
   useEffect(() => {
-    if (editorOpen || !summarySurveyId) return;
+    if (editorOpen || tab !== "results" || !summarySurveyId) return;
 
     const request = new AbortController();
     setSummaryResult(null);
@@ -629,7 +638,7 @@ export function SurveyManagementView() {
     });
 
     return () => request.abort();
-  }, [editorOpen, summaryAttempt, summarySurveyId]);
+  }, [editorOpen, summaryAttempt, summarySurveyId, tab]);
 
   const showToast = useCallback((title: string, description = "", tone: RoleToastTone = "success") => {
     setToastKey((k) => k + 1);
@@ -647,11 +656,16 @@ export function SurveyManagementView() {
     ]);
 
     if (signal?.aborted) return;
-    const nextForm = surveyToForm(surveyResponse.data.survey);
+    const loadedWaves = wavesResponse.data.waves || surveyResponse.data.survey.waves || [];
+    // "เปิดอยู่" ต้องมีรอบจริง แบบที่ติดมากับระบบตั้ง isActive ไว้โดยไม่มีรอบ บันทึกแล้วจะเปิดให้นักศึกษาเองโดยไม่ถาม
+    const nextForm = {
+      ...surveyToForm(surveyResponse.data.survey),
+      isActive: Boolean(getOpenSurveyWave({ status: surveyResponse.data.survey.status, waves: loadedWaves })),
+    };
     setForm(nextForm);
     setActiveQuestionClientId(nextForm.questions[0]?.clientId || null);
     setResponseCount(surveyResponse.data.survey.responseCount);
-    setWaves(wavesResponse.data.waves || surveyResponse.data.survey.waves || []);
+    setWaves(loadedWaves);
     setEligibilityPreviewCount(null);
   }, []);
 
@@ -675,11 +689,11 @@ export function SurveyManagementView() {
     void fetchSurveys();
   }, [fetchSurveys]);
 
-  const scrollEditorIntoView = () => {
+  const scrollEditorIntoView = (clientId: string) => {
     window.setTimeout(() => {
-      document.getElementById("survey-question-editor")?.scrollIntoView({
+      document.getElementById(`survey-question-${clientId}`)?.scrollIntoView({
         behavior: "smooth",
-        block: "nearest",
+        block: "start",
         inline: "nearest",
       });
     }, 60);
@@ -687,7 +701,7 @@ export function SurveyManagementView() {
 
   const focusQuestion = (clientId: string) => {
     setActiveQuestionClientId(clientId);
-    scrollEditorIntoView();
+    scrollEditorIntoView(clientId);
   };
 
   const updateQuestion = (clientId: string, nextQuestion: Partial<SurveyQuestionForm>) => {
@@ -733,7 +747,7 @@ export function SurveyManagementView() {
       };
     });
     setActiveQuestionClientId(nextQuestion.clientId);
-    scrollEditorIntoView();
+    scrollEditorIntoView(nextQuestion.clientId);
   };
 
   const removeQuestion = (clientId: string) => {
@@ -820,13 +834,6 @@ export function SurveyManagementView() {
           : question
       ),
     }));
-    window.setTimeout(() => {
-      const optionList = document.getElementById(`question-options-${questionClientId}`);
-      optionList?.scrollTo({
-        top: optionList.scrollHeight,
-        behavior: "smooth",
-      });
-    }, 60);
   };
 
   const removeQuestionOption = (questionClientId: string, optionIndex: number) => {
@@ -843,18 +850,18 @@ export function SurveyManagementView() {
     }));
   };
 
-  const validateForm = (): string | null => {
+  const validateForm = (): { message: string; clientId?: string } | null => {
     if (form.title.trim().length < 3) {
-      return "กรุณาระบุชื่อแบบสอบถามอย่างน้อย 3 ตัวอักษร";
+      return { message: "กรุณาระบุชื่อแบบสอบถามอย่างน้อย 3 ตัวอักษร" };
     }
 
     if (form.questions.length === 0) {
-      return "แบบสอบถามต้องมีอย่างน้อย 1 คำถาม";
+      return { message: "แบบสอบถามต้องมีอย่างน้อย 1 คำถาม" };
     }
 
     for (const [index, question] of form.questions.entries()) {
       if (!question.prompt.trim()) {
-        return `กรุณากรอกคำถามข้อที่ ${index + 1}`;
+        return { message: `กรุณากรอกคำถามข้อที่ ${index + 1}`, clientId: question.clientId };
       }
 
       if (question.type === "SINGLE_CHOICE" || question.type === "MULTIPLE_CHOICE") {
@@ -863,12 +870,12 @@ export function SurveyManagementView() {
         );
 
         if (validOptions.length < 2) {
-          return `คำถามข้อที่ ${index + 1} ต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก`;
+          return { message: `คำถามข้อที่ ${index + 1} ต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก`, clientId: question.clientId };
         }
 
         const uniqueValues = new Set(validOptions.map((option) => option.value.trim()));
         if (uniqueValues.size !== validOptions.length) {
-          return `คำถามข้อที่ ${index + 1} มีค่าตัวเลือกซ้ำกัน`;
+          return { message: `คำถามข้อที่ ${index + 1} มีค่าตัวเลือกซ้ำกัน`, clientId: question.clientId };
         }
       }
 
@@ -878,7 +885,7 @@ export function SurveyManagementView() {
         question.maxValue !== null &&
         question.minValue >= question.maxValue
       ) {
-        return `คำถามข้อที่ ${index + 1} ต้องมีค่าสูงสุดมากกว่าค่าต่ำสุด`;
+        return { message: `คำถามข้อที่ ${index + 1} ต้องมีค่าสูงสุดมากกว่าค่าต่ำสุด`, clientId: question.clientId };
       }
     }
 
@@ -890,11 +897,14 @@ export function SurveyManagementView() {
 
     const validationError = validateForm();
     if (validationError) {
-      setServerError(validationError);
+      setServerError(validationError.message);
+      setValidationAttempt((current) => current + 1);
+      if (validationError.clientId) focusQuestion(validationError.clientId);
       return;
     }
 
-    if (selectedSurvey?.isActive && !form.isActive) {
+    const wasOpen = Boolean(selectedSurvey && getOpenSurveyWave(selectedSurvey));
+    if (selectedSurvey && wasOpen && !form.isActive) {
       setCloseRequest({
         scope: "survey",
         label: form.title,
@@ -904,7 +914,7 @@ export function SurveyManagementView() {
       return;
     }
 
-    if (form.isActive && !selectedSurvey?.isActive) {
+    if (form.isActive && !wasOpen) {
       setOpenRequest({ description: describeSurveyOpening(form), run: saveSurvey });
       return;
     }
@@ -927,7 +937,7 @@ export function SurveyManagementView() {
       setActiveQuestionClientId(nextForm.questions[0]?.clientId || null);
       await Promise.all([
         fetchSurveys(false),
-        ...(selectedSurvey?.isActive && !nextForm.isActive ? [loadWaves(response.data.survey.id)] : []),
+        ...(selectedSurvey && getOpenSurveyWave(selectedSurvey) && !nextForm.isActive ? [loadWaves(response.data.survey.id)] : []),
       ]);
       showToast(
         "บันทึกแบบสอบถามสำเร็จ",
@@ -1287,7 +1297,7 @@ export function SurveyManagementView() {
 
       await api.put<SurveyResponse>(`/api/student-development/surveys/${surveyId}`, payload);
       await fetchSurveys(false);
-      showToast("ปิดแบบสอบถามแล้ว");
+      showToast("ปิดรับคำตอบแล้ว");
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถเปลี่ยนสถานะแบบสอบถามได้"));
     } finally {
@@ -1495,9 +1505,9 @@ export function SurveyManagementView() {
       />
       <ConfirmDialog
         open={closeRequest !== null}
-        title={closeRequest?.scope === "round" ? "ปิดรับคำตอบรอบนี้หรือไม่?" : "ปิดแบบสอบถามหรือไม่?"}
+        title={closeRequest?.scope === "round" ? "ปิดรับคำตอบรอบนี้หรือไม่?" : "ปิดรับคำตอบหรือไม่?"}
         description={closeRequest ? `“${closeRequest.label}” จะหยุดรับคำตอบ คำตอบที่ส่งแล้วจะยังอยู่` : undefined}
-        confirmLabel={closeRequest?.scope === "round" ? "ปิดรับคำตอบ" : "ปิดแบบสอบถาม"}
+        confirmLabel="ปิดรับคำตอบ"
         loading={saving || waveActionLoading || togglingSurveyId !== null}
         onCancel={() => {
           closeRequest?.onCancel?.();
@@ -1523,63 +1533,69 @@ export function SurveyManagementView() {
         }}
       />
 
-      <div className="space-y-6">
-        <SurveyListView
-          activeSurveys={activeSurveys}
-          archivedSurveys={archivedSurveys}
-          displaySurveys={displaySurveys}
-          editorOpen={editorOpen}
-          formatThaiDateTime={formatThaiDateTime}
-          handleCreateNew={handleCreateNew}
-          handleRequestDeleteSurvey={handleRequestDeleteSurvey}
-          handleDuplicateSurvey={handleDuplicateSurvey}
-          handleManageWaves={(survey) => handleSelectSurvey(survey.id, { focusWaves: true })}
-          handleRequestCreateWave={setWaveTarget}
-          handleRestoreSurvey={handleRestoreSurvey}
-          handleSelectSurvey={handleSelectSurvey}
-          handleToggleSurveyActive={handleToggleSurveyActive}
-          duplicatingId={duplicatingId}
-          loadingData={loadingData}
-          openMenuSurveyId={openMenuSurveyId}
-          restoringId={restoringId}
-          selectedFormId={form.id}
-          serverError={serverError}
-          setOpenMenuSurveyId={setOpenMenuSurveyId}
-          setServerError={setServerError}
-          setViewMode={setViewMode}
-          statusLabels={statusLabels}
-          surveys={surveys}
-          togglingSurveyId={togglingSurveyId}
-          viewMode={viewMode}
-        />
+      <div className="space-y-5">
+        <div>
+          <h1 className={UI_PAGE_TITLE}>แบบสอบถาม</h1>
+          <p className={UI_PAGE_DESCRIPTION}>{SURVEY_TABS.find(({ value }) => value === tab)?.hint}</p>
+        </div>
+        <UiChipGroup options={SURVEY_TABS} value={tab} onChange={setTab} />
 
-        {!editorOpen && viewMode === "active" ? <GroupRoundsCard /> : null}
+        {serverError && !editorOpen ? (
+          <InlineAlert className="rounded-2xl p-4">
+            <div className="flex items-start gap-3">
+              <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{serverError}</p>
+              <button type="button" onClick={() => setServerError("")} aria-label="ปิดข้อความ"
+                className="rounded-lg p-1 text-red-700 transition-colors hover:bg-red-100">
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+          </InlineAlert>
+        ) : null}
 
-        {!editorOpen && (
-          <section aria-labelledby="survey-response-summary-heading" className="space-y-4">
-            <header className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="min-w-0">
-                <h2 id="survey-response-summary-heading" className="flex items-center gap-2 text-xl font-bold text-slate-900">
-                  <BarChart3 className="h-5 w-5 shrink-0 text-blue-700" aria-hidden="true" />
-                  ผลการทำแบบสอบถาม
-                </h2>
-              </div>
-              <label className="block w-full min-w-0 text-sm font-semibold text-slate-700 sm:w-64 sm:shrink-0 xl:w-72">
-                แบบสอบถามที่แสดง
-                <select
-                  value={summarySurvey?.id ?? ""}
-                  onChange={(event) => setSummaryChoice(event.target.value)}
-                  className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                >
-                  <option value="">ภาพรวมทุกแบบสอบถาม</option>
-                  {surveys.map((survey) => (
-                    <option key={survey.id} value={survey.id}>
-                      {survey.title}{survey.status === "ARCHIVED" ? " (เก็บถาวร)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </header>
+        {tab === "surveys" ? (
+          <SurveyListView
+            activeSurveys={activeSurveys}
+            archivedSurveys={archivedSurveys}
+            displaySurveys={displaySurveys}
+            formatThaiDateTime={formatThaiDateTime}
+            handleCreateNew={handleCreateNew}
+            handleRequestDeleteSurvey={handleRequestDeleteSurvey}
+            handleDuplicateSurvey={handleDuplicateSurvey}
+            handleManageWaves={(survey) => handleSelectSurvey(survey.id, { focusWaves: true })}
+            handleRequestCreateWave={setWaveTarget}
+            handleRestoreSurvey={handleRestoreSurvey}
+            handleSelectSurvey={handleSelectSurvey}
+            handleToggleSurveyActive={handleToggleSurveyActive}
+            handleViewResults={(survey) => { setSummaryChoice(survey.id); setTab("results"); }}
+            duplicatingId={duplicatingId}
+            loadingData={loadingData}
+            openMenuSurveyId={openMenuSurveyId}
+            restoringId={restoringId}
+            setOpenMenuSurveyId={setOpenMenuSurveyId}
+            setViewMode={setViewMode}
+            viewMode={viewMode}
+          />
+        ) : null}
+
+        {tab === "groups" ? <GroupRoundsCard /> : null}
+
+        {tab === "results" ? (
+          <section aria-label="ผลคำตอบ" className="space-y-4">
+            <label className="block w-full text-sm font-semibold text-slate-700 sm:max-w-md">
+              แบบสอบถามที่แสดง
+              <select
+                value={summarySurvey?.id ?? ""}
+                onChange={(event) => setSummaryChoice(event.target.value)}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+              >
+                <option value="">ภาพรวมทุกแบบสอบถาม</option>
+                {surveys.map((survey) => (
+                  <option key={survey.id} value={survey.id}>
+                    {survey.title}{survey.status === "ARCHIVED" ? " (เก็บถาวร)" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
             {summarySurvey ? (
               !currentSummary ? <InlineLoader variant="table" label="กำลังโหลดผลแบบสอบถาม" /> : currentSummary.error ? (
                 <div className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -1607,10 +1623,9 @@ export function SurveyManagementView() {
               <SurveyResultsOverview surveys={surveys} formatDateTime={formatThaiDateTime} />
             ) : <p className="text-sm text-slate-600">ยังไม่มีแบบสอบถามให้ดูผลสรุป</p>}
           </section>
-        )}
+        ) : null}
 
         <SurveyEditorView
-          activeQuestion={activeQuestion}
           activeQuestionClientId={activeQuestionClientId}
           addQuestion={addQuestion}
           addQuestionOption={addQuestionOption}
@@ -1658,6 +1673,7 @@ export function SurveyManagementView() {
           onDuplicateSurvey={handleDuplicateSurvey}
           onOpenPublishVersion={handleOpenScoringRules}
           openWavesSection={focusWavesSection}
+          validationAttempt={validationAttempt}
         />
       </div>
 

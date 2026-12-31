@@ -35,7 +35,7 @@ import type {
 import { RoleToast } from "@/components/role-toast";
 import { resolveActionToastPresentation } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
-import { StaffSidebarGuideLink, StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
@@ -47,7 +47,6 @@ import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { describeFollowUpDue, type CareLevel } from "@/lib/care-level";
 import { CARE_ACTIVITY_LABELS, CARE_PROGRESS_LABELS, type CareActivityType, type CareProgress } from "@/lib/care-record";
-import { useSiteSettings } from "@/context/site-settings.context";
 import { formatMhCareNotePayload } from "@/lib/clinical-note-display";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
@@ -264,7 +263,6 @@ function MentalHealthDashboardContent() {
   const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
-  const { settings } = useSiteSettings();
   const mainContentRef = useRef<HTMLElement | null>(null);
   const [closingReferralId, setClosingReferralId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -1009,7 +1007,6 @@ function MentalHealthDashboardContent() {
           label="ห้องสนทนา"
           onClick={() => navigateTo("consultation-room")}
         />
-        <StaffSidebarGuideLink url={settings.mentalHealthGuideUrl} />
       </StaffSidebarSection>
     </>
   );

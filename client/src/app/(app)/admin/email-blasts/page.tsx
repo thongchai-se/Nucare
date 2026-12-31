@@ -140,7 +140,7 @@ function EmailBlasts() {
         {historyError ? (
           <div className="space-y-3 p-5"><InlineAlert>{historyError}</InlineAlert><button type="button" className={UI_BUTTON_SECONDARY} onClick={() => void load()}>ลองใหม่</button></div>
         ) : null}
-        {!history ? historyError ? null : <InlineLoader variant="table" rows={3} label="กำลังโหลดประวัติการส่ง" /> : !history.blasts.length ? (
+        {!history ? historyError ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดประวัติการส่ง" /> : !history.blasts.length ? (
           <p className="px-5 py-10 text-center text-sm text-slate-600">ยังไม่เคยส่งอีเมลประกาศ</p>
         ) : (
           <ul className="divide-y divide-slate-100">

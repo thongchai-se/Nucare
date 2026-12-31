@@ -30,8 +30,8 @@ type Group = DevelopmentAction | "upcoming";
 
 /** สีและไอคอนของการ์ดใช้ซ้ำในแถว ให้รู้ว่าแถวนี้เป็นงานกลุ่มไหน */
 const GROUPS: { id: Group; label: string; hint: string; icon: LucideIcon; tone: string }[] = [
-  { id: "contact", label: "ต้องติดต่อ", hint: "ติดต่อนักศึกษาแล้วบันทึกการติดตาม", icon: Phone, tone: "bg-rose-600" },
-  { id: "accept", label: "รอรับเคส", hint: "คนในทีมรับได้ เหตุผลและเบอร์ติดต่อจะแสดงหลังรับเคส", icon: Inbox, tone: "bg-[#0057A8]" },
+  { id: "contact", label: "ต้องติดต่อ", hint: "ติดต่อนักศึกษาแล้วบันทึกการติดต่อ", icon: Phone, tone: "bg-rose-600" },
+  { id: "accept", label: "รอรับเคส", hint: "อ่านเรื่องได้เลย เบอร์ติดต่อจะแสดงหลังรับเคส", icon: Inbox, tone: "bg-[#0057A8]" },
   { id: "followUp", label: "ถึงรอบติดตาม", hint: "เคสของคุณที่ครบกำหนด หรือยังไม่ได้ตั้งรอบติดตาม", icon: CalendarClock, tone: "bg-amber-600" },
   { id: "upcoming", label: "ยังไม่ถึงรอบ", hint: "เคสที่คุณดูแลอยู่ วันนี้ยังไม่ต้องทำอะไร", icon: HeartHandshake, tone: "bg-emerald-600" },
 ];
@@ -107,7 +107,7 @@ export function MyWorkList({ reviews, reviewsFailed, cases, currentUserId, onRev
   );
 
   if (reviews === null && !reviewsFailed) {
-    return <DashboardPanel title="สิ่งที่ต้องทำ" flush><InlineLoader variant="table" label="กำลังโหลดสิ่งที่ต้องทำ" /></DashboardPanel>;
+    return <DashboardPanel title="สิ่งที่ต้องทำ" flush><InlineLoader variant="table" flush label="กำลังโหลดสิ่งที่ต้องทำ" /></DashboardPanel>;
   }
 
   const countOf = (id: Group) => (id === "upcoming" ? upcoming.length : developmentRows(people, id).length);
@@ -220,7 +220,7 @@ export function MyWorkList({ reviews, reviewsFailed, cases, currentUserId, onRev
                     <div className="flex shrink-0 items-center gap-2 sm:flex-row-reverse">
                       {main.action === "contact" ? (
                         <>
-                          <button type="button" aria-label={`บันทึกการติดตาม ${person.name}`} onClick={() => setFollowUpTarget(main.review)} className={`${UI_ACTION_PRIMARY_COMPACT} ${ROW_ACTION} sm:w-36`}>บันทึกการติดตาม</button>
+                          <button type="button" aria-label={`บันทึกการติดต่อ ${person.name}`} onClick={() => setFollowUpTarget(main.review)} className={`${UI_ACTION_PRIMARY_COMPACT} ${ROW_ACTION} sm:w-36`}>บันทึกการติดต่อ</button>
                           <button type="button" aria-label={`ส่งต่อ ${person.name}`} onClick={() => setReferTarget(main.review)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:min-h-10`}>ส่งต่อ</button>
                         </>
                       ) : (
@@ -243,7 +243,7 @@ export function MyWorkList({ reviews, reviewsFailed, cases, currentUserId, onRev
       )}
 
       {followUpTarget ? (
-        <ScreeningFollowUpDialog basePath={REVIEWS_PATH} item={followUpTarget} onClose={() => setFollowUpTarget(null)} onSaved={finish} />
+        <ScreeningFollowUpDialog title="บันทึกการติดต่อ" basePath={REVIEWS_PATH} item={followUpTarget} onClose={() => setFollowUpTarget(null)} onSaved={finish} />
       ) : null}
       {referTarget ? (
         <ScreeningReferralModal basePath={REVIEWS_PATH} item={referTarget} allowedTargets={["COUNSELING_CENTER"]} onClose={() => setReferTarget(null)} onCreated={finish} />

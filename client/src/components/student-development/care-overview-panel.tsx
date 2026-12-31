@@ -6,17 +6,19 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { MetricCard } from "@/components/ui/metric-card";
 import { InlineLoader } from "@/components/ui/page-loader";
 import api from "@/lib/axios";
-import { UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
+import { UI_BUTTON_SECONDARY, UI_CARD } from "@/lib/ui-classes";
 
 type Period = { period: "month" | "all" } | { from: string; to: string };
 type Overview = {
   period: { from: string | null; to: string | null };
   surveys: { id: string | null; title: string; count: number }[];
   senders: { advisor: number; instructor: number; unknown: number };
-  instructorConsultations: number;
-  unclassifiedConsultations: number;
+  instructorConsultations: { development: number; advisor: number };
   specialist: { referral: number; direct: number; identifiedChat: number };
   hospital: { case: number; chat: number };
+  /** ผลรวมของข้อ 1–5 */
+  total: number;
+  extra: { studentToInstructor: number; toTeacher: number };
 };
 
 const month: Period = { period: "month" };
@@ -109,28 +111,33 @@ export function CareOverviewPanel() {
         </InlineAlert>
       ) : result ? (
         <>
+          <p className={`${UI_CARD} flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-4 text-sm text-slate-700`}>
+            <span><span className="font-semibold text-slate-900">รวมข้อ 1–5</span> รายการเดียวอาจนับในหลายข้อ</span>
+            <span><span className="text-2xl font-semibold tabular-nums text-slate-950">{numbers.format(result.total)}</span> รายการ</span>
+          </p>
           <div className="grid gap-3 sm:grid-cols-2 sm:[&>*:last-child]:col-span-2 xl:grid-cols-6 xl:[&>*]:col-span-2 xl:[&>*:nth-child(n+4)]:col-span-3">
-            <MetricCard icon={ClipboardList} label="ส่งต่อจากแบบสอบถาม"
+            <MetricCard icon={ClipboardList} label="1. เคสจากผลคัดกรอง"
               value={numbers.format(result.surveys.reduce((sum, survey) => sum + survey.count, 0))}
               subtitle={result.surveys.length === 0 ? "ไม่มีเคสในช่วงนี้" : undefined}
               details={result.surveys.length > 0 ? <MetricDetails items={result.surveys.map(({ id, title, count }) => ({ id, label: title, count }))} /> : undefined}
             />
-            <MetricCard icon={ArrowRightLeft} tone="slate" label="อาจารย์ส่งต่อ (ทุกหน่วย)"
+            <MetricCard icon={ArrowRightLeft} tone="slate" label="2. เคสที่อาจารย์ส่งต่อ"
               value={numbers.format(result.senders.advisor + result.senders.instructor + result.senders.unknown)}
-              subtitle="รวมที่ส่งไปทีมสุขภาพจิต"
+              subtitle="ทั้งที่ส่งถึงผู้เชี่ยวชาญและงานพัฒนานักศึกษา"
               details={<MetricDetails items={[
                 { label: "อาจารย์ที่ปรึกษา", count: result.senders.advisor },
                 { label: "อาจารย์ผู้สอน", count: result.senders.instructor },
                 ...(result.senders.unknown > 0 ? [{ label: "รายการย้อนหลังที่จำแนกไม่ได้", count: result.senders.unknown }] : []),
               ]} />}
             />
-            <MetricCard icon={MessageSquare} tone="slate" label="คำขอปรึกษาอาจารย์ผู้สอน"
-              value={numbers.format(result.instructorConsultations)}
-              details={result.unclassifiedConsultations > 0 ? <MetricDetails items={[
-                { label: "รายการย้อนหลังที่จำแนกไม่ได้", count: result.unclassifiedConsultations },
-              ]} /> : undefined}
+            <MetricCard icon={MessageSquare} tone="slate" label="3. อาจารย์ผู้สอนขอปรึกษา"
+              value={numbers.format(result.instructorConsultations.development + result.instructorConsultations.advisor)}
+              details={<MetricDetails items={[
+                { label: "ปรึกษางานพัฒนานักศึกษา", count: result.instructorConsultations.development },
+                { label: "ปรึกษาอาจารย์ที่ปรึกษา", count: result.instructorConsultations.advisor },
+              ]} />}
             />
-            <MetricCard icon={HeartHandshake} label="พบผู้เชี่ยวชาญ"
+            <MetricCard icon={HeartHandshake} label="4. เคสที่ส่งถึงผู้เชี่ยวชาญ"
               value={numbers.format(result.specialist.referral + result.specialist.direct + result.specialist.identifiedChat)}
               details={<MetricDetails items={[
                 { label: "เคสส่งต่อ", count: result.specialist.referral },
@@ -138,7 +145,7 @@ export function CareOverviewPanel() {
                 { label: "แชทระบุตัวตนที่รับแล้ว", count: result.specialist.identifiedChat },
               ]} />}
             />
-            <MetricCard icon={Hospital} tone="slate" label="ส่งต่อโรงพยาบาล"
+            <MetricCard icon={Hospital} tone="slate" label="5. ส่งต่อโรงพยาบาล"
               value={numbers.format(result.hospital.case + result.hospital.chat)}
               details={<MetricDetails items={[
                 { label: "เคสผู้เชี่ยวชาญ", count: result.hospital.case },
@@ -146,7 +153,10 @@ export function CareOverviewPanel() {
               ]} />}
             />
           </div>
-          <p className="text-xs leading-5 text-slate-600">รายการเดียวอาจนับในหลายหัวข้อ</p>
+          <p className="text-sm leading-6 text-slate-600">
+            ไม่รวมในยอดข้างต้น: งานพัฒนานักศึกษาส่งเรื่องถึงอาจารย์ {numbers.format(result.extra.toTeacher)} เรื่อง
+            และนักศึกษาขอปรึกษาอาจารย์ผู้สอน {numbers.format(result.extra.studentToInstructor)} ครั้ง
+          </p>
         </>
       ) : null}
     </section>

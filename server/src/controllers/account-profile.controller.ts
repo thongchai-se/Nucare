@@ -42,6 +42,10 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
     return;
   }
   const isStudent = viewer.role === Role.STUDENT;
+  if (isStudent && input.officeRoom !== undefined) {
+    res.status(400).json({ message: "บัญชีนักศึกษาไม่มีห้องพักอาจารย์" });
+    return;
+  }
   const contactPhone = isStudent ? undefined : input.phone;
   let staged: Awaited<ReturnType<typeof stageAccountProfile>> | undefined;
   let previousFile: string | null = null;
@@ -60,13 +64,13 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
       }
       const updated = await tx.user.update({
         where: { id: viewer.userId, ...accountProfileWhere },
-        data: { phone: isStudent ? input.phone : undefined, image: staged?.reference },
+        data: { phone: isStudent ? input.phone : undefined, officeRoom: input.officeRoom, image: staged?.reference },
         select: profileSelect,
       });
       const state = (value: unknown) => value === undefined ? undefined : value ? "set" : "cleared";
       await writeAuditLog({
         actorUserId: viewer.userId, action: "account.profile.update", entityType: "User", entityId: viewer.userId,
-        description: formatAuditMetadata({ phone: state(input.phone), image: state(input.image) }),
+        description: formatAuditMetadata({ phone: state(input.phone), officeRoom: state(input.officeRoom), image: state(input.image) }),
         ipAddress: getRequestIpAddress(req),
       }, tx);
       return { before, previous, updated };

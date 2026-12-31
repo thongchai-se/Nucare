@@ -1,10 +1,12 @@
 import { CareProgress, ReferralStatus, ReferralTarget, RiskLevel, Role } from "@prisma/client";
+import { bangkokCareDate } from "./care-report-period";
 import { prisma } from "./prisma";
 import { bangkokMonthKey, monthsInRange, type ReportRange } from "./report-period";
+import { STUDENT_CANCELLED_REASON } from "./student-development-request";
 import { listSurveyResultsSince } from "./survey-results";
 
 type Screening = { studentId: string; at: Date; riskLevel: RiskLevel };
-type Referral = { studentId: string; at: Date; status: ReferralStatus; target: ReferralTarget };
+type Referral = { studentId: string; at: Date; status: ReferralStatus; target: ReferralTarget; /** นักศึกษายกเลิกเอง */ cancelled?: boolean };
 type Contact = { studentId: string; at: Date };
 
 /** ขอบเขตของรายงาน ไม่ระบุคือทุกชั้นปีและทุกหลักสูตร */
@@ -21,6 +23,8 @@ type PeriodSource = {
   learningIssues: Contact[];
   /** ความก้าวหน้าที่ผู้เชี่ยวชาญประเมินในบันทึกหลังพบ */
   progress: Array<Contact & { progress: CareProgress }>;
+  /** หลักฐานว่าได้รับการดูแล at คือวันล่าสุดที่ยังดูแลอยู่ */
+  care: Contact[];
 };
 
 const emptyCounts = () => ({
@@ -46,6 +50,28 @@ const compareYear = (left: { studyYear: number | null }, right: { studyYear: num
 const compareText = (left: string | null, right: string | null): number =>
   left === right ? 0 : left === null ? 1 : right === null ? -1 : left.localeCompare(right, "th", { numeric: true });
 
+/**
+ * OKR 08 ร้อยละของนักศึกษาที่มีปัญหาสุขภาพจิตที่ได้รับการดูแล นับเป็นคน
+ * มีปัญหา: ผลล่าสุดของช่วงเสี่ยงปานกลางขึ้นไป หรือมีเคสเปิดในช่วง ไม่นับคำขอที่นักศึกษายกเลิกเอง
+ * ได้รับการดูแล: มีผู้รับเคส บันทึกการพูดคุยของอาจารย์ หรือบันทึกหลังพบผู้เชี่ยวชาญ ตั้งแต่วันที่พบปัญหาเป็นต้นไป
+ */
+export function countCareCoverage(latestScreenings: Iterable<Screening>, referrals: readonly Referral[], care: readonly Contact[]) {
+  const since = new Map<string, Date>();
+  const mark = ({ studentId, at }: Contact) => {
+    const current = since.get(studentId);
+    if (!current || at < current) since.set(studentId, at);
+  };
+  for (const screening of latestScreenings) if (screening.riskLevel !== RiskLevel.NORMAL) mark(screening);
+  for (const referral of referrals) if (!referral.cancelled) mark(referral);
+  const cared = new Set<string>();
+  for (const { studentId, at } of care) {
+    const start = since.get(studentId);
+    // บันทึกบางชนิดมีเพียงวันที่ จึงเทียบเป็นวันตามเวลาไทย
+    if (start && bangkokCareDate(at) >= bangkokCareDate(start)) cared.add(studentId);
+  }
+  return { students: since.size, cared: cared.size };
+}
+
 /** รวมตัวเลขของช่วงที่เลือกแบบไม่ระบุตัวตน ทุกแถวเป็นจำนวน จึงรวมกันได้เท่ากับยอดรวม ระบุขอบเขตเพื่อนับเฉพาะชั้นปีหรือหลักสูตรนั้น */
 export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "from" | "to">, scope: ReportScope = {}) {
   const studentOf = new Map(all.students.map((student) => [student.id, student]));
@@ -58,7 +84,7 @@ export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "f
   const source = {
     screenings: inScope(all.screenings), referrals: inScope(all.referrals), followUps: inScope(all.followUps),
     hospitalReferrals: inScope(all.hospitalReferrals), consultations: inScope(all.consultations),
-    learningIssues: inScope(all.learningIssues), progress: inScope(all.progress),
+    learningIssues: inScope(all.learningIssues), progress: inScope(all.progress), care: inScope(all.care),
   };
   const overall = emptyCounts();
   const years = new Map<number | null, { studyYear: number | null } & PeriodCounts>();
@@ -131,6 +157,7 @@ export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "f
 
   return {
     overall,
+    careCoverage: countCareCoverage(latest.values(), source.referrals, source.care),
     targets,
     progress,
     byStudyYear: [...years.values()].sort(compareYear),
@@ -143,18 +170,30 @@ export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "f
 /** โหลดเหตุการณ์ในช่วงที่เลือก ช่วงที่ยังไม่จบแสดงถึงเดือนปัจจุบัน รวมนักศึกษาที่จบหรือปิดบัญชีแล้ว รายงานย้อนหลังจึงไม่ลดลง */
 export async function loadPeriodReport(range: ReportRange, { studyYear, program }: ReportScope = {}, now = new Date()) {
   const within = { gte: range.from, lt: range.to };
-  const [students, surveys, assessments, referrals, followUps, hospitalReferrals, consultations, learningIssues, progress] = await Promise.all([
+  const end = now < range.to ? now : range.to;
+  const [students, surveys, assessments, referrals, followUps, hospitalReferrals, consultations, learningIssues, sessions, careRecords, acceptedCases] = await Promise.all([
     prisma.user.findMany({ where: { role: Role.STUDENT }, select: { id: true, studyYear: true, section: true, program: true } }),
     listSurveyResultsSince(range.from, range.to),
     prisma.studentAssessment.findMany({ where: { assessedAt: within }, select: { studentId: true, assessedAt: true, riskLevel: true } }),
-    prisma.caseReferral.findMany({ where: { createdAt: within }, select: { studentId: true, createdAt: true, status: true, target: true } }),
+    prisma.caseReferral.findMany({
+      where: { createdAt: within }, select: { studentId: true, createdAt: true, status: true, target: true, acceptedByUserId: true, closedReason: true },
+    }),
     prisma.caseFollowUp.findMany({ where: { createdAt: within }, select: { createdAt: true, referral: { select: { studentId: true } } } }),
     prisma.caseReferral.findMany({ where: { hospitalReferredAt: within }, select: { studentId: true, hospitalReferredAt: true } }),
     prisma.consultationRequest.findMany({ where: { createdAt: within }, select: { studentId: true, createdAt: true } }),
     prisma.learningIssue.findMany({ where: { occurredAt: within }, select: { studentId: true, occurredAt: true } }),
     prisma.specializedCareRecord.findMany({
-      where: { sessionDate: within, progress: { not: null } }, select: { studentId: true, sessionDate: true, progress: true },
+      where: { sessionDate: within }, select: { studentId: true, sessionDate: true, progress: true },
       orderBy: [{ sessionDate: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.careRecord.findMany({ where: { careDate: within }, select: { studentId: true, careDate: true } }),
+    // เคสที่รับไว้ก่อนช่วงนี้และยังดูแลอยู่ในช่วงนับด้วย
+    prisma.caseReferral.findMany({
+      where: {
+        acceptedByUserId: { not: null }, createdAt: { lt: range.to },
+        OR: [{ status: ReferralStatus.ACCEPTED }, { status: ReferralStatus.CLOSED, updatedAt: { gte: range.from } }],
+      },
+      select: { studentId: true, status: true, updatedAt: true },
     }),
   ]);
   return {
@@ -170,12 +209,20 @@ export async function loadPeriodReport(range: ReportRange, { studyYear, program 
         ...surveys.map(({ studentId, submittedAt, riskLevel }) => ({ studentId, at: submittedAt, riskLevel })),
         ...assessments.map(({ studentId, assessedAt, riskLevel }) => ({ studentId, at: assessedAt, riskLevel })),
       ],
-      referrals: referrals.map(({ createdAt, ...referral }) => ({ ...referral, at: createdAt })),
+      referrals: referrals.map(({ studentId, createdAt, status, target, acceptedByUserId, closedReason }) => ({
+        studentId, at: createdAt, status, target,
+        cancelled: status === ReferralStatus.CLOSED && !acceptedByUserId && Boolean(closedReason?.startsWith(STUDENT_CANCELLED_REASON)),
+      })),
       followUps: followUps.map(({ createdAt, referral }) => ({ studentId: referral.studentId, at: createdAt })),
       hospitalReferrals: hospitalReferrals.map(({ studentId, hospitalReferredAt }) => ({ studentId, at: hospitalReferredAt! })),
       consultations: consultations.map(({ studentId, createdAt }) => ({ studentId, at: createdAt })),
       learningIssues: learningIssues.map(({ studentId, occurredAt }) => ({ studentId, at: occurredAt })),
-      progress: progress.map((record) => ({ studentId: record.studentId, at: record.sessionDate, progress: record.progress! })),
-    }, { from: range.from, to: now < range.to ? now : range.to }, { studyYear, program }),
+      progress: sessions.flatMap(({ studentId, sessionDate, progress }) => progress ? [{ studentId, at: sessionDate, progress }] : []),
+      care: [
+        ...sessions.map(({ studentId, sessionDate }) => ({ studentId, at: sessionDate })),
+        ...careRecords.map(({ studentId, careDate }) => ({ studentId, at: careDate })),
+        ...acceptedCases.map(({ studentId, status, updatedAt }) => ({ studentId, at: status === ReferralStatus.ACCEPTED ? end : updatedAt })),
+      ],
+    }, { from: range.from, to: end }, { studyYear, program }),
   };
 }

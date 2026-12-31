@@ -115,7 +115,7 @@ test("Prisma hooks encrypt nested writes and decrypt nested select and include r
               { summary: encryption.encrypt("stored emergency") },
               { summary: "legacy emergency" },
             ],
-            studentReferrals: [{ staffNote: encryption.encrypt("staff note"), reason: "searchable reason" }],
+            studentReferrals: [{ staffNote: encryption.encrypt("staff note"), reason: "legacy reason" }],
           };
         },
       },
@@ -147,7 +147,7 @@ test("Prisma hooks encrypt nested writes and decrypt nested select and include r
   });
   assert.deepEqual(read, {
     studentEmergencyCases: [{ summary: "stored emergency" }, { summary: "legacy emergency" }],
-    studentReferrals: [{ staffNote: "staff note", reason: "searchable reason" }],
+    studentReferrals: [{ staffNote: "staff note", reason: "legacy reason" }],
   });
   const message = await client.openConsultationMessage.upsert({
     where: { roomId_sequence: { roomId: "room", sequence: 1 } },
@@ -156,6 +156,92 @@ test("Prisma hooks encrypt nested writes and decrypt nested select and include r
     select: { body: true },
   });
   assert.equal(message.body, "updated message");
+});
+
+test("Prisma hooks keep scores and answers out of readable columns", async (t) => {
+  const previous = process.env.FIELD_ENCRYPTION_KEYS;
+  const keyring = `k1:${key()}`;
+  process.env.FIELD_ENCRYPTION_KEYS = keyring;
+  t.after(() => {
+    if (previous === undefined) delete process.env.FIELD_ENCRYPTION_KEYS;
+    else process.env.FIELD_ENCRYPTION_KEYS = previous;
+  });
+
+  const encryption = createFieldEncryption(keyring);
+  let stored: any;
+  let selection: any;
+  const client = new PrismaClient().$extends(fieldEncryptionExtension).$extends({
+    query: {
+      surveyResponse: {
+        async create({ args }) { stored = args.data; return structuredClone(args.data) as any; },
+        async findMany({ args }) { selection = args.select; return [structuredClone(stored), { totalScore: 4, totalScoreEnc: null, scoringSnapshot: { resultLabel: "เดิม" } }] as any; },
+      },
+      user: {
+        async findMany({ args }) {
+          selection = args.select;
+          return [{ studentAssessments: [{ totalScore: 0, totalScoreEnc: encryption.encrypt("     9"), answers: [{ score: 0, scoreEnc: encryption.encrypt("     3") }] }] }] as any;
+        },
+      },
+    },
+  });
+  t.after(() => client.$disconnect());
+
+  const scoringSnapshot = { riskAssessed: true, helpRequested: true, resultLabel: "ควรพบผู้เชี่ยวชาญ", symptomCount: 12 };
+  const data = {
+    surveyId: "survey", waveId: "wave", studentId: "student", totalScore: 15, maxScore: 28, scorePercent: 54, scoringSnapshot,
+    answers: { create: [{ questionId: "q", value: ["a", "b"], reviewSnapshot: { prompt: "คำถาม", order: 1, labels: ["ก", "ข"], audience: "CARE_TEAM" } }] },
+  };
+  const created = await client.surveyResponse.create({ data });
+
+  assert.equal(stored.totalScore, null);
+  assert.equal(stored.scorePercent, null);
+  assert.equal(encryption.decrypt(stored.totalScoreEnc).trim(), "15");
+  assert.equal(stored.totalScoreEnc.length, encryption.encrypt("     1").length);
+  assert.deepEqual([stored.scoringSnapshot.riskAssessed, stored.scoringSnapshot.helpRequested], [true, true]);
+  assert.match(stored.scoringSnapshot.resultLabel, /^enc:v1:/);
+  assert.match(stored.scoringSnapshot.symptomCount, /^enc:v1:/);
+  const [answer] = stored.answers.create;
+  assert.match(answer.value, /^enc:v1:/);
+  assert.match(answer.reviewSnapshot.labels, /^enc:v1:/);
+  assert.equal(answer.reviewSnapshot.audience, "CARE_TEAM");
+  assert.equal(data.totalScore, 15);
+  assert.deepEqual([created.totalScore, created.scorePercent, created.scoringSnapshot], [15, 54, scoringSnapshot]);
+  assert.equal("totalScoreEnc" in created, false);
+
+  const select = { totalScore: true, scoringSnapshot: true } as const;
+  const rows = await client.surveyResponse.findMany({ select });
+  assert.deepEqual(rows.map(({ totalScore }) => totalScore), [15, 4]);
+  assert.deepEqual(rows[1], { totalScore: 4, scoringSnapshot: { resultLabel: "เดิม" } });
+  assert.equal(selection.totalScoreEnc, true);
+  assert.equal(selection.scorePercentEnc, undefined);
+  assert.deepEqual(select, { totalScore: true, scoringSnapshot: true });
+
+  const users = await client.user.findMany({
+    select: { studentAssessments: { select: { totalScore: true, answers: { select: { score: true } } } } },
+  });
+  assert.deepEqual(users, [{ studentAssessments: [{ totalScore: 9, answers: [{ score: 3 }] }] }]);
+  assert.equal(selection.studentAssessments.select.answers.select.scoreEnc, true);
+
+  await assert.rejects(
+    client.surveyResponse.create({ data: { ...data, totalScore: { increment: 1 } } as never }),
+    /totalScore is encrypted/,
+  );
+});
+
+test("scores stay in the original column when no key is configured", async (t) => {
+  const previous = process.env.FIELD_ENCRYPTION_KEYS;
+  delete process.env.FIELD_ENCRYPTION_KEYS;
+  t.after(() => { if (previous !== undefined) process.env.FIELD_ENCRYPTION_KEYS = previous; });
+  let stored: any;
+  const client = new PrismaClient().$extends(fieldEncryptionExtension).$extends({
+    query: { surveyResponse: { async create({ args }) { stored = args.data; return structuredClone(args.data) as any; } } },
+  });
+  t.after(() => client.$disconnect());
+
+  const created = await client.surveyResponse.create({ data: { surveyId: "s", waveId: "w", studentId: "u", totalScore: 3, scoringSnapshot: { resultLabel: "ปกติ" } } });
+
+  assert.deepEqual([stored.totalScore, stored.totalScoreEnc, stored.scoringSnapshot], [3, undefined, { resultLabel: "ปกติ" }]);
+  assert.equal(created.totalScore, 3);
 });
 
 test("backfill dry-run skips writes and updates only plaintext that still matches", async (t) => {
@@ -188,7 +274,7 @@ test("backfill dry-run skips writes and updates only plaintext that still matche
   const execute = t.mock.method(db, "$executeRaw");
   await backfillEncryptedFields(db as unknown as PrismaClient, true);
   assert.equal(execute.mock.callCount(), 0);
-  assert.deepEqual(info.mock.calls[0].arguments, ["CareRecord: candidates=1 updated=0 (dry run)"]);
+  assert.ok(info.mock.calls.some((call) => call.arguments[0] === "CareRecord: candidates=1 updated=0 (dry run)"));
   await backfillEncryptedFields(db as unknown as PrismaClient, false);
   assert.equal(execute.mock.callCount(), 1);
   assert.match(String(warn.mock.calls[0].arguments[0]), /1 values changed during backfill/);

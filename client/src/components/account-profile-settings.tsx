@@ -19,7 +19,8 @@ import { readFileAsDataUrl } from "@/lib/site-media-api";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CARD } from "@/lib/ui-classes";
 
 type AccountProfile = { name: string; phone: string | null; image: string | null; officeRoom?: string | null };
-type EditableField = "phone" | "photo";
+type EditableField = "contact" | "photo";
+const OFFICE_ROOM_MAX = 120;
 const profilePhoneSchema = z.string().trim().max(32).refine((value) =>
   !value || (/^[0-9()\s-]+$/u.test(value) && /^0\d{8,9}$/.test(value.replace(/\D/g, ""))),
   "กรอกเบอร์โทรไทย 9–10 หลัก ขึ้นต้นด้วย 0",
@@ -29,8 +30,8 @@ const inputImageTypes = ["image/jpeg", "image/png", "image/webp"];
 const controlFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700";
 const photoAction = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-start text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 motion-reduce:transition-none";
 const detailRow = "grid gap-1.5 py-3.5 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(0,1.35fr)] sm:gap-4";
-/** แถวเบอร์จองความสูงเท่าช่องกรอกไว้ตั้งแต่โหมดดู หน้าจึงไม่เลื่อนตอนสลับไปแก้ไข */
-const phoneRow = "grid gap-1 py-2 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(0,1.35fr)] sm:items-center sm:gap-4 sm:py-1";
+/** แถวเบอร์และห้องพักจองความสูงเท่าช่องกรอกไว้ตั้งแต่โหมดดู หน้าจึงไม่เลื่อนตอนสลับไปแก้ไข */
+const contactRow = "grid gap-1 py-2 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(0,1.35fr)] sm:items-center sm:gap-4 sm:py-1";
 const detailHeading = "flex items-center gap-2.5 text-base font-semibold leading-6 text-slate-900";
 
 /** ย่อและจัดรูปเป็นสี่เหลี่ยมจัตุรัสก่อนส่ง พร้อมลบข้อมูลประกอบของไฟล์ต้นฉบับ */
@@ -58,13 +59,14 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
   const { pushToast } = useDashboardToast();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [phone, setPhone] = useState("");
+  const [officeRoom, setOfficeRoom] = useState("");
   const [avatar, setAvatar] = useState<string>();
   const [error, setError] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [retrieval, setRetrieval] = useState(0);
   const [savingField, setSavingField] = useState<EditableField | null>(null);
   const [preparing, setPreparing] = useState(false);
-  const [editingPhone, setEditingPhone] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [removePhotoOpen, setRemovePhotoOpen] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -73,6 +75,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
   const photoButton = useRef<HTMLButtonElement>(null);
   const photoMenu = useRef<HTMLDivElement>(null);
   const phoneId = useId();
+  const officeRoomId = useId();
   const photoMenuId = useId();
   const restoreFocus = useRef(false);
   const saving = savingField !== null;
@@ -88,13 +91,13 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
   }, [photoMenuOpen]);
 
   useEffect(() => {
-    if (editingPhone) {
+    if (editingContact) {
       phoneInput.current?.focus({ preventScroll: true });
     } else if (restoreFocus.current) {
       restoreFocus.current = false;
       editButton.current?.focus({ preventScroll: true });
     }
-  }, [editingPhone]);
+  }, [editingContact]);
 
   useEffect(() => {
     if (!canEdit) return;
@@ -103,6 +106,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
       if (controller.signal.aborted) return;
       setProfile(data);
       setPhone(data.phone ?? "");
+      setOfficeRoom(data.officeRoom ?? "");
     }).catch((err) => {
       if (!controller.signal.aborted) setError(getApiErrorMessage(err, "โหลดโปรไฟล์ไม่สำเร็จ"));
     });
@@ -112,6 +116,8 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
   const shownImage = avatar ?? profile?.image ?? null;
   const hasPhotoChange = avatar !== undefined;
   const hasPhoneChange = !!profile && phone.trim() !== (profile.phone ?? "");
+  const hasRoomChange = !!profile && officeRoom.trim() !== (profile.officeRoom ?? "");
+  const hasContactChange = hasPhoneChange || hasRoomChange;
 
   const closePhotoMenu = () => {
     setPhotoMenuOpen(false);
@@ -138,10 +144,10 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
     const savingPhoto = field === "photo";
     const removingPhoto = savingPhoto && imageDataUrl === null;
     if (!profile || busy) return;
-    if (savingPhoto ? imageDataUrl === undefined : !editingPhone || !hasPhoneChange) return;
+    if (savingPhoto ? imageDataUrl === undefined : !editingContact || !hasContactChange) return;
 
     const setSaveError = savingPhoto ? setPhotoError : setError;
-    const parsed = profilePhoneSchema.safeParse(savingPhoto ? "" : phone);
+    const parsed = profilePhoneSchema.safeParse(!savingPhoto && hasPhoneChange ? phone : "");
     if (!parsed.success) {
       setSaveError(parsed.error.issues[0].message);
       return;
@@ -149,7 +155,10 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
     setSaveError("");
     setSavingField(field);
     try {
-      const update = savingPhoto ? { imageDataUrl } : { phone: parsed.data };
+      const update = savingPhoto ? { imageDataUrl } : {
+        ...(hasPhoneChange ? { phone: parsed.data } : {}),
+        ...(hasRoomChange ? { officeRoom: officeRoom.trim() } : {}),
+      };
       const { data } = await api.patch<AccountProfile>("/api/auth/profile", update);
       setProfile(data);
       await refreshAuth();
@@ -158,9 +167,10 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
         if (!removingPhoto) photoButton.current?.focus({ preventScroll: true });
       } else {
         setPhone(data.phone ?? "");
-        setEditingPhone(false);
+        setOfficeRoom(data.officeRoom ?? "");
+        setEditingContact(false);
       }
-      const title = removingPhoto ? "ลบรูปโปรไฟล์แล้ว" : savingPhoto ? "บันทึกรูปโปรไฟล์แล้ว" : "บันทึกเบอร์โทรแล้ว";
+      const title = removingPhoto ? "ลบรูปโปรไฟล์แล้ว" : savingPhoto ? "บันทึกรูปโปรไฟล์แล้ว" : "บันทึกข้อมูลติดต่อแล้ว";
       pushToast({ title, tone: "success" });
     } catch (err) {
       setSaveError(getApiErrorMessage(err, removingPhoto ? "ลบรูปโปรไฟล์ไม่สำเร็จ" : "บันทึกโปรไฟล์ไม่สำเร็จ"));
@@ -336,19 +346,15 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                     <dd className="min-w-0 break-words font-medium tabular-nums text-slate-950">{user.employeeId}</dd>
                   </div>
                 ) : null}
-                <div className={detailRow}>
-                  <dt className="text-slate-600">ห้องพักอาจารย์</dt>
-                  <dd className="min-w-0 break-words font-medium text-slate-950">{formatOfficeRoom(profile.officeRoom) ?? "ยังไม่ได้ระบุ"}</dd>
-                </div>
               </dl>
               <p className="flex items-start gap-2 text-sm leading-6 text-slate-600">
                 <LockKeyhole className="mt-1 size-3.5 shrink-0 text-slate-600" aria-hidden="true" />
-                ติดต่อผู้ดูแลระบบเพื่อแก้ชื่อหรือห้องพัก
+                ติดต่อผู้ดูแลระบบเพื่อแก้ชื่อ
               </p>
             </section>
 
-            <form onSubmit={(event) => { event.preventDefault(); void save("phone"); }} aria-busy={savingField === "phone"} className="border-t border-slate-200 py-5 sm:py-6">
-              <span role="status" className="sr-only">{savingField === "phone" ? "กำลังบันทึก" : ""}</span>
+            <form onSubmit={(event) => { event.preventDefault(); void save("contact"); }} aria-busy={savingField === "contact"} className="border-t border-slate-200 py-5 sm:py-6">
+              <span role="status" className="sr-only">{savingField === "contact" ? "กำลังบันทึก" : ""}</span>
               <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
                 <h3 className={detailHeading}>
                   <Phone className="size-5 shrink-0 text-[#0057A8]" aria-hidden="true" />
@@ -356,15 +362,15 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                 </h3>
                 {/* ความกว้างขั้นต่ำเท่ากันทั้งสองโหมด เพื่อให้ตัดบรรทัดที่ขนาดจอเดียวกัน */}
                 <div className="flex min-w-[9.5rem] grow justify-end gap-2">
-                  {editingPhone ? (
+                  {editingContact ? (
                     <>
-                      <button type="button" className={UI_BUTTON_SECONDARY + " min-h-11 !px-4 " + controlFocus} disabled={savingField === "phone"} onClick={() => {
+                      <button type="button" className={UI_BUTTON_SECONDARY + " min-h-11 !px-4 " + controlFocus} disabled={savingField === "contact"} onClick={() => {
                         setError("");
-                        setEditingPhone(false);
+                        setEditingContact(false);
                       }}>ยกเลิก</button>
-                      <button type="submit" className={UI_BUTTON_PRIMARY + " relative min-h-11 !px-4 " + controlFocus} disabled={!hasPhoneChange || busy}>
-                        <span className={savingField === "phone" ? "opacity-0" : undefined}>บันทึก</span>
-                        {savingField === "phone" ? <Loader2 className="absolute size-4 animate-spin" aria-hidden="true" /> : null}
+                      <button type="submit" className={UI_BUTTON_PRIMARY + " relative min-h-11 !px-4 " + controlFocus} disabled={!hasContactChange || busy}>
+                        <span className={savingField === "contact" ? "opacity-0" : undefined}>บันทึก</span>
+                        {savingField === "contact" ? <Loader2 className="absolute size-4 animate-spin" aria-hidden="true" /> : null}
                       </button>
                     </>
                   ) : (
@@ -374,24 +380,25 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                       className={UI_BUTTON_SECONDARY + " min-h-11 shrink-0 " + controlFocus}
                       onClick={() => {
                         setPhone(profile.phone ?? "");
+                        setOfficeRoom(profile.officeRoom ?? "");
                         setError("");
                         restoreFocus.current = true;
-                        setEditingPhone(true);
+                        setEditingContact(true);
                       }}
                     >
                       <PencilLine className="size-4" aria-hidden="true" />
-                      แก้ไขเบอร์โทร
+                      แก้ไขข้อมูลติดต่อ
                     </button>
                   )}
                 </div>
               </div>
-              <dl className="mt-3 border-t border-slate-100">
-                <div className={phoneRow}>
+              <dl className="mt-3 divide-y divide-slate-100 border-t border-slate-100">
+                <div className={contactRow}>
                   <dt className="text-sm text-slate-600">
-                    {editingPhone ? <label htmlFor={phoneId}>เบอร์ที่แชร์ให้นักศึกษา</label> : "เบอร์ที่แชร์ให้นักศึกษา"}
+                    {editingContact ? <label htmlFor={phoneId}>เบอร์ที่แชร์ให้นักศึกษา</label> : "เบอร์ที่แชร์ให้นักศึกษา"}
                   </dt>
                   <dd className="flex min-h-11 min-w-0 items-center">
-                    {editingPhone ? (
+                    {editingContact ? (
                       <input
                         ref={phoneInput}
                         id={phoneId}
@@ -401,7 +408,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                         maxLength={32}
                         value={phone}
                         onChange={(event) => setPhone(event.target.value)}
-                        disabled={savingField === "phone"}
+                        disabled={savingField === "contact"}
                       />
                     ) : phoneHref ? (
                       <a href={phoneHref} className={"inline-block rounded text-base font-semibold tabular-nums text-[#0057A8] underline-offset-4 hover:underline " + controlFocus}>
@@ -410,8 +417,28 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                     ) : <span className="text-sm text-slate-700">ยังไม่ได้ระบุเบอร์</span>}
                   </dd>
                 </div>
+                <div className={contactRow}>
+                  <dt className="text-sm text-slate-600">
+                    {editingContact ? <label htmlFor={officeRoomId}>ห้องพักอาจารย์</label> : "ห้องพักอาจารย์"}
+                  </dt>
+                  <dd className="flex min-h-11 min-w-0 items-center">
+                    {editingContact ? (
+                      <input
+                        id={officeRoomId}
+                        className={fieldClass}
+                        type="text"
+                        autoComplete="off"
+                        maxLength={OFFICE_ROOM_MAX}
+                        placeholder="เช่น 6504/1"
+                        value={officeRoom}
+                        onChange={(event) => setOfficeRoom(event.target.value)}
+                        disabled={savingField === "contact"}
+                      />
+                    ) : <span className={`min-w-0 break-words ${profile.officeRoom ? "text-base font-semibold text-slate-950" : "text-sm text-slate-700"}`}>{formatOfficeRoom(profile.officeRoom) ?? "ยังไม่ได้ระบุห้อง"}</span>}
+                  </dd>
+                </div>
               </dl>
-              <p className="max-w-prose text-sm leading-6 text-slate-600">นักศึกษาเห็นเบอร์นี้เมื่อมีชื่อคุณในรายชื่อผู้ให้คำปรึกษา</p>
+              <p className="max-w-prose text-sm leading-6 text-slate-600">นักศึกษาเห็นเบอร์และห้องนี้เมื่อมีชื่อคุณในรายชื่อผู้ให้คำปรึกษา แชท AI จะแสดงเบอร์นี้ด้วยเมื่อพบข้อความเสี่ยงสูง</p>
               {error ? <InlineAlert className="mt-3">{error}</InlineAlert> : null}
             </form>
           </div>

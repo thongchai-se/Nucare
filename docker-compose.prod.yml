@@ -167,7 +167,9 @@ services:
     restart: unless-stopped
 
   backup:
-    image: postgres:15-alpine
+    build:
+      context: ./scripts
+      dockerfile: backup.Dockerfile
     container_name: nucare-backup-prod
     depends_on:
       db:

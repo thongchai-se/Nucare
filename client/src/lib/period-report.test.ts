@@ -6,7 +6,7 @@ const counts = Object.fromEntries(PERIOD_FIELDS.map(({ key }, index) => [key, in
 const report: PeriodReport = {
   generatedAt: "2026-12-31T05:00:00Z", label: "ภาคต้น ปีการศึกษา 2569",
   from: "2026-05-31T17:00:00.000Z", to: "2026-10-31T17:00:00.000Z",
-  overall: counts, targets: { counselingCenter: 3, studentDevelopment: 1 },
+  overall: counts, careCoverage: { students: 4, cared: 3 }, targets: { counselingCenter: 3, studentDevelopment: 1 },
   byStudyYear: [{ studyYear: 1, ...counts }, { studyYear: null, ...counts }],
   months: [
     { month: "2026-06", label: "มิ.ย. 69", screenings: 1, highRisk: 0, referrals: 2, consultations: 0, learningIssues: 1 },
@@ -20,6 +20,7 @@ test("รายงานมีหัวข้อครบทุกตารา�
   assert.equal(filename, "nucare-report-2026-06-01-2026-10-31");
   assert.match(notes[0], /^ทุกชั้นปี · 1 มิ.ย. 2569/);
   assert.deepEqual(tables.map(({ title }) => title), ["สรุป", "แยกชั้นปี", "แยกเดือน"]);
+  assert.deepEqual(tables[0].rows[0], ["OKR 08 นักศึกษาที่มีปัญหาสุขภาพจิตที่ได้รับการดูแล", "75%", "3 จาก 4 คน"]);
   assert.deepEqual(tables[1].rows.map((row) => row[0]), ["ปี 1", "ไม่ระบุชั้นปี", "รวม"]);
   for (const { columns, rows } of tables) for (const row of rows) assert.equal(row.length, columns.length);
 });

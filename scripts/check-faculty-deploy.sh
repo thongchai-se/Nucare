@@ -70,12 +70,14 @@ fi
 
 echo "-- secret files --"
 FIELD_ENCRYPTION_KEYS_FILE="${FIELD_ENCRYPTION_KEYS_FILE:-./secrets/field_encryption_keys.txt}"
+NUCARE_BACKUP_PASSPHRASE_SECRET_FILE="${NUCARE_BACKUP_PASSPHRASE_SECRET_FILE:-./secrets/backup_passphrase.txt}"
 SECRET_VARS=(
   NUCARE_POSTGRES_PASSWORD_SECRET_FILE
   NUCARE_DATABASE_URL_SECRET_FILE
   NUCARE_JWT_ACCESS_SECRET_FILE
   NUCARE_JWT_REFRESH_SECRET_FILE
   FIELD_ENCRYPTION_KEYS_FILE
+  NUCARE_BACKUP_PASSPHRASE_SECRET_FILE
 )
 
 if [[ "${NUCARE_STUDENT_AI_CHAT_ENABLED:-false}" == "true" ]]; then
@@ -203,6 +205,8 @@ check_staging_isolation() {
       prod_secret="${prod_secret:-./secrets/admin_seed_password.txt}"
     elif [[ "$key" == FIELD_ENCRYPTION_KEYS_FILE ]]; then
       prod_secret="${prod_secret:-./secrets/field_encryption_keys.txt}"
+    elif [[ "$key" == NUCARE_BACKUP_PASSPHRASE_SECRET_FILE ]]; then
+      prod_secret="${prod_secret:-./secrets/backup_passphrase.txt}"
     fi
     if same_secret "$stage_secret" "$prod_secret"; then
       bad "$key must be independent of production"
@@ -276,9 +280,10 @@ fi
 
 if [[ "$FAILED" == 0 && "${CHECK_FACULTY_BUILD:-0}" == 1 ]]; then
   echo "-- optional image build (CHECK_FACULTY_BUILD=1) --"
+  docker compose -p "$PROJECT_NAME" --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" build backup
   docker compose -p "$PROJECT_NAME" --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" build server
   docker compose -p "$PROJECT_NAME" --env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}" build client
-  ok "server and client images built"
+  ok "backup, server and client images built"
 else
   ok "skip image build (set CHECK_FACULTY_BUILD=1 to enable)"
 fi

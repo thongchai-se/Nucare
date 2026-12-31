@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { WelfareTask } from "./types";
-import {
-  filterWelfareTasks,
-  summarizeAcceptedOwnership,
-  summarizeWelfareTasks,
-} from "./welfare-queue";
+import { filterWelfareTasks } from "./welfare-queue";
 
 const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "referralStatus">): WelfareTask => ({
   studentUserId: "student-1",
@@ -18,64 +14,28 @@ const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "refe
   updatedAt: "อัปเดต",
   createdAt: "2026-12-01T00:00:00.000Z",
   origin: "DIRECT",
-  note: "ต้องการความช่วยเหลือด้านที่พัก",
+  note: "",
   ...overrides,
 });
 
 describe("welfare queue filter", () => {
-  it("WQ-01 นับสถานะและกรอง PENDING", () => {
-    const tasks = [
-      sample({ id: "1", referralStatus: "PENDING", status: "รอรับเคส" }),
-      sample({ id: "2", referralStatus: "ACCEPTED", status: "กำลังดูแล", studentName: "นักศึกษา B" }),
-      sample({ id: "3", referralStatus: "CLOSED", status: "ปิดเคสแล้ว" }),
-    ];
-    assert.deepEqual(summarizeWelfareTasks(tasks), {
-      ALL: 3,
-      PENDING: 1,
-      ACCEPTED: 1,
-      CLOSED: 1,
-    });
-    assert.equal(filterWelfareTasks(tasks, "PENDING", "").length, 1);
-    assert.equal(filterWelfareTasks(tasks, "ALL", "นักศึกษา B").length, 1);
+  const tasks = [
+    sample({ id: "1", referralStatus: "PENDING" }),
+    sample({ id: "2", referralStatus: "PENDING", studentName: "นักศึกษา B", owner: "อาจารย์ C" }),
+    sample({ id: "3", referralStatus: "CLOSED" }),
+  ];
+
+  it("WQ-01 คืนเฉพาะสถานะที่เลือก คำค้นว่างคืนครบ", () => {
+    assert.deepEqual(filterWelfareTasks(tasks, "PENDING", "  ").map(({ id }) => id), ["1", "2"]);
   });
 
-  it("WQ-02 คำค้นว่างและสถานะ ALL คืนครบ", () => {
-    const tasks = [sample({ id: "1", referralStatus: "CLOSED", status: "ปิดเคสแล้ว" })];
-    assert.equal(filterWelfareTasks(tasks, "ALL", "  ").length, 1);
+  it("WQ-03 ค้นจากเรื่องที่ส่งมา", () => {
+    const withNote = [sample({ id: "4", referralStatus: "PENDING", note: "ขอผ่อนผันค่าเทอม" }), ...tasks];
+    assert.deepEqual(filterWelfareTasks(withNote, "PENDING", "ค่าเทอม").map(({ id }) => id), ["4"]);
   });
 
-  it("WQ-03 กรองกำลังประสานแบบของฉัน / ทั้งหมด", () => {
-    const tasks = [
-      sample({
-        id: "mine",
-        referralStatus: "ACCEPTED",
-        status: "กำลังดูแล",
-        acceptedByUserId: "sd-1",
-        acceptedByName: "ฉัน",
-      }),
-      sample({
-        id: "other",
-        referralStatus: "ACCEPTED",
-        status: "กำลังดูแล",
-        acceptedByUserId: "sd-2",
-        acceptedByName: "เพื่อน",
-        studentName: "นักศึกษาอื่น",
-      }),
-    ];
-    assert.deepEqual(summarizeAcceptedOwnership(tasks, "sd-1"), { mine: 1, all: 2 });
-    assert.equal(
-      filterWelfareTasks(tasks, "ACCEPTED", "", {
-        ownershipScope: "mine",
-        currentUserId: "sd-1",
-      }).length,
-      1
-    );
-    assert.equal(
-      filterWelfareTasks(tasks, "ACCEPTED", "", {
-        ownershipScope: "all",
-        currentUserId: "sd-1",
-      }).length,
-      2
-    );
+  it("WQ-02 ค้นจากชื่อหรือผู้ส่งต่อ ไม่พบคืนว่าง", () => {
+    assert.deepEqual(filterWelfareTasks(tasks, "PENDING", "อาจารย์ c").map(({ id }) => id), ["2"]);
+    assert.deepEqual(filterWelfareTasks(tasks, "PENDING", "ไม่มีคนนี้"), []);
   });
 });

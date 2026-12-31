@@ -37,8 +37,6 @@ const SETTINGS_TOPICS = [
   { id: "settings-chat", label: "เวลาแชท" },
   { id: "settings-calendar", label: "ภาคเรียน" },
   { id: "settings-home", label: "หน้าแรก" },
-  { id: "settings-guides", label: "วิดีโอสอนใช้งาน" },
-  { id: "settings-counselor", label: "เบอร์อาจารย์" },
   { id: "settings-website", label: "การค้นหาและสถิติ" },
   { id: "settings-contact", label: "ข้อมูลคณะ" },
 ] as const;

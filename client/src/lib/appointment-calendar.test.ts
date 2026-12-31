@@ -44,3 +44,11 @@ test("renders all six weeks when the end of the month requires them", () => {
   assert.equal(weeks.length, 6);
   assert.deepEqual(weeks.at(-1), [30, 31, null, null, null, null, null]);
 });
+
+test("นัดพบจากงานพัฒนานักศึกษาขึ้นในวันตามเวลาไทย", () => {
+  const byDay = groupConfirmedStudentAppointments([], [], [
+    { id: "m1", scheduledAt: "2027-01-04T18:00:00.000Z", location: "ห้อง 101" },
+  ]);
+  assert.deepEqual([...byDay.keys()], ["2027-01-05"]);
+  assert.equal(byDay.get("2027-01-05")?.[0].kind, "staff");
+});

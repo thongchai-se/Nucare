@@ -17,20 +17,24 @@ export function canManageAccountProfile(viewer: { role: Role; roles?: readonly R
   return getAssignedRoles({ role: viewer.role, additionalRoles: viewer.roles }).some((role) => role !== Role.ADMIN);
 }
 
+/** ห้องพักอาจารย์ ใช้เกณฑ์เดียวกันทั้งโปรไฟล์ ฟอร์มแอดมิน และไฟล์นำเข้า */
+export const officeRoomSchema = z.string().trim().max(120);
+
 const maxAvatarBytes = 256 * 1024;
 const profileUpdateSchema = z.strictObject({
   phone: z.string().trim().max(32).regex(/^[0-9()\s-]*$/u).optional(),
+  officeRoom: officeRoomSchema.optional(),
   imageDataUrl: z.string().max(4 * Math.ceil(maxAvatarBytes / 3) + 32).nullable().optional(),
 }).refine((value) => Object.values(value).some((field) => field !== undefined));
 
-/** ตรวจเบอร์และรูปโปรไฟล์ ชื่อบัญชีแก้ได้ในระบบจัดการผู้ใช้ของแอดมิน */
+/** ตรวจเบอร์ ห้องพัก และรูปโปรไฟล์ ชื่อบัญชีแก้ได้ในระบบจัดการผู้ใช้ของแอดมิน */
 export function parseAccountProfileUpdate(input: unknown) {
   const parsed = profileUpdateSchema.safeParse(input);
   if (!parsed.success) {
     const deniedName = parsed.error.issues.some((issue) => issue.code === "unrecognized_keys" && issue.keys.includes("name"));
-    return { ok: false, message: deniedName ? "ติดต่อผู้ดูแลระบบเพื่อแก้ไขชื่อ" : "ตรวจเบอร์โทรหรือขนาดรูปโปรไฟล์อีกครั้ง" } as const;
+    return { ok: false, message: deniedName ? "ติดต่อผู้ดูแลระบบเพื่อแก้ไขชื่อ" : "ตรวจเบอร์โทร ห้องพัก หรือขนาดรูปโปรไฟล์อีกครั้ง" } as const;
   }
-  const { phone, imageDataUrl } = parsed.data;
+  const { phone, officeRoom, imageDataUrl } = parsed.data;
   let normalizedPhone: string | null | undefined;
   try {
     normalizedPhone = phone === undefined ? undefined : normalizeStudentPhoneInput(phone, "เบอร์โทร");
@@ -41,7 +45,7 @@ export function parseAccountProfileUpdate(input: unknown) {
   if (image && ("error" in image || image.buffer.length > maxAvatarBytes)) {
     return { ok: false, message: "ใช้รูป JPG, PNG หรือ WebP ขนาดไม่เกิน 256 KB" } as const;
   }
-  return { ok: true, phone: normalizedPhone, image } as const;
+  return { ok: true, phone: normalizedPhone, officeRoom: officeRoom === undefined ? undefined : officeRoom || null, image } as const;
 }
 
 /** อนุญาตให้เจ้าของเห็นรูปตนเองและนิสิตเห็นรูปผู้ให้คำปรึกษาที่เลือกได้ */

@@ -48,6 +48,18 @@ enum CareTeacherKind {
   INSTRUCTOR
 }
 
+enum StaffConsultationSide {
+  TEACHER
+  STUDENT_DEVELOPMENT
+}
+
+/// ฝั่งที่ต้องตอบ หรือปิดเรื่องแล้ว
+enum StaffConsultationStatus {
+  WAITING_STUDENT_DEVELOPMENT
+  WAITING_TEACHER
+  CLOSED
+}
+
 model IdentifiedConsultationDailyTotal {
   day           DateTime @id @db.Date
   acceptedCount Int      @default(0)
@@ -304,10 +316,15 @@ model User {
   ownedEmergencyCases               EmergencyCase[]               @relation("EmergencyCaseOwner")
   studentEmergencyCases             EmergencyCase[]               @relation("EmergencyCaseStudent")
   recordedCaseFollowUps             CaseFollowUp[]                @relation("CaseFollowUpRecorder")
+  studentStaffConsultations         StaffConsultation[]           @relation("StaffConsultationStudent")
+  teacherStaffConsultations         StaffConsultation[]           @relation("StaffConsultationTeacher")
+  staffConsultationMessages         StaffConsultationMessage[]    @relation("StaffConsultationMessageAuthor")
   mentalHealthCareRecords           SpecializedCareRecord[]       @relation("SpecializedCareRecordProvider")
   studentSpecializedCareRecords     SpecializedCareRecord[]       @relation("SpecializedCareRecordStudent")
   mentalHealthAppointmentsProvided  MentalHealthAppointment[]     @relation("MentalHealthAppointmentProvider")
   mentalHealthAppointmentsAsStudent MentalHealthAppointment[]     @relation("MentalHealthAppointmentStudent")
+  meetingsAsStudent                 StudentMeeting[]              @relation("StudentMeetingStudent")
+  meetingsCreated                   StudentMeeting[]              @relation("StudentMeetingCreator")
   auditLogs                         AuditLog[]                    @relation("AuditLogActor")
   createdSurveys                    Survey[]                      @relation("SurveyCreator")
   surveyResponses                   SurveyResponse[]              @relation("SurveyResponseStudent")
@@ -497,14 +514,16 @@ model PasswordResetToken {
 }
 
 model StudentAssessment {
-  id         String               @id @default(cuid())
-  studentId  String
-  instrument AssessmentInstrument
-  totalScore Int
-  riskLevel  RiskLevel            @default(NORMAL)
-  assessedAt DateTime
-  createdAt  DateTime             @default(now())
-  updatedAt  DateTime             @updatedAt
+  id            String               @id @default(cuid())
+  studentId     String
+  instrument    AssessmentInstrument
+  /// 0 เมื่อคะแนนอยู่ใน totalScoreEnc อ่านผ่าน Prisma extension เท่านั้น
+  totalScore    Int
+  totalScoreEnc String?
+  riskLevel     RiskLevel            @default(NORMAL)
+  assessedAt    DateTime
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
 
   student User               @relation("StudentAssessmentStudent", fields: [studentId], references: [id], onDelete: Cascade)
   answers AssessmentAnswer[]
@@ -519,7 +538,9 @@ model AssessmentAnswer {
   questionCode String
   questionText String
   answerValue  String
+  /// 0 เมื่อคะแนนอยู่ใน scoreEnc
   score        Int
+  scoreEnc     String?
   createdAt    DateTime @default(now())
 
   assessment StudentAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
@@ -859,6 +880,26 @@ enum CarePlanOwner {
   STUDENT
 }
 
+/// นัดพบตัวที่งานพัฒนานักศึกษานัดกับนักศึกษา นักศึกษาหนึ่งคนมีนัดที่ยังมาไม่ถึงได้หนึ่งนัด
+model StudentMeeting {
+  id              String    @id @default(cuid())
+  studentId       String
+  createdByUserId String?
+  meetAt          DateTime
+  place           String
+  notifyInApp     Boolean
+  notifyEmail     Boolean
+  cancelledAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  student   User  @relation("StudentMeetingStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("StudentMeetingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, meetAt])
+  @@index([meetAt])
+  @@index([createdByUserId])
+}
+
 /// ขั้นตอนในแผนการดูแลรายบุคคลของเคส นักศึกษาเห็นเฉพาะขั้นที่ตนเองรับผิดชอบ
 model CarePlanStep {
   id         String        @id @default(cuid())
@@ -884,7 +925,12 @@ model CaseFollowUp {
   recordedByUserId String?
   careLevel        CareLevel
   contactType      String
-  note             String
+  /// อาการ ประเด็น และผลลัพธ์ งานพัฒนานักศึกษาเห็นในหน้าติดตาม ว่างในบันทึกก่อนมีช่องนี้
+  symptoms         String?
+  issue            String?
+  outcome          String?
+  /// บันทึกเฉพาะผู้ดูแลเคส
+  note             String?
   nextDueAt        DateTime?
   createdAt        DateTime  @default(now())
 
@@ -893,6 +939,45 @@ model CaseFollowUp {
 
   @@index([referralId, createdAt])
   @@index([recordedByUserId])
+}
+
+/// เรื่องที่งานพัฒนานักศึกษากับอาจารย์คุยกันโดยตรงเกี่ยวกับนักศึกษาหนึ่งคน
+model StaffConsultation {
+  id          String                  @id @default(cuid())
+  studentId   String
+  teacherId   String
+  openedBy    StaffConsultationSide
+  /// ความสัมพันธ์ของอาจารย์กับนักศึกษาคนนี้ตอนเปิดเรื่อง
+  teacherKind CareTeacherKind
+  isUrgent    Boolean                 @default(false)
+  status      StaffConsultationStatus
+  closedAt    DateTime?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
+
+  student  User                       @relation("StaffConsultationStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  teacher  User                       @relation("StaffConsultationTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  messages StaffConsultationMessage[]
+
+  @@index([status, updatedAt])
+  @@index([teacherId, status, updatedAt])
+  @@index([studentId, createdAt])
+  @@index([createdAt])
+}
+
+model StaffConsultationMessage {
+  id             String                @id @default(cuid())
+  consultationId String
+  authorId       String?
+  side           StaffConsultationSide
+  body           String
+  createdAt      DateTime              @default(now())
+
+  consultation StaffConsultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  author       User?             @relation("StaffConsultationMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([consultationId, createdAt])
+  @@index([authorId])
 }
 
 /// ผู้เชี่ยวชาญที่ปฏิเสธคิว PENDING — ซ่อนจากคนนั้นจนกว่าผู้เชี่ยวชาญที่ยังใช้งานครบจะปฏิเสธจึงปิดคิว
@@ -1018,7 +1103,7 @@ model EmergencyCase {
 }
 
 model SpecializedCareRecord {
-  id                 String   @id @default(cuid())
+  id                 String            @id @default(cuid())
   studentId          String
   mentalHealthUserId String
   referralId         String?
@@ -1030,8 +1115,8 @@ model SpecializedCareRecord {
   summary            String
   interventionPlan   String
   confidentialNotes  String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 
   student          User          @relation("SpecializedCareRecordStudent", fields: [studentId], references: [id], onDelete: Cascade)
   mentalHealthUser User          @relation("SpecializedCareRecordProvider", fields: [mentalHealthUserId], references: [id], onDelete: Restrict)
@@ -1281,9 +1366,12 @@ model SurveyResponse {
   surveyId        String
   waveId          String
   studentId       String
+  /// ว่างเมื่อคะแนนอยู่ใน totalScoreEnc อ่านผ่าน Prisma extension เท่านั้น
   totalScore      Int?
+  totalScoreEnc   String?
   maxScore        Int       @default(0)
   scorePercent    Int?
+  scorePercentEnc String?
   riskLevel       RiskLevel @default(NORMAL)
   instrument      String?
   scoredAt        DateTime?
@@ -1477,6 +1565,7 @@ model SiteSettings {
   chatStart               String   @default("08:30")
   chatEnd                 String   @default("16:30")
   /// ช่องทางโทรหาอาจารย์ที่แสดงในแชท AI เมื่อพบความเสี่ยง เว้นว่างได้
+  /// เลิกใช้ counselorName และ counselorPhone แล้ว แชทอ่านเบอร์จากโปรไฟล์บุคลากรแทน
   counselorName           String   @default("")
   counselorPhone          String   @default("")
   /// รหัส Google Analytics (G-XXXX) เว้นว่างคือไม่เก็บสถิติ

@@ -36,6 +36,7 @@ type AdviseesViewProps = {
   riskMeta: Record<StudentRiskLevel, RiskMeta>;
   referralStatusMap: Record<ReferralStatus, { label: string; className: string }>;
   latestReferralByStudent: Map<string, AdvisorReferralItem>;
+  isReferralBlocked: (student: AdvisorStudent) => boolean;
   formatAssessmentSummary: (student: AdvisorStudent) => string;
   onOpenStudent: (studentId: string) => void;
   onRecordConversation: (student: AdvisorStudent) => void;
@@ -79,14 +80,12 @@ function StatusPills({
 function RowActions({
   student,
   referralBlocked,
-  latestReferral,
   fill = false,
   onRecordConversation,
   onOpenReferral,
 }: {
   student: AdvisorStudent;
   referralBlocked: boolean;
-  latestReferral?: AdvisorReferralItem;
   /** บนมือถือให้ปุ่มแบ่งความกว้างเท่ากัน */
   fill?: boolean;
   onRecordConversation: (student: AdvisorStudent) => void;
@@ -106,13 +105,7 @@ function RowActions({
         type="button"
         onClick={() => onOpenReferral(student)}
         disabled={referralBlocked}
-        title={
-          referralBlocked
-            ? latestReferral?.status === "ACCEPTED"
-              ? "ส่งต่อไว้แล้ว ทีมปลายทางกำลังดูแล"
-              : "ส่งต่อไว้แล้ว รอทีมปลายทางรับเรื่อง"
-            : "ส่งต่อ"
-        }
+        title={referralBlocked ? "ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว" : "ส่งต่อ"}
         className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
         ส่งต่อ
@@ -130,6 +123,7 @@ export function AdviseesView(props: AdviseesViewProps) {
     riskMeta,
     referralStatusMap,
     latestReferralByStudent,
+    isReferralBlocked,
     formatAssessmentSummary,
     onOpenStudent,
     onRecordConversation,
@@ -204,8 +198,8 @@ export function AdviseesView(props: AdviseesViewProps) {
           {pageItems.map((student) => {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
-            const referralBlocked = hasActiveReferral(latestReferral?.status);
-            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
+            const referralBlocked = isReferralBlocked(student);
+            const shownReferral = hasActiveReferral(latestReferral?.status) ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
               shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
@@ -235,7 +229,6 @@ export function AdviseesView(props: AdviseesViewProps) {
                   <RowActions
                     student={student}
                     referralBlocked={referralBlocked}
-                    latestReferral={latestReferral}
                     onRecordConversation={onRecordConversation}
                     onOpenReferral={onOpenReferral}
                   />
@@ -261,8 +254,8 @@ export function AdviseesView(props: AdviseesViewProps) {
           {pageItems.map((student) => {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
-            const referralBlocked = hasActiveReferral(latestReferral?.status);
-            const shownReferral = referralBlocked ? latestReferral : student.otherActiveReferrals?.[0];
+            const referralBlocked = isReferralBlocked(student);
+            const shownReferral = hasActiveReferral(latestReferral?.status) ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
               shownReferral ? referralStatusMap[shownReferral.status] : null;
             const code = formatStudentIdDisplay(student.studentId);
@@ -286,7 +279,6 @@ export function AdviseesView(props: AdviseesViewProps) {
                 <RowActions
                   student={student}
                   referralBlocked={referralBlocked}
-                  latestReferral={latestReferral}
                   fill
                   onRecordConversation={onRecordConversation}
                   onOpenReferral={onOpenReferral}

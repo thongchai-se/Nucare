@@ -25,14 +25,15 @@ export type CareCaseRow = {
   followUpDueAt: Date | null;
 };
 
-const caseStatus = ({ status, careLevel }: CareCaseRow): StudentCareStatus =>
+/** สีของเคสเดียว เคสที่ปิดแล้วเป็นสีฟ้าเสมอ */
+export const caseCareStatus = ({ status, careLevel }: Pick<CareCaseRow, "status" | "careLevel">): StudentCareStatus =>
   status === ReferralStatus.CLOSED ? "BLUE" : (status === ReferralStatus.ACCEPTED && careLevel) || "UNSET";
 
 /** รวมทุกเคสเป็นสีเดียวต่อคน ใช้สีที่ต้องติดตามถี่ที่สุด และกำหนดที่ใกล้ที่สุดของเคสที่ยังเปิด */
 export function summarizeStudentCare(rows: readonly CareCaseRow[]) {
   const byStudent = new Map<string, { status: StudentCareStatus; dueAt: Date | null }>();
   for (const row of rows) {
-    const status = caseStatus(row);
+    const status = caseCareStatus(row);
     const dueAt = row.status === ReferralStatus.ACCEPTED ? row.followUpDueAt : null;
     const current = byStudent.get(row.studentId);
     if (!current) {

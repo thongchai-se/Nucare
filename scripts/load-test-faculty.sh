@@ -30,7 +30,7 @@ cores="0-$((${LOAD_CPUS:-2} - 1))"
 printf 'services:\n' > "$limits"
 for service in db server client; do printf '  %s:\n    cpuset: "%s"\n' "$service" "$cores" >> "$limits"; done
 
-for name in postgres access refresh admin; do openssl rand -hex 32 > "$fixture/$name.txt"; done
+for name in postgres access refresh admin backup; do openssl rand -hex 32 > "$fixture/$name.txt"; done
 node -e "console.log('k1:'+require('crypto').randomBytes(32).toString('base64'))" > "$fixture/fields.txt"
 printf 'postgresql://nucare:%s@db:5432/nucare?schema=public\n' "$(<"$fixture/postgres.txt")" > "$fixture/database.txt"
 chmod 644 "$fixture"/*.txt
@@ -49,6 +49,7 @@ NUCARE_JWT_ACCESS_SECRET_FILE=$fixture/access.txt
 NUCARE_JWT_REFRESH_SECRET_FILE=$fixture/refresh.txt
 FIELD_ENCRYPTION_KEYS_FILE=$fixture/fields.txt
 NUCARE_ADMIN_SEED_PASSWORD_SECRET_FILE=$fixture/admin.txt
+NUCARE_BACKUP_PASSPHRASE_SECRET_FILE=$fixture/backup.txt
 ENV
 
 "${compose[@]}" up --build --detach --wait --wait-timeout 240 db server client

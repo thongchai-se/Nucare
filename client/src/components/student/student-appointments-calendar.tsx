@@ -6,7 +6,9 @@ import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { canStudentCancelConsultation, type StudentConsultationRequest } from "@/lib/student-dashboard";
 import { getAppointmentMeetingUrl, resolveAppointmentLocation, type StudentMentalHealthAppointmentPreview } from "@/lib/student-consultation-inbox";
-import { buildAppointmentMonthWeeks, groupConfirmedStudentAppointments, shiftAppointmentMonth } from "@/lib/appointment-calendar";
+import {
+  buildAppointmentMonthWeeks, groupConfirmedStudentAppointments, shiftAppointmentMonth, type StudentStaffMeeting,
+} from "@/lib/appointment-calendar";
 import { UI_ACTION_DANGER_COMPACT } from "@/lib/ui-classes";
 import styles from "./student-appointments-calendar.module.css";
 
@@ -42,6 +44,7 @@ export function StudentAppointmentsCalendar({
   today,
   consultations,
   mentalHealthAppointments,
+  staffMeetings,
   detailsHref,
   onCancelSpecialist,
   onCancelConsultation,
@@ -51,6 +54,7 @@ export function StudentAppointmentsCalendar({
   today: string;
   consultations: readonly StudentConsultationRequest[];
   mentalHealthAppointments: readonly StudentMentalHealthAppointmentPreview[];
+  staffMeetings?: readonly StudentStaffMeeting[];
   detailsHref?: string;
   /** แสดงปุ่มยกเลิกเฉพาะนัดที่ยังไม่ถึงเวลา */
   onCancelSpecialist?: (appointment: StudentMentalHealthAppointmentPreview) => void;
@@ -60,8 +64,8 @@ export function StudentAppointmentsCalendar({
   const [displayMonth, setDisplayMonth] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const byDay = useMemo(
-    () => groupConfirmedStudentAppointments(consultations, mentalHealthAppointments),
-    [consultations, mentalHealthAppointments],
+    () => groupConfirmedStudentAppointments(consultations, mentalHealthAppointments, staffMeetings),
+    [consultations, mentalHealthAppointments, staffMeetings],
   );
 
   const appointmentDays = Array.from(byDay.keys());
@@ -139,14 +143,17 @@ export function StudentAppointmentsCalendar({
             <p className={`${styles.muted} text-xs font-semibold`}>{dateLabel.format(new Date(`${selectedDate}T00:00:00Z`))}</p>
             <ul aria-label="นัดหมายวันที่เลือก" tabIndex={0} className={`${styles.appointmentList} mt-1 max-h-56 divide-y divide-[var(--calendar-line)] overflow-y-auto overscroll-contain [scrollbar-width:thin]`}>
               {visibleAppointments.map((item) => {
-                const appointment = item.kind === "mh" ? item.appointment : item.request;
+                const appointment = item.kind === "mh" ? item.appointment : item.kind === "staff" ? item.meeting : item.request;
                 if (!appointment.scheduledAt) return null;
-                const provider = item.kind === "mh" ? item.appointment.providerName : item.request.teacher.name;
-                const location = item.kind === "mh" ? item.appointment.location?.trim() : resolveAppointmentLocation(item.request);
+                const provider = item.kind === "mh" ? item.appointment.providerName
+                  : item.kind === "staff" ? "งานพัฒนานักศึกษา" : item.request.teacher.name;
+                const location = item.kind === "mh" ? item.appointment.location?.trim()
+                  : item.kind === "staff" ? item.meeting.location : resolveAppointmentLocation(item.request);
                 const meetingUrl = getAppointmentMeetingUrl(location);
                 const cancel = item.kind === "mh"
                   ? onCancelSpecialist && Date.parse(appointment.scheduledAt) > Date.now() ? () => onCancelSpecialist(item.appointment) : null
-                  : onCancelConsultation && canStudentCancelConsultation(item.request) ? () => onCancelConsultation(item.request) : null;
+                  : item.kind === "consult" && onCancelConsultation && canStudentCancelConsultation(item.request)
+                    ? () => onCancelConsultation(item.request) : null;
                 return (
                   <li key={`${item.kind}-${appointment.id}`} className="grid grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2.5 py-2.5">
                     <time dateTime={appointment.scheduledAt} className={`${styles.muted} text-sm font-medium leading-5 tabular-nums`}>

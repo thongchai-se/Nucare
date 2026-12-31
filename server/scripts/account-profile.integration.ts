@@ -19,6 +19,7 @@ async function main() {
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.AUTH_RATE_LIMIT_MAX = "50";
+  process.env.API_WRITE_RATE_LIMIT_MAX = "200";
   process.env.EMAIL_PROVIDER = "console";
   const uploadRoot = await mkdtemp(path.join(tmpdir(), "nucare-profile-test-"));
   process.env.UPLOADS_DIR = uploadRoot;
@@ -147,7 +148,23 @@ async function main() {
     }
     const withRoom = await (await request(200, "/api/student/consultation-teachers", student.cookie)).json();
     assert.equal(withRoom.teachers[0].officeRoom, "6329");
-    await request(400, profilePath, advisor.cookie, { officeRoom: "9999" });
+    // เจ้าของแก้ห้องพักเองได้โดยเบอร์คงเดิม ส่วนนักศึกษาไม่มีช่องนี้
+    const ownRoom = await (await request(200, profilePath, advisor.cookie, { officeRoom: " 6504/1 " })).json();
+    assert.equal(ownRoom.officeRoom, "6504/1");
+    assert.equal(ownRoom.phone, advisor.phone);
+    await request(400, profilePath, advisor.cookie, { officeRoom: "ก".repeat(121) });
+    await request(400, profilePath, student.cookie, { officeRoom: "9999" });
+    const seenRoom = await (await request(200, "/api/student/consultation-teachers", student.cookie)).json();
+    assert.equal(seenRoom.teachers[0].officeRoom, "6504/1");
+    // แอดมินแก้จากหน้าจัดการบุคลากร ไม่ส่งช่องนี้คงค่าเดิม และส่งค่าว่างเพื่อลบ
+    const staffUrl = `/api/admin/users/${advisor.id}`;
+    const staffUpdate = { name: advisor.name, email: advisor.email, employeeId: `ROOM-${advisor.id.slice(-8)}`, roles: ["ADVISOR"], status: "active" };
+    await request(403, staffUrl, advisor.cookie, { ...staffUpdate, officeRoom: "6330" }, "PUT");
+    await request(400, staffUrl, admin.cookie, { ...staffUpdate, officeRoom: "ก".repeat(121) }, "PUT");
+    for (const [change, expected] of [[{ officeRoom: "6330" }, "6330"], [{}, "6330"], [{ officeRoom: "" }, null]] as const) {
+      const saved = await (await request(200, staffUrl, admin.cookie, { ...staffUpdate, ...change }, "PUT")).json();
+      assert.equal(saved.user.officeRoom, expected);
+    }
     await request(200, advisor.image, student.cookie);
     await request(200, specialist.image, student.cookie);
     const adminSpecialist = staff.find(({ role }) => role === Role.ADMIN);

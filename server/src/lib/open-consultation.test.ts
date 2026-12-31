@@ -39,6 +39,7 @@ type FakeRoom = {
 function createConsultationFixture(initialRoom: FakeRoom | null, hours = defaultChatHours) {
   let room = initialRoom ? { ...initialRoom } : null;
   let createCalls = 0;
+  const audits: Array<Record<string, unknown>> = [];
   let userLookupCalls = 0;
   let dailyAcceptedIncrements = 0;
 
@@ -147,6 +148,7 @@ function createConsultationFixture(initialRoom: FakeRoom | null, hours = default
     },
     siteSettings: db.siteSettings,
     openConsultationRoom: db.openConsultationRoom,
+    auditLog: { create: async ({ data }: { data: Record<string, unknown> }) => { audits.push(data); return data; } },
     identifiedConsultationDailyTotal: {
       upsert: async () => {
         dailyAcceptedIncrements += 1;
@@ -161,6 +163,7 @@ function createConsultationFixture(initialRoom: FakeRoom | null, hours = default
     getCreateCalls: () => createCalls,
     getUserLookupCalls: () => userLookupCalls,
     getDailyAcceptedIncrements: () => dailyAcceptedIncrements,
+    audits,
   };
 }
 
@@ -236,12 +239,20 @@ test("startOpenConsultation refuses outside Bangkok service hours with 409 and c
 
   // วันจันทร์ 09:00 เวลาไทย (02:00 UTC) — เปิดทำการ สร้างห้องได้
   const openFixture = createConsultationFixture(null);
-  const open = { now: new Date("2026-12-21T02:00:00.000Z"), db: openFixture.db as never };
+  const open = { now: new Date("2026-12-21T02:41:09.123Z"), db: openFixture.db as never, ipAddress: "203.0.113.9" };
   assert.equal(await startOpenConsultation("student-1", "ANONYMOUS", open), "created-room");
   assert.equal(openFixture.getCreateCalls(), 1);
   assert.equal(openFixture.getRoom()?.mode, "ANONYMOUS");
   // กลับเข้าห้องเดิมไม่ใช่ห้องใหม่ จึงต้องไม่ตั้งเวลาแจ้งทีมซ้ำ
   assert.equal(await startOpenConsultation("student-1", "ANONYMOUS", open), null);
+  assert.equal(openFixture.audits.length, 1);
+  const { id, ...audit } = openFixture.audits[0]!;
+  assert.match(String(id), /^[0-9a-f-]{36}$/);
+  // ห้องไม่ระบุตัวตนไม่มีทั้งนักศึกษา รหัสห้อง IP และเวลาที่แน่นอน
+  assert.deepEqual(audit, {
+    actorUserId: null, action: "consultation-room.start", entityType: "OpenConsultationRoom", entityId: null, ipAddress: null,
+    description: "mode=ANONYMOUS side=STUDENT", createdAt: new Date("2026-12-21T02:00:00.000Z"),
+  });
 });
 
 test("existing active room keeps working after closing time and exposes hours, open and nextOpensAt to students", async () => {

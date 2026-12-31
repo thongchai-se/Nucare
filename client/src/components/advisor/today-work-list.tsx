@@ -246,7 +246,7 @@ export function TodayWorkList({
   const limit = expanded ? rows.length : Math.max(VISIBLE_ROWS, rows.filter(isContactFirst).length);
 
   if (reviews === null && !loadError) {
-    return <DashboardPanel title="สิ่งที่ต้องทำ" flush><InlineLoader variant="table" label="กำลังโหลดสิ่งที่ต้องทำ" /></DashboardPanel>;
+    return <DashboardPanel title="สิ่งที่ต้องทำ" flush><InlineLoader variant="table" flush label="กำลังโหลดสิ่งที่ต้องทำ" /></DashboardPanel>;
   }
 
   return (

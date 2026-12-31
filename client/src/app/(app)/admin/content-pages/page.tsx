@@ -20,7 +20,7 @@ import {
   UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL,
 } from "@/lib/ui-classes";
 
-const FIELD = "mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30 disabled:bg-slate-50";
+const FIELD = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30 disabled:bg-slate-50";
 const LABEL = "block text-sm font-semibold text-slate-900";
 const HINT = "mt-1.5 text-sm leading-6 text-slate-600";
 
@@ -81,7 +81,7 @@ function ContentPages() {
         {error ? (
           <div className="space-y-3 p-5"><InlineAlert>{error}</InlineAlert><button type="button" className={UI_BUTTON_SECONDARY} onClick={() => void load()}>ลองใหม่</button></div>
         ) : null}
-        {!pages ? error ? null : <InlineLoader variant="table" rows={3} label="กำลังโหลดรายการหน้า" /> : !pages.length ? (
+        {!pages ? error ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดรายการหน้า" /> : !pages.length ? (
           <p className="px-5 py-10 text-center text-sm text-slate-600">ยังไม่มีหน้า กด “เพิ่มหน้า” เพื่อเริ่มเขียน</p>
         ) : (
           <ul className="divide-y divide-slate-100">
@@ -170,11 +170,11 @@ function ContentPageDialog({ page, onClose, onSaved }: { page: AdminContentPage 
           </div>
           <div>
             <label htmlFor={`${id}-slug`} className={LABEL}>ลิงก์ของหน้า</label>
-            <div className="mt-1.5 flex min-w-0 items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:border-[#0057A8] focus-within:ring-2 focus-within:ring-[#0057A8]/30">
-              <span className="shrink-0 pl-3 text-sm text-slate-700">{PAGE_KINDS[draft.kind].path}/</span>
+            <div className="mt-1.5 flex min-h-11 min-w-0 items-stretch rounded-xl border border-slate-300 bg-slate-50 focus-within:border-[#0057A8] focus-within:ring-2 focus-within:ring-[#0057A8]/30">
+              <span className="flex shrink-0 items-center border-r border-slate-300 px-3 text-sm text-slate-700">{PAGE_KINDS[draft.kind].path}/</span>
               <input id={`${id}-slug`} value={draft.slug} maxLength={80} autoCapitalize="none" spellCheck={false} placeholder="nursing-4-years" aria-describedby={`${id}-slug-hint`}
                 onChange={(event) => update({ slug: event.target.value.toLowerCase().replace(/[\s_]+/g, "-") })}
-                className="min-w-0 flex-1 rounded-r-xl bg-white px-2 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none" />
+                className="min-w-0 flex-1 rounded-r-[0.6875rem] bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none" />
             </div>
             <p id={`${id}-slug-hint`} className={HINT}>{page?.isPublished ? "เปลี่ยนลิงก์แล้ว ลิงก์เดิมที่เคยส่งต่อจะเปิดไม่ได้" : "ใช้ a-z ตัวเลข และขีดกลาง"}</p>
           </div>
@@ -183,12 +183,12 @@ function ContentPageDialog({ page, onClose, onSaved }: { page: AdminContentPage 
             <textarea id={`${id}-summary`} rows={2} value={draft.summary} maxLength={300} onChange={(event) => update({ summary: event.target.value })} className={FIELD} />
           </div>
           <div>
-            <div className="flex flex-wrap items-end justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor={`${id}-body`} className={LABEL}>เนื้อหา</label>
-              <button type="button" aria-pressed={preview} onClick={() => setPreview((value) => !value)} className={UI_ACTION_SECONDARY_COMPACT}>{preview ? "กลับไปเขียน" : "ดูตัวอย่าง"}</button>
+              <button type="button" aria-pressed={preview} disabled={!draft.body.trim()} onClick={() => setPreview((value) => !value)} className={UI_ACTION_SECONDARY_COMPACT}>{preview ? "กลับไปเขียน" : "ดูตัวอย่าง"}</button>
             </div>
             {preview ? (
-              <div className="mt-1.5 rounded-xl border border-slate-300 p-4">{draft.body.trim() ? <ContentPageBody body={draft.body} /> : <p className="text-sm text-slate-600">ยังไม่มีเนื้อหา</p>}</div>
+              <div className="mt-1.5 min-h-40 rounded-xl border border-slate-300 p-4"><ContentPageBody body={draft.body} /></div>
             ) : (
               <>
                 <textarea id={`${id}-body`} rows={10} value={draft.body} maxLength={20_000} aria-describedby={`${id}-body-hint`} onChange={(event) => update({ body: event.target.value })} className={`${FIELD} leading-7`} />

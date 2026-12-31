@@ -186,7 +186,7 @@ export function ReferralHistoryView({
         }
       >
         {loadingReferrals && referrals.length === 0 ? (
-          <InlineLoader variant="table" label="กำลังโหลดประวัติการส่งต่อ" />
+          <InlineLoader variant="table" flush label="กำลังโหลดประวัติการส่งต่อ" />
         ) : (
           <>
             <RosterTable

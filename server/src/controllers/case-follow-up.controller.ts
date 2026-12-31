@@ -26,7 +26,7 @@ export const makeListCaseFollowUps = (target: ReferralTarget) => async (req: Req
         followUps: {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: HISTORY_LIMIT,
           select: {
-            id: true, careLevel: true, contactType: true, note: true, nextDueAt: true, createdAt: true,
+            id: true, careLevel: true, contactType: true, symptoms: true, issue: true, outcome: true, note: true, nextDueAt: true, createdAt: true,
             recordedBy: { select: { name: true } },
           },
         },
@@ -54,7 +54,7 @@ export const makeCreateCaseFollowUp = (target: ReferralTarget) => async (req: Re
   const body = caseFollowUpSchema.safeParse(req.body);
   if (!parsed.success || !body.success) {
     const issue = body.error?.issues.find(({ code }) => code === "custom");
-    res.status(400).json({ message: issue?.message ?? "กรุณาเลือกสี รอบติดตาม ช่องทาง และบันทึกผล" });
+    res.status(400).json({ message: issue?.message ?? "กรุณาเลือกสี รอบติดตาม ช่องทาง และบันทึกผลลัพธ์" });
     return;
   }
   try {

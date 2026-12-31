@@ -39,6 +39,7 @@ type ManagedUser = {
   email: string | null;
   studentId: string | null;
   employeeId: string | null;
+  officeRoom: string | null;
   role: Role;
   roles: StaffRole[];
   status: UserStatus;
@@ -53,6 +54,7 @@ type UserMutationResponse = {
 type UserFormSnapshot = {
   roles: StaffRole[];
   employeeId: string;
+  officeRoom: string;
   name: string;
   email: string;
   status: UserStatus;
@@ -141,6 +143,7 @@ export default function ManageStaffPage() {
 
   const [formRoles, setFormRoles] = useState<StaffRole[]>(["ADVISOR"]);
   const [formEmployeeId, setFormEmployeeId] = useState("");
+  const [formOfficeRoom, setFormOfficeRoom] = useState("");
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formStatus, setFormStatus] = useState<UserStatus>("active");
@@ -213,11 +216,12 @@ export default function ManageStaffPage() {
     return (
       !areSameStaffRoles(initialFormSnapshot.roles, formRoles) ||
       initialFormSnapshot.employeeId !== trimmedEmployeeId ||
+      initialFormSnapshot.officeRoom !== formOfficeRoom.trim() ||
       initialFormSnapshot.name !== trimmedName ||
       initialFormSnapshot.email !== trimmedEmail.toLowerCase() ||
       initialFormSnapshot.status !== formStatus
     );
-  }, [formEmail, formEmployeeId, formName, formRoles, formStatus, initialFormSnapshot, modalMode]);
+  }, [formEmail, formEmployeeId, formName, formOfficeRoom, formRoles, formStatus, initialFormSnapshot, modalMode]);
 
   const handleLogout = async () => {
     await logout();
@@ -227,6 +231,7 @@ export default function ManageStaffPage() {
   const resetForm = (roles: StaffRole[] = ["ADVISOR"]) => {
     setFormRoles(normalizeStaffRoles(roles));
     setFormEmployeeId("");
+    setFormOfficeRoom("");
     setFormName("");
     setFormEmail("");
     setFormStatus("active");
@@ -250,6 +255,7 @@ export default function ManageStaffPage() {
     setEditingManagedUser(managedUser);
     setFormRoles(normalizeStaffRoles(managedUser.roles));
     setFormEmployeeId(managedUser.employeeId || "");
+    setFormOfficeRoom(managedUser.officeRoom || "");
     setFormName(managedUser.name);
     setFormEmail(managedUser.email || "");
     setFormStatus(managedUser.status);
@@ -257,6 +263,7 @@ export default function ManageStaffPage() {
     setInitialFormSnapshot({
       roles: normalizeStaffRoles(managedUser.roles),
       employeeId: managedUser.employeeId || "",
+      officeRoom: managedUser.officeRoom || "",
       name: managedUser.name.trim(),
       email: (managedUser.email || "").trim().toLowerCase(),
       status: managedUser.status,
@@ -331,6 +338,7 @@ export default function ManageStaffPage() {
       employeeId: modalMode === "add" ? undefined : validated.employeeId,
       name: formName.trim(),
       email: validated.email,
+      officeRoom: formOfficeRoom.trim(),
       roles: normalizeStaffRoles(formRoles),
       status: formStatus,
     };
@@ -608,7 +616,7 @@ export default function ManageStaffPage() {
           {loadingUsers && hasRequestedPage && <LoadingStatus />}
           <div className="relative overflow-hidden" aria-busy={loadingUsers && hasRequestedPage || undefined}>
             {showRosterPreview ? (
-              <InlineLoader variant="table" label="กำลังโหลดข้อมูลบุคลากร" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
+              <InlineLoader variant="table" label="กำลังโหลดข้อมูลบุคลากร" flush fill={paginatedUsers.length > 0} rows={paginatedUsers.length || undefined} />
             ) : !rosterError && paginatedUsers.length === 0 ? (
               <p role="status" className="px-5 py-10 text-center text-sm text-slate-600">ไม่พบบุคลากร</p>
             ) : null}
@@ -855,6 +863,19 @@ export default function ManageStaffPage() {
                 placeholder="example@nucare.local"
               />
               {formErrors.email && <p id="staff-account-email-error" className="mt-1 text-xs text-red-600">{formErrors.email}</p>}
+            </div>
+
+            <div>
+              <label htmlFor="staff-account-office-room" className="mb-1 block text-sm font-medium text-gray-700">ห้องพักอาจารย์ <span className="font-normal text-slate-600">(ไม่บังคับ)</span></label>
+              <input
+                id="staff-account-office-room"
+                type="text"
+                value={formOfficeRoom}
+                maxLength={120}
+                onChange={(event) => setFormOfficeRoom(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
+                placeholder="เช่น 6504/1"
+              />
             </div>
 
             <div>

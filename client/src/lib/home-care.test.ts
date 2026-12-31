@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { buildConsultationRequest, countCareGroups, filterAdvisees } from "./home-care";
 
-const draft = { studentId: "s1", target: "COUNSELING_CENTER", detail: "  ขาดเรียนบ่อย ", isUrgent: true } as const;
+const draft = { studentId: "s1", target: "COUNSELING_CENTER", outsideRecipient: "ADVISOR", detail: "  ขาดเรียนบ่อย ", isUrgent: true } as const;
 
 it("sends an own advisee straight to the chosen care team", () => {
   assert.deepEqual(buildConsultationRequest({ ...draft, ownAdvisee: true }, "2026-12-31"), {
@@ -18,6 +18,14 @@ it("sends any other student to that student's advisor, never to the referral rou
     studentId: "s1", observedAt: "2026-12-31", category: "ขอปรึกษาการดูแลนักศึกษา", details: "ขาดเรียนบ่อย", severity: "HIGH",
   });
   assert.equal(buildConsultationRequest({ ...draft, ownAdvisee: false, isUrgent: false }, "2026-12-31").body.severity, "MEDIUM");
+});
+
+it("lets any teacher reach student development about a student outside their advisees", () => {
+  assert.deepEqual(buildConsultationRequest({ ...draft, ownAdvisee: false, outsideRecipient: "STUDENT_DEVELOPMENT" }, "2026-12-31"), {
+    url: "/api/advisor/staff-consultations", body: { studentId: "s1", message: "ขาดเรียนบ่อย", isUrgent: true },
+  });
+  // นักศึกษาในที่ปรึกษายังส่งเป็นเคสเหมือนเดิม
+  assert.equal(buildConsultationRequest({ ...draft, ownAdvisee: true, outsideRecipient: "STUDENT_DEVELOPMENT" }, "2026-12-31").url, "/api/advisor/students/s1/referrals");
 });
 
 it("counts advisees by latest result, including those not assessed", () => {

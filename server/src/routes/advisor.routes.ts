@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { Role, StaffConsultationSide } from "@prisma/client";
 import { Router } from "express";
 import {
   createCareRecord,
@@ -23,6 +23,7 @@ import {
   makeListScreeningReviews,
   makeRecordScreeningFollowUp,
 } from "../controllers/screening-review.controller";
+import { makeStaffConsultationHandlers } from "../controllers/staff-consultation.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 
 const router = Router();
@@ -54,6 +55,15 @@ router.post("/students/:studentUserId/referrals", createReferral);
 router.get("/observation-students", searchObservationStudents);
 router.get("/observation-records", listObservationRecords);
 router.post("/observation-records", createObservationRecord);
+
+/** เรื่องที่คุยกับงานพัฒนานักศึกษาโดยตรง ถามเรื่องนักศึกษาคนใดก็ได้ แต่เห็นเฉพาะเรื่องของตน */
+const consultations = makeStaffConsultationHandlers(StaffConsultationSide.TEACHER);
+router.get("/staff-consultations", consultations.list);
+router.get("/staff-consultations/summary", consultations.summary);
+router.get("/staff-consultations/:consultationId", consultations.read);
+router.post("/staff-consultations", consultations.create);
+router.post("/staff-consultations/:consultationId/messages", consultations.reply);
+router.post("/staff-consultations/:consultationId/close", consultations.close);
 
 /** ปัญหาการเรียนและการฝึก: แจ้งได้ทุกคน วางแผนและปิดเรื่องได้เฉพาะที่ปรึกษาหรือผู้แจ้ง */
 router.get("/learning-issues", getLearningIssues);
