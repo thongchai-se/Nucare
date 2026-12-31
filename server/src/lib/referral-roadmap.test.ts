@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildReferralRoadmap } from "./referral-roadmap";
+import { ADVISOR_ROADMAP_WORDS, buildReferralRoadmap } from "./referral-roadmap";
 
 describe("buildReferralRoadmap", () => {
+  it("ที่ปรึกษาเห็นคำว่าเรื่อง ส่วนผู้บริหารเห็นคำเดิม", () => {
+    const input = {
+      createdAt: new Date("2026-11-01T10:00:00.000Z"), status: "CLOSED" as const, advisorName: "อ.ทดสอบ",
+      targetLabel: "ทีมสุขภาพจิต", reason: "ติดตามเครียด", isUrgent: false, careSessionCount: 0,
+    };
+    assert.deepEqual(buildReferralRoadmap(input, ADVISOR_ROADMAP_WORDS).map(({ label }) => label), ["ส่งต่อ", "รับเรื่องแล้ว", "ปิดเรื่อง"]);
+    assert.doesNotMatch(JSON.stringify(buildReferralRoadmap(input, ADVISOR_ROADMAP_WORDS)), /เคส/);
+    assert.deepEqual(buildReferralRoadmap(input).map(({ label }) => label), ["ส่งต่อเคส", "รับเคสแล้ว", "ปิดเคส"]);
+  });
+
   it("PENDING only has sent step", () => {
     const steps = buildReferralRoadmap({
       createdAt: new Date("2026-11-01T10:00:00.000Z"),

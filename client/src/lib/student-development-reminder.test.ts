@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { buildReminderMessage, formatRoundName, getReminderDeliveryFeedback } from "./student-development-reminder";
+import { buildReminderMessage, filteredReminderRecipients, formatRoundName, getReminderDeliveryFeedback } from "./student-development-reminder";
 
 it("names only the questionnaires the recipient still has to do", () => {
   const first = formatRoundName({ surveyTitle: "แบบ ก", label: "ภาคปลาย" });
@@ -8,6 +8,14 @@ it("names only the questionnaires the recipient still has to do", () => {
   assert.match(buildReminderMessage([first]), /เพื่อทำแบบประเมิน “แบบ ก · ภาคปลาย” หาก/);
   assert.match(buildReminderMessage([first, "แบบ ข"]), /“แบบ ก · ภาคปลาย” และ “แบบ ข”/);
   assert.match(buildReminderMessage([]), /เพื่อทำแบบประเมินที่ยังค้างอยู่ หาก/);
+});
+
+it("limits a bulk reminder to the filtered list", () => {
+  const students = [{ id: "a" }, { id: "b" }];
+  assert.equal(filteredReminderRecipients(students, { year: "ALL", keyword: "  " }), null);
+  assert.deepEqual(filteredReminderRecipients(students, { year: "2", keyword: "" }), ["a", "b"]);
+  assert.deepEqual(filteredReminderRecipients(students, { year: "ALL", keyword: "สม" }), ["a", "b"]);
+  assert.deepEqual(filteredReminderRecipients([], { year: "2", keyword: "" }), []);
 });
 
 it("shows partial success when the app alert was created but email was skipped", () => {

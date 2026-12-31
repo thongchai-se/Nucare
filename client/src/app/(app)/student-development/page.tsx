@@ -23,14 +23,14 @@ import { useAuth } from "@/context/auth.context";
 import { RoleToast } from "@/components/role-toast";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import { resolveActionToastPresentation } from "@/lib/expandable-toast";
+import { resolveActionToastPresentation, SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
-import { buildReminderMessage, formatRoundName, getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
+import { buildReminderMessage, filteredReminderRecipients, formatRoundName, getReminderDeliveryFeedback, type ReminderDelivery } from "@/lib/student-development-reminder";
 import { getApiErrorMessage } from "@/lib/api-error";
 import type { CareLevel } from "@/lib/care-level";
 import {
@@ -57,7 +57,6 @@ import type {
   RiskInsightCard,
   ScreeningMeta,
   ScreeningStats,
-  StudentDevelopmentAlert,
   WelfareCaseOrigin,
   WelfareReferralStatus,
   WelfareTask,
@@ -135,7 +134,6 @@ type StudentDevelopmentDashboardResponse = {
       } | null;
     };
   }>;
-  alerts?: StudentDevelopmentAlert[];
 };
 
 const isStudentDevelopmentView = (value: string | null): value is ActiveView =>
@@ -202,6 +200,8 @@ function StudentDevelopmentDashboardContent() {
   const [showReminderModal, setShowReminderModal] = useState(false);
   const [selectedReminderTarget, setSelectedReminderTarget] = useState<PendingStudent>(emptyPendingStudent);
   const [reminderRoundId, setReminderRoundId] = useState<string | null>(null);
+  /** รายชื่อตามตัวกรองตอนกดส่ง null = ทุกคนที่ค้าง */
+  const [reminderRecipientIds, setReminderRecipientIds] = useState<string[] | null>(null);
   const [reminderMessage, setReminderMessage] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
   const [yearFilter, setYearFilter] = useState<"ALL" | string>("ALL");
@@ -217,9 +217,8 @@ function StudentDevelopmentDashboardContent() {
     pendingStudents: [],
     riskInsights: [],
     supportCases: [],
-    alerts: [],
   });
-  const [contactFirst, setContactFirst] = useState<ScreeningReviewItem[]>([]);
+  const [contactFirst, setContactFirst] = useState<ScreeningReviewItem[] | null>(null);
   const [reviewsFailed, setReviewsFailed] = useState(false);
   const [toast, setToast] = useState<ToastState>({ show: false, message: "", tone: "success" });
   const [sendViaAppNotification, setSendViaAppNotification] = useState(true);
@@ -261,6 +260,7 @@ function StudentDevelopmentDashboardContent() {
     ? requestedView : "dashboard";
   const requestedRisk = RISK_GROUPS.find((group) => group === searchParams.get("risk")) ?? null;
   const requestedCaseId = searchParams.get("case");
+  const teamCasesRequested = searchParams.get("status") === "ACCEPTED";
   const evaluationView = activeView === "evaluations";
   const profileView = activeView === "profile";
   const loadReviews = useCallback(async () => {
@@ -399,8 +399,11 @@ function StudentDevelopmentDashboardContent() {
   }, [pendingStudents, roundFilter, searchKeyword, yearFilter]);
 
   /** เตือนรายคน หรือทุกคนที่ค้าง โดยเลือกเฉพาะคนที่ค้างแบบใดแบบหนึ่งได้ */
-  const openReminderModal = (student: PendingStudent | null, roundId: string | null = null) => {
+  const openReminderModal = (
+    student: PendingStudent | null, roundId: string | null = null, recipientIds: string[] | null = null,
+  ) => {
     setSelectedReminderTarget(student ?? emptyPendingStudent);
+    setReminderRecipientIds(student ? null : recipientIds);
     setReminderRoundId(student ? null : roundId);
 
     const { openWaves } = screeningMeta;
@@ -422,6 +425,7 @@ function StudentDevelopmentDashboardContent() {
     router.push(`/student-development?view=care&risk=${risk}`);
   };
   const openCase = (caseId: string) => router.push(`/student-development?view=welfare&case=${encodeURIComponent(caseId)}`);
+  const openTeamCases = () => router.push("/student-development?view=welfare&status=ACCEPTED");
   // ชื่อนักศึกษาไม่ใส่ใน URL
   const findStudent = (name: string) => {
     setCareSearch(name);
@@ -457,7 +461,7 @@ function StudentDevelopmentDashboardContent() {
         "/api/student-development/screening-reminders",
         {
           message: reminderMessage.trim(),
-          studentUserIds: hasSpecificTarget ? [selectedReminderTarget.id] : undefined,
+          studentUserIds: hasSpecificTarget ? [selectedReminderTarget.id] : reminderRecipientIds ?? undefined,
           waveId: reminderRoundId ?? undefined,
           sendInApp: sendViaAppNotification,
           sendEmail: sendViaEmail,
@@ -530,7 +534,7 @@ function StudentDevelopmentDashboardContent() {
   };
 
   /** รับช่วงเคสส่งต่อจากเพื่อนร่วมทีม */
-  const handleClaimWelfare = async (referralId: string) => {
+  const handleClaimWelfare = async (referralId: string, staffNote?: string) => {
     if (isUpdatingWelfare) {
       return;
     }
@@ -539,7 +543,7 @@ function StudentDevelopmentDashboardContent() {
     setServerError("");
 
     try {
-      await api.post(`/api/student-development/referrals/${referralId}/claim`);
+      await api.post(`/api/student-development/referrals/${referralId}/claim`, staffNote ? { staffNote } : {});
       await loadDashboard();
       setToast({
         show: true,
@@ -591,7 +595,7 @@ function StudentDevelopmentDashboardContent() {
       <StaffSidebarSection title="ผลคัดกรองและเคสส่งต่อ">
         <StaffSidebarNavButton
           active={activeView === "reviews"}
-          badge={contactFirst.length || undefined}
+          badge={contactFirst?.length || undefined}
           icon={<ShieldAlert size={20} />}
           label="ผลที่ควรทบทวน"
           onClick={() => navigateTo("reviews")}
@@ -672,19 +676,17 @@ function StudentDevelopmentDashboardContent() {
 
             {initialDashboardReady && activeView === "dashboard" && (
               <DashboardView
-                alerts={dashboardData.alerts ?? []}
+                currentUserId={user.id}
+                openRounds={screeningMeta.openWaves}
+                welfareTasks={welfareTasks}
                 contactFirst={contactFirst}
                 reviewsFailed={reviewsFailed}
-                pendingStudents={pendingStudents}
-                screeningMeta={screeningMeta}
-                screeningStats={screeningStats}
-                welfareTasks={welfareTasks}
-                wellnessActivities={riskInsightCards}
-                onNavigate={navigateTo}
-                onSelectRiskGroup={openRiskGroup}
-                onFindStudent={findStudent}
-                onOpenCase={openCase}
+                onReviewsChanged={() => void loadReviews()}
                 onOpenReminder={openReminderModal}
+                onOpenCase={openCase}
+                onOpenTeamCases={openTeamCases}
+                onFindStudent={findStudent}
+                onOpenTracking={() => navigateTo("tracking")}
               />
             )}
             {activeView === "reviews" ? (
@@ -705,7 +707,9 @@ function StudentDevelopmentDashboardContent() {
                 searchKeyword={searchKeyword}
                 yearFilter={yearFilter}
                 yearOptions={yearOptions}
-                onOpenReminder={openReminderModal}
+                onOpenReminder={(student, roundId) => openReminderModal(
+                  student, roundId, filteredReminderRecipients(filteredPendingStudents, { year: yearFilter, keyword: searchKeyword }),
+                )}
                 onSearchKeywordChange={setSearchKeyword}
                 onYearFilterChange={setYearFilter}
               />
@@ -713,8 +717,9 @@ function StudentDevelopmentDashboardContent() {
             {initialDashboardReady && activeView === "wellness" && <WellnessView wellnessActivities={riskInsightCards} unscreenedCount={screeningStats.unscreenedRiskCount} onSelectGroup={openRiskGroup} />}
             {initialDashboardReady && activeView === "welfare" && (
               <WelfareView
-                key={requestedCaseId ?? "all"}
+                key={requestedCaseId ?? (teamCasesRequested ? "team" : "all")}
                 initialTaskId={requestedCaseId}
+                showTeamCases={teamCasesRequested}
                 currentUserId={user.id}
                 welfareTasks={welfareTasks}
                 onUpdateStatus={handleUpdateWelfareStatus}
@@ -737,6 +742,7 @@ function StudentDevelopmentDashboardContent() {
 
       <RoleToast
         description={actionToast.description}
+        duration={toast.tone === "success" ? SHORT_TOAST_DURATION_MS : undefined}
         open={toast.show}
         onClose={() => setToast((current) => ({ ...current, show: false }))}
         title={actionToast.title}
@@ -771,6 +777,8 @@ function StudentDevelopmentDashboardContent() {
               <p className="mt-2 text-sm text-slate-600">
                 {selectedReminderTarget.id
                   ? `ผู้รับ: ${selectedReminderTarget.name}`
+                  : reminderRecipientIds
+                    ? `ผู้รับ: ${reminderRecipientIds.length} คนตามที่กรองไว้${reminderRound ? ` ที่ยังไม่ทำ “${formatRoundName(reminderRound)}”` : ""}`
                   : reminderRound
                     ? `ผู้รับ: ${reminderRound.pending} คนที่ยังไม่ทำ “${formatRoundName(reminderRound)}”`
                     : `ผู้รับ: นักศึกษาที่ค้างประเมินทั้งหมด ${screeningStats.pending} คน`}

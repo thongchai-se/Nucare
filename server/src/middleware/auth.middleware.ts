@@ -1,3 +1,4 @@
+import { createSecretKey, type KeyObject } from "node:crypto";
 import { Role } from "@prisma/client";
 import { NextFunction, Request, Response } from "express";
 import jwt, { JwtPayload } from "jsonwebtoken";
@@ -26,8 +27,13 @@ declare global {
   }
 }
 
-const getAccessSecret = (): string => {
-  return requireEnv("JWT_ACCESS_SECRET");
+let accessKey: { secret: string; key: KeyObject } | undefined;
+
+/** แปลงรหัสลับเป็นคีย์ครั้งเดียว ไม่ต้องแปลงใหม่ทุกคำขอ */
+const getAccessSecret = (): KeyObject => {
+  const secret = requireEnv("JWT_ACCESS_SECRET");
+  if (accessKey?.secret !== secret) accessKey = { secret, key: createSecretKey(Buffer.from(secret)) };
+  return accessKey.key;
 };
 
 /** ตรวจ session กับสถานะรหัสล่าสุด และจำกัดสิทธิ์ของรหัสชั่วคราว */

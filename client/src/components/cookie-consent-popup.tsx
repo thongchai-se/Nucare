@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
 import { acquireBodyScrollLock } from "@/lib/body-scroll-lock";
+import { COOKIE_PREFERENCES_EVENT, COOKIE_PREFERENCES_KEY } from "@/lib/analytics-consent";
 import api from "@/lib/axios";
 import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
 import { UI_DIALOG_CLOSE } from "@/lib/ui-classes";
 
 const COOKIE_CONSENT_KEY = "nucare_cookie_consent_v1";
-const COOKIE_PREFERENCES_KEY = "nucare_cookie_preferences_v1";
 const COOKIE_ANONYMOUS_ID_KEY = "nucare_cookie_anonymous_id";
 const CONSENT_POLICY_VERSION = "2026-09-08";
 const BANNER_FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300";
@@ -26,7 +26,7 @@ type ConsentStatus = "accepted_all" | "customized" | "necessary_only";
 export default function CookieConsentPopup() {
   const [isBannerVisible, setIsBannerVisible] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [allowAnalytics, setAllowAnalytics] = useState(true);
+  const [allowAnalytics, setAllowAnalytics] = useState(false);
   const settingsDialogRef = useRef<HTMLDivElement | null>(null);
 
   const getAnonymousId = (): string => {
@@ -47,6 +47,7 @@ export default function CookieConsentPopup() {
         JSON.stringify({ status, timestamp: new Date().toISOString(), policyVersion: CONSENT_POLICY_VERSION }),
       );
       window.localStorage.setItem(COOKIE_PREFERENCES_KEY, JSON.stringify(preferences));
+      window.dispatchEvent(new Event(COOKIE_PREFERENCES_EVENT));
       void api
         .post("/api/consent", {
           anonymousId: getAnonymousId(),
@@ -288,7 +289,7 @@ export default function CookieConsentPopup() {
                     คุกกี้เพื่อการวิเคราะห์
                   </h4>
                   <p id="cookie-analytics-description" className="text-xs leading-relaxed text-slate-500">
-                    ช่วยเข้าใจการใช้งานโดยรวม เพื่อปรับปรุงระบบ
+                    ใช้ Google Analytics นับผู้เข้าชมหน้าเว็บสาธารณะ ไม่เก็บหน้าหลังเข้าสู่ระบบ
                   </p>
                 </div>
                 <label

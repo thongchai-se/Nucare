@@ -53,6 +53,7 @@ export type AdvisorStudent = {
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
   otherActiveReferrals?: OtherActiveReferral[];
+  openLearningIssueCount?: number;
 };
 
 export type ReferralRoadmapStep = {
@@ -143,6 +144,9 @@ export type AdvisorAlertItem = {
   /** นิสิตที่เกี่ยวข้อง — ใช้เปิดประวัติ/ส่งต่อจากคิวแจ้งเตือน */
   studentId: string | null;
   createdAt: string;
+  closedAt: string | null;
+  resolutionNote: string | null;
+  reporterName: string | null;
 };
 
 /** แชท AI พบข้อความอันตรายของนักศึกษาในความดูแล */
@@ -151,7 +155,7 @@ export const isCrisisSignal = (alert: Pick<AdvisorAlertItem, "type" | "sourceTyp
 
 export type AdvisorHistoryItem = {
   id: string;
-  kind: "CARE" | "REFERRAL" | "BEHAVIOR" | "CONSULTATION";
+  kind: "CARE" | "REFERRAL" | "BEHAVIOR" | "CONSULTATION" | "LEARNING";
   date: string;
   type: string;
   topic: string;

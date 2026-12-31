@@ -44,14 +44,16 @@ import {
   WELFARE_REFERRAL_LABEL,
 } from "../lib/student-development-case-view";
 import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
-import { shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
+import { appendStaffNote, shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
 import { latestAdvisorAssignmentOrder } from "../lib/student-care";
 import { formatStudentIdForResponse, inferStudyYear } from "../lib/user-format";
+
+const STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS = 2500;
 
 const createReminderSchema = z
   .object({
     message: z.string().trim().min(1).max(4000),
-    studentUserIds: z.array(z.string().trim().min(1)).max(500).optional(),
+    studentUserIds: z.array(z.string().trim().min(1)).max(STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS).optional(),
     /** เตือนเฉพาะคนที่ค้างแบบของรอบนี้ ไม่ระบุ = ค้างแบบใดแบบหนึ่ง */
     waveId: z.string().trim().min(1).max(120).optional(),
     sendInApp: z.boolean().optional().default(true),
@@ -74,7 +76,8 @@ const updateReferralStatusSchema = z
   })
   .strict();
 
-const STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS = 2500;
+const claimReferralSchema = updateReferralStatusSchema.pick({ staffNote: true });
+
 const STUDENT_DEVELOPMENT_REMINDER_LOG_MAX_RESULTS = 5000;
 const STUDENT_DEVELOPMENT_CASE_MAX_RESULTS = 500;
 
@@ -414,6 +417,7 @@ export const updateStudentDevelopmentReferralStatus = async (
         id: true,
         status: true,
         acceptedByUserId: true,
+        staffNote: true,
         student: {
           select: {
             id: true,
@@ -489,7 +493,7 @@ export const updateStudentDevelopmentReferralStatus = async (
       data: {
         status: nextStatus,
         ...(nextStatus === ReferralStatus.ACCEPTED ? { acceptedByUserId: userId } : {}),
-        ...(staffNote !== undefined ? { staffNote } : {}),
+        ...(staffNote !== undefined ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
         ...(closedReason !== undefined ? { closedReason, advisorMessage: advisorMessage || null } : {}),
       },
     });
@@ -525,10 +529,10 @@ export const updateStudentDevelopmentReferralStatus = async (
       formatStudentIdForResponse(existingReferral.student.studentId) || existingReferral.student.name;
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
-        ? "งานพัฒนานักศึกษารับเคสแล้ว"
+        ? "งานพัฒนานักศึกษารับเรื่องที่ส่งต่อแล้ว"
         : existingReferral.status === ReferralStatus.PENDING
-          ? "งานพัฒนานักศึกษาปิด/ปฏิเสธคิวส่งต่อ"
-          : "งานพัฒนานักศึกษาปิดเคสแล้ว";
+          ? "งานพัฒนานักศึกษาไม่รับเรื่องที่ส่งต่อ"
+          : "งานพัฒนานักศึกษาปิดเรื่องที่ส่งต่อแล้ว";
 
     const nextStep = nextStatus !== ReferralStatus.CLOSED ? null
       : advisorMessage || (existingReferral.status === ReferralStatus.ACCEPTED ? DEFAULT_ADVISOR_MESSAGE : null);
@@ -595,6 +599,12 @@ export const claimStudentDevelopmentReferral = async (
     res.status(400).json({ message: "Invalid referral id" });
     return;
   }
+  const parsedBody = claimReferralSchema.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
+    res.status(400).json({ message: "Invalid payload" });
+    return;
+  }
+  const { staffNote } = parsedBody.data;
 
   try {
     const existingReferral = await prisma.caseReferral.findFirst({
@@ -606,6 +616,7 @@ export const claimStudentDevelopmentReferral = async (
         id: true,
         status: true,
         acceptedByUserId: true,
+        staffNote: true,
         student: {
           select: {
             id: true,
@@ -668,6 +679,7 @@ export const claimStudentDevelopmentReferral = async (
       },
       data: {
         acceptedByUserId: userId,
+        ...(staffNote ? { staffNote: appendStaffNote(existingReferral.staffNote, staffNote) } : {}),
       },
     });
 
@@ -765,7 +777,8 @@ export const createStudentDevelopmentReminder = async (req: Request, res: Respon
     if (requestedIds) {
       const pendingIdSet = new Set(pendingCandidates.map((student) => student.id));
       const rejected = requestedIds.filter((id) => !pendingIdSet.has(id));
-      if (rejected.length > 0) {
+      // บางคนอาจทำเสร็จหลังเปิดหน้ารายชื่อ ให้ข้ามไปโดยไม่ทำให้คนอื่นไม่ได้รับ
+      if (rejected.length === requestedIds.length) {
         res.status(400).json({
           message: "ส่งได้เฉพาะนักศึกษาที่ค้างประเมินตามแดชบอร์ด",
           rejectedCount: rejected.length,

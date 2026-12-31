@@ -9,11 +9,11 @@ import {
   ReferralTarget,
 } from "@prisma/client";
 import {
-  createCareRecordSchema,
   createObservationSchema,
   createReferralSchema,
   updateConsultationRequestStatusSchema,
 } from "../controllers/advisor.controller";
+import { createCareRecordSchema } from "./conversation-record";
 import { consentSchema, CONSENT_POLICY_VERSION } from "../controllers/consent.controller";
 import {
   updateAppointmentStatusSchema,
@@ -53,9 +53,8 @@ describe("attack-surface strict body schemas", () => {
   it("AS-02 advisor care/referral/observation/consultation ปฏิเสธฟิลด์แปลก", () => {
     assertRejectsUnknownKey(createCareRecordSchema, {
       careDate: "2026-11-20",
-      careType: "follow-up",
-      topic: "topic text",
-      action: "action text",
+      contactType: "โทรศัพท์",
+      note: "note text",
     });
     assertRejectsUnknownKey(createReferralSchema, {
       target: ReferralTarget.COUNSELING_CENTER,

@@ -3,6 +3,7 @@
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, ClipboardCheck, ClipboardPen, Phone, Send, ShieldAlert, X } from "lucide-react";
+import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -11,6 +12,7 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
@@ -111,7 +113,7 @@ const formatThaiDate = (value: string): string => {
 };
 
 /** เบอร์ที่โทรได้ทันที บอกชัดเมื่อยังไม่มีเบอร์ของใครเลย */
-function ContactPhones({ item }: { item: ScreeningReviewItem }) {
+export function ContactPhones({ item }: { item: ScreeningReviewItem }) {
   const phones = [
     { label: "นักศึกษา", value: item.phone },
     { label: "ผู้ปกครอง", value: item.guardianPhone },
@@ -141,7 +143,7 @@ export function ScreeningReviewQueue({
   const [loading, setLoading] = useState(true);
   const [loadedScope, setLoadedScope] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [notice, setNotice] = useState("");
+  const { pushToast } = useDashboardToast();
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("ALL");
   const [includeReferred, setIncludeReferred] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -199,7 +201,6 @@ export function ScreeningReviewQueue({
       return;
     }
     setBusyId(item.responseId);
-    setNotice("");
     try {
       await api.post(`${basePath}/${encodeURIComponent(item.responseId)}/acknowledge`);
       setItems((current) =>
@@ -214,13 +215,13 @@ export function ScreeningReviewQueue({
             : row
         )
       );
-      setNotice(`รับทราบผลของ ${item.studentName} แล้ว`);
+      pushToast({ title: `รับทราบผลของ ${item.studentName} แล้ว`, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
       if (item.helpRequest && item.activeReferrals.length > 0 && !includeReferred) {
         void load();
       }
       onChanged?.();
     } catch (error) {
-      setNotice(getApiErrorMessage(error, "รับทราบไม่สำเร็จ กรุณาลองใหม่"));
+      pushToast({ title: getApiErrorMessage(error, "รับทราบไม่สำเร็จ กรุณาลองใหม่"), tone: "error" });
     } finally {
       setBusyId(null);
     }
@@ -260,11 +261,6 @@ export function ScreeningReviewQueue({
         </label>
       </div>
 
-      {notice ? (
-        <p role="status" className="border-b border-slate-100 bg-slate-50 px-5 py-2.5 text-sm text-slate-700 sm:px-6">
-          {notice}
-        </p>
-      ) : null}
       {loading && !showQueuePreview && <LoadingStatus />}
       {loadError ? (
         <div className="px-5 py-4 sm:px-6">
@@ -395,7 +391,7 @@ export function ScreeningReviewQueue({
           onClose={() => setFollowUpTarget(null)}
           onSaved={(message) => {
             setFollowUpTarget(null);
-            setNotice(message);
+            pushToast({ title: message, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
             void load();
             onChanged?.();
           }}
@@ -410,7 +406,7 @@ export function ScreeningReviewQueue({
           onClose={() => setReferTarget(null)}
           onCreated={(message) => {
             setReferTarget(null);
-            setNotice(message);
+            pushToast({ title: message, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
             void load();
             onChanged?.();
           }}
@@ -429,7 +425,7 @@ type ScreeningReferralModalProps = {
 };
 
 /** โมดัลสร้างส่งต่อจากผลคัดกรอง — ปิดปลายทางที่มีเคสเปิดอยู่แล้วตามกฎกันซ้ำ */
-function ScreeningReferralModal({
+export function ScreeningReferralModal({
   basePath,
   item,
   allowedTargets,
@@ -477,7 +473,7 @@ function ScreeningReferralModal({
     <StaffModalOverlay panelClassName="max-w-xl" labelledBy="screening-referral-title" onEscape={submitting ? undefined : handleClose}>
       <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
         <div>
-          <h3 id="screening-referral-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
+          <h3 id="screening-referral-title" className="text-lg font-bold text-slate-800">ส่งต่อนักศึกษา</h3>
           <p className="mt-0.5 text-xs text-slate-500">
             {item.studentName} • {item.studentCode || "-"}
           </p>
@@ -520,7 +516,7 @@ function ScreeningReferralModal({
                   <span>
                     <span className="block text-sm font-bold">{TARGET_LABEL[option]}</span>
                     {blocked ? (
-                      <span className="mt-1 block text-xs">มีเคสที่ยังเปิดอยู่ในปลายทางนี้แล้ว</span>
+                      <span className="mt-1 block text-xs">ส่งต่อปลายทางนี้ไว้แล้วและยังไม่ปิด</span>
                     ) : null}
                   </span>
                 </label>
@@ -530,7 +526,7 @@ function ScreeningReferralModal({
 
           <div className="space-y-1">
             <label htmlFor="screening-referral-reason" className="text-xs font-bold text-slate-700">
-              ข้อมูลส่งต่อให้ผู้รับเคส (จำเป็น)
+              ข้อมูลส่งต่อให้ทีมปลายทาง (จำเป็น)
             </label>
             <textarea
               id="screening-referral-reason"

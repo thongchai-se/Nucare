@@ -1,8 +1,10 @@
+import { publicPageMetadata } from "@/lib/seo-pages";
 import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
 import { VideoCollection } from "@/components/home-media-section";
 
-export const metadata = { title: "คลังวิดีโอ | NUCare" };
+export const revalidate = 60;
+export const generateMetadata = () => publicPageMetadata("/videos");
 
 export default function VideosPage() {
   return (

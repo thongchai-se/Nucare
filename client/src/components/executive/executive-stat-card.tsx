@@ -24,7 +24,7 @@ export function ExecutiveStatCard({
 }: ExecutiveStatCardProps) {
   return (
     <div className={EXECUTIVE_CARD_CLASS}>
-      <div className="mb-3 flex items-start justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconClassName}`}>{icon}</div>
         {badge ? <div className="shrink-0">{badge}</div> : null}
       </div>

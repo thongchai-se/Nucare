@@ -13,7 +13,7 @@ export const clampStudyYear = (value: number): number =>
   Math.min(Math.max(Math.trunc(value), MIN_STUDY_YEAR), MAX_STUDY_YEAR);
 
 /** ปีการศึกษา (พ.ศ.) ขึ้นปีใหม่วันที่ 1 มิถุนายน ตามเวลาไทย */
-const academicYearAt = (now: Date): number => {
+export const academicYearAt = (now: Date): number => {
   const bangkok = new Date(now.getTime() + 7 * 60 * 60 * 1000);
   return bangkok.getUTCFullYear() + 543 - (bangkok.getUTCMonth() < 5 ? 1 : 0);
 };

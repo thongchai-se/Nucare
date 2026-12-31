@@ -1,25 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Bot, CalendarClock, ChevronRight, CircleCheck, ClipboardList, MessagesSquare } from "lucide-react";
+import { CalendarClock } from "lucide-react";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/components/student/student-appointments-calendar";
-import { StudentPendingRequestCard } from "@/components/student/student-pending-request-card";
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
 import { StudentUpdatesSection } from "@/components/student/student-updates";
-import { StudentFeatureHero } from "@/components/student/student-feature-hero";
+import { StudentHomeHero } from "@/components/student/student-home-hero";
+import { StudentLearningPlan } from "@/components/student/student-learning-plan";
+import { StudentWaitingSection } from "@/components/student/student-waiting-section";
 import { SiteAnnouncementDialog } from "@/components/site-announcement-dialog";
 import { useServiceEvaluationPopup } from "@/components/service-evaluation/evaluation-popup";
 import { InlineAlert } from "@/components/ui/inline-alert";
-import { InlineLoader } from "@/components/ui/page-loader";
 import { useAnnouncementVisibility } from "@/hooks/use-announcement-visibility";
 import { useAppointmentDay } from "@/hooks/use-appointment-day";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import type { StudentLearningPlan as LearningPlan } from "@/lib/learning-issues";
 import { getStudentPopupSnoozeDays, type StudentAnnouncementView } from "@/lib/site-announcements";
-import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
   resolveStudentHomePendingRequest,
   type StudentMentalHealthAppointmentPreview,
@@ -34,14 +33,15 @@ import {
   type PendingSurveyForPopup,
   type StudentHomeAlertDto,
 } from "@/lib/student-home-alerts";
-import { getPendingStudentSurveys, getStudentSurveyHref, getSurveyClosesAtLabel, STUDENT_ASSESSMENT_PATH, type StudentSurveyItem } from "@/lib/student-survey";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
+import { getPendingStudentSurveys, type StudentSurveyItem } from "@/lib/student-survey";
+import { UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 type StudentDashboardResponse = {
   consultationRequests?: StudentConsultationRequest[];
   openCounselingReferral?: StudentCounselingRequest | null;
   mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
   alerts?: StudentHomeAlertDto[];
+  learningPlans?: LearningPlan[];
 };
 
 type StudentHomeSurveyResponse = ActiveStudentSurveyResponse & {
@@ -85,9 +85,6 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
     : null;
   const announcementVisibility = useAnnouncementVisibility(`student:${studentId}`, announcementRevision);
   const snoozeDays = getStudentPopupSnoozeDays(studentAnnouncement, assessmentReminderSurveys.length > 0);
-  const pendingSurveys = surveyState?.data ?? [];
-  const activeSurvey = pendingSurveys[0];
-  const deadline = activeSurvey ? getSurveyClosesAtLabel(activeSurvey) : null;
   const pendingConsultationRequest = appointmentState?.data
     ? resolveStudentHomePendingRequest(appointmentState.data)
     : null;
@@ -150,12 +147,7 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
 
   return (
     <>
-      <StudentFeatureHero
-        title="พื้นที่ดูแลใจ"
-        description="เลือกขอคำปรึกษาได้เมื่อคุณพร้อม"
-        imageSrc="/home-media/wellbeing/hero-listen.webp"
-        imageClassName="object-[center_35%]"
-      />
+      <StudentHomeHero advisorHref={advisorPath} showAiChat={studentAiChatEnabled} />
 
       {announcementVisibility.visible && !serviceEvaluationPopup ? (
         <SiteAnnouncementDialog
@@ -170,78 +162,28 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
 
       <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1.45fr)_minmax(18rem,1fr)] lg:gap-6">
         <div className="grid min-w-0 gap-5 lg:gap-6">
-          <StudentUpdatesSection className={sectionClass} />
-          <section aria-labelledby="home-support">
-            <h2 id="home-support" className="mb-3 font-display text-lg font-medium text-slate-950">ช่องทางดูแลใจ</h2>
-            <div className={studentAiChatEnabled ? "grid gap-2.5 xl:grid-cols-2" : "grid gap-2.5"}>
-              <SupportLink href={advisorPath} icon={MessagesSquare} title="ขอคำปรึกษา" description="นัดคุยหรือแชทกับทีมดูแล" />
-              {studentAiChatEnabled ? (
-                <SupportLink href={`${advisorPath}?choose=ai`} icon={Bot} title="คุยกับเพื่อน AI" description="เลือกคุยกับพี่ต้นหรือพี่เมย์" />
-              ) : null}
-            </div>
-            <StudentPendingRequestCard request={pendingConsultationRequest} href={advisorPath} />
-          </section>
-          <section id="orientation-survey" aria-labelledby="home-assessments" className={`${sectionClass} scroll-mt-24`}>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <h2 id="home-assessments" className="flex min-w-0 items-center gap-2.5 font-display text-lg font-medium text-slate-950">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-800">
-                  <ClipboardList className="size-4" aria-hidden="true" />
-                </span>
-                แบบประเมินของฉัน
-              </h2>
-              {pendingSurveys.length > 0 ? (
-                <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_ACTIVE}`}>รอทำ {pendingSurveys.length} รายการ</span>
-              ) : null}
-            </div>
-
-            {!surveyState ? (
-              <InlineLoader label="กำลังโหลดแบบประเมิน" rows={1} className="mt-4" />
-            ) : surveyState.error ? (
+          <StudentWaitingSection
+            className={sectionClass}
+            surveys={surveyState?.data ?? []}
+            request={pendingConsultationRequest}
+            needsPhone={needsPhone}
+            loading={!surveyState || !appointmentState}
+            error={surveyState?.error ? (
               <HomeLoadError message={surveyState.error} onRetry={retry} retrying={retrying} />
-            ) : activeSurvey ? (
-              <div className="mt-4 rounded-xl bg-slate-50 p-4">
-                <h3 className="font-semibold text-slate-950 [overflow-wrap:anywhere]">{activeSurvey.title}</h3>
-                {activeSurvey.description ? (
-                  <p className="mt-1 line-clamp-2 text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{activeSurvey.description}</p>
-                ) : null}
-                {deadline ? <p className="mt-2 text-sm font-medium text-slate-700">ปิดรับ {deadline}</p> : null}
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <Link href={getStudentSurveyHref(activeSurvey)} className={`${UI_BUTTON_PRIMARY} ${focusRing} min-h-11`}>
-                    ทำแบบประเมิน
-                  </Link>
-                  <Link href={STUDENT_ASSESSMENT_PATH} className={`${UI_BUTTON_SECONDARY} ${focusRing} min-h-11`}>
-                    ดูแบบประเมินทั้งหมด
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
-                <p className="flex items-center gap-2 text-sm leading-6 text-slate-700">
-                  <CircleCheck className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                  ตอนนี้ไม่มีแบบประเมินที่รอทำ
-                </p>
-                <Link href={STUDENT_ASSESSMENT_PATH} className={`${UI_BUTTON_SECONDARY} ${focusRing} min-h-11`}>
-                  ดูหน้าแบบประเมิน
-                </Link>
-              </div>
-            )}
-          </section>
-          {needsPhone ? (
-            <section aria-labelledby="home-contact" className={`${sectionClass} flex flex-wrap items-center justify-between gap-3`}>
-              <div className="min-w-0 flex-[1_1_14rem]">
-                <h2 id="home-contact" className="text-base font-semibold text-slate-950">เพิ่มเบอร์ติดต่อ</h2>
-                <p className="mt-1 text-sm text-slate-700">เพื่อให้คณะติดต่อคุณหรือผู้ปกครองได้เมื่อจำเป็น</p>
-              </div>
-              <Link href="/student/profile" className={UI_BUTTON_SECONDARY}>กรอกเบอร์</Link>
-            </section>
-          ) : null}
+            ) : appointmentState?.error ? (
+              <p className="mt-4 text-sm leading-6 text-slate-700">ยังโหลดสถานะคำขอปรึกษาไม่ได้</p>
+            ) : null}
+          />
+          <StudentLearningPlan plans={appointmentState?.data?.learningPlans ?? []} className={sectionClass} />
+          <StudentUpdatesSection className={sectionClass} />
         </div>
 
         {!appointmentState ? (
-          <StudentAppointmentsSkeleton />
+          <StudentAppointmentsSkeleton className="sm:p-6" />
         ) : appointmentState.data ? (
           <StudentAppointmentsCalendar
             id="appointments"
+            className="sm:p-6"
             today={appointmentDay}
             consultations={appointmentState.data.consultationRequests ?? []}
             mentalHealthAppointments={appointmentState.data.mentalHealthAppointments ?? []}
@@ -273,25 +215,5 @@ function HomeLoadError({ message, onRetry, retrying }: { message: string; onRetr
         {retrying ? "กำลังโหลด…" : "ลองโหลดอีกครั้ง"}
       </button>
     </div>
-  );
-}
-
-function SupportLink({ href, icon: Icon, title, description }: {
-  href: string;
-  icon: typeof Bot;
-  title: string;
-  description: string;
-}) {
-  return (
-    <Link href={href} className={`flex min-h-20 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 transition-colors hover:border-blue-200 hover:bg-blue-50/50 motion-reduce:transition-none sm:px-4 ${focusRing}`}>
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-800">
-        <Icon className="size-5" aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-semibold text-slate-950">{title}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-slate-600">{description}</span>
-      </span>
-      <ChevronRight className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
-    </Link>
   );
 }

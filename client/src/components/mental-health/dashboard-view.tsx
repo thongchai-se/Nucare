@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertTriangle, ArrowRightLeft, CalendarDays, ClipboardList, MapPin, Phone, Users } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, CalendarDays, ClipboardList, MapPin, Phone, Users } from "lucide-react";
 import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
+import { describeFollowUpDue } from "@/lib/care-level";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
@@ -27,6 +28,8 @@ import type {
 type DashboardViewProps = {
   /** เคสที่ผู้ดูแลเดิมใช้งานระบบไม่ได้แล้ว */
   unattendedCaseCount: number;
+  /** เคสที่ถึงหรือเลยกำหนดติดตาม */
+  dueFollowUpCount: number;
   hospitalFollowUpCount: number;
   pendingReferrals: MentalHealthReferral[];
   activeCases: MentalHealthCase[];
@@ -81,6 +84,7 @@ function ContactLinks({ phone, guardianPhone }: { phone?: string | null; guardia
 /** หน้าหลักของผู้เชี่ยวชาญ เรียงงานตามความเร่งด่วน: คำขอด่วน ผลนัดที่ค้าง คิวและนัดวันนี้ แล้วจึงเคสที่ดูแล */
 export function DashboardView({
   unattendedCaseCount,
+  dueFollowUpCount,
   hospitalFollowUpCount,
   pendingReferrals,
   activeCases,
@@ -151,7 +155,7 @@ export function DashboardView({
         </DashboardPanel>
       ) : null}
 
-      <div className={`grid gap-3 xl:gap-4 ${emergencyCases.length > 0 ? "grid-cols-2 xl:grid-cols-4" : "sm:grid-cols-3"}`}>
+      <div className={`grid gap-3 xl:gap-4 ${emergencyCases.length > 0 ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-3"}`}>
         {/* ระบบไม่รับเรื่องใหม่ทางนี้แล้ว จึงแสดงเฉพาะเมื่อยังมีเรื่องเดิมค้างอยู่ */}
         {emergencyCases.length > 0 ? (
           <MetricCard
@@ -239,6 +243,15 @@ export function DashboardView({
           title={`${unattendedCaseCount} เคสไม่มีผู้ดูแล`}
           description="ผู้ดูแลเดิมไม่อยู่ในทีมแล้ว"
           action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_PRIMARY_COMPACT}>ไปรับช่วงเคส</button>}
+        />
+      ) : null}
+      {dueFollowUpCount > 0 ? (
+        <DashboardAlert
+          tone="amber"
+          icon={CalendarClock}
+          title={`ถึงกำหนดติดตาม ${dueFollowUpCount} คน`}
+          description="ติดต่อหรือนัดนักศึกษา แล้วบันทึกการติดตาม"
+          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_PRIMARY_COMPACT}>ไปติดตามเคส</button>}
         />
       ) : null}
       {hospitalFollowUpCount > 0 ? (
@@ -359,6 +372,7 @@ export function DashboardView({
             <div className="space-y-3">
               {activeCases.slice(0, 4).map((item) => {
                 const risk = getRiskClasses(item.riskLevel);
+                const followUp = describeFollowUpDue(item.followUpDueAt);
                 return (
                   <button key={item.referralId} type="button" onClick={() => navigateTo("cases", item.referralId)} className={rowButtonClass}>
                     <span className="min-w-0">
@@ -366,6 +380,7 @@ export function DashboardView({
                       <span className="mt-1 block text-xs text-slate-600">
                         {item.maskedStudentId} · ปี {item.year} · {getCaseStatusLabel(item)}
                       </span>
+                      {followUp?.due ? <span className="mt-1 block text-xs font-semibold text-amber-800">{followUp.text}</span> : null}
                     </span>
                     <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>{risk.label}</span>
                   </button>

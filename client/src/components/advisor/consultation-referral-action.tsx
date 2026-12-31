@@ -41,7 +41,7 @@ export function ConsultationReferralAction({ requestId, studentName, onSent }: {
       setOpen(false);
       onSent();
     } catch (err) {
-      setError(getApiErrorMessage(err, "ส่งต่อเคสไม่สำเร็จ กรุณาลองใหม่"));
+      setError(getApiErrorMessage(err, "ส่งต่อไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setBusy(false);
     }
@@ -51,15 +51,15 @@ export function ConsultationReferralAction({ requestId, studentName, onSent }: {
     <>
       <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} whitespace-nowrap px-2.5 py-1.5`}
         onClick={() => { setError(""); setOpen(true); }}>
-        ส่งต่อเคส
+        ส่งต่อ
       </button>
       {open ? (
         <AppDialogShell labelledBy={titleId} panelClassName="max-w-lg" onEscape={busy ? undefined : () => setOpen(false)}>
-          <AppDialogHeader titleId={titleId} title="ส่งต่อเคส" busy={busy} onClose={() => setOpen(false)} />
+          <AppDialogHeader titleId={titleId} title="ส่งต่อนักศึกษา" busy={busy} onClose={() => setOpen(false)} />
           <form className="space-y-4 overflow-y-auto p-5" onSubmit={submit}>
             <p className="break-words text-sm font-semibold text-slate-900">{studentName}</p>
             <label className="block space-y-1 text-sm font-semibold text-slate-700">
-              <span>หน่วยงานที่รับเคส</span>
+              <span>หน่วยงานที่รับเรื่อง</span>
               <select name="target" className="block min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3">
                 <option value="COUNSELING_CENTER">ผู้เชี่ยวชาญด้านสุขภาพจิต</option>
                 <option value="STUDENT_DEVELOPMENT">งานพัฒนานักศึกษา</option>
@@ -69,7 +69,8 @@ export function ConsultationReferralAction({ requestId, studentName, onSent }: {
               <span>ข้อมูลส่งต่อ</span>
               <textarea name="reason" required maxLength={4000} rows={4} className="block w-full rounded-xl border border-slate-300 p-3" />
             </label>
-            <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700"><AnimatedCheckbox name="urgent" /> เคสเร่งด่วน</label>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700"><AnimatedCheckbox name="urgent" /> เรื่องเร่งด่วน</label>
+            <p className="text-sm text-slate-600">ส่งต่อแล้วคำขอปรึกษานี้จะปิดเอง ยกเว้นมีนัดที่ยังไม่ถึงเวลา</p>
             {error ? <InlineAlert>{error}</InlineAlert> : null}
             <div className="flex flex-wrap justify-center gap-2">
               <button type="button" className={UI_BUTTON_SECONDARY} disabled={busy} onClick={() => setOpen(false)}>ยกเลิก</button>

@@ -10,21 +10,31 @@ type RosterResponse<T> = {
   yearCounts: Array<{ studyYear: number | null; count: number }>;
 };
 
+export type RosterFilters = { directory: "students" | "staff"; search: string; status: string; year?: string; role?: string };
+
+/** ตัวกรองชุดเดียวกันสำหรับตารางและไฟล์ที่ดาวน์โหลด */
+export function rosterFilterParams(filters: RosterFilters): URLSearchParams {
+  const params = new URLSearchParams({ directory: filters.directory });
+  const search = filters.search.trim().slice(0, 120);
+  if (search) params.set("search", search);
+  if (filters.status !== "ALL") params.set("status", filters.status);
+  if (filters.year && filters.year !== "ALL") params.set("year", filters.year);
+  if (filters.role && filters.role !== "ALL") params.set("role", filters.role);
+  return params;
+}
+
 /** โหลดเฉพาะหน้าที่เปิด ยกเลิกคำขอเก่าเมื่อเปลี่ยนหน้าหรือตัวกรอง */
 export function useAdminRoster<T>(
   enabled: boolean,
-  filters: { directory: "students" | "staff"; search: string; status: string; year?: string; role?: string },
+  filters: RosterFilters,
   page: number,
   pageSize: number,
 ) {
   const [revision, setRevision] = useState(0);
   const lastRequestedSearch = useRef("");
   const search = filters.search.trim().slice(0, 120);
-  const params = new URLSearchParams({ directory: filters.directory, pageSize: String(pageSize) });
-  if (search) params.set("search", search);
-  if (filters.status !== "ALL") params.set("status", filters.status);
-  if (filters.year && filters.year !== "ALL") params.set("year", filters.year);
-  if (filters.role && filters.role !== "ALL") params.set("role", filters.role);
+  const params = rosterFilterParams(filters);
+  params.set("pageSize", String(pageSize));
   const scope = params.toString();
   params.set("page", String(page));
   const query = params.toString();

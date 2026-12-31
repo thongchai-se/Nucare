@@ -16,6 +16,7 @@ export type StudentCareTeamMember = {
   employeeId: string | null;
   image: string | null;
   phone?: string | null;
+  officeRoom?: string | null;
   initials: string;
   roleLabels: string[];
   isAssignedAdvisor: boolean;
@@ -24,6 +25,7 @@ export type StudentCareTeamMember = {
 export type StudentSpecialist = Pick<StudentCareTeamMember, "id" | "name"> & {
   image?: string | null;
   phone?: string | null;
+  officeRoom?: string | null;
 };
 
 export type StudentRequestChannel = "ONLINE" | "IN_PERSON";

@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Phone } from "lucide-react";
+import { ChevronLeft, ChevronRight, DoorOpen, Phone } from "lucide-react";
 import type { StudentCareTeamMember } from "@/lib/student-dashboard";
 import { resolveAccountAvatarUrl } from "@/lib/account-avatar";
+import { formatOfficeRoom } from "@/lib/office-room";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 
 type ConsultationTeacher = Pick<
   StudentCareTeamMember,
-  "id" | "name" | "image" | "phone" | "initials" | "roleLabels" | "isAssignedAdvisor"
+  "id" | "name" | "image" | "phone" | "officeRoom" | "initials" | "roleLabels" | "isAssignedAdvisor"
 >;
 
 const CARD_WIDTH_CLASS =
@@ -122,6 +123,7 @@ export function ConsultationTeacherCardRow({
           const cardClassName = `flex flex-col overflow-hidden rounded-xl border bg-white text-left ${
             selected ? "border-blue-700 ring-2 ring-blue-100" : "border-slate-200"
           }`;
+          const officeRoom = formatOfficeRoom(teacher.officeRoom);
           const cardContent = (
             <>
               <div className="relative aspect-[4/3] overflow-hidden bg-slate-100">
@@ -148,6 +150,12 @@ export function ConsultationTeacherCardRow({
                 <p className="line-clamp-2 text-xs font-medium text-slate-600">
                   {teacher.roleLabels.join(" / ") || "อาจารย์"}
                 </p>
+                {officeRoom ? (
+                  <p className="flex items-start gap-1.5 pt-1 text-sm font-semibold leading-5 text-slate-800">
+                    <DoorOpen className="mt-0.5 size-4 shrink-0 text-blue-800" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{officeRoom}</span>
+                  </p>
+                ) : null}
               </div>
             </>
           );

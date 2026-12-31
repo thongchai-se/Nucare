@@ -6,10 +6,10 @@ import { useStudentChat } from "@/hooks/use-student-chat";
 import { ChatComposer } from "./chat-composer";
 import { ChatSupportCard } from "./chat-support-card";
 import { ChatThread } from "./chat-thread";
-import { STUDENT_CHAT_PORTRAITS, type StudentChatPersona } from "./types";
+import { STUDENT_CHAT_PORTRAITS, type ChatCounselor, type StudentChatPersona } from "./types";
 
 /** ห้องแชทกับเพื่อน AI หนึ่งคน เปลี่ยนคนคุยต้องสร้างห้องใหม่ด้วย key */
-export function ChatRoom({ persona }: { persona: StudentChatPersona }) {
+export function ChatRoom({ persona, counselor }: { persona: StudentChatPersona; counselor: ChatCounselor | null }) {
   const { messages, replying, needsHelp, error, send, retry, noteTyping } = useStudentChat(persona);
   const [draft, setDraft] = useState("");
 
@@ -28,7 +28,7 @@ export function ChatRoom({ persona }: { persona: StudentChatPersona }) {
       <ChatThread persona={persona} messages={messages} replying={replying} error={error} onRetry={retry} />
 
       <footer className="border-t border-slate-200 px-3 py-3 sm:px-6 sm:py-4">
-        <div aria-live="polite">{needsHelp || error ? <ChatSupportCard notified={needsHelp} /> : null}</div>
+        <div aria-live="polite">{needsHelp || error ? <ChatSupportCard notified={needsHelp} counselor={counselor} /> : null}</div>
         <ChatComposer
           value={draft}
           onChange={(value) => { setDraft(value); noteTyping(); }}

@@ -10,7 +10,18 @@ import {
   facultyPhonePrimaryTel,
   universityName,
 } from "@/lib/brand";
+import type { SeoPages } from "@/lib/seo-pages";
 import type { PublicAnnouncement } from "@/lib/site-announcements";
+
+/** ส่วนของหน้าแรกที่แอดมินปิดได้ แถบสายด่วนแสดงเสมอ */
+export const HOME_SECTIONS = [
+  { value: "banner", label: "ภาพประชาสัมพันธ์" },
+  { value: "activities", label: "กิจกรรม" },
+  { value: "videos", label: "วิดีโอแนะนำ" },
+  { value: "assessment", label: "แบบประเมินสุขภาพใจ" },
+  { value: "support", label: "ช่องทางขอคำปรึกษา" },
+] as const;
+export type HomeSection = (typeof HOME_SECTIONS)[number]["value"];
 
 export type PublicSiteSettings = {
   announcement: PublicAnnouncement | null;
@@ -32,6 +43,11 @@ export type PublicSiteSettings = {
   chatDays: number[];
   chatStart: string;
   chatEnd: string;
+  gaMeasurementId?: string;
+  seoPages?: SeoPages;
+  advisorGuideUrl?: string;
+  mentalHealthGuideUrl?: string;
+  hiddenHomeSections?: HomeSection[];
   updatedAt?: string;
 };
 

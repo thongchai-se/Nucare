@@ -1,6 +1,7 @@
 "use client";
 
 import { InlineLoader } from "@/components/ui/page-loader";
+import { CARE_ACTIVITY_LABELS, CARE_PROGRESS_LABELS, type CareActivityType, type CareProgress } from "@/lib/care-record";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -96,6 +97,8 @@ type StudentHistoryResponse = {
   careSessions: Array<{
     id: string;
     sessionDate: string;
+    activityType: CareActivityType | null;
+    progress: CareProgress | null;
     summary: string;
     interventionPlan: string;
     confidentialNotes: string | null;
@@ -665,6 +668,14 @@ export function CasesView({
                                 <p className="text-sm font-bold text-slate-900">{session.providerName}</p>
                                 <p className="text-xs tabular-nums text-slate-600">{formatWhen(session.sessionDate)}</p>
                               </div>
+                              {session.activityType || session.progress ? (
+                                <p className="mt-1 text-xs font-semibold text-slate-700">
+                                  {[
+                                    session.activityType && CARE_ACTIVITY_LABELS[session.activityType],
+                                    session.progress && `อาการ${CARE_PROGRESS_LABELS[session.progress]}`,
+                                  ].filter(Boolean).join(" · ")}
+                                </p>
+                              ) : null}
                               <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">
                                 {presentClinicalNote(session.summary)}
                               </p>

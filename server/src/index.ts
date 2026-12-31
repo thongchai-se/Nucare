@@ -12,6 +12,7 @@ import { resolveUnhandledHttpError } from "./lib/http-error-message";
 import { resolveSiteMediaFile } from "./lib/site-media";
 import { purgeExpiredAuditLogs } from "./lib/audit-log";
 import { healthRetentionCutoff, purgeExpiredStudentHealthData, resolveHealthDataRetentionDays } from "./lib/health-data-retention";
+import { purgeDecidedAccessRequests } from "./lib/access-request";
 import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
@@ -21,7 +22,7 @@ import { scheduleAppointmentRollover } from "./lib/appointment-lifecycle";
 import { resolveAuthCookieSecure } from "./lib/auth-cookie";
 import { assertRequiredConfiguration } from "./lib/startup-config";
 import { isUnsafeMethodOriginAllowed, parseAllowedClientOrigins } from "./lib/request-origin";
-import { isOpenConsultationApiPath, purgeExpiredTrafficLogs, sanitizeTrafficPath, trafficLogMiddleware } from "./lib/traffic-log";
+import { flushTrafficLogs, isOpenConsultationApiPath, purgeExpiredTrafficLogs, sanitizeTrafficPath, trafficLogMiddleware } from "./lib/traffic-log";
 import { purgeExpiredOpenConsultations } from "./lib/open-consultation";
 import adminRoutes from "./routes/admin.routes";
 import alertsRoutes from "./routes/alerts.routes";
@@ -327,12 +328,16 @@ const runChatMemoryMaintenance = async (): Promise<void> => {
 
 const runDatabaseRetentionMaintenance = async (): Promise<void> => {
   try {
-    const [trafficDeleted, auditDeleted, expiredSessions] = await Promise.all([
+    const [trafficDeleted, auditDeleted, expiredSessions, , accessRequestsDeleted] = await Promise.all([
       purgeExpiredTrafficLogs(),
       purgeExpiredAuditLogs(),
       prisma.refreshToken.deleteMany({ where: { expiresAt: { lte: new Date() } } }),
       purgeExpiredOpenConsultations(),
+      purgeDecidedAccessRequests(prisma),
     ]);
+    if (accessRequestsDeleted > 0) {
+      logger.info("access-request.purged", { deleted: accessRequestsDeleted });
+    }
     if (trafficDeleted > 0) {
       logger.info("traffic-log.purged", { deleted: trafficDeleted });
     }
@@ -409,6 +414,7 @@ const isExecutedDirectly = (): boolean => {
 
 const registerShutdownHandlers = (): void => {
   const shutdown = async () => {
+    await flushTrafficLogs();
     await prisma.$disconnect();
     process.exit(0);
   };

@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Edit3, Loader2 } from "lucide-react";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
+import { RoleToast } from "@/components/role-toast";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
 import { StudentPrivacyPanel } from "@/components/student/student-privacy-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
@@ -119,6 +120,7 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
 
         <section aria-labelledby="profile-contact-heading" className={panelClassName}>
           <form onSubmit={handleSaveContacts} aria-busy={saving}>
+            <span role="status" className="sr-only">{saving ? "กำลังบันทึก" : ""}</span>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="profile-contact-heading" className={sectionTitleClassName}>ข้อมูลการติดต่อ</h2>
               {editingContacts ? (
@@ -126,10 +128,10 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#0057a8] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#00468a] disabled:opacity-60"
+                    className="relative inline-flex min-h-11 items-center justify-center rounded-xl bg-[#0057a8] px-3 text-sm font-semibold text-white transition-colors hover:bg-[#00468a] disabled:opacity-60"
                   >
-                    {saving ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : null}
-                    {saving ? "กำลังบันทึก..." : "ยืนยัน"}
+                    <span className={saving ? "opacity-0" : undefined}>ยืนยัน</span>
+                    {saving ? <Loader2 aria-hidden="true" className="absolute size-4 animate-spin" /> : null}
                   </button>
                   <button
                     type="button"
@@ -175,13 +177,13 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
                 } : undefined}
               />
               {error ? <InlineAlert>{error}</InlineAlert> : null}
-              {success ? <InlineAlert tone="success">{success}</InlineAlert> : null}
               <p className="text-xs text-slate-600">อัปเดตล่าสุด {updatedAtLabel}</p>
             </div>
           </form>
         </section>
       </div>
       <StudentPrivacyPanel />
+      <RoleToast open={!!success} title={success} onClose={() => setSuccess("")} />
     </>
   );
 }

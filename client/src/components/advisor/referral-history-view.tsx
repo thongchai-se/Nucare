@@ -40,10 +40,10 @@ type ReferralHistoryViewProps = {
 type ReferralFilter = "ALL" | ReferralStatus;
 
 const FILTER_META: Array<{ id: ReferralFilter; label: string; empty: string }> = [
-  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเคสส่งต่อในขณะนี้" },
-  { id: "PENDING", label: "รอรับเคส", empty: "ไม่มีเคสที่รอรับ" },
-  { id: "ACCEPTED", label: "กำลังดูแล", empty: "ไม่มีเคสที่กำลังดูแล" },
-  { id: "CLOSED", label: "ปิดเคสแล้ว", empty: "ยังไม่มีเคสที่ปิด" },
+  { id: "ALL", label: "ทั้งหมด", empty: "ยังไม่มีเรื่องที่ส่งต่อ" },
+  { id: "PENDING", label: "รอรับเรื่อง", empty: "ไม่มีเรื่องที่รอทีมปลายทางรับ" },
+  { id: "ACCEPTED", label: "กำลังดูแล", empty: "ไม่มีเรื่องที่ทีมปลายทางกำลังดูแล" },
+  { id: "CLOSED", label: "ปิดเรื่องแล้ว", empty: "ยังไม่มีเรื่องที่ปิดแล้ว" },
 ];
 
 /** ป้ายสถานะ เคสส่งโรงพยาบาลที่ยังต้องติดตามใช้สีรอดำเนินการ แม้เคสในระบบปิดแล้ว */
@@ -59,12 +59,12 @@ function statusHint({ status, hospitalOpen, closingMessage }: AdvisorReferralIte
     return "ผู้เชี่ยวชาญกำลังติดตามผลจากโรงพยาบาล";
   }
   if (status === "PENDING") {
-    return "รอทีมปลายทางรับเคส";
+    return "รอทีมปลายทางรับเรื่อง";
   }
   if (status === "ACCEPTED") {
-    return "ทีมปลายทางรับเคสแล้ว และกำลังดูแลต่อ";
+    return "ทีมปลายทางรับเรื่องแล้ว และกำลังดูแลต่อ";
   }
-  return closingMessage || "เคสถูกปิดการติดตามแล้ว";
+  return closingMessage || "ทีมปลายทางปิดเรื่องแล้ว";
 }
 
 /** ติดตามเคสส่งต่อ — การ์ดสถานะกรองรายการ ไม่มีหัวแถบจำนวนบนตาราง */
@@ -309,7 +309,10 @@ export function ReferralHistoryView({
               <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700 [overflow-wrap:anywhere]">{statusHint(selected)}</p>
               {selected.status === "PENDING" ? null : (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <CareStatusBadge status={caseCareStatus(selected.status, selected.careLevel)} />
+                  <CareStatusBadge
+                    status={caseCareStatus(selected.status, selected.careLevel)}
+                    label={selected.status === "CLOSED" ? "ฟ้า · ปิดเรื่องแล้ว" : undefined}
+                  />
                   {selected.status === "ACCEPTED" ? <FollowUpDueText dueAt={selected.followUpDueAt} /> : null}
                 </div>
               )}
@@ -342,7 +345,7 @@ export function ReferralHistoryView({
                   <Users size={12} /> ผู้รับผิดชอบ
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {selected.currentOwnerName || "ยังไม่มีผู้รับเคส"}
+                  {selected.currentOwnerName || "ยังไม่มีผู้รับเรื่อง"}
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
@@ -360,7 +363,7 @@ export function ReferralHistoryView({
             <div className={UI_PANEL_NEUTRAL}>
               <p className="text-[11px] font-semibold text-slate-500">เส้นทางติดตาม</p>
               <p className="mt-1 text-xs text-slate-500">
-                ส่งต่อ → รับเคส → บันทึกดูแล → ปิดเคส — กดแต่ละขั้นเพื่อดูรายละเอียด
+                ส่งต่อ → รับเรื่อง → บันทึกดูแล → ปิดเรื่อง — กดแต่ละขั้นเพื่อดูรายละเอียด
               </p>
               <ObservationRoadmap
                 steps={selected.roadmap ?? []}

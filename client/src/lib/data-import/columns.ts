@@ -10,7 +10,7 @@ export const ROSTER_SHEET_PAIRS = "3 จับคู่ที่ปรึกษ�
 export const ROSTER_TEMPLATE_FILENAME = "แบบฟอร์มนำเข้า-อาจารย์-นักศึกษา-จับคู่.xlsx";
 
 export type AdvisorColumnKey = "title" | "name" | "email";
-export type StaffColumnKey = "title" | "name" | "email" | "roles";
+export type StaffColumnKey = "title" | "name" | "email" | "roles" | "officeRoom";
 export type StudentColumnKey =
   | "studentId"
   | "name"
@@ -64,7 +64,7 @@ export const ADVISOR_COLUMNS: readonly RosterColumn<AdvisorColumnKey>[] = [
   },
 ];
 
-/** ตารางบุคลากร = คอลัมน์อาจารย์ + บทบาท (ใช้เมื่อไฟล์ไม่มีรหัสนักศึกษา) */
+/** ตารางบุคลากร = คอลัมน์อาจารย์ + บทบาทและห้องพัก (ใช้เมื่อไฟล์ไม่มีรหัสนักศึกษา) */
 export const STAFF_COLUMNS: readonly RosterColumn<StaffColumnKey>[] = [
   ...ADVISOR_COLUMNS,
   {
@@ -74,6 +74,15 @@ export const STAFF_COLUMNS: readonly RosterColumn<StaffColumnKey>[] = [
     aliases: ["role", "roles", "userrole", "ตำแหน่งในระบบ"],
     width: 28,
     example: "อาจารย์ที่ปรึกษา, ผู้บริหาร",
+    inTemplate: false,
+  },
+  {
+    key: "officeRoom",
+    label: "ห้องพักอาจารย์",
+    required: false,
+    aliases: ["ห้องพัก", "ห้องทำงาน", "officeroom", "room"],
+    width: 18,
+    example: "6301",
     inTemplate: false,
   },
 ];

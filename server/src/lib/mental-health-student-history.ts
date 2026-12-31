@@ -1,4 +1,6 @@
 import {
+  type CareActivityType,
+  type CareProgress,
   type EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
   ReferralStatus,
@@ -37,6 +39,8 @@ import {
 export type MentalHealthCareSessionHistory = {
   id: string;
   sessionDate: string;
+  activityType: CareActivityType | null;
+  progress: CareProgress | null;
   summary: string;
   interventionPlan: string;
   confidentialNotes: string | null;
@@ -308,6 +312,8 @@ export async function getMentalHealthStudentHistory(
           select: {
             id: true,
             sessionDate: true,
+            activityType: true,
+            progress: true,
             summary: true,
             interventionPlan: true,
             confidentialNotes: true,
@@ -441,6 +447,8 @@ export async function getMentalHealthStudentHistory(
         return {
           id: row.id,
           sessionDate: row.sessionDate.toISOString(),
+          activityType: row.activityType,
+          progress: row.progress,
           summary: stripSeedMarkers(row.summary) || row.summary,
           interventionPlan: stripSeedMarkers(row.interventionPlan) || row.interventionPlan,
           confidentialNotes: notes ? stripSeedMarkers(notes) || notes : null,

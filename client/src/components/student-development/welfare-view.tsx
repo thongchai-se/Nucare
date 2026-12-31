@@ -40,13 +40,15 @@ type WelfareViewProps = {
   currentUserId?: string | null;
   /** เคสที่กดมาจากหน้าอื่น เปิดให้เห็นทันที */
   initialTaskId?: string | null;
+  /** เปิดที่เคสกำลังดูแลของทั้งทีม */
+  showTeamCases?: boolean;
   onUpdateStatus?: (
     referralId: string,
     status: WelfareReferralStatus,
     extras?: { staffNote?: string; closedReason?: string; advisorMessage?: string }
   ) => Promise<boolean>;
   /** รับช่วงเคสที่เพื่อนร่วมทีมกำลังประสาน */
-  onClaimOwnership?: (referralId: string) => void | Promise<void>;
+  onClaimOwnership?: (referralId: string, staffNote?: string) => void | Promise<void>;
   onFollowUpSaved?: () => void | Promise<void>;
 };
 
@@ -80,15 +82,16 @@ export function WelfareView({
   welfareTasks,
   currentUserId,
   initialTaskId,
+  showTeamCases = false,
   onUpdateStatus,
   onClaimOwnership,
   onFollowUpSaved = () => undefined,
 }: WelfareViewProps) {
   const initialTask = initialTaskId ? welfareTasks.find(({ id }) => id === initialTaskId) : undefined;
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<WelfareFilter>(initialTask?.referralStatus ?? "PENDING");
+  const [activeFilter, setActiveFilter] = useState<WelfareFilter>(initialTask?.referralStatus ?? (showTeamCases ? "ACCEPTED" : "PENDING"));
   const [ownershipScope, setOwnershipScope] = useState<WelfareOwnershipScope>(
-    initialTask && initialTask.acceptedByUserId !== currentUserId ? "all" : "mine",
+    (initialTask ? initialTask.acceptedByUserId !== currentUserId : showTeamCases) ? "all" : "mine",
   );
   const [selectedId, setSelectedId] = useState<string | null>(initialTask?.id ?? null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
@@ -190,13 +193,13 @@ export function WelfareView({
       : FILTER_META.find((tab) => tab.id === activeFilter)?.empty ?? "ไม่มีรายการ";
   const actionBusy = Boolean(busyId);
 
-  const runClaim = async (taskId: string) => {
+  const runClaim = async (taskId: string, note?: string) => {
     if (!onClaimOwnership) {
       return;
     }
     setBusyId(taskId);
     try {
-      await onClaimOwnership(taskId);
+      await onClaimOwnership(taskId, note);
     } finally {
       setBusyId(null);
     }
@@ -467,7 +470,7 @@ export function WelfareView({
               {selectedTask.staffNote ? (
                 <div className="rounded-xl border border-slate-200 px-4 py-3">
                   <p className="text-[10px] font-bold tracking-wide text-slate-600">บันทึกประสาน</p>
-                  <p className="mt-1 text-sm text-slate-700">{selectedTask.staffNote}</p>
+                  <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{selectedTask.staffNote}</p>
                 </div>
               ) : null}
 
@@ -516,13 +519,13 @@ export function WelfareView({
         confirmLabel="ยืนยันรับช่วง"
         cancelLabel="ยกเลิก"
         onCancel={closePending}
-        onConfirm={() => {
+        onConfirm={(value) => {
           if (!pendingAction || pendingAction.mode !== "claim") {
             return;
           }
           const taskId = pendingAction.taskId;
           closePending();
-          void runClaim(taskId);
+          void runClaim(taskId, value || undefined);
         }}
       />
 

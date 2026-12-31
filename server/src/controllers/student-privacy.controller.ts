@@ -6,11 +6,10 @@ import {
 } from "../lib/health-data-consent";
 import { prisma } from "../lib/prisma";
 import { hasAssignedRole } from "../lib/roles";
-import { serializeStudentDataExport, studentExportSelect } from "../lib/student-data-export";
 import { logger } from "../lib/logger";
 
 /** ตรวจบทบาทซ้ำที่ขอบเขตข้อมูล และจัดการข้อผิดพลาดโดยไม่บันทึก payload */
-function privacyHandler(role: Role, run: (req: Request, res: Response, userId: string) => Promise<void>): RequestHandler {
+export function privacyHandler(role: Role, run: (req: Request, res: Response, userId: string) => Promise<void>): RequestHandler {
   return async (req, res) => {
     if (!req.user?.userId || !hasAssignedRole(req.user, role)) {
       res.status(403).json({ message: "ไม่มีสิทธิ์เข้าถึงข้อมูลนี้" });
@@ -57,22 +56,4 @@ export const setHealthConsent = privacyHandler(Role.STUDENT, async (req, res, us
     return { version, granted, createdAt };
   });
   res.json(describeHealthConsent(event));
-});
-
-export const downloadStudentData = privacyHandler(Role.STUDENT, async (req, res, userId) => {
-  const now = new Date();
-  const student = await prisma.user.findFirst({
-    where: { id: userId, isActive: true },
-    select: studentExportSelect(userId, now),
-  });
-  if (!student) {
-    res.sendStatus(404);
-    return;
-  }
-  const exported = serializeStudentDataExport(student, userId, now);
-  await writeAuditLog({
-    actorUserId: userId, action: "student.data-export.download", entityType: "StudentDataExport",
-    description: "format=json", ipAddress: getRequestIpAddress(req),
-  });
-  res.attachment("nucare-personal-data.json").type("application/json").json(exported);
 });

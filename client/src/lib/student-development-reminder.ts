@@ -4,6 +4,13 @@ export type ReminderDelivery = {
   emailUnsentCount: number;
 };
 
+/** รหัสผู้รับเมื่อกรองรายชื่อด้วยชั้นปีหรือคำค้น ไม่ได้กรองคืน null เพื่อส่งถึงทุกคนที่ค้าง */
+export function filteredReminderRecipients(
+  students: { id: string }[], filter: { year: string; keyword: string },
+): string[] | null {
+  return filter.year !== "ALL" || filter.keyword.trim() ? students.map(({ id }) => id) : null;
+}
+
 /** ใส่ชื่อแบบไว้หน้าชื่อรอบ เพราะแบบต่างกันอาจใช้ชื่อรอบเดียวกัน */
 export function formatRoundName({ surveyTitle, label }: { surveyTitle: string; label: string }): string {
   return `${surveyTitle} · ${label}`;

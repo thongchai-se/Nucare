@@ -7,6 +7,7 @@ import { FormEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState 
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  BookOpen,
   ClipboardList,
   Flag,
   LayoutDashboard,
@@ -15,10 +16,12 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
+import { useConsultationPolling } from "@/hooks/use-consultation-polling";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { StaffSidebar } from "@/components/staff-sidebar";
-import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { StaffSidebarGuideLink, StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
+import { useSiteSettings } from "@/context/site-settings.context";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
 import api from "@/lib/axios";
@@ -30,8 +33,12 @@ import { AcademicSignalsView } from "@/components/advisor/academic-signals-view"
 import { AdviseeDetailView } from "@/components/advisor/advisee-detail-view";
 import { AdviseesView } from "@/components/advisor/advisees-view";
 import { ConsultationRequestsView } from "@/components/advisor/consultation-requests-view";
+import {
+  ConversationRecordDialog, ConversationReplyDialog, MatterChecklist,
+} from "@/components/advisor/conversation-record-dialog";
 import { DashboardView } from "@/components/advisor/dashboard-view";
-import { isCrisisSignal, type OtherActiveReferral } from "@/components/advisor/types";
+import { LearningIssuesView } from "@/components/advisor/learning-issues-view";
+import type { AdvisorHistoryItem, OtherActiveReferral } from "@/components/advisor/types";
 import {
   ObservationReportView,
   type ObservationRecord,
@@ -49,9 +56,7 @@ import {
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
-import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import { formatSoapNotePayload } from "@/lib/clinical-note-display";
 import {
   ADVISOR_CANCEL_REASONS,
   ADVISOR_CANCEL_REASON_OTHER,
@@ -71,6 +76,9 @@ import {
   localDateInputValue,
   scheduleDatetimeInputMin,
 } from "@/lib/schedule-datetime";
+import { conversationMatters, type ConversationOrigin } from "@/lib/conversation-matters";
+import { incomingSource } from "@/lib/incoming-alerts";
+import { countLearningActions, type LearningIssue } from "@/lib/learning-issues";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { scheduleLocationPlaceholder } from "@/lib/student-dashboard";
 import {
@@ -94,6 +102,8 @@ import {
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
+import { ReferralUpdates } from "@/components/referral-updates";
+import { selectReferralUpdates } from "@/lib/referral-updates";
 import { compareRiskPriority, formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
 
 type StudentRiskLevel = "high" | "medium" | "normal" | "none";
@@ -104,6 +114,7 @@ type ActiveView =
   | "referrals"
   | "academic"
   | "observations"
+  | "learning"
   | "profile";
 type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
 type ReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
@@ -119,11 +130,12 @@ type ReferralUrgency = "normal" | "moderate" | "urgent";
 type AssessmentInstrument = string | null;
 
 const observationQuickCategories = [
-  { id: "attendance", label: "ขาดเรียน/ฝึกงานบ่อย" },
   { id: "mood", label: "ซึมเศร้า/ร้องไห้บ่อย" },
-  { id: "academic", label: "ผลการเรียนตกลงมาก" },
   { id: "social", label: "มีปัญหาความสัมพันธ์" },
 ] as const;
+
+/** ค่าคงที่ ให้รายการงานวันนี้ไม่คำนวณใหม่ทุกครั้งที่หน้าเรนเดอร์ */
+const NO_LEARNING_ISSUES: LearningIssue[] = [];
 
 const observationStatusBadgeMap: Record<ObservationStatus, string> = {
   PENDING: UI_STATUS_PENDING,
@@ -132,10 +144,19 @@ const observationStatusBadgeMap: Record<ObservationStatus, string> = {
 };
 
 const observationStatusLabelMap: Record<ObservationStatus, string> = {
-  PENDING: "รอที่ปรึกษารับทราบ",
+  PENDING: "รอที่ปรึกษารับเรื่อง",
   ACKNOWLEDGED: "ที่ปรึกษารับเรื่องแล้ว",
   COMPLETED: "ที่ปรึกษาปิดเรื่องแล้ว",
 };
+
+/** หน้าที่เปิดประวัตินักศึกษาได้ ปุ่มกลับต้องพาไปที่เดิม */
+const ADVISEE_BACK_LABEL = {
+  advisees: "กลับรายชื่อ",
+  dashboard: "กลับงานวันนี้",
+  academic: "กลับเรื่องที่แจ้งเข้ามา",
+  consultations: "กลับคำขอปรึกษา",
+  learning: "กลับปัญหาการเรียน/ฝึก",
+} as const;
 
 const isAdvisorView = (value: string | null): value is ActiveView =>
   value === "dashboard" ||
@@ -144,6 +165,7 @@ const isAdvisorView = (value: string | null): value is ActiveView =>
   value === "referrals" ||
   value === "academic" ||
   value === "observations" ||
+  value === "learning" ||
   value === "profile";
 
 type WellnessSignalItem = {
@@ -170,18 +192,6 @@ type AdvisorStudent = {
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
   otherActiveReferrals?: OtherActiveReferral[];
-};
-
-type AdvisorHistoryItem = {
-  id: string;
-  kind: "CARE" | "REFERRAL" | "BEHAVIOR" | "CONSULTATION";
-  date: string;
-  type: string;
-  topic: string;
-  action: string;
-  outcome: string | null;
-  actorName: string;
-  isUrgent: boolean;
 };
 
 type AdvisorReferralItem = {
@@ -261,6 +271,9 @@ type AdvisorAlertItem = {
   sourceId: string | null;
   studentId: string | null;
   createdAt: string;
+  closedAt: string | null;
+  resolutionNote: string | null;
+  reporterName: string | null;
 };
 
 type AdvisorStudentsResponse = {
@@ -323,7 +336,7 @@ const referralStatusMap: Record<
   }
 > = {
   PENDING: {
-    label: "รอรับเคส",
+    label: "รอรับเรื่อง",
     className: UI_STATUS_PENDING,
   },
   ACCEPTED: {
@@ -331,7 +344,7 @@ const referralStatusMap: Record<
     className: UI_STATUS_ACTIVE,
   },
   CLOSED: {
-    label: "ปิดเคสแล้ว",
+    label: "ปิดเรื่องแล้ว",
     className: UI_STATUS_DONE,
   },
 };
@@ -344,11 +357,11 @@ const consultationStatusMap: Record<
   }
 > = {
   PENDING: {
-    label: "รอรับคำขอ",
+    label: "รอรับเรื่อง",
     className: UI_STATUS_PENDING,
   },
   ACCEPTED: {
-    label: "รับคำขอแล้ว",
+    label: "รับเรื่องแล้ว",
     className: UI_STATUS_ACTIVE,
   },
   SCHEDULED: {
@@ -361,7 +374,7 @@ const consultationStatusMap: Record<
     className: UI_STATUS_DANGER,
   },
   CLOSED: {
-    label: "ปิดเคสแล้ว",
+    label: "ปิดเรื่องแล้ว",
     className: UI_STATUS_DONE,
   },
   CANCELLED: {
@@ -378,7 +391,7 @@ const referralTargetMap: Record<ReferralTarget, string> = {
 const REFERRAL_TARGET_OPTIONS: Array<{ target: ReferralTarget; description: string }> = [
   {
     target: "COUNSELING_CENTER",
-    description: "เหมาะสำหรับเคสที่มีความเครียดสูง ซึมเศร้า เสี่ยงทำร้ายตนเอง หรือควรรับการประเมินเชิงลึก",
+    description: "เหมาะกับนักศึกษาที่มีความเครียดสูง ซึมเศร้า เสี่ยงทำร้ายตนเอง หรือควรรับการประเมินเชิงลึก",
   },
   {
     target: "STUDENT_DEVELOPMENT",
@@ -443,11 +456,11 @@ function AdvisorDashboardContent() {
   const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
+  const { settings: { advisorGuideUrl } } = useSiteSettings();
   const { pushToast } = useDashboardToast();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showReferralModal, setShowReferralModal] = useState(false);
-  const [showSoapModal, setShowSoapModal] = useState(false);
   const [referralUrgency, setReferralUrgency] = useState<ReferralUrgency>("moderate");
 
   const [students, setStudents] = useState<AdvisorStudent[]>([]);
@@ -490,7 +503,7 @@ function AdvisorDashboardContent() {
   const [cancelDetail, setCancelDetail] = useState("");
   const [consultationAction, setConsultationAction] = useState<null | {
     requestId: string;
-    status: "SCHEDULE" | "CLOSED" | "CANCELLED";
+    status: "SCHEDULE" | "CANCELLED";
     /** เลื่อนนัดจากคำขอที่ยืนยันนัดไว้แล้ว */
     isReschedule?: boolean;
     /** ยกเลิกคำขอที่ยืนยันนัดไว้แล้ว */
@@ -502,11 +515,15 @@ function AdvisorDashboardContent() {
   const [scheduledAtLocal, setScheduledAtLocal] = useState("");
   const [scheduleLocationLocal, setScheduleLocationLocal] = useState("");
   const [scheduleNoteLocal, setScheduleNoteLocal] = useState("");
-  const [closeNote, setCloseNote] = useState("");
   const [isUpdatingConsultation, setIsUpdatingConsultation] = useState(false);
   const [pendingNoShowId, setPendingNoShowId] = useState<string | null>(null);
-  const [pendingAlertCloseId, setPendingAlertCloseId] = useState<string | null>(null);
-  const [closingAlert, setClosingAlert] = useState(false);
+  const [conversation, setConversation] = useState<{ studentId: string; studentName: string; origin?: ConversationOrigin } | null>(null);
+  /** เพิ่มค่าเมื่อบันทึกจากฟอร์มกลาง ให้หน้างานวันนี้โหลดผลประเมินใหม่ */
+  const [reviewsVersion, setReviewsVersion] = useState(0);
+  /** null จนกว่าจะโหลดสำเร็จครั้งแรก */
+  const [learningIssues, setLearningIssues] = useState<LearningIssue[] | null>(null);
+  const [learningError, setLearningError] = useState("");
+  const [referralCloseIds, setReferralCloseIds] = useState<ReadonlySet<string>>(new Set());
 
   const selectedStudent = useMemo(
     () => students.find((student) => student.id === selectedStudentId) ?? null,
@@ -514,6 +531,9 @@ function AdvisorDashboardContent() {
   );
 
   const referralTargets = availableReferralTargets(selectedStudent?.otherActiveReferrals);
+  const referralMatters = selectedStudent
+    ? conversationMatters({ studentId: selectedStudent.id, alerts: advisorAlerts, consultations: [], now: new Date() })
+    : [];
 
   // เรียงคนที่เสี่ยงสูงไว้บนสุด ให้อาจารย์เห็นคนที่ต้องดูก่อน
   const filteredStudents = useMemo(() => {
@@ -552,11 +572,6 @@ function AdvisorDashboardContent() {
     }
     return ids;
   }, [latestReferralByStudent]);
-
-  const highRiskStudents = useMemo(
-    () => students.filter((student) => student.riskLevel === "high"),
-    [students]
-  );
 
   const pendingReferralsCount = useMemo(
     () => referrals.filter((referral) => referral.status === "PENDING").length,
@@ -602,11 +617,6 @@ function AdvisorDashboardContent() {
       }));
   }, [consultationRequests]);
 
-  const upcomingAppointmentCount = useMemo(() => {
-    const now = new Date();
-    return consultationRequests.filter((request) => isUpcomingAppointment(request, now)).length;
-  }, [consultationRequests]);
-
   const activeConsultationRequest = useMemo(
     () =>
       consultationAction
@@ -629,14 +639,7 @@ function AdvisorDashboardContent() {
   }, [consultationAction, consultationRequests]);
 
   const incomingAlerts = useMemo(
-    () =>
-      advisorAlerts.filter(
-        (alert) =>
-          alert.type === "BEHAVIOR_REPORTED" ||
-          alert.sourceType === "BehaviorRecord" ||
-          isCrisisSignal(alert) ||
-          alert.sourceType === "StudentCareCoordination"
-      ),
+    () => advisorAlerts.filter((alert) => incomingSource(alert) !== null),
     [advisorAlerts]
   );
 
@@ -644,16 +647,16 @@ function AdvisorDashboardContent() {
     () => incomingAlerts.filter((alert) => alert.status === "OPEN").length,
     [incomingAlerts]
   );
-  const openCrisisStudentIds = useMemo(
-    () => [...new Set(incomingAlerts.flatMap((alert) => alert.status === "OPEN" && isCrisisSignal(alert) && alert.studentId ? [alert.studentId] : []))],
-    [incomingAlerts]
-  );
   const hasAdvisees = students.length > 0;
   const requestedView = searchParams.get("view");
   const studentQueryId = searchParams.get("student")?.trim() || null;
-  const openedFromSignals = Boolean(studentQueryId) && searchParams.get("from") === "academic";
-  const adviseeBackLabel = openedFromSignals ? "กลับหน้าเรื่องที่แจ้งเข้ามา" : "กลับรายชื่อ";
+  const requestedOrigin = studentQueryId ? searchParams.get("from") : null;
+  const adviseeOrigin = requestedOrigin && requestedOrigin in ADVISEE_BACK_LABEL
+    ? requestedOrigin as keyof typeof ADVISEE_BACK_LABEL : "advisees";
+  const openedFromSignals = adviseeOrigin === "academic";
+  const adviseeBackLabel = ADVISEE_BACK_LABEL[adviseeOrigin];
   const requestedConsultationTab = searchParams.get("tab");
+  const learningIssueId = searchParams.get("issue");
   const consultationTab: ConsultationTab =
     requestedConsultationTab === "awaiting" ||
     requestedConsultationTab === "accepted" ||
@@ -670,17 +673,6 @@ function AdvisorDashboardContent() {
 
   const showingAdviseeDetail = activeView === "advisees" && Boolean(studentQueryId);
   const profileView = activeView === "profile";
-
-  const latestUpdatedStudents = useMemo(() => {
-    return students
-      .filter((student) => student.lastAssessment)
-      .sort((left, right) => {
-        const leftTime = left.lastAssessment ? new Date(left.lastAssessment).getTime() : 0;
-        const rightTime = right.lastAssessment ? new Date(right.lastAssessment).getTime() : 0;
-        return rightTime - leftTime;
-      })
-      .slice(0, 3);
-  }, [students]);
 
   const fetchStudents = useCallback(async () => {
     setLoadingStudents(true);
@@ -771,6 +763,16 @@ function AdvisorDashboardContent() {
     }
   }, []);
 
+  const fetchLearningIssues = useCallback(async () => {
+    setLearningError("");
+    try {
+      const response = await api.get<{ issues: LearningIssue[] }>("/api/advisor/learning-issues");
+      setLearningIssues(response.data.issues);
+    } catch (error) {
+      setLearningError(getApiErrorMessage(error, "โหลดปัญหาการเรียนและการฝึกไม่สำเร็จ"));
+    }
+  }, []);
+
   const fetchObservationRecords = useCallback(async () => {
     setLoadingObservationRecords(true);
     try {
@@ -782,6 +784,30 @@ function AdvisorDashboardContent() {
       setLoadingObservationRecords(false);
     }
   }, []);
+
+  /** ดึงข้อมูลหน้าหลักชุดเดียวกับตอนเปิดหน้า ไม่แสดงสถานะโหลด และคงข้อมูลเดิมเมื่อรอบใดไม่สำเร็จ */
+  const refreshDashboard = useCallback(async (signal: AbortSignal): Promise<boolean> => {
+    const [studentData, referralData, requestData, alertData, issueData] = await Promise.all([
+      api.get<AdvisorStudentsResponse>("/api/advisor/students", { signal }),
+      api.get<AdvisorReferralsResponse>("/api/advisor/referrals", { signal }),
+      api.get<AdvisorConsultationRequestsResponse>("/api/advisor/consultation-requests", { signal }),
+      api.get<AdvisorAlertsResponse>("/api/alerts/me", { signal }),
+      api.get<{ issues: LearningIssue[] }>("/api/advisor/learning-issues", { signal }),
+    ]);
+    if (signal.aborted) return true;
+    setStudents(studentData.data.students);
+    setReferrals(referralData.data.referrals);
+    setConsultationRequests(requestData.data.requests);
+    setAdvisorAlerts(alertData.data.alerts);
+    setLearningIssues(issueData.data.issues);
+    setReviewsVersion((version) => version + 1);
+    return true;
+  }, []);
+
+  // หยุดระหว่างบันทึกหรือเปิดกล่องข้อความ คำตอบรอบเก่าจึงไม่ทับสิ่งที่เพิ่งบันทึก
+  const refreshesInBackground = activeView === "dashboard" && initialAdvisorReady && !loadingStudents && !updatingAlertId
+    && !isUpdatingConsultation && !submittingObservation && !consultationAction && !conversation && !showReferralModal && !showObservationModal;
+  useConsultationPolling(refreshDashboard, refreshesInBackground ? 60_000 : null);
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
@@ -811,6 +837,7 @@ function AdvisorDashboardContent() {
       fetchConsultationRequests(),
       fetchAdvisorAlerts(),
       fetchObservationRecords(),
+      fetchLearningIssues(),
     ]).then(() => {
       if (current) setInitialAdvisorReady(true);
     });
@@ -819,6 +846,7 @@ function AdvisorDashboardContent() {
     appointmentDay,
     fetchAdvisorAlerts,
     fetchConsultationRequests,
+    fetchLearningIssues,
     fetchObservationRecords,
     fetchReferrals,
     fetchStudents,
@@ -911,7 +939,17 @@ function AdvisorDashboardContent() {
     setIsMobileMenuOpen(false);
     setSelectedStudentId(studentId);
     const params = new URLSearchParams({ view: "advisees", student: studentId });
-    if (activeView === "academic") params.set("from", "academic");
+    if (activeView in ADVISEE_BACK_LABEL && activeView !== "advisees") params.set("from", activeView);
+    if (activeView === "consultations") params.set("tab", consultationTab);
+    if (activeView === "learning" && learningIssueId) params.set("issue", learningIssueId);
+    router.replace(`/advisor?${params.toString()}`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  /** เปิดเรื่องปัญหาการเรียนหนึ่งเรื่อง หรือกลับไปรายการเมื่อเป็น null */
+  const openLearningIssue = (issueId: string | null) => {
+    const params = new URLSearchParams({ view: "learning" });
+    if (issueId) params.set("issue", issueId);
     router.replace(`/advisor?${params.toString()}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -919,7 +957,8 @@ function AdvisorDashboardContent() {
   /** ออกจากรายละเอียดแล้วกลับหน้าที่เปิดมา โดยล้างพารามิเตอร์ของนิสิต */
   const closeAdviseeDetail = () => {
     setSelectedStudentId(null);
-    navigateTo(openedFromSignals ? "academic" : "advisees");
+    if (adviseeOrigin === "learning") openLearningIssue(learningIssueId);
+    else navigateTo(adviseeOrigin, { tab: consultationTab });
   };
 
   /** ส่งเข้าสแต็กกลางอย่างเดียว — ห้าม setToast คู่กัน เพราะ RoleToast จะ push ซ้ำอีกครั้ง */
@@ -942,40 +981,15 @@ function AdvisorDashboardContent() {
     setServerError("");
   }, [pushToast, serverError]);
 
-  const handleAlertStatusUpdate = async (
-    alertId: string,
-    action: "acknowledge" | "close",
-    options?: { dismissOnly?: boolean }
-  ): Promise<boolean> => {
+  const handleAlertAcknowledge = async (alertId: string) => {
     setUpdatingAlertId(alertId);
     setServerError("");
-
     try {
-      if (action === "close") {
-        if (options?.dismissOnly) {
-          await api.patch(`/api/alerts/${alertId}/close`, { dismissOnly: true });
-        } else {
-          setPendingAlertCloseId(alertId);
-          setUpdatingAlertId(null);
-          return false;
-        }
-      } else {
-        await api.patch(`/api/alerts/${alertId}/acknowledge`);
-      }
-      await fetchAdvisorAlerts();
-      await fetchObservationRecords();
-      showToast(
-        action === "acknowledge"
-          ? "รับเรื่องแล้ว"
-          : options?.dismissOnly
-            ? "ปิดการแจ้งเตือนแล้ว"
-            : "ปิดเรื่องเรียบร้อยแล้ว",
-        "success"
-      );
-      return true;
+      await api.patch(`/api/alerts/${alertId}/acknowledge`);
+      await Promise.all([fetchAdvisorAlerts(), fetchObservationRecords()]);
+      showToast("รับเรื่องแล้ว");
     } catch (error) {
       setServerError(getErrorMessage(error));
-      return false;
     } finally {
       setUpdatingAlertId(null);
     }
@@ -1035,20 +1049,34 @@ function AdvisorDashboardContent() {
     router.replace(UNAUTHENTICATED_PATH);
   };
 
-  const openSoapModal = (student: AdvisorStudent) => {
-    setSelectedStudentId(student.id);
-    setShowSoapModal(true);
+  /** ทุกปุ่มบันทึกของที่ปรึกษาเปิดฟอร์มเดียวกัน ต่างกันเพียงเรื่องที่เลือกไว้ให้ */
+  const openConversation = (student: { id: string; name: string }, origin?: ConversationOrigin) => {
+    setConversation({ studentId: student.id, studentName: student.name, origin });
     setShowReferralModal(false);
     setIsMobileMenuOpen(false);
   };
 
-  const openReferralModal = (student: AdvisorStudent) => {
+  const refreshAfterConversation = () => {
+    setReviewsVersion((version) => version + 1);
+    void Promise.all([
+      fetchStudents(), fetchAdvisorAlerts(), fetchConsultationRequests(), fetchObservationRecords(),
+      ...(conversation ? [fetchStudentHistory(conversation.studentId)] : []),
+    ]);
+  };
+
+  const finishConversation = (message: string) => {
+    setConversation(null);
+    pushToast({ title: message, tone: "success" });
+    refreshAfterConversation();
+  };
+
+  const openReferralModal = (student: AdvisorStudent, alertId?: string) => {
     const latestReferral = latestReferralByStudent.get(student.id);
     if (latestReferral?.status === "PENDING" || latestReferral?.status === "ACCEPTED") {
       showToast(
         latestReferral.status === "ACCEPTED"
-          ? "นักศึกษาคนนี้มีเคสที่กำลังดูแลอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้"
-          : "นักศึกษาคนนี้มีเคสส่งต่อที่รอรับเคสอยู่แล้ว ไม่สามารถส่งต่อซ้ำได้",
+          ? "ส่งต่อนักศึกษาคนนี้ไว้แล้ว ทีมปลายทางกำลังดูแล จึงส่งซ้ำไม่ได้"
+          : "ส่งต่อนักศึกษาคนนี้ไว้แล้ว รอทีมปลายทางรับเรื่อง จึงส่งซ้ำไม่ได้",
         "error"
       );
       return;
@@ -1057,66 +1085,18 @@ function AdvisorDashboardContent() {
     setSelectedStudentId(student.id);
     // ความเร่งด่วนเป็นดุลพินิจ — ไม่บังคับเป็นวิกฤตแม้เสี่ยงสูง
     setReferralUrgency("moderate");
+    setReferralCloseIds(new Set(alertId ? [alertId] : []));
     setShowReferralModal(true);
-    setShowSoapModal(false);
     setIsMobileMenuOpen(false);
   };
 
-  /**
-   * รับเรื่องจากคิวเรื่องที่แจ้งเข้ามาแล้วเปิดฟอร์มส่งต่อของนิสิต
-   * ไม่เปลี่ยน flow การส่งต่อที่มีอยู่
-   */
-  const referFromIncomingAlert = async (studentId: string, alertId: string) => {
+  const referFromIncomingAlert = (studentId: string, alertId: string) => {
     const student = students.find((item) => item.id === studentId);
     if (!student) {
       showToast("ไม่พบนักศึกษาในที่ปรึกษาสำหรับรายการนี้", "error");
       return;
     }
-
-    const alert = advisorAlerts.find((item) => item.id === alertId);
-    if (alert?.status === "OPEN") {
-      const acknowledged = await handleAlertStatusUpdate(alertId, "acknowledge");
-      if (!acknowledged) {
-        return;
-      }
-    }
-    openReferralModal(student);
-  };
-
-  const handleSaveSoapNote = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (!selectedStudent) {
-      return;
-    }
-
-    const formData = new FormData(event.currentTarget);
-    const subjective = String(formData.get("subjective") || "").trim();
-    const objective = String(formData.get("objective") || "").trim();
-    const assessment = String(formData.get("assessment") || "").trim();
-    const plan = String(formData.get("plan") || "").trim();
-
-    try {
-      const soapPayload = formatSoapNotePayload({
-        subjective,
-        objective,
-        assessment,
-        plan,
-      });
-      await api.post(`/api/advisor/students/${selectedStudent.id}/care-records`, {
-        careDate: String(formData.get("careDate") || ""),
-        careType: String(formData.get("careType") || "บันทึกดูแลเบื้องต้น"),
-        topic: soapPayload.topic,
-        action: soapPayload.action,
-        outcome: soapPayload.outcome,
-      });
-
-      setShowSoapModal(false);
-      showToast("บันทึกข้อมูลการดูแลแล้ว");
-      await Promise.all([fetchStudents(), fetchStudentHistory(selectedStudent.id)]);
-    } catch (error) {
-      setServerError(getErrorMessage(error));
-    }
+    openReferralModal(student, alertId);
   };
 
   const handleReferralSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -1129,7 +1109,7 @@ function AdvisorDashboardContent() {
     const formData = new FormData(event.currentTarget);
     const reason = String(formData.get("reason") || "").trim();
     if (!reason) {
-      setServerError("กรุณาเขียนข้อมูลส่งต่อสั้น ๆ ให้ทีมรับเคสเข้าใจบริบท");
+      setServerError("กรุณาเขียนข้อมูลส่งต่อสั้น ๆ ให้ทีมที่รับเรื่องเข้าใจบริบท");
       return;
     }
 
@@ -1138,10 +1118,12 @@ function AdvisorDashboardContent() {
         target: String(formData.get("target") || "COUNSELING_CENTER"),
         reason,
         isUrgent: referralUrgency === "urgent",
+        closeAlertIds: referralMatters.filter(({ id }) => referralCloseIds.has(id)).map(({ id }) => id),
       });
 
       setShowReferralModal(false);
-      showToast("ส่งต่อเคสแล้ว ติดตามสถานะได้ที่เมนูติดตามการส่งต่อ", "success");
+      setReviewsVersion((version) => version + 1);
+      showToast("ส่งต่อแล้ว ติดตามสถานะได้ที่เมนูติดตามการส่งต่อ", "success");
       await Promise.all([
         fetchReferrals(),
         fetchStudentHistory(selectedStudent.id),
@@ -1160,8 +1142,8 @@ function AdvisorDashboardContent() {
 
       if (status === 409) {
         setShowReferralModal(false);
-        showToast(message || "มีเคสส่งต่อที่ยังเปิดอยู่แล้ว ไม่สามารถส่งซ้ำได้", "error");
-        await Promise.all([fetchReferrals(), fetchStudents()]);
+        showToast(message || "ส่งต่อไว้แล้วและยังไม่ปิดเรื่อง จึงส่งซ้ำไม่ได้", "error");
+        await Promise.all([fetchReferrals(), fetchStudents(), fetchAdvisorAlerts()]);
         return;
       }
 
@@ -1178,7 +1160,6 @@ function AdvisorDashboardContent() {
     setScheduledAtLocal("");
     setScheduleLocationLocal("");
     setScheduleNoteLocal("");
-    setCloseNote("");
     setCancelReason("");
     setCancelDetail("");
   };
@@ -1221,11 +1202,11 @@ function AdvisorDashboardContent() {
       void fetchAdvisorAlerts();
       setConsultationAction(null);
       setScheduledAtLocal("");
-      setCloseNote("");
-      setCancelReason("");
+        setCancelReason("");
       setCancelDetail("");
       if (payload?.noShow) setPendingNoShowId(null);
-      if (status === "SCHEDULED") setConsultationTab("scheduled");
+      // นัดจากหน้างานวันนี้แล้วอยู่หน้าเดิม ทำคนถัดไปต่อได้
+      if (status === "SCHEDULED" && activeView === "consultations") setConsultationTab("scheduled");
       showToast(
         payload?.noShow
           ? "บันทึกว่าไม่มาตามนัดแล้ว"
@@ -1265,26 +1246,9 @@ function AdvisorDashboardContent() {
     setScheduleNoteLocal(isReschedule ? request?.advisorNote ?? "" : "");
   };
 
-  const openConsultationCloseModal = (requestId: string) => {
+  const openConsultationConversation = (requestId: string) => {
     const request = consultationRequests.find((item) => item.id === requestId);
-    setConsultationAction({
-      requestId,
-      status: "CLOSED",
-      studentName: request?.studentName,
-    });
-    setCloseNote("");
-  };
-
-  const handleConsultationCloseOpen = (requestId: string) => {
-    const request = consultationRequests.find((item) => item.id === requestId);
-    const canCloseScheduled = request?.status === "SCHEDULED" || request?.status === "AWAITING_OUTCOME";
-    const canCloseMessageAccepted =
-      request?.status === "ACCEPTED" && request.preferredChannel === "MESSAGE";
-    if (!canCloseScheduled && !canCloseMessageAccepted) {
-      setServerError("ปิดเคสได้เมื่อมีนัดยืนยันแล้ว");
-      return;
-    }
-    openConsultationCloseModal(requestId);
+    if (request) openConversation({ id: request.studentId, name: request.studentName }, { kind: "consultation", id: requestId });
   };
 
   /** อาจารย์ต้องเลือกเหตุผลก่อนยกเลิก */
@@ -1304,28 +1268,8 @@ function AdvisorDashboardContent() {
       hasAppointment: request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME",
       studentName: request.studentName,
     });
-    setCloseNote("");
     setCancelReason("");
     setCancelDetail("");
-  };
-
-  const submitAlertCloseWithNote = async (resolutionNote: string) => {
-    if (!pendingAlertCloseId) {
-      return;
-    }
-    setClosingAlert(true);
-    setServerError("");
-    try {
-      await api.patch(`/api/alerts/${pendingAlertCloseId}/close`, { resolutionNote });
-      setPendingAlertCloseId(null);
-      await fetchAdvisorAlerts();
-      await fetchObservationRecords();
-      showToast("บันทึกและปิดเคสเรียบร้อยแล้ว");
-    } catch (error) {
-      showToast(getErrorMessage(error), "error");
-    } finally {
-      setClosingAlert(false);
-    }
   };
 
   const handleConsultationActionSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -1403,10 +1347,6 @@ function AdvisorDashboardContent() {
       });
       return;
     }
-
-    await applyConsultationStatusUpdate(consultationAction.requestId, "CLOSED", {
-      advisorNote: closeNote.trim() || undefined,
-    });
   };
 
   if (loading) {
@@ -1424,6 +1364,8 @@ function AdvisorDashboardContent() {
     if (scheduledConsultationCount > 0) return "scheduled";
     return "pending";
   };
+
+  const learningActionCount = countLearningActions(learningIssues ?? [], new Date());
 
   const navSections = (
     <>
@@ -1464,6 +1406,13 @@ function AdvisorDashboardContent() {
 
       <StaffSidebarSection title="ติดตามและแจ้ง">
         <StaffSidebarNavButton
+          active={activeView === "learning"}
+          badge={learningActionCount || undefined}
+          icon={<BookOpen size={20} />}
+          label="ปัญหาการเรียน/ฝึก"
+          onClick={() => navigateTo("learning")}
+        />
+        <StaffSidebarNavButton
           active={activeView === "referrals"}
           badge={pendingReferralsCount || undefined}
           icon={<Send size={20} />}
@@ -1476,6 +1425,7 @@ function AdvisorDashboardContent() {
           label="ข้อสังเกตที่ฉันแจ้ง"
           onClick={() => navigateTo("observations")}
         />
+        <StaffSidebarGuideLink url={advisorGuideUrl} />
       </StaffSidebarSection>
     </>
   );
@@ -1486,30 +1436,34 @@ function AdvisorDashboardContent() {
         open={Boolean(pendingNoShowId)}
         loading={isUpdatingConsultation}
         title="บันทึกว่าไม่มาตามนัด"
-        description="นัดนี้จะออกจากคิวนัดหมาย รายละเอียดวันเวลาและสถานที่ยังอยู่ในประวัติ"
+        description="นัดนี้จะออกจากรายการนัด รายละเอียดวันเวลาและสถานที่ยังอยู่ในประวัติ"
         confirmLabel="บันทึกว่าไม่มาตามนัด"
         cancelLabel="กลับ"
         onCancel={() => setPendingNoShowId(null)}
         onConfirm={() => { if (pendingNoShowId) void applyConsultationStatusUpdate(pendingNoShowId, "CANCELLED", { noShow: true }); }}
       />
 
-      <PromptDialog
-        open={Boolean(pendingAlertCloseId)}
-        loading={closingAlert}
-        title="บันทึกและปิดเคส"
-        description="สรุปสิ่งที่พูดคุยหรือผลติดตามสั้น ๆ ผู้แจ้งจะเห็นข้อความนี้"
-        placeholder="เช่น พูดคุยแล้ว นักศึกษารู้สึกดีขึ้น · นัดติดตามสัปดาห์หน้า · ส่งต่อแล้ว..."
-        confirmLabel="บันทึกและปิดเคส"
-        cancelLabel="ยกเลิก"
-        onCancel={() => {
-          if (!closingAlert) {
-            setPendingAlertCloseId(null);
-          }
-        }}
-        onConfirm={(value) => {
-          void submitAlertCloseWithNote(value);
-        }}
-      />
+      {conversation && students.some(({ id }) => id === conversation.studentId) ? (
+        <ConversationRecordDialog
+          studentId={conversation.studentId}
+          studentName={conversation.studentName}
+          origin={conversation.origin}
+          matters={conversationMatters({
+            studentId: conversation.studentId, alerts: advisorAlerts, consultations: consultationRequests,
+            origin: conversation.origin, now: new Date(),
+          })}
+          onClose={() => setConversation(null)}
+          onSaved={finishConversation}
+          onStale={refreshAfterConversation}
+        />
+      ) : conversation?.origin ? (
+        <ConversationReplyDialog
+          studentName={conversation.studentName}
+          origin={conversation.origin}
+          onClose={() => setConversation(null)}
+          onSaved={finishConversation}
+        />
+      ) : null}
 
       <StaffSidebar
         mobileOpen={isMobileMenuOpen}
@@ -1533,23 +1487,20 @@ function AdvisorDashboardContent() {
               <>
                 {activeView === "dashboard" && (
                   <DashboardView
-                    formatAssessmentSummary={formatAssessmentSummary}
-                    highRiskStudents={highRiskStudents}
-                    crisisStudents={students.filter(({ id }) => openCrisisStudentIds.includes(id))}
-                    latestUpdatedStudents={latestUpdatedStudents}
-                    awaitingAppointmentCount={acceptedConsultationCount}
-                    awaitingOutcomeCount={awaitingOutcomeCount}
-                    pendingConsultationCount={pendingConsultationCount}
-                    actionableConsultationCount={actionableConsultationCount}
-                    pendingSignalsCount={pendingSignalsCount}
-                    pendingReferralsCount={pendingReferralsCount}
-                    riskMeta={riskMeta}
-                    studentsCount={students.length}
-                    upcomingAppointmentCount={upcomingAppointmentCount}
+                    students={students}
+                    incomingAlerts={incomingAlerts}
+                    consultationRequests={consultationRequests}
+                    learningIssues={learningIssues ?? NO_LEARNING_ISSUES}
+                    onOpenLearningIssue={openLearningIssue}
                     upcomingAppointments={upcomingAppointments}
+                    updatingAlertId={updatingAlertId}
+                    referralNews={selectReferralUpdates(advisorAlerts)}
                     onNavigate={navigateTo}
-                    onOpenSoap={openSoapModal}
+                    onScheduleConsultation={openScheduleAppointment}
                     onOpenStudent={openAdviseeDetail}
+                    reviewsVersion={reviewsVersion}
+                    onAcknowledgeAlert={(alertId) => void handleAlertAcknowledge(alertId)}
+                    onRecordConversation={openConversation}
                     onReviewsChanged={() => {
                       void fetchReferrals();
                       void fetchAdvisorAlerts();
@@ -1565,38 +1516,28 @@ function AdvisorDashboardContent() {
                     historyItems={historyFor === selectedStudent.id ? historyItems : []}
                     latestReferral={latestReferralByStudent.get(selectedStudent.id)}
                     loadingHistory={loadingHistory || historyFor !== selectedStudent.id}
-                    queueSummary={{
-                      openConsultationCount: consultationRequests.filter(
-                        (request) =>
-                          request.studentId === selectedStudent.id &&
-                          (request.status === "PENDING" ||
-                            request.status === "ACCEPTED" ||
-                            request.status === "SCHEDULED" ||
-                            request.status === "AWAITING_OUTCOME")
-                      ).length,
-                      pendingSignalCount: incomingAlerts.filter(
-                        (alert) =>
-                          alert.studentId === selectedStudent.id && alert.status === "OPEN"
-                      ).length,
-                    }}
+                    openAlerts={incomingAlerts.filter(
+                      ({ studentId, status }) => studentId === selectedStudent.id && status !== "CLOSED"
+                    )}
+                    openConsultations={consultationRequests.filter(
+                      ({ studentId, status }) => studentId === selectedStudent.id && !["CLOSED", "CANCELLED", "CANCEL_REQUESTED"].includes(status)
+                    )}
+                    openLearningIssues={(learningIssues ?? []).filter(
+                      ({ student, resolvedAt }) => student.id === selectedStudent.id && !resolvedAt
+                    )}
+                    onOpenLearningIssue={openLearningIssue}
+                    updatingAlertId={updatingAlertId}
+                    onAcknowledgeAlert={(alertId) => void handleAlertAcknowledge(alertId)}
                     referralStatusMap={referralStatusMap}
                     riskMeta={riskMeta}
                     student={selectedStudent}
                     onBack={closeAdviseeDetail}
-                    onOpenConsultations={() => {
-                      const forStudent = consultationRequests.filter(
-                        (request) => request.studentId === selectedStudent.id
-                      );
-                      const tab = forStudent.some(({ status }) => status === "AWAITING_OUTCOME") ? "awaiting"
-                        : forStudent.some(({ status }) => status === "PENDING") ? "pending"
-                        : forStudent.some(({ status }) => status === "ACCEPTED") ? "accepted"
-                        : forStudent.some(({ status }) => status === "SCHEDULED") ? "scheduled" : "closed";
-                      navigateTo("consultations", { tab });
-                    }}
+                    onOpenConsultation={({ status }) => navigateTo("consultations", {
+                      tab: status === "ACCEPTED" ? "accepted" : status === "SCHEDULED" ? "scheduled" : "pending",
+                    })}
                     onOpenReferral={() => openReferralModal(selectedStudent)}
                     onOpenReferrals={() => navigateTo("referrals")}
-                    onOpenSignals={() => navigateTo("academic")}
-                    onOpenSoap={() => openSoapModal(selectedStudent)}
+                    onRecordConversation={() => openConversation(selectedStudent)}
                   />
                 )}
                 {activeView === "advisees" && showingAdviseeDetail && loadingStudents && !selectedStudent && (
@@ -1623,8 +1564,8 @@ function AdvisorDashboardContent() {
                     referralStatusMap={referralStatusMap}
                     riskMeta={riskMeta}
                     searchTerm={searchQuery}
-                    onOpenReferral={openReferralModal}
-                    onOpenSoap={openSoapModal}
+                    onOpenReferral={(student) => openReferralModal(student)}
+                    onRecordConversation={(student) => openConversation(student)}
                     onOpenStudent={openAdviseeDetail}
                     onSearchTermChange={setSearchQuery}
                   />
@@ -1639,17 +1580,22 @@ function AdvisorDashboardContent() {
                     onAcceptRequest={(requestId) => {
                       void handleConsultationAccept(requestId);
                     }}
-                    onCloseRequest={handleConsultationCloseOpen}
+                    onRecordConversation={openConsultationConversation}
                     onReferralCreated={() => {
                       void fetchReferrals();
-                      showToast("ส่งต่อเคสแล้ว", "success");
+                      void fetchConsultationRequests();
+                      showToast("ส่งต่อแล้ว", "success");
                     }}
                     onDirectCancel={handleConsultationDirectCancelOpen}
                     onScheduleAppointment={openScheduleAppointment}
                     onTabChange={setConsultationTab}
+                    studentLink={(studentId) =>
+                      students.some(({ id }) => id === studentId) ? () => openAdviseeDetail(studentId) : undefined}
                   />
                 )}
                 {activeView === "referrals" && (
+                  <>
+                  <div className="mb-6 empty:hidden"><ReferralUpdates onAcknowledged={() => void fetchAdvisorAlerts()} /></div>
                   <ReferralHistoryView
                     formatThaiDate={formatThaiDate}
                     formatThaiDateTime={formatThaiDateTime}
@@ -1658,6 +1604,7 @@ function AdvisorDashboardContent() {
                     referralTargetMap={referralTargetMap}
                     referrals={referrals}
                   />
+                  </>
                 )}
                 {activeView === "observations" && (
                   <ObservationReportView
@@ -1670,6 +1617,21 @@ function AdvisorDashboardContent() {
                     onSearchChange={setObservationSearch}
                   />
                 )}
+                {activeView === "learning" && (
+                  <LearningIssuesView
+                    issues={learningIssues}
+                    loadError={learningError}
+                    openIssueId={learningIssueId}
+                    onRetry={() => void fetchLearningIssues()}
+                    onChanged={({ issues, message }) => {
+                      setLearningIssues(issues);
+                      if (message) showToast(message, "success");
+                    }}
+                    onOpenIssue={openLearningIssue}
+                    studentLink={(studentId) =>
+                      students.some(({ id }) => id === studentId) ? () => openAdviseeDetail(studentId) : undefined}
+                  />
+                )}
                 {activeView === "academic" && (
                   <AcademicSignalsView
                     incomingAlerts={incomingAlerts}
@@ -1677,12 +1639,8 @@ function AdvisorDashboardContent() {
                     students={students}
                     studentsWithActiveReferral={studentsWithActiveReferral}
                     updatingAlertId={updatingAlertId}
-                    onAcknowledgeAlert={(alertId) => {
-                      void handleAlertStatusUpdate(alertId, "acknowledge");
-                    }}
-                    onCloseAlert={(alertId, options) => {
-                      void handleAlertStatusUpdate(alertId, "close", options);
-                    }}
+                    onAcknowledgeAlert={(alertId) => void handleAlertAcknowledge(alertId)}
+                    onRecordConversation={(student, alertId) => openConversation(student, { kind: "alert", id: alertId })}
                     onOpenAdvisee={(studentId) => {
                       if (!hasAdvisees) {
                         return;
@@ -1690,7 +1648,7 @@ function AdvisorDashboardContent() {
                       openAdviseeDetail(studentId);
                     }}
                     onReferStudent={(studentId, alertId) => {
-                      void referFromIncomingAlert(studentId, alertId);
+                      referFromIncomingAlert(studentId, alertId);
                     }}
                   />
                 )}
@@ -1700,120 +1658,15 @@ function AdvisorDashboardContent() {
         </main>
       </div>
 
-      {showSoapModal && selectedStudent && (
-        <StaffModalOverlay labelledBy="care-note-title" onEscape={() => setShowSoapModal(false)}>
-          <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
-            <div>
-              <h3 id="care-note-title" className="text-lg font-bold text-slate-800">บันทึกดูแลเบื้องต้น</h3>
-              <p className="mt-1 text-xs text-slate-500">นักศึกษา: {selectedStudent.name}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSoapModal(false)}
-              className={UI_DIALOG_CLOSE}
-              aria-label="ปิดฟอร์มบันทึก"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-          </div>
-
-          <form onSubmit={handleSaveSoapNote} className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">วันที่บันทึก</label>
-                  <input
-                    name="careDate"
-                    type="date"
-                    required
-                    defaultValue={localDateInputValue()}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">รูปแบบการดูแล</label>
-                  <select
-                    name="careType"
-                    defaultValue="บันทึกดูแลเบื้องต้น"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="บันทึกดูแลเบื้องต้น">บันทึกดูแลเบื้องต้น</option>
-                    <option value="ให้คำปรึกษาแบบตัวต่อตัว">ให้คำปรึกษาแบบตัวต่อตัว</option>
-                    <option value="ติดตามทางโทรศัพท์ / ออนไลน์">ติดตามทางโทรศัพท์ / ออนไลน์</option>
-                    <option value="ติดตามต่อเนื่องหลังส่งต่อ">ติดตามต่อเนื่องหลังส่งต่อ</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label htmlFor="care-subjective" className="text-xs font-bold text-slate-700">สรุปการพูดคุย</label>
-                <textarea
-                  id="care-subjective"
-                  name="subjective"
-                  rows={4}
-                  required
-                  placeholder="เช่น โทรถามอาการ นักศึกษาบอกว่านอนไม่ค่อยหลับช่วงสอบ..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-              {/* ช่องรายละเอียดไม่บังคับ ให้บันทึกสั้นได้หลังคุยกับนักศึกษาไม่กี่นาที */}
-              <details className="group rounded-xl border border-slate-200 px-3 py-2">
-                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-700 marker:text-slate-400">
-                  เพิ่มรายละเอียด (ไม่บังคับ)
-                </summary>
-                <div className="mt-2 space-y-4 pb-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">สิ่งที่สังเกต</label>
-                  <textarea
-                    name="objective"
-                    rows={2}
-                    placeholder="เช่น สีหน้ากังวล ขาดเรียนบ่อย พูดน้อยกว่าปกติ..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">ประเมินเบื้องต้น</label>
-                  <textarea
-                    name="assessment"
-                    rows={2}
-                    placeholder="สรุปประเด็นหลัก ระดับความเสี่ยง และสิ่งที่ควรติดตามต่อ..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">แผนการดูแล</label>
-                  <textarea
-                    name="plan"
-                    rows={2}
-                    placeholder="เช่น นัดติดตามอีกครั้ง ประสานผู้ปกครอง หรือวางแผนส่งต่อ..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                </div>
-              </details>
-            </div>
-
-            <div className="flex flex-col-reverse justify-center gap-2 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">
-              <button type="button" onClick={() => setShowSoapModal(false)} className={`${UI_BUTTON_GHOST} w-full sm:w-auto`}>
-                ยกเลิก
-              </button>
-              <button type="submit" className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}>
-                <ConfirmSubmitLabel>บันทึกข้อมูล</ConfirmSubmitLabel>
-              </button>
-            </div>
-          </form>
-        </StaffModalOverlay>
-      )}
-
       {showReferralModal && selectedStudent && (
         <StaffModalOverlay labelledBy="referral-form-title" onEscape={() => setShowReferralModal(false)}>
           <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
             <div className="flex items-center gap-2">
               <Send className="h-5 w-5 text-blue-600" />
               <div>
-                <h3 id="referral-form-title" className="text-lg font-bold text-slate-800">ส่งต่อเคส</h3>
+                <h3 id="referral-form-title" className="text-lg font-bold text-slate-800">ส่งต่อนักศึกษา</h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเคสวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนักศึกษา
+                  ส่งได้ตามดุลพินิจ — ไม่จำเป็นต้องเป็นเรื่องวิกฤต ควรเขียนข้อมูลให้ผู้เชี่ยวชาญอ่านก่อนนัดนักศึกษา
                 </p>
               </div>
             </div>
@@ -1885,7 +1738,7 @@ function AdvisorDashboardContent() {
                           {REFERRAL_TARGET_LABEL[target]}
                         </p>
                         <p className="mt-1 text-xs leading-5 text-slate-600">
-                          {available ? description : "มีเคสที่ยังไม่ปิดอยู่แล้ว ไม่ต้องส่งซ้ำ"}
+                          {available ? description : "ส่งต่อไว้แล้วและยังไม่ปิดเรื่อง ไม่ต้องส่งซ้ำ"}
                         </p>
                       </div>
                     </label>
@@ -1906,6 +1759,17 @@ function AdvisorDashboardContent() {
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
                 />
               </div>
+
+              {referralMatters.length ? (
+                <MatterChecklist
+                  legend="ส่งต่อแล้วให้ปิดเรื่องไหน" matters={referralMatters} selected={referralCloseIds}
+                  onToggle={(id) => setReferralCloseIds((current) => {
+                    const next = new Set(current);
+                    if (!next.delete(id)) next.add(id);
+                    return next;
+                  })}
+                />
+              ) : null}
 
               <div className={`flex items-start gap-2 ${UI_CALLOUT_INFO}`}>
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
@@ -1936,9 +1800,7 @@ function AdvisorDashboardContent() {
                   ? consultationAction.isReschedule
                     ? "เลื่อนนัด"
                     : "นัดหมาย"
-                  : consultationAction.status === "CANCELLED"
-                    ? consultationAction.hasAppointment ? "ยกเลิกนัดและคำขอปรึกษา" : "ยกเลิกคำขอปรึกษา"
-                    : "บันทึกผลและปิดเคส"}
+                  : consultationAction.hasAppointment ? "ยกเลิกนัดและคำขอปรึกษา" : "ยกเลิกคำขอปรึกษา"}
               </h3>
               {consultationAction.studentName && (
                 <p className="mt-1 text-xs text-slate-500">นักศึกษา: {consultationAction.studentName}</p>
@@ -2050,7 +1912,7 @@ function AdvisorDashboardContent() {
                     />
                   </div>
                 </>
-              ) : consultationAction.status === "CANCELLED" ? (
+              ) : (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500">
                     คำขอนี้จะสิ้นสุดและนักศึกษาจะเห็นเหตุผลที่เลือก หากยังต้องการคุย นักศึกษาต้องส่งคำขอใหม่
@@ -2099,24 +1961,6 @@ function AdvisorDashboardContent() {
                     </div>
                   ) : null}
                 </div>
-              ) : (
-                <div className="space-y-1">
-                  <p className="text-xs text-slate-500">
-                    บันทึกสรุปสั้น ๆ หลังพูดคุย แล้วปิดเคส
-                  </p>
-                  <label htmlFor="consultation-close-note" className="text-xs font-bold text-slate-700">
-                    สรุปการปรึกษา (ถ้ามี)
-                  </label>
-                  <textarea
-                    id="consultation-close-note"
-                    rows={4}
-                    value={closeNote}
-                    onChange={(event) => setCloseNote(event.target.value)}
-                    disabled={isUpdatingConsultation}
-                    placeholder="สรุปประเด็นที่คุยและข้อเสนอแนะ..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500 disabled:opacity-60"
-                  />
-                </div>
               )}
             </div>
 
@@ -2138,11 +1982,9 @@ function AdvisorDashboardContent() {
                     ? "กำลังบันทึก..."
                     : consultationAction.status === "CANCELLED"
                       ? consultationAction.hasAppointment ? "ยืนยันยกเลิกนัด" : "ยืนยันยกเลิกคำขอ"
-                      : consultationAction.status === "SCHEDULE"
-                        ? consultationAction.isReschedule
-                          ? "บันทึกเวลาใหม่"
-                          : "บันทึกนัด"
-                        : "บันทึกและปิดเคส"}
+                      : consultationAction.isReschedule
+                        ? "บันทึกเวลาใหม่"
+                        : "บันทึกนัด"}
                 </ConfirmSubmitLabel>
               </button>
             </div>
@@ -2224,6 +2066,7 @@ function AdvisorDashboardContent() {
                 placeholder="หรือพิมพ์หัวข้อเอง..."
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <p className="text-xs text-slate-600">เรื่องขาดเรียน ขาดฝึก หรือผลการเรียน แจ้งที่เมนู &ldquo;ปัญหาการเรียน/ฝึก&rdquo;</p>
             </div>
             <div className="space-y-2">
               <label className="text-xs font-semibold text-slate-600">ความเร่งด่วน</label>

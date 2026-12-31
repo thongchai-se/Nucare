@@ -12,6 +12,8 @@ import {
   Server,
   ShieldAlert,
   UploadCloud,
+  UserPlus,
+  UserRoundPen,
   XCircle,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -20,9 +22,10 @@ import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard, type MetricCardTone } from "@/components/ui/metric-card";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
+import { useAdminPending } from "@/context/admin-pending.context";
 import { useSiteSettings } from "@/context/site-settings.context";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
-import { UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_PRIMARY, UI_TEXT_LINK } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import type { AdminAuditLog, AdminStaffPreview } from "./types";
 
@@ -104,6 +107,12 @@ export function DashboardView(props: DashboardViewProps) {
   } = props;
   const { settings } = useSiteSettings();
   const maintenanceOn = settings.maintenanceEnabled;
+  const pending = useAdminPending();
+  // บนมือถือเมนูถูกซ่อน จึงบอกเรื่องที่รอตัดสินไว้บนหน้าแรกด้วย
+  const waiting = [
+    { count: pending["access-requests"], href: "/admin/access-requests", icon: UserPlus, title: "คนรออนุมัติเข้าใช้ระบบ", description: "เข้าด้วย KKU SSO แล้วแต่ยังไม่มีบัญชี" },
+    { count: pending["privacy-requests"], href: "/admin/privacy-requests", icon: UserRoundPen, title: "คำขอข้อมูลส่วนบุคคล", description: "นักศึกษาขอแก้ไขหรือลบข้อมูล" },
+  ].filter(({ count }) => count > 0);
 
   return (
     <div className="space-y-6">
@@ -124,6 +133,16 @@ export function DashboardView(props: DashboardViewProps) {
           description="อาจารย์และเจ้าหน้าที่จะเห็นเรื่องใหม่เมื่อเปิดเว็บเท่านั้น แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตั้งค่าอีเมลของคณะ"
         />
       ) : null}
+      {waiting.map((item) => (
+        <DashboardAlert
+          key={item.href}
+          tone="blue"
+          icon={item.icon}
+          title={`${item.title} ${item.count.toLocaleString("th-TH")} รายการ`}
+          description={item.description}
+          action={<Link href={item.href} className={UI_ACTION_PRIMARY_COMPACT}>เปิดดูคำขอ</Link>}
+        />
+      ))}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
         {quickStats.map((stat) => (
           <MetricCard key={stat.title} icon={stat.icon} label={stat.title} value={stat.value} tone={stat.tone} />

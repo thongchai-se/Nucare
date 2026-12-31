@@ -92,9 +92,9 @@ describe("expandable toast helpers", () => {
     assert.equal(err.title, "ไม่พบรายการ");
     assert.equal(err.description, undefined);
 
-    assert.equal(consultationStatusToastMessage("ACCEPTED"), "รับคำขอปรึกษาแล้ว");
+    assert.equal(consultationStatusToastMessage("ACCEPTED"), "รับเรื่องแล้ว");
     assert.equal(consultationStatusToastMessage("CANCELLED"), "ยกเลิกคำขอปรึกษาแล้ว");
-    assert.equal(consultationStatusToastMessage("CLOSED"), "ปิดเคสปรึกษาแล้ว");
+    assert.equal(consultationStatusToastMessage("CLOSED"), "ปิดเรื่องแล้ว");
     assert.equal(consultationStatusToastTone("ACCEPTED"), "success");
     assert.equal(consultationStatusToastTone("CANCELLED"), "warning");
     assert.equal(consultationStatusToastTone("CANCEL_REQUESTED"), "warning");

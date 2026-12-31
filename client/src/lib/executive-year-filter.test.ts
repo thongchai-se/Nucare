@@ -24,6 +24,7 @@ describe("parseExecutiveYearFilter", () => {
 describe("parseExecutiveReportsPanel", () => {
   it("รับ comparison และค่าอื่นเป็น summary", () => {
     assert.equal(parseExecutiveReportsPanel("comparison"), "comparison");
+    assert.equal(parseExecutiveReportsPanel("period"), "period");
     assert.equal(parseExecutiveReportsPanel(null), "summary");
     assert.equal(parseExecutiveReportsPanel("students"), "summary");
   });

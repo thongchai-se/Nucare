@@ -8,6 +8,49 @@
   }
 }
 
+/* พิมพ์หรือบันทึก PDF เฉพาะรายงาน เมื่อกดปุ่มพิมพ์จากรายงาน */
+@page report {
+  size: A4 landscape;
+  margin: 12mm;
+}
+
+@page slip {
+  size: A4 portrait;
+  margin: 20mm;
+}
+
+.print-report {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-report) > :not(.print-report) {
+    display: none !important;
+  }
+
+  body:has(> .print-report) {
+    background: none;
+  }
+
+  .print-report {
+    display: block;
+    page: report;
+  }
+
+  .print-report.print-portrait {
+    page: slip;
+  }
+
+  .print-report thead {
+    display: table-header-group;
+  }
+
+  .print-report section,
+  .print-report tr {
+    break-inside: avoid;
+  }
+}
+
 @layer base {
   :root {
     --background: 210 40% 98%;

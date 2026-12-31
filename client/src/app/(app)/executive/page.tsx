@@ -18,6 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/context/auth.context";
+import { useConsultationPolling } from "@/hooks/use-consultation-polling";
 import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { ExecutiveCommonIssues } from "@/components/executive/executive-common-issues";
 import { ExecutiveDistressHeatmap } from "@/components/executive/executive-distress-heatmap";
@@ -30,6 +31,7 @@ import { ExecutiveQuietExport } from "@/components/executive/executive-quiet-exp
 import { ExecutiveReferralCases } from "@/components/executive/executive-referral-cases";
 import { ExecutiveStudentLookup } from "@/components/executive/executive-student-lookup";
 import { MultiSeriesLineChart } from "@/components/executive/multi-series-line-chart";
+import { PeriodReportPanel } from "@/components/reports/period-report-panel";
 import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
@@ -368,6 +370,16 @@ function ExecutiveDashboardContent() {
     }
   }, [evaluationView, executiveUserId, fetchDashboard, loading, profileView]);
 
+  /** อัปเดตตัวเลขเบื้องหลัง รอบที่ไม่สำเร็จคงข้อมูลเดิม เวลาอัปเดตบนหน้าบอกความสดของข้อมูล */
+  const refreshDashboard = useCallback(async (signal: AbortSignal): Promise<boolean> => {
+    const { data } = await api.get<ExecutiveDashboardResponse>("/api/executive/dashboard", { signal });
+    if (signal.aborted) return true;
+    setDashboard(data);
+    setDashboardError(null);
+    return true;
+  }, []);
+  useConsultationPolling(refreshDashboard, executiveUserId && dashboard && !dashboardLoading && activeView === "dashboard" ? 60_000 : null);
+
   const isExecutive = useMemo(() => hasRole(user, "EXECUTIVE"), [user]);
 
   const activeBucket = useMemo(
@@ -508,7 +520,7 @@ function ExecutiveDashboardContent() {
             onYearFilterChange={setYearFilter}
           />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <ExecutiveStatCard
               label="นักศึกษา"
               value={activeBucket.totalStudents.toLocaleString()}
@@ -722,6 +734,7 @@ function ExecutiveDashboardContent() {
             {(
               [
                 { id: "summary" as const, label: "สรุปรวม" },
+                { id: "period" as const, label: "ตามช่วงเวลา" },
                 { id: "comparison" as const, label: "เทียบรอบ (รหัส)" },
               ] as const
             ).map((panel) => {
@@ -762,6 +775,10 @@ function ExecutiveDashboardContent() {
                 ))}
               </div>
             </ExecutiveSectionShell>
+          ) : null}
+
+          {reportsPanel === "period" ? (
+            <PeriodReportPanel endpoint="/api/executive/period-report" studyYear={yearFilter === "ALL" ? null : Number(yearFilter)} />
           ) : null}
 
           {reportsPanel === "comparison" ? <ExecutiveScreeningComparison yearFilter={yearFilter} /> : null}

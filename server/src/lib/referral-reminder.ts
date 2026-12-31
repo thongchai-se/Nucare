@@ -131,10 +131,10 @@ export async function claimReferralReminder(tx: Prisma.TransactionClient, id: st
     ...source,
     type: AlertType.ADVISOR_FOLLOW_UP,
     priority,
-    title: `${referral.student.name} ยังไม่มีผู้รับเคส`,
+    title: `${referral.student.name} ยังไม่มีผู้รับเรื่อง`,
     message: askSender,
     isEscalation: true,
-  }, { subject: "[NUCare] เคสที่คุณส่งต่อยังไม่มีผู้รับ", text: askSender });
+  }, { subject: "[NUCare] เรื่องที่คุณส่งต่อยังไม่มีผู้รับ", text: askSender });
   return async () => { await Promise.all([sendTeam(), sendSender()]); };
 }
 

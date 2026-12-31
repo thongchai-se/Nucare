@@ -39,28 +39,6 @@ export function presentClinicalNote(text: string | null | undefined): string {
     .join("\n");
 }
 
-/** รวมฟอร์ม SOAP เป็นข้อความเก็บในฐานข้อมูล — ใช้หัวข้อไทย */
-export function formatSoapNotePayload(input: {
-  subjective: string;
-  objective: string;
-  assessment: string;
-  plan: string;
-}): { topic: string; action: string; outcome?: string } {
-  // ช่องเพิ่มเติมไม่บังคับ: ข้ามหัวข้อที่ว่าง แต่ action ต้องไม่ว่างตามที่เซิร์ฟเวอร์กำหนด
-  const objective = input.objective.trim();
-  const assessment = input.assessment.trim();
-  const plan = input.plan.trim();
-  const actionLines = [
-    objective ? `สิ่งที่สังเกต: ${objective}` : "",
-    assessment ? `ประเมิน: ${assessment}` : "",
-  ].filter(Boolean);
-  return {
-    topic: `นักศึกษาเล่า: ${input.subjective.trim()}`,
-    action: actionLines.length > 0 ? actionLines.join("\n") : "พูดคุยติดตาม",
-    ...(plan ? { outcome: `แผนการดูแล: ${plan}` } : {}),
-  };
-}
-
 /** รวมฟอร์มบันทึกผู้เชี่ยวชาญ */
 export function formatMhCareNotePayload(input: {
   subjective: string;

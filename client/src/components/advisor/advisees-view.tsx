@@ -38,7 +38,7 @@ type AdviseesViewProps = {
   latestReferralByStudent: Map<string, AdvisorReferralItem>;
   formatAssessmentSummary: (student: AdvisorStudent) => string;
   onOpenStudent: (studentId: string) => void;
-  onOpenSoap: (student: AdvisorStudent) => void;
+  onRecordConversation: (student: AdvisorStudent) => void;
   onOpenReferral: (student: AdvisorStudent) => void;
 };
 
@@ -64,7 +64,7 @@ function StatusPills({
             referralStatus === "PENDING" ? UI_STATUS_PENDING : referralBadge.className
           }`}
         >
-          {referralBadge.label}
+          ส่งต่อ: {referralBadge.label}
         </span>
       ) : null}
       {student.hasCrisisWellnessSignal ? (
@@ -81,7 +81,7 @@ function RowActions({
   referralBlocked,
   latestReferral,
   fill = false,
-  onOpenSoap,
+  onRecordConversation,
   onOpenReferral,
 }: {
   student: AdvisorStudent;
@@ -89,7 +89,7 @@ function RowActions({
   latestReferral?: AdvisorReferralItem;
   /** บนมือถือให้ปุ่มแบ่งความกว้างเท่ากัน */
   fill?: boolean;
-  onOpenSoap: (student: AdvisorStudent) => void;
+  onRecordConversation: (student: AdvisorStudent) => void;
   onOpenReferral: (student: AdvisorStudent) => void;
 }) {
   const sizeClass = fill ? "flex-1" : "";
@@ -97,10 +97,10 @@ function RowActions({
     <div className={`flex flex-nowrap gap-2 ${fill ? "" : "justify-end"}`}>
       <button
         type="button"
-        onClick={() => onOpenSoap(student)}
+        onClick={() => onRecordConversation(student)}
         className={`${UI_ACTION_SECONDARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
-        บันทึกดูแล
+        บันทึกการพูดคุย
       </button>
       <button
         type="button"
@@ -109,9 +109,9 @@ function RowActions({
         title={
           referralBlocked
             ? latestReferral?.status === "ACCEPTED"
-              ? "มีเคสที่กำลังดูแลอยู่แล้ว"
-              : "มีเคสส่งต่อที่รอรับเคสอยู่แล้ว"
-            : "ส่งต่อเคส"
+              ? "ส่งต่อไว้แล้ว ทีมปลายทางกำลังดูแล"
+              : "ส่งต่อไว้แล้ว รอทีมปลายทางรับเรื่อง"
+            : "ส่งต่อ"
         }
         className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
@@ -132,7 +132,7 @@ export function AdviseesView(props: AdviseesViewProps) {
     latestReferralByStudent,
     formatAssessmentSummary,
     onOpenStudent,
-    onOpenSoap,
+    onRecordConversation,
     onOpenReferral,
   } = props;
 
@@ -162,7 +162,7 @@ export function AdviseesView(props: AdviseesViewProps) {
     <div className="space-y-6">
       <div>
         <h1 className={UI_PAGE_TITLE}>นักศึกษาในที่ปรึกษา</h1>
-        <p className={UI_PAGE_DESCRIPTION}>กดชื่อเพื่อดูประวัติประเมินและบันทึกดูแล</p>
+        <p className={UI_PAGE_DESCRIPTION}>กดชื่อเพื่อดูประวัติประเมินและบันทึกการพูดคุย</p>
       </div>
 
       <RosterTableCard
@@ -236,7 +236,7 @@ export function AdviseesView(props: AdviseesViewProps) {
                     student={student}
                     referralBlocked={referralBlocked}
                     latestReferral={latestReferral}
-                    onOpenSoap={onOpenSoap}
+                    onRecordConversation={onRecordConversation}
                     onOpenReferral={onOpenReferral}
                   />
                 </RosterTd>
@@ -288,7 +288,7 @@ export function AdviseesView(props: AdviseesViewProps) {
                   referralBlocked={referralBlocked}
                   latestReferral={latestReferral}
                   fill
-                  onOpenSoap={onOpenSoap}
+                  onRecordConversation={onRecordConversation}
                   onOpenReferral={onOpenReferral}
                 />
               </RosterMobileCard>

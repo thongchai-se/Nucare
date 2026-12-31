@@ -33,11 +33,11 @@ export function RosterTableCard({
   return (
     <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
       {toolbar ? (
-        <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
+        <div className="flex flex-col gap-3 rounded-t-2xl border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
           {toolbar}
         </div>
       ) : null}
-      <div className="overflow-hidden">{children}</div>
+      <div className="overflow-hidden rounded-b-2xl">{children}</div>
     </section>
   );
 }

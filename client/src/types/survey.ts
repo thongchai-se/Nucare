@@ -195,6 +195,9 @@ export type SurveyRetainedAnswer = {
 export type SurveyRetainedAnswerExportRow = SurveyRetainedAnswer & { responseId: string };
 export type Ghq28DistressLevel = "NORMAL" | "MILD" | "MODERATE" | "SEVERE";
 
+/** แนวทางหลังรู้ผลที่เซิร์ฟเวอร์กำหนดตามระดับความเสี่ยง */
+export type StudentSurveyAdvice = "SPECIALIST" | "ADVISOR" | "SELF_CARE";
+
 export type ActiveStudentSurveyResult = {
   id: string;
   submittedAt: string;
@@ -202,6 +205,7 @@ export type ActiveStudentSurveyResult = {
   maxScore?: number | null;
   distressLevel?: Ghq28DistressLevel | null;
   distressLabel?: string | null;
+  advice?: StudentSurveyAdvice | null;
 };
 
 export type SurveyResponseRow = {

@@ -1,5 +1,6 @@
 import type { Request, RequestHandler, Response } from "express";
 import type { z } from "zod";
+import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { FRIENDLY_INTERNAL_ERROR } from "../lib/http-error-message";
 import { logger } from "../lib/logger";
 import { hasAssignedRole } from "../lib/roles";
@@ -47,6 +48,13 @@ function responseScope(req: Request) {
   return { respondentId: req.user.userId, role };
 }
 
+/** บันทึกว่าใครแก้แบบประเมินใด โดยไม่เก็บคำถามหรือคำตอบ */
+const auditEvaluation = (req: Request, action: "create" | "update" | "status", entityId: string, description = "ok") =>
+  writeAuditLog({
+    actorUserId: req.user?.userId, action: `service-evaluation.${action}`, entityType: "ServiceEvaluation", entityId, description,
+    ipAddress: getRequestIpAddress(req),
+  });
+
 export const getPendingEvaluation = handleEvaluation(async (req, res) => {
   const { respondentId, role } = responseScope(req);
   res.json({ evaluation: await getPendingServiceEvaluation(respondentId, role) });
@@ -56,6 +64,8 @@ export const sendEvaluationResponse = handleEvaluation(async (req, res) => {
   const { respondentId, role } = responseScope(req);
   const input = parse(evaluationResponseSchema, req.body, "กรุณาให้คะแนน 0–5 ทุกข้อ และเขียนความคิดเห็นไม่เกิน 1,000 ตัวอักษร");
   await submitServiceEvaluation(formId(req), respondentId, role, input);
+  // ไม่ระบุผู้ตอบ เพื่อไม่ให้เทียบเวลากับความคิดเห็นแล้วรู้ว่าใครเขียน
+  await writeAuditLog({ action: "service-evaluation.respond", entityType: "ServiceEvaluation", entityId: formId(req), description: "ok" });
   res.status(204).end();
 });
 
@@ -65,18 +75,22 @@ export const makeListEvaluations = (includeDrafts: boolean) => handleEvaluation(
 
 export const createEvaluation = handleEvaluation(async (req, res) => {
   const draft = parse(evaluationDraftSchema, req.body, draftError);
-  res.status(201).json(await createServiceEvaluation(draft));
+  const created = await createServiceEvaluation(draft);
+  await auditEvaluation(req, "create", created.id);
+  res.status(201).json(created);
 });
 
 export const editEvaluation = handleEvaluation(async (req, res) => {
   const { revision, ...draft } = parse(updateEvaluationSchema, req.body, draftError);
   await updateServiceEvaluation(formId(req), revision, draft);
+  await auditEvaluation(req, "update", formId(req));
   res.status(204).end();
 });
 
 export const changeEvaluationStatus = handleEvaluation(async (req, res) => {
   const change = parse(changeEvaluationStatusSchema, req.body, "คำสั่งเปลี่ยนสถานะไม่ถูกต้อง");
   await changeServiceEvaluationStatus(formId(req), change);
+  await auditEvaluation(req, "status", formId(req), `status=${change.action}`);
   res.status(204).end();
 });
 

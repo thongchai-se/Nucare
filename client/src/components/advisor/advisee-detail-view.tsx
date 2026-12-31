@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
-import { ArrowLeft, ChevronRight, ClipboardList, Flag, Send } from "lucide-react";
+import { ArrowLeft, ClipboardList, Send } from "lucide-react";
 import { AssessmentTimelinePanel } from "@/components/assessment/assessment-timeline-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { presentClinicalNote } from "@/lib/clinical-note-display";
 import { presentHistoryText, stripSeedMarkers } from "@/lib/history-display";
-import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
+import type { LearningIssue } from "@/lib/learning-issues";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import {
   UI_ACTION_PRIMARY_COMPACT,
@@ -15,7 +16,10 @@ import {
   UI_STATUS_DANGER,
 } from "@/lib/ui-classes";
 import { hasActiveReferral } from "./referral-active";
+import { StudentOpenMatters } from "./student-open-matters";
 import type {
+  AdvisorAlertItem,
+  AdvisorConsultationRequestItem,
   AdvisorHistoryItem,
   AdvisorReferralItem,
   AdvisorStudent,
@@ -27,37 +31,38 @@ import type {
 
 const HISTORY_VISIBLE_LIMIT = 8;
 
-type AdviseeQueueSummary = {
-  openConsultationCount: number;
-  pendingSignalCount: number;
-};
-
 type AdviseeDetailViewProps = {
   backLabel: string;
   student: AdvisorStudent;
   historyItems: AdvisorHistoryItem[];
   loadingHistory: boolean;
   latestReferral: AdvisorReferralItem | undefined;
-  queueSummary: AdviseeQueueSummary;
+  openAlerts: AdvisorAlertItem[];
+  openConsultations: AdvisorConsultationRequestItem[];
+  openLearningIssues: LearningIssue[];
+  updatingAlertId: string | null;
   riskMeta: Record<StudentRiskLevel, RiskMeta>;
   referralStatusMap: Record<ReferralStatus, { label: string; className: string }>;
   formatAssessmentSummary: (student: AdvisorStudent) => string;
   formatThaiDate: (value: string | null) => string;
   formatThaiDateTime: (value: string | null) => string;
   onBack: () => void;
-  onOpenSoap: () => void;
+  onRecordConversation: () => void;
   onOpenReferral: () => void;
-  onOpenConsultations: () => void;
-  onOpenSignals: () => void;
+  onAcknowledgeAlert: (alertId: string) => void;
+  onOpenConsultation: (request: AdvisorConsultationRequestItem) => void;
   onOpenReferrals: () => void;
+  onOpenLearningIssue: (issueId: string) => void;
 };
 
 function historyKindLabel(kind: AdvisorHistoryItem["kind"], type?: string): string {
   if (kind === "CARE") {
+    if (type === "ผลติดตามเรื่องที่แจ้ง") return type;
     return type?.includes("เฉพาะทาง") ? "บันทึกเฉพาะทาง" : "บันทึกดูแล";
   }
-  if (kind === "REFERRAL") return "ส่งต่อเคส";
+  if (kind === "REFERRAL") return "ส่งต่อ";
   if (kind === "CONSULTATION") return "คำขอปรึกษา";
+  if (kind === "LEARNING") return "การเรียน/ฝึก";
   return "แจ้งจากผู้สอน";
 }
 
@@ -65,6 +70,7 @@ function historyKindClass(kind: AdvisorHistoryItem["kind"]): string {
   if (kind === "REFERRAL") return "bg-[#0057A8]";
   if (kind === "BEHAVIOR") return "bg-amber-600";
   if (kind === "CONSULTATION") return "bg-[#F15A22]";
+  if (kind === "LEARNING") return "bg-violet-700";
   return "bg-emerald-600";
 }
 
@@ -75,31 +81,30 @@ export function AdviseeDetailView({
   historyItems,
   loadingHistory,
   latestReferral,
-  queueSummary,
+  openAlerts,
+  openConsultations,
+  openLearningIssues,
+  updatingAlertId,
   riskMeta,
   referralStatusMap,
   formatAssessmentSummary,
   formatThaiDate,
   formatThaiDateTime,
   onBack,
-  onOpenSoap,
+  onRecordConversation,
   onOpenReferral,
-  onOpenConsultations,
-  onOpenSignals,
+  onAcknowledgeAlert,
+  onOpenConsultation,
   onOpenReferrals,
+  onOpenLearningIssue,
 }: AdviseeDetailViewProps) {
   const studentRiskMeta = riskMeta[student.riskLevel];
   const referralDisabled = hasActiveReferral(latestReferral?.status);
   const wellnessSignals: WellnessSignalItem[] = student.wellnessSignals ?? [];
-  const visibleHistory = historyItems.slice(0, HISTORY_VISIBLE_LIMIT);
+  const [showAllFor, setShowAllFor] = useState<string | null>(null);
+  const visibleHistory = showAllFor === student.id ? historyItems : historyItems.slice(0, HISTORY_VISIBLE_LIMIT);
   const hiddenCount = Math.max(0, historyItems.length - visibleHistory.length);
   const activeReferral = latestReferral && latestReferral.status !== "CLOSED" ? latestReferral : null;
-  const otherReferrals = student.otherActiveReferrals ?? [];
-  const hasQueue =
-    queueSummary.openConsultationCount > 0 ||
-    queueSummary.pendingSignalCount > 0 ||
-    Boolean(activeReferral) ||
-    otherReferrals.length > 0;
 
   return (
     <div className="w-full space-y-4">
@@ -132,7 +137,7 @@ export function AdviseeDetailView({
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-semibold ${referralStatusMap[activeReferral.status].className}`}
                   >
-                    {referralStatusMap[activeReferral.status].label}
+                    ส่งต่อ: {referralStatusMap[activeReferral.status].label}
                   </span>
                 ) : null}
               </div>
@@ -140,8 +145,8 @@ export function AdviseeDetailView({
           </div>
 
           <div className="flex max-w-full flex-wrap gap-2">
-            <button type="button" onClick={onOpenSoap} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:text-sm`}>
-              บันทึกดูแล
+            <button type="button" onClick={onRecordConversation} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:text-sm`}>
+              บันทึกการพูดคุย
             </button>
             <button
               type="button"
@@ -150,14 +155,14 @@ export function AdviseeDetailView({
               title={
                 referralDisabled
                   ? latestReferral?.status === "ACCEPTED"
-                    ? "มีเคสที่กำลังดูแลอยู่แล้ว"
-                    : "มีเคสส่งต่อที่รอรับเคสอยู่แล้ว"
-                  : "ส่งต่อเคส"
+                    ? "ส่งต่อไว้แล้ว ทีมปลายทางกำลังดูแล"
+                    : "ส่งต่อไว้แล้ว รอทีมปลายทางรับเรื่อง"
+                  : "ส่งต่อ"
               }
               className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11 sm:text-sm`}
             >
               <Send className="h-3.5 w-3.5 shrink-0" />
-              ส่งต่อเคส
+              ส่งต่อ
             </button>
           </div>
         </div>
@@ -171,81 +176,22 @@ export function AdviseeDetailView({
         </div>
 
         <div className="border-b border-slate-100 p-4 sm:p-6">
-          <h3 className="text-sm font-bold text-slate-800">คิวของนักศึกษาคนนี้</h3>
-          <p className="mt-1 text-xs text-slate-500">งานที่ยังไม่ปิดของนักศึกษาคนนี้</p>
-          {hasQueue ? (
-            <ul className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
-              {queueSummary.openConsultationCount > 0 ? (
-                <li>
-                  <button
-                    type="button"
-                    onClick={onOpenConsultations}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
-                  >
-                    <ClipboardList className="h-4 w-4 shrink-0 text-[#0057A8]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-slate-800">
-                        คำขอปรึกษาเปิดอยู่ {queueSummary.openConsultationCount} รายการ
-                      </span>
-                      <span className="text-xs text-slate-500">ไปที่คำขอปรึกษา</span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                  </button>
-                </li>
-              ) : null}
-              {queueSummary.pendingSignalCount > 0 ? (
-                <li>
-                  <button
-                    type="button"
-                    onClick={onOpenSignals}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
-                  >
-                    <Flag className="h-4 w-4 shrink-0 text-amber-600" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-slate-800">
-                        เรื่องที่แจ้งเข้ามาและยังไม่ปิด {queueSummary.pendingSignalCount} รายการ
-                      </span>
-                      <span className="text-xs text-slate-500">ดูเรื่องที่แจ้งเข้ามา</span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                  </button>
-                </li>
-              ) : null}
-              {activeReferral ? (
-                <li>
-                  <button
-                    type="button"
-                    onClick={onOpenReferrals}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50"
-                  >
-                    <Send className="h-4 w-4 shrink-0 text-[#C24712]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-slate-800">
-                        ส่งต่อ: {referralStatusMap[activeReferral.status].label}
-                      </span>
-                      <span className="text-xs text-slate-500">ไปที่ติดตามการส่งต่อ</span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" />
-                  </button>
-                </li>
-              ) : null}
-              {otherReferrals.map((referral) => (
-                <li key={referral.id} className="flex items-center gap-3 px-4 py-3">
-                  <Send className="h-4 w-4 shrink-0 text-[#C24712]" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-semibold text-slate-800">
-                      ส่งต่อ{REFERRAL_TARGET_LABEL[referral.target]}: {referralStatusMap[referral.status].label}
-                    </span>
-                    <span className="text-xs text-slate-500">ส่งโดย {referral.senderName}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
-              ไม่มีคำขอ สัญญาณ หรือเคสส่งต่อที่ค้างอยู่
-            </p>
-          )}
+          <h3 className="text-sm font-bold text-slate-800">เรื่องที่ค้างอยู่</h3>
+          <p className="mt-1 text-xs text-slate-600">คุยแล้วกดบันทึกการพูดคุยด้านบน เลือกปิดได้หลายเรื่องในครั้งเดียว</p>
+          <StudentOpenMatters
+            alerts={openAlerts}
+            consultations={openConsultations}
+            learningIssues={openLearningIssues}
+            referral={activeReferral}
+            otherReferrals={student.otherActiveReferrals ?? []}
+            referralStatusMap={referralStatusMap}
+            updatingAlertId={updatingAlertId}
+            formatThaiDateTime={formatThaiDateTime}
+            onAcknowledgeAlert={onAcknowledgeAlert}
+            onOpenConsultation={onOpenConsultation}
+            onOpenReferrals={onOpenReferrals}
+            onOpenLearningIssue={onOpenLearningIssue}
+          />
         </div>
 
         <div className="grid gap-3 border-b border-slate-100 p-4 sm:p-6 md:grid-cols-3">
@@ -347,12 +293,12 @@ export function AdviseeDetailView({
                         ) : null}
                         <span className="ml-auto text-[11px] text-slate-400">{formatThaiDateTime(item.date)}</span>
                       </div>
-                      <p className="mt-1.5 line-clamp-2 text-sm font-semibold text-slate-800">{topic}</p>
+                      <p className="mt-1.5 text-sm font-semibold [overflow-wrap:anywhere] text-slate-800">{topic}</p>
                       {action ? (
-                        <p className="mt-0.5 line-clamp-3 whitespace-pre-line text-sm text-slate-600">{action}</p>
+                        <p className="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere] text-sm text-slate-600">{action}</p>
                       ) : null}
                       {outcome ? (
-                        <p className="mt-1 line-clamp-2 whitespace-pre-line text-xs font-medium text-slate-500">
+                        <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere] text-xs font-medium text-slate-500">
                           {outcome}
                         </p>
                       ) : null}
@@ -361,9 +307,13 @@ export function AdviseeDetailView({
                   );
                 })}
                 {hiddenCount > 0 ? (
-                  <p className="pt-1 text-center text-xs text-slate-500">
-                    แสดงล่าสุด {HISTORY_VISIBLE_LIMIT} รายการ · มีอีก {hiddenCount} รายการที่ยังไม่แสดง
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllFor(student.id)}
+                    className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full`}
+                  >
+                    แสดงอีก {hiddenCount} รายการ
+                  </button>
                 ) : null}
               </div>
             ) : (

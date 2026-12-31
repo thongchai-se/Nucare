@@ -17,9 +17,15 @@ export function activeReferralConflictMessage(
   target?: ReferralTarget
 ): string {
   const targetLabel = target ? referralTargetLabel(target) : "ปลายทางนี้";
-  // ใช้ชื่อสถานะเดียวกันทุกปลายทาง ให้ทุกบทบาทเห็นคำเดียวกัน
+  // ใช้ชื่อสถานะเดียวกันทุกปลายทาง ให้ทีมที่รับเคสเห็นคำเดียวกัน
   const label = status === ReferralStatus.ACCEPTED ? "กำลังดูแล" : "รอรับเคส";
   return `นักศึกษาคนนี้มีเคส${targetLabel}ที่${label}อยู่แล้ว ไม่สามารถส่งต่อซ้ำได้`;
+}
+
+/** ข้อความเดียวกันในคำที่หน้าที่ปรึกษาใช้ */
+export function advisorReferralConflictMessage(status: ReferralStatus, target: ReferralTarget): string {
+  const label = status === ReferralStatus.ACCEPTED ? "กำลังดูแล" : "รอรับเรื่อง";
+  return `นักศึกษาคนนี้มีเรื่องที่${referralTargetLabel(target)}${label}อยู่แล้ว จึงส่งต่อซ้ำไม่ได้`;
 }
 
 /** อนุญาตให้มี referral คนละ target พร้อมกันได้ — ชนเฉพาะ target เดียวกัน */

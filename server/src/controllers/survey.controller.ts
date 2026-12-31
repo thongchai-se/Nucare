@@ -1610,6 +1610,45 @@ export const getAdminRetainedSurveyAnswers = async (req: Request, res: Response)
   }
 };
 
+const STUDENT_RESULT_HISTORY_LIMIT = 30;
+
+/** ผลประเมินย้อนหลังของนักศึกษาเอง ใช้ข้อความและเกณฑ์เดียวกับผลหลังส่ง */
+export const getMySurveyResults = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  try {
+    const rows = await prisma.surveyResponse.findMany({
+      where: { studentId: userId },
+      orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+      take: STUDENT_RESULT_HISTORY_LIMIT,
+      select: {
+        id: true, submittedAt: true, totalScore: true, maxScore: true, riskLevel: true, instrument: true, scoringSnapshot: true,
+        survey: { select: { title: true } }, version: { select: { title: true } }, wave: { select: { label: true } },
+      },
+    });
+    res.set("Cache-Control", "private, no-store").status(200).json({
+      results: rows.map((row) => {
+        const surveyTitle = row.version?.title ?? row.survey.title;
+        return {
+          surveyTitle,
+          waveLabel: row.wave.label,
+          ...buildStudentFacingSurveyResult({
+            id: row.id, submittedAt: row.submittedAt, totalScore: row.totalScore, maxScore: row.maxScore, surveyTitle,
+            riskLevel: isRiskAssessed({ ...row, surveyTitle }) ? row.riskLevel : null,
+            resultLabel: readSurveyResultLabel(row.scoringSnapshot),
+          }),
+        };
+      }),
+    });
+  } catch {
+    logger.error("[survey] Failed to load own survey results");
+    res.status(500).json({ message: "โหลดผลย้อนหลังไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};
+
 export const getActiveStudentSurvey = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {

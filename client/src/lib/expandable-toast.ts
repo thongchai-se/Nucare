@@ -12,6 +12,9 @@ const fallbackToastTitle: Record<ExpandableToastTone, string> = {
 /** ระยะแสดง toast มาตรฐานตามแบบ Expandable Notification (15 วินาที) */
 export const EXPANDABLE_TOAST_DURATION_MS = 15_000;
 
+/** ผลสำเร็จสั้น ๆ ในหน้าที่มีเบอร์โทรหรือปุ่มอยู่มุมขวาล่าง ให้หลบไปเร็ว */
+export const SHORT_TOAST_DURATION_MS = 5_000;
+
 /** แปลงเวลาที่เหลือเป็นวินาทีสำหรับข้อความนับถอยหลัง */
 export function formatToastCountdownSeconds(remainingMs: number): number {
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
@@ -160,11 +163,11 @@ export function resolveActionToastPresentation(input: {
 export function consultationStatusToastMessage(status: string): string {
   switch (status) {
     case "ACCEPTED":
-      return "รับคำขอปรึกษาแล้ว";
+      return "รับเรื่องแล้ว";
     case "SCHEDULED":
       return "ยืนยันนัดหมายแล้ว";
     case "CLOSED":
-      return "ปิดเคสปรึกษาแล้ว";
+      return "ปิดเรื่องแล้ว";
     case "CANCELLED":
       return "ยกเลิกคำขอปรึกษาแล้ว";
     case "CANCEL_REQUESTED":

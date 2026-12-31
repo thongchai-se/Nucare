@@ -531,6 +531,13 @@ const STUDENT_FACING_RISK_LABEL: Record<RiskLevel, string> = {
   [RiskLevel.HIGH]: "ระดับที่ควรขอคำปรึกษา",
 };
 
+export type StudentSurveyAdvice = "SPECIALIST" | "ADVISOR" | "SELF_CARE";
+
+/** คำแนะนำหลังรู้ผลตามกลุ่มใน TOR ข้อ 6.4 คืน null เมื่อแบบนี้ไม่ใช้วัดความเสี่ยง */
+const resolveSurveyAdvice = (riskLevel: RiskLevel | null): StudentSurveyAdvice | null =>
+  riskLevel === null ? null
+    : riskLevel === RiskLevel.HIGH ? "SPECIALIST" : riskLevel === RiskLevel.MEDIUM ? "ADVISOR" : "SELF_CARE";
+
 /** ตรวจว่าผลแบบประเมินควรแสดงทางเลือกขอความช่วยเหลือทันทีหลังส่งหรือไม่ (เฉพาะความเสี่ยงระดับสูง) */
 export function isSurveySupportRecommended(riskLevel: RiskLevel | null | undefined): boolean {
   return riskLevel === RiskLevel.HIGH;
@@ -553,6 +560,7 @@ export function buildStudentFacingSurveyResult(input: {
   maxScore: number;
   distressLevel: Ghq28DistressLevel | null;
   distressLabel: string | null;
+  advice: StudentSurveyAdvice | null;
 } {
   const distress =
     !input.resultLabel && input.totalScore != null && isGhq28SurveyTitle(input.surveyTitle)
@@ -576,5 +584,6 @@ export function buildStudentFacingSurveyResult(input: {
     maxScore: input.maxScore,
     distressLevel: distress?.level ?? null,
     distressLabel: input.resultLabel ?? distress?.labelTh ?? riskLabel,
+    advice: resolveSurveyAdvice(resolvedRisk),
   };
 }

@@ -12,6 +12,7 @@ import {
   checkExistingStudents,
   deleteUser,
   createStudent,
+  exportAdminRoster,
   getAdminRosterSummary,
   getAdminReportsSummary,
   importStaffUsers,
@@ -22,12 +23,23 @@ import {
   updateUser,
   updateStudent,
 } from "../controllers/admin.controller";
+import { getAcademicCalendar, putAcademicCalendar } from "../controllers/academic-calendar.controller";
+import { getExecutivePeriodReport, getReportPeriodOptions } from "../controllers/executive.controller";
 import {
   getAdminSiteSettings,
   getAdminSystemHealth,
   patchAdminSiteSettings,
 } from "../controllers/site-settings.controller";
 import { importAdvisorAssignments } from "../controllers/advisor-assignment.controller";
+import { decideAccessRequest, getPendingAccessRequestCount, listAccessRequests } from "../controllers/access-request.controller";
+import { listConsentLogs } from "../controllers/consent-log.controller";
+import { createEmailBlast, listEmailBlasts, previewEmailBlast } from "../controllers/email-blast.controller";
+import {
+  decidePrivacyRequest,
+  getPendingPrivacyRequestCount,
+  listPrivacyRequests,
+} from "../controllers/privacy-request.controller";
+import { emailBlastRateLimit } from "../middleware/rate-limit.middleware";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 
 const router = Router();
@@ -59,6 +71,13 @@ router.get(
   authenticateToken,
   authorizeRoles(Role.ADMIN),
   getAdminRosterSummary
+);
+
+router.get(
+  "/roster/export",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  exportAdminRoster
 );
 
 router.get(
@@ -199,6 +218,105 @@ router.get(
   authenticateToken,
   authorizeRoles(Role.ADMIN),
   getAdminReportsSummary
+);
+
+router.get(
+  "/reports/period",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  getExecutivePeriodReport
+);
+
+router.get(
+  "/reports/period/options",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  getReportPeriodOptions
+);
+
+router.get(
+  "/system/academic-calendar",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  getAcademicCalendar
+);
+
+router.put(
+  "/system/academic-calendar/:academicYear",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  putAcademicCalendar
+);
+
+router.get(
+  "/privacy-requests",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  listPrivacyRequests
+);
+
+router.get(
+  "/privacy-requests/pending-count",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  getPendingPrivacyRequestCount
+);
+
+router.patch(
+  "/privacy-requests/:kind/:requestId",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  decidePrivacyRequest
+);
+
+router.get(
+  "/access-requests",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  listAccessRequests
+);
+
+router.get(
+  "/access-requests/pending-count",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  getPendingAccessRequestCount
+);
+
+router.patch(
+  "/access-requests/:requestId",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  decideAccessRequest
+);
+
+router.get(
+  "/consent-logs",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  listConsentLogs
+);
+
+router.get(
+  "/email-blasts",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  listEmailBlasts
+);
+
+router.get(
+  "/email-blasts/recipients",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  previewEmailBlast
+);
+
+router.post(
+  "/email-blasts",
+  authenticateToken,
+  authorizeRoles(Role.ADMIN),
+  emailBlastRateLimit,
+  createEmailBlast
 );
 
 export default router;

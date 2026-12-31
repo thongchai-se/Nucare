@@ -12,6 +12,9 @@ import {
   searchObservationStudents,
   updateAdvisorConsultationRequest,
 } from "../controllers/advisor.controller";
+import {
+  closeLearningIssue, createLearningIssue, createLearningStep, deleteLearningStep, getLearningIssues, patchLearningStep, searchLearningIssueStudents,
+} from "../controllers/learning-issues.controller";
 import { getAdvisorAssessmentHistory } from "../controllers/assessment-history.controller";
 import {
   makeAcknowledgeScreeningReview,
@@ -51,5 +54,14 @@ router.post("/students/:studentUserId/referrals", createReferral);
 router.get("/observation-students", searchObservationStudents);
 router.get("/observation-records", listObservationRecords);
 router.post("/observation-records", createObservationRecord);
+
+/** ปัญหาการเรียนและการฝึก: แจ้งได้ทุกคน วางแผนและปิดเรื่องได้เฉพาะที่ปรึกษาหรือผู้แจ้ง */
+router.get("/learning-issues", getLearningIssues);
+router.get("/learning-issues/students", searchLearningIssueStudents);
+router.post("/learning-issues", createLearningIssue);
+router.post("/learning-issues/:issueId/steps", createLearningStep);
+router.patch("/learning-issues/:issueId/steps/:stepId", patchLearningStep);
+router.delete("/learning-issues/:issueId/steps/:stepId", deleteLearningStep);
+router.post("/learning-issues/:issueId/resolve", closeLearningIssue);
 
 export default router;

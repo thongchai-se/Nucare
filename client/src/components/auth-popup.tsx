@@ -211,7 +211,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
             <p className="text-sm text-slate-500">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
           </div>
 
-          {errorMessage ? <InlineAlert className="mb-5 p-3">{errorMessage}</InlineAlert> : null}
+          {errorMessage ? <InlineAlert tone={!loginError && ssoStatus === "requested" ? "info" : "error"} className="mb-5 p-3">{errorMessage}</InlineAlert> : null}
 
           {!options ? <InlineLoader label="กำลังโหลด" /> : null}
 

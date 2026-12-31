@@ -250,6 +250,7 @@ describe("buildStudentFacingSurveyResult", () => {
     assert.equal(result.maxScore, 12);
     assert.equal(result.distressLevel, null);
     assert.equal(result.distressLabel, "ระดับที่ควรติดตาม");
+    assert.equal(result.advice, "ADVISOR");
   });
 
   it("CUSTOM ที่ไม่ใช้วัดความเสี่ยงแสดงคะแนนโดยไม่มีป้ายระดับ", () => {
@@ -263,6 +264,14 @@ describe("buildStudentFacingSurveyResult", () => {
     });
     assert.equal(result.totalScore, 10);
     assert.equal(result.distressLabel, null);
+    assert.equal(result.advice, null);
+  });
+
+  it("แนะนำผู้เชี่ยวชาญเมื่อเสี่ยงสูง และดูแลตัวเองเมื่อปกติ", () => {
+    const adviceFor = (riskLevel: RiskLevel) => buildStudentFacingSurveyResult({
+      id: "resp-4", submittedAt: "2026-11-12T08:00:00.000Z", totalScore: 10, maxScore: 12, surveyTitle: "แบบประเมินสั้น", riskLevel,
+    }).advice;
+    assert.deepEqual([adviceFor(RiskLevel.HIGH), adviceFor(RiskLevel.NORMAL)], ["SPECIALIST", "SELF_CARE"]);
   });
 });
 

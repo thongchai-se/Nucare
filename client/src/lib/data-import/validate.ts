@@ -23,7 +23,11 @@ export type StaffImportRow = {
   name: string;
   email: string;
   roles: ImportStaffRole[];
+  officeRoom?: string;
 };
+
+/** ความยาวสูงสุดของห้องพักอาจารย์ (ตรงกับฝั่งเซิร์ฟเวอร์) */
+const OFFICE_ROOM_MAX = 120;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const THAI_PHONE = /^0\d{8,9}$/;
@@ -94,15 +98,23 @@ export const validateStudentRows = (
   return { rows, issues };
 };
 
-/** ตรวจแถวบุคลากรก่อนส่งไป /api/admin/staff/import */
+/**
+ * ตรวจแถวบุคลากรก่อนส่งไป /api/admin/staff/import
+ * — คนที่ยังไม่มีอีเมลสร้างบัญชีไม่ได้ จึงแยกไว้ใน skipped ให้แอดมินตามภายหลัง โดยไม่กั้นคนอื่นในไฟล์
+ */
 export const validateStaffRows = (
   staff: readonly ParsedStaff[],
-): { rows: StaffImportRow[]; issues: RowIssue[] } => {
+): { rows: StaffImportRow[]; issues: RowIssue[]; skipped: RowIssue[] } => {
   const rows: StaffImportRow[] = [];
   const issues: RowIssue[] = [];
+  const skipped: RowIssue[] = [];
   const seenEmails = new Set<string>();
 
   for (const person of staff) {
+    if (!person.email && person.name.trim().length >= 2) {
+      skipped.push({ source: person.source, message: person.name.trim() });
+      continue;
+    }
     const problems: string[] = [];
     if (person.name.trim().length < 2) problems.push("กรุณากรอกชื่อ");
     if (!person.email) problems.push("กรุณากรอกอีเมล");
@@ -114,6 +126,9 @@ export const validateStaffRows = (
         person.rolesRaw ? `ไม่รู้จักบทบาท “${person.rolesRaw}”` : "กรุณากรอกบทบาท",
       );
     }
+    if ((person.officeRoom?.length ?? 0) > OFFICE_ROOM_MAX) {
+      problems.push(`ห้องพักอาจารย์ยาวเกิน ${OFFICE_ROOM_MAX} ตัวอักษร`);
+    }
     seenEmails.add(person.email);
 
     if (problems.length > 0) {
@@ -124,7 +139,8 @@ export const validateStaffRows = (
       name: person.name.trim(),
       email: person.email,
       roles: person.roles,
+      ...(person.officeRoom ? { officeRoom: person.officeRoom } : {}),
     });
   }
-  return { rows, issues };
+  return { rows, issues, skipped };
 };

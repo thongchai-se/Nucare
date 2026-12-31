@@ -33,7 +33,7 @@ import type {
 import { RoleToast } from "@/components/role-toast";
 import { resolveActionToastPresentation } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
-import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
+import { StaffSidebarGuideLink, StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
@@ -44,6 +44,8 @@ import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shel
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { describeFollowUpDue, type CareLevel } from "@/lib/care-level";
+import { CARE_ACTIVITY_LABELS, CARE_PROGRESS_LABELS, type CareActivityType, type CareProgress } from "@/lib/care-record";
+import { useSiteSettings } from "@/context/site-settings.context";
 import { formatMhCareNotePayload } from "@/lib/clinical-note-display";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { getRoleHomePath, hasRole } from "@/lib/roles";
@@ -51,7 +53,10 @@ import { HospitalFollowUps, HospitalOutcomeDialog, TeamCases } from "@/component
 import type { HospitalFollowUp, TeamCase } from "@/components/mental-health/types";
 import { resolvePreferredChannelLabel, scheduleLocationPlaceholder, type StudentRequestChannel } from "@/lib/student-dashboard";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import {
+  UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CHOICE_CHIP, UI_CHOICE_CHIP_PRIMARY, UI_CHOICE_CHIP_SELECTED, UI_CHOICE_CHIP_UNSELECTED,
+  UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
+} from "@/lib/ui-classes";
 import { compareCaseQueue, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
 
 type CareSession = {
@@ -155,6 +160,8 @@ const sortWorkspaceCases = (items: ActiveCase[]) =>
 
 type CareModalState = {
   sessionDate: string;
+  activityType: CareActivityType;
+  progress: CareProgress | "";
   subjective: string;
   objective: string;
   assessment: string;
@@ -180,6 +187,8 @@ type Notice = {
 
 const emptyCareModalState = (sessionDate = ""): CareModalState => ({
   sessionDate,
+  activityType: "COUNSELING",
+  progress: "",
   subjective: "",
   objective: "",
   assessment: "",
@@ -253,6 +262,7 @@ function MentalHealthDashboardContent() {
   const appointmentDay = useAppointmentDay();
   const searchParams = useSearchParams();
   const { user, loading, isAuthenticated, logout } = useAuth();
+  const { settings } = useSiteSettings();
   const mainContentRef = useRef<HTMLElement | null>(null);
   const [closingReferralId, setClosingReferralId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -463,6 +473,11 @@ function MentalHealthDashboardContent() {
     () => appointments.filter(({ status }) => status === "AWAITING_OUTCOME"),
     [appointments]
   );
+
+  const dueFollowUps = useMemo(() => activeCases.filter(isFollowUpDue), [activeCases]);
+  // เคสที่ทั้งถึงกำหนดติดตามและรอบันทึกผลนัดนับเป็นงานเดียว
+  const caseTaskCount = awaitingOutcomes.length + hospitalFollowUps.length +
+    dueFollowUps.filter(({ referralId }) => !awaitingAppointmentsByReferral.has(referralId)).length;
 
   const todayAppointments = useMemo(
     () =>
@@ -886,6 +901,8 @@ function MentalHealthDashboardContent() {
         studentId: selectedCase.studentId,
         referralId: selectedCase.referralId,
         sessionDate: careForm.sessionDate,
+        activityType: careForm.activityType,
+        progress: careForm.progress || undefined,
         summary: note.summary,
         interventionPlan: note.interventionPlan,
         confidentialNotes: careForm.confidentialNotes.trim() || undefined,
@@ -972,7 +989,7 @@ function MentalHealthDashboardContent() {
         />
         <StaffSidebarNavButton
           active={activeView === "cases"}
-          badge={awaitingOutcomes.length + hospitalFollowUps.length || undefined}
+          badge={caseTaskCount || undefined}
           icon={<Users size={20} />}
           label="เคสที่ดูแล"
           onClick={() => navigateTo("cases")}
@@ -984,8 +1001,8 @@ function MentalHealthDashboardContent() {
           label="ห้องสนทนา"
           onClick={() => navigateTo("consultation-room")}
         />
+        <StaffSidebarGuideLink url={settings.mentalHealthGuideUrl} />
       </StaffSidebarSection>
-
     </>
   );
 
@@ -1103,6 +1120,7 @@ function MentalHealthDashboardContent() {
               {initialDashboardReady && activeView === "dashboard" ? (
                 <DashboardView
                   activeCases={activeCases}
+                  dueFollowUpCount={dueFollowUps.length}
                   unattendedCaseCount={teamCases.filter(({ ownerAvailable }) => !ownerAvailable).length}
                   hospitalFollowUpCount={hospitalFollowUps.length}
                   alerts={alerts}
@@ -1288,6 +1306,7 @@ function MentalHealthDashboardContent() {
 
           <form onSubmit={handleSubmitCareRecord} className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+              <div className="grid gap-5 sm:grid-cols-2">
               <div className="space-y-1">
                 <label htmlFor="care-sessionDate" className="text-sm font-bold text-slate-700">วันที่พบ</label>
                 <input
@@ -1299,6 +1318,18 @@ function MentalHealthDashboardContent() {
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
                   required
                 />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="care-activity" className="text-sm font-bold text-slate-700">รูปแบบ</label>
+                <select
+                  id="care-activity"
+                  value={careForm.activityType}
+                  onChange={(event) => setCareForm((current) => ({ ...current, activityType: event.target.value as CareActivityType }))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  {Object.entries(CARE_ACTIVITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
               </div>
 
               <div className="space-y-1">
@@ -1339,6 +1370,23 @@ function MentalHealthDashboardContent() {
                   required
                 />
               </div>
+
+              <fieldset>
+                <legend className="text-sm font-bold text-slate-700">อาการเทียบกับครั้งก่อน (ไม่บังคับ)</legend>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {(Object.keys(CARE_PROGRESS_LABELS) as CareProgress[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={careForm.progress === value}
+                      onClick={() => setCareForm((current) => ({ ...current, progress: current.progress === value ? "" : value }))}
+                      className={`${UI_CHOICE_CHIP} ${careForm.progress === value ? `${UI_CHOICE_CHIP_SELECTED} ${UI_CHOICE_CHIP_PRIMARY}` : UI_CHOICE_CHIP_UNSELECTED}`}
+                    >
+                      {CARE_PROGRESS_LABELS[value]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
 
               <div className="space-y-1">
                 <label htmlFor="care-plan" className="text-sm font-bold text-slate-700">แผนต่อไป</label>

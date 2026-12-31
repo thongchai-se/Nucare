@@ -1,6 +1,8 @@
 import { activityPhotoFileSelect, deleteActivityPhotoFile, storeActivityPhoto } from "../lib/activity-photo-storage";
 import { Prisma, SiteMediaSlot } from "@prisma/client";
 import { Request, Response } from "express";
+import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { formatAuditMetadata } from "../lib/audit-metadata";
 import { prisma } from "../lib/prisma";
 import { canManageSiteMediaSlot, getManageableSiteMediaSlots } from "../lib/site-media-access";
 import {
@@ -48,6 +50,15 @@ const actorFromRequest = (req: Request) => {
     roles: req.user.roles,
   };
 };
+
+/** บันทึกการเปลี่ยนแปลงสื่อพร้อมข้อมูลในธุรกรรมเดียวกัน โดยไม่เก็บเนื้อหาบทความ */
+const auditSiteMedia = (
+  req: Request, tx: Prisma.TransactionClient, action: "create" | "update" | "reorder" | "delete",
+  item: { id?: string; slot: SiteMediaSlot; isActive?: boolean; count?: number },
+) => writeAuditLog({
+  actorUserId: req.user?.userId, action: `site-media.${action}`, entityType: "SiteMediaItem", entityId: item.id,
+  description: formatAuditMetadata({ slot: item.slot, isActive: item.isActive, count: item.count }), ipAddress: getRequestIpAddress(req),
+}, tx);
 
 /** รายการสื่อสาธารณะตามช่อง — เฉพาะรายการที่เปิดใช้งาน */
 export async function listPublicSiteMedia(req: Request, res: Response): Promise<void> {
@@ -135,20 +146,24 @@ export async function createSiteMedia(req: Request, res: Response): Promise<void
   const sortOrder = await nextSortOrderForSlot(parsed.data.slot);
 
   if (parsed.data.slot === SiteMediaSlot.HOME_VIDEO) {
-    const item = await prisma.siteMediaItem.create({
-      data: {
-        slot: parsed.data.slot,
-        title: parsed.data.title,
-        altText: parsed.data.altText || parsed.data.title,
-        imagePath: SITE_MEDIA_LINK_ONLY_PATH,
-        href: parsed.data.href,
-        ctaLabel: parsed.data.ctaLabel,
-        tag: parsed.data.tag,
-        summary: parsed.data.summary,
-        sortOrder,
-        isActive: parsed.data.isActive,
-        createdByUserId: req.user?.userId ?? null,
-      },
+    const item = await prisma.$transaction(async (tx) => {
+      const created = await tx.siteMediaItem.create({
+        data: {
+          slot: parsed.data.slot,
+          title: parsed.data.title,
+          altText: parsed.data.altText || parsed.data.title,
+          imagePath: SITE_MEDIA_LINK_ONLY_PATH,
+          href: parsed.data.href,
+          ctaLabel: parsed.data.ctaLabel,
+          tag: parsed.data.tag,
+          summary: parsed.data.summary,
+          sortOrder,
+          isActive: parsed.data.isActive,
+          createdByUserId: req.user?.userId ?? null,
+        },
+      });
+      await auditSiteMedia(req, tx, "create", created);
+      return created;
     });
     res.status(201).json({ item: serializeSiteMediaItem(item) });
     return;
@@ -167,21 +182,25 @@ export async function createSiteMedia(req: Request, res: Response): Promise<void
 
   const imagePath = await saveSiteMediaImage(image.buffer, image.extension, parsed.data.slot);
   try {
-    const item = await prisma.siteMediaItem.create({
-      data: {
-        slot: parsed.data.slot,
-        title: parsed.data.title,
-        altText: parsed.data.altText || parsed.data.title,
-        imagePath,
-        articleContent: parsed.data.articleContent ?? Prisma.DbNull,
-        href: parsed.data.href,
-        ctaLabel: parsed.data.ctaLabel,
-        tag: parsed.data.tag,
-        summary: parsed.data.summary,
-        sortOrder,
-        isActive: parsed.data.isActive,
-        createdByUserId: req.user?.userId ?? null,
-      },
+    const item = await prisma.$transaction(async (tx) => {
+      const created = await tx.siteMediaItem.create({
+        data: {
+          slot: parsed.data.slot,
+          title: parsed.data.title,
+          altText: parsed.data.altText || parsed.data.title,
+          imagePath,
+          articleContent: parsed.data.articleContent ?? Prisma.DbNull,
+          href: parsed.data.href,
+          ctaLabel: parsed.data.ctaLabel,
+          tag: parsed.data.tag,
+          summary: parsed.data.summary,
+          sortOrder,
+          isActive: parsed.data.isActive,
+          createdByUserId: req.user?.userId ?? null,
+        },
+      });
+      await auditSiteMedia(req, tx, "create", created);
+      return created;
     });
     res.status(201).json({ item: serializeSiteMediaItem(item) });
   } catch (error) {
@@ -224,14 +243,12 @@ export async function reorderSiteMedia(req: Request, res: Response): Promise<voi
     parsed.data.orderedIds,
     slot === SiteMediaSlot.HOME_GALLERY,
   );
-  await prisma.$transaction(
-    assignments.map((entry) =>
-      prisma.siteMediaItem.update({
-        where: { id: entry.id },
-        data: { sortOrder: entry.sortOrder },
-      })
-    )
-  );
+  await prisma.$transaction(async (tx) => {
+    for (const entry of assignments) {
+      await tx.siteMediaItem.update({ where: { id: entry.id }, data: { sortOrder: entry.sortOrder } });
+    }
+    await auditSiteMedia(req, tx, "reorder", { slot, count: assignments.length });
+  });
 
   const items = await prisma.siteMediaItem.findMany({
     where: { slot },
@@ -348,7 +365,11 @@ export async function updateSiteMedia(req: Request, res: Response): Promise<void
   let removedPhotos: Prisma.ActivityPhotoGetPayload<{ select: typeof activityPhotoFileSelect }>[] = [];
   try {
     const item = articleContentInput === undefined
-      ? await prisma.siteMediaItem.update({ where: { id }, data: updateData })
+      ? await prisma.$transaction(async (tx) => {
+        const updatedItem = await tx.siteMediaItem.update({ where: { id }, data: updateData });
+        await auditSiteMedia(req, tx, "update", updatedItem);
+        return updatedItem;
+      })
       : await prisma.$transaction(async (tx) => {
         const photoIdsByDataUrl = new Map<string, number>();
         for (const [imageDataUrl, image] of inlineImages) {
@@ -381,6 +402,7 @@ export async function updateSiteMedia(req: Request, res: Response): Promise<void
           const removedIds = new Set(removedPhotoIds);
           removedPhotos = existingPhotos.filter((photo) => removedIds.has(photo.id));
         }
+        await auditSiteMedia(req, tx, "update", updatedItem);
         return updatedItem;
       });
 
@@ -420,6 +442,7 @@ export async function deleteSiteMedia(req: Request, res: Response): Promise<void
   const photos = await prisma.$transaction(async (tx) => {
     const photos = await tx.activityPhoto.findMany({ where: { activityId: id }, select: activityPhotoFileSelect });
     await tx.siteMediaItem.delete({ where: { id } });
+    await auditSiteMedia(req, tx, "delete", { id, slot: existing.slot });
     return photos;
   });
   await Promise.all(photos.map(deleteActivityPhotoFile));

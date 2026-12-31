@@ -12,22 +12,25 @@ import { useDashboardToast } from "@/context/dashboard-toast.context";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { getNameInitials } from "@/lib/name-prefix";
+import { formatOfficeRoom } from "@/lib/office-room";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { canManageStaffProfile, getAssignedRoles, hasRole, roleLabelMap } from "@/lib/roles";
 import { readFileAsDataUrl } from "@/lib/site-media-api";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CARD } from "@/lib/ui-classes";
 
-type AccountProfile = { name: string; phone: string | null; image: string | null };
+type AccountProfile = { name: string; phone: string | null; image: string | null; officeRoom?: string | null };
 type EditableField = "phone" | "photo";
 const profilePhoneSchema = z.string().trim().max(32).refine((value) =>
   !value || (/^[0-9()\s-]+$/u.test(value) && /^0\d{8,9}$/.test(value.replace(/\D/g, ""))),
   "กรอกเบอร์โทรไทย 9–10 หลัก ขึ้นต้นด้วย 0",
 );
-const fieldClass = "min-h-11 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700";
+const fieldClass = "h-11 w-full max-w-xs rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700";
 const inputImageTypes = ["image/jpeg", "image/png", "image/webp"];
 const controlFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700";
 const photoAction = "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 text-start text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 motion-reduce:transition-none";
 const detailRow = "grid gap-1.5 py-3.5 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(0,1.35fr)] sm:gap-4";
+/** แถวเบอร์จองความสูงเท่าช่องกรอกไว้ตั้งแต่โหมดดู หน้าจึงไม่เลื่อนตอนสลับไปแก้ไข */
+const phoneRow = "grid gap-1 py-2 sm:grid-cols-[minmax(8rem,0.65fr)_minmax(0,1.35fr)] sm:items-center sm:gap-4 sm:py-1";
 const detailHeading = "flex items-center gap-2.5 text-base font-semibold leading-6 text-slate-900";
 
 /** ย่อและจัดรูปเป็นสี่เหลี่ยมจัตุรัสก่อนส่ง พร้อมลบข้อมูลประกอบของไฟล์ต้นฉบับ */
@@ -333,42 +336,61 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                     <dd className="min-w-0 break-words font-medium tabular-nums text-slate-950">{user.employeeId}</dd>
                   </div>
                 ) : null}
+                <div className={detailRow}>
+                  <dt className="text-slate-600">ห้องพักอาจารย์</dt>
+                  <dd className="min-w-0 break-words font-medium text-slate-950">{formatOfficeRoom(profile.officeRoom) ?? "ยังไม่ได้ระบุ"}</dd>
+                </div>
               </dl>
               <p className="flex items-start gap-2 text-sm leading-6 text-slate-600">
                 <LockKeyhole className="mt-1 size-3.5 shrink-0 text-slate-500" aria-hidden="true" />
-                ติดต่อผู้ดูแลระบบเพื่อแก้ชื่อ
+                ติดต่อผู้ดูแลระบบเพื่อแก้ชื่อหรือห้องพัก
               </p>
             </section>
 
             <form onSubmit={(event) => { event.preventDefault(); void save("phone"); }} aria-busy={savingField === "phone"} className="border-t border-slate-200 py-5 sm:py-6">
+              <span role="status" className="sr-only">{savingField === "phone" ? "กำลังบันทึก" : ""}</span>
               <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
                 <h3 className={detailHeading}>
                   <Phone className="size-5 shrink-0 text-[#0057A8]" aria-hidden="true" />
                   ช่องทางติดต่อ
                 </h3>
-                {!editingPhone ? (
-                  <button
-                    ref={editButton}
-                    type="button"
-                    className={UI_BUTTON_SECONDARY + " min-h-11 shrink-0 " + controlFocus}
-                    onClick={() => {
-                      setPhone(profile.phone ?? "");
-                      setError("");
-                      restoreFocus.current = true;
-                      setEditingPhone(true);
-                    }}
-                  >
-                    <PencilLine className="size-4" aria-hidden="true" />
-                    แก้ไขเบอร์โทร
-                  </button>
-                ) : null}
+                {/* ความกว้างขั้นต่ำเท่ากันทั้งสองโหมด เพื่อให้ตัดบรรทัดที่ขนาดจอเดียวกัน */}
+                <div className="flex min-w-[9.5rem] grow justify-end gap-2">
+                  {editingPhone ? (
+                    <>
+                      <button type="button" className={UI_BUTTON_SECONDARY + " min-h-11 !px-4 " + controlFocus} disabled={savingField === "phone"} onClick={() => {
+                        setError("");
+                        setEditingPhone(false);
+                      }}>ยกเลิก</button>
+                      <button type="submit" className={UI_BUTTON_PRIMARY + " relative min-h-11 !px-4 " + controlFocus} disabled={!hasPhoneChange || busy}>
+                        <span className={savingField === "phone" ? "opacity-0" : undefined}>บันทึก</span>
+                        {savingField === "phone" ? <Loader2 className="absolute size-4 animate-spin" aria-hidden="true" /> : null}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      ref={editButton}
+                      type="button"
+                      className={UI_BUTTON_SECONDARY + " min-h-11 shrink-0 " + controlFocus}
+                      onClick={() => {
+                        setPhone(profile.phone ?? "");
+                        setError("");
+                        restoreFocus.current = true;
+                        setEditingPhone(true);
+                      }}
+                    >
+                      <PencilLine className="size-4" aria-hidden="true" />
+                      แก้ไขเบอร์โทร
+                    </button>
+                  )}
+                </div>
               </div>
               <dl className="mt-3 border-t border-slate-100">
-                <div className={detailRow + " items-baseline"}>
+                <div className={phoneRow}>
                   <dt className="text-sm text-slate-600">
                     {editingPhone ? <label htmlFor={phoneId}>เบอร์ที่แชร์ให้นักศึกษา</label> : "เบอร์ที่แชร์ให้นักศึกษา"}
                   </dt>
-                  <dd>
+                  <dd className="flex min-h-11 min-w-0 items-center">
                     {editingPhone ? (
                       <input
                         ref={phoneInput}
@@ -391,17 +413,6 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
               </dl>
               <p className="max-w-prose text-sm leading-6 text-slate-600">นักศึกษาเห็นเบอร์นี้เมื่อมีชื่อคุณในรายชื่อผู้ให้คำปรึกษา</p>
               {error ? <InlineAlert className="mt-3">{error}</InlineAlert> : null}
-              {editingPhone ? (
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button type="button" className={UI_BUTTON_SECONDARY + " min-h-11 " + controlFocus} disabled={savingField === "phone"} onClick={() => {
-                    setError("");
-                    setEditingPhone(false);
-                  }}>ยกเลิก</button>
-                  <button type="submit" className={UI_BUTTON_PRIMARY + " min-h-11 " + controlFocus} disabled={!hasPhoneChange || busy}>
-                    {savingField === "phone" ? "กำลังบันทึก…" : "บันทึกเบอร์โทร"}
-                  </button>
-                </div>
-              ) : null}
             </form>
           </div>
         </div>

@@ -27,7 +27,7 @@ export function contactReason(item: ContactItem): string {
 /** ป้ายการติดตามตามมุมมอง เจ้าหน้าที่ต้องเห็นว่าค้างที่อาจารย์หรือยังไม่มีอาจารย์ดูแล */
 export function followUpLabel(item: FollowUpItem, viewer: "advisor" | "staff"): string {
   if (item.followUp === "FOLLOWED_UP") return "ติดตามแล้ว";
-  if (viewer === "advisor") return item.followUp === "ACKNOWLEDGED" ? "รับทราบแล้ว ยังไม่ติดตาม" : "ยังไม่ติดตาม";
+  if (viewer === "advisor") return item.followUp === "ACKNOWLEDGED" ? "รับเรื่องแล้ว ยังไม่ติดตาม" : "ยังไม่ติดตาม";
   // ผลปกติที่ขอความช่วยเหลือแจ้งเฉพาะงานพัฒนานักศึกษา อาจารย์จึงไม่ได้รับเรื่องนี้
   if (!item.advisorName || item.riskLevel === "normal") return "ยังไม่มีผู้ติดตาม";
   return item.followUp === "ACKNOWLEDGED" ? "อาจารย์รับทราบ ยังไม่ติดตาม" : "อาจารย์ยังไม่รับทราบ";

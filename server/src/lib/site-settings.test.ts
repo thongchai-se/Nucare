@@ -11,6 +11,7 @@ import {
   invalidateSiteSettingsCache,
   isMaintenanceExemptPath,
   shouldBlockForMaintenance,
+  toAdminSiteSettingsDto,
   toPublicSiteSettingsDto,
 } from "./site-settings";
 import { isSurveySupportRecommended } from "./survey-scoring";
@@ -213,6 +214,44 @@ describe("site-settings", () => {
       chatEnd: "16:30",
     });
     assert.equal(ok.success, true);
+  });
+
+  it("SS-09 ค่า SEO, Google Analytics และเบอร์อาจารย์ตรวจรูปแบบ และเบอร์อาจารย์ไม่ออกสู่สาธารณะ", () => {
+    const seoPages = {
+      "/": { title: "หน้าแรก", description: "" }, "/activities": { title: "", description: "" }, "/videos": { title: "", description: "" },
+    };
+    const parsed = patchSiteSettingsSchema.parse({ gaMeasurementId: " g-abc1234 ", counselorPhone: "043-202-407", counselorName: "อ.ตัวอย่าง", seoPages });
+    assert.equal(parsed.gaMeasurementId, "G-ABC1234");
+    for (const empty of [{ gaMeasurementId: "" }, { counselorPhone: "" }]) assert.equal(patchSiteSettingsSchema.safeParse(empty).success, true);
+    for (const bad of [
+      { gaMeasurementId: "UA-1234" }, { gaMeasurementId: "G-1'</script>" }, { counselorPhone: "12345" }, { counselorPhone: "ไม่มี" },
+      { seoPages: { "/": { title: "x", description: "" } } }, { seoPages: { ...seoPages, "/admin": { title: "x", description: "" } } },
+      { seoPages: { ...seoPages, "/": { title: "x".repeat(71), description: "" } } },
+    ]) assert.equal(patchSiteSettingsSchema.safeParse(bad).success, false);
+
+    const row = sampleRow({ gaMeasurementId: "G-ABC1234", counselorPhone: "043202407", counselorName: "อ.ตัวอย่าง", seoPages });
+    const publicDto = toPublicSiteSettingsDto(row);
+    assert.equal("counselorPhone" in publicDto || "counselorName" in publicDto, false);
+    assert.equal(publicDto.gaMeasurementId, "G-ABC1234");
+    assert.equal(publicDto.seoPages["/"].title, "หน้าแรก");
+    assert.equal(toAdminSiteSettingsDto(row).counselorPhone, "043202407");
+    assert.equal(toPublicSiteSettingsDto(sampleRow({ seoPages: { "/": "broken" } })).seoPages["/"].title, "");
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { seoPages, gaMeasurementId: "G-ABC1234" }), {});
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { gaMeasurementId: "", seoPages: { ...seoPages, "/": { title: "ใหม่", description: "" } } }),
+      { gaMeasurementId: "", seoPages: { ...seoPages, "/": { title: "ใหม่", description: "" } } });
+  });
+
+  it("SS-10 วิดีโอสอนใช้งานรับเฉพาะ HTTPS และปิดได้เฉพาะส่วนของหน้าแรกที่กำหนด", () => {
+    const parsed = patchSiteSettingsSchema.parse({ advisorGuideUrl: " https://video.example/a ", mentalHealthGuideUrl: "", hiddenHomeSections: ["support", "banner", "banner"] });
+    assert.deepEqual(parsed, { advisorGuideUrl: "https://video.example/a", mentalHealthGuideUrl: "", hiddenHomeSections: ["banner", "support"] });
+    for (const invalid of [
+      { advisorGuideUrl: "http://video.example" }, { advisorGuideUrl: "javascript:alert(1)" }, { mentalHealthGuideUrl: "https://u:p@video.example" },
+      { hiddenHomeSections: ["emergency"] },
+    ]) assert.equal(patchSiteSettingsSchema.safeParse(invalid).success, false, JSON.stringify(invalid));
+    const row = sampleRow({ advisorGuideUrl: "https://video.example/a", hiddenHomeSections: ["support", "unknown"] });
+    assert.deepEqual(toPublicSiteSettingsDto(row).hiddenHomeSections, ["support"]);
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { advisorGuideUrl: "" }), { advisorGuideUrl: "" });
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { advisorGuideUrl: "https://video.example/a" }), {});
   });
 
   it("SS-08 evaluateChatHours คำนวณเวลาเปิด-ปิด ขอบนาที วันหยุดสุดสัปดาห์ และเวลาเปิดถัดไปตาม Asia/Bangkok", () => {

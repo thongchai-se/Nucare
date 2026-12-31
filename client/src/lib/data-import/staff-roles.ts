@@ -27,6 +27,8 @@ const ROLE_ALIASES: Record<ImportStaffRole, string[]> = {
     "ทีมสุขภาพจิต",
     "ผู้เชี่ยวชาญ",
     "ทีมสุขภาพจิต/ผู้เชี่ยวชาญ",
+    "counselor",
+    "counsellor",
   ],
   ADVISOR: [
     "advisor",

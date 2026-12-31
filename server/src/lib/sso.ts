@@ -16,6 +16,8 @@ export type SsoIdentity = {
   email: string | null;
   studentId: string | null;
   employeeId: string | null;
+  /** ชื่อจากผู้ให้บริการ ใช้เติมในคำขอเข้าใช้ระบบเท่านั้น */
+  name: string | null;
 };
 export type SsoFailureReason =
   | "state_invalid" | "cancelled" | "provider_unavailable" | "token_invalid" | "domain_not_allowed"
@@ -155,6 +157,7 @@ export function readSsoIdentity(issuer: string, claims: Claims & { sub: string }
     email,
     studentId: readClaim(claims, names.studentId),
     employeeId: readClaim(claims, names.employeeId),
+    name: readClaim(claims, "name"),
   };
 }
 
@@ -195,7 +198,7 @@ export async function completeSso(
   }
 }
 
-const studentIdForms = (value: string): string[] => {
+export const studentIdForms = (value: string): string[] => {
   const digits = value.replace(/\D/g, "");
   return digits.length === 10 ? [digits, `${digits.slice(0, 9)}-${digits.slice(9)}`] : [value];
 };

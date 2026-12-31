@@ -36,6 +36,7 @@ const ENTITY_KIND_MAP: Record<string, OfficialRefKind> = {
   EmergencyCase: "CAS",
   CaseReferral: "CAS",
   BehaviorRecord: "OBS",
+  LearningIssue: "OBS",
   SpecializedCareRecord: "CAS",
   StudentAdvisorAssignment: "STF",
   ConsultationRequest: "APT",

@@ -57,6 +57,7 @@ export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIREC
 
 export type WelfareTask = {
   id: string;
+  studentUserId: string;
   /** @deprecated ใช้ studentName + studentCode */
   title: string;
   studentName: string;
@@ -106,14 +107,4 @@ export type OpenRound = Pick<ScreeningStats, "totalTarget" | "completed" | "pend
 export type ScreeningMeta = {
   hasOpenSurveyWave: boolean;
   openWaves: OpenRound[];
-};
-
-export type StudentDevelopmentAlert = {
-  id: string;
-  title: string;
-  message: string;
-  priority: string;
-  createdAt: string;
-  studentId: string | null;
-  studentName?: string | null;
 };

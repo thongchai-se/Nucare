@@ -157,10 +157,10 @@ export const getLatestSurveyResultsForStudents = async (
 };
 
 /** ผลคัดกรองทุกครั้งตั้งแต่วันที่กำหนด คนที่ทำหลายรอบนับครบทุกรอบ กราฟเดือนก่อนจึงไม่ลดลงเมื่อเปิดรอบใหม่ */
-export const listSurveyResultsSince = (since: Date) =>
+export const listSurveyResultsSince = (since: Date, until?: Date) =>
   prisma.surveyResponse.findMany({
     where: {
-      submittedAt: { gte: since },
+      submittedAt: { gte: since, ...(until ? { lt: until } : {}) },
       AND: [riskAssessedResponseWhere, { OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
     },
     select: { studentId: true, submittedAt: true, riskLevel: true },

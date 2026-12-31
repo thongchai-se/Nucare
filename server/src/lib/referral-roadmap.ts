@@ -1,5 +1,5 @@
-/** ใช้เมื่อผู้รับเคสปิดเคสโดยไม่ได้ฝากข้อความ ไม่กล่าวแทนว่านักศึกษาดีขึ้นแล้ว */
-export const DEFAULT_ADVISOR_MESSAGE = "ผู้รับเคสไม่ได้ฝากข้อความไว้ หากยังกังวล สอบถามผู้รับเคสหรือส่งต่อใหม่ได้";
+/** ใช้เมื่อทีมปลายทางปิดเรื่องโดยไม่ได้ฝากข้อความ ไม่กล่าวแทนว่านักศึกษาดีขึ้นแล้ว */
+export const DEFAULT_ADVISOR_MESSAGE = "ผู้รับเรื่องไม่ได้ฝากข้อความไว้ หากยังกังวล สอบถามผู้รับเรื่องหรือส่งต่อใหม่ได้";
 
 export type ReferralRoadmapStepKind = "sent" | "accepted" | "care" | "closed";
 
@@ -31,14 +31,25 @@ export type ReferralRoadmapInput = {
   hospital?: { outcome: string | null; updatedAt: Date } | null;
 };
 
+const CASE_WORDS = {
+  sent: "ส่งต่อเคส", accepted: "รับเคสแล้ว", acceptedBy: "รับช่วงดูแลเคสนี้แล้ว",
+  acceptedByTeam: "ทีมปลายทางรับเคสแล้ว", closed: "ปิดเคส", closedDetail: "เคสถูกปิดการติดตามแล้ว",
+};
+
+/** คำที่หน้าที่ปรึกษาใช้ตรงกันทุกจุด */
+export const ADVISOR_ROADMAP_WORDS: typeof CASE_WORDS = {
+  sent: "ส่งต่อ", accepted: "รับเรื่องแล้ว", acceptedBy: "รับเรื่องไปดูแลต่อแล้ว",
+  acceptedByTeam: "ทีมปลายทางรับเรื่องแล้ว", closed: "ปิดเรื่อง", closedDetail: "ทีมปลายทางปิดเรื่องแล้ว",
+};
+
 /**
  * สร้างเส้นทางหมุดติดตามการส่งต่อ: ส่งต่อ → รับเคส → บันทึกดูแล → ปิดเคส
  */
-export function buildReferralRoadmap(input: ReferralRoadmapInput): ReferralRoadmapStep[] {
+export function buildReferralRoadmap(input: ReferralRoadmapInput, words = CASE_WORDS): ReferralRoadmapStep[] {
   const steps: ReferralRoadmapStep[] = [
     {
       key: "sent",
-      label: "ส่งต่อเคส",
+      label: words.sent,
       at: input.createdAt.toISOString(),
       actorName: input.advisorName,
       kind: "sent",
@@ -56,13 +67,13 @@ export function buildReferralRoadmap(input: ReferralRoadmapInput): ReferralRoadm
     const acceptedAt = input.acceptedAt ?? input.createdAt;
     steps.push({
       key: "accepted",
-      label: "รับเคสแล้ว",
+      label: words.accepted,
       at: acceptedAt.toISOString(),
       actorName: input.acceptedByName ?? undefined,
       kind: "accepted",
       detail: input.acceptedByName
-        ? `${input.acceptedByName} รับช่วงดูแลเคสนี้แล้ว`
-        : "ทีมปลายทางรับเคสแล้ว",
+        ? `${input.acceptedByName} ${words.acceptedBy}`
+        : words.acceptedByTeam,
     });
   }
 
@@ -83,10 +94,10 @@ export function buildReferralRoadmap(input: ReferralRoadmapInput): ReferralRoadm
     const closedAt = input.closedAt ?? input.latestCareSessionAt ?? input.createdAt;
     steps.push({
       key: "closed",
-      label: input.hospital ? "ส่งต่อโรงพยาบาล" : "ปิดเคส",
+      label: input.hospital ? "ส่งต่อโรงพยาบาล" : words.closed,
       at: closedAt.toISOString(),
       kind: "closed",
-      detail: !input.hospital ? input.closingMessage || "เคสถูกปิดการติดตามแล้ว" : input.hospital.outcome ? undefined : "รอผู้เชี่ยวชาญบันทึกผล",
+      detail: !input.hospital ? input.closingMessage || words.closedDetail : input.hospital.outcome ? undefined : "รอผู้เชี่ยวชาญบันทึกผล",
     });
     if (input.hospital?.outcome) {
       steps.push({

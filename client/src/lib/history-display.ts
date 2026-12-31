@@ -37,19 +37,19 @@ export function stripSeedMarkers(text: string | null | undefined): string {
 }
 
 const CONSULTATION_STATUS_LABEL: Record<string, string> = {
-  PENDING: "รอรับคำขอ",
-  ACCEPTED: "รับคำขอแล้ว",
+  PENDING: "รอรับเรื่อง",
+  ACCEPTED: "รับเรื่องแล้ว",
   SCHEDULED: "นัดหมายแล้ว",
   AWAITING_OUTCOME: "รอบันทึกผล",
   CANCEL_REQUESTED: "นศขอยกเลิก",
-  CLOSED: "ปิดเคสแล้ว",
+  CLOSED: "ปิดเรื่องแล้ว",
   CANCELLED: "ยกเลิก",
 };
 
 const REFERRAL_STATUS_LABEL: Record<string, string> = {
-  PENDING: "รอรับเคส",
+  PENDING: "รอรับเรื่อง",
   ACCEPTED: "กำลังดูแล",
-  CLOSED: "ปิดเคสแล้ว",
+  CLOSED: "ปิดเรื่องแล้ว",
 };
 
 const SEVERITY_LABEL: Record<string, string> = {

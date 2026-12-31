@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
+import { clearPendingAccessRequest, recordAccessRequest } from "../lib/access-request";
 import { getRequestIpAddress } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { resolveAuthCookieSecure } from "../lib/auth-cookie";
@@ -8,7 +9,7 @@ import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { getPrimaryClientOrigin } from "../lib/request-origin";
 import {
-  beginSso, completeSso, getLoginOptions, resolveSsoUser, SsoError, type SsoTransaction,
+  beginSso, completeSso, getLoginOptions, resolveSsoUser, SsoError, type SsoIdentity, type SsoTransaction,
 } from "../lib/sso";
 import { startAuthSession, writeAuthAuditLog } from "./auth.controller";
 
@@ -21,7 +22,7 @@ const transactionCookieOptions = () => ({
 });
 
 /** ปลายทางคงที่ใน origin ของระบบ ไม่รับปลายทางจากคำขอ */
-const redirectToLogin = (res: Response, status: "done" | "failed" | "unavailable" | "cancelled"): void => {
+const redirectToLogin = (res: Response, status: "done" | "failed" | "unavailable" | "cancelled" | "requested" | "declined"): void => {
   if (status !== "done") res.locals.ssoFailed = true;
   res.redirect(302, `${getPrimaryClientOrigin()}/?auth=login&sso=${status}`);
 };
@@ -38,8 +39,18 @@ const readTransaction = (req: Request): SsoTransaction => {
   }
 };
 
+/** คนที่ยืนยันตัวตนแล้วแต่ยังไม่มีบัญชี ให้เป็นคำขอรออนุมัติ ถ้าบันทึกไม่ได้ยังถูกปฏิเสธตามเดิม */
+const requestAccess = async (req: Request, identity: SsoIdentity): Promise<"requested" | "declined" | "failed"> => {
+  try {
+    return await recordAccessRequest(identity, prisma, getRequestIpAddress(req));
+  } catch {
+    logger.error("access_request.record_failed");
+    return "failed";
+  }
+};
+
 /** บันทึกเฉพาะรหัสเหตุผล แล้วพากลับหน้าเข้าสู่ระบบ */
-const rejectSso = async (req: Request, res: Response, error: unknown): Promise<void> => {
+const rejectSso = async (req: Request, res: Response, error: unknown, identity?: SsoIdentity): Promise<void> => {
   const reason = error instanceof SsoError ? error.reason : "internal_error";
   if (reason === "internal_error") logger.error("sso.login_failed");
   await writeAuthAuditLog({
@@ -48,6 +59,10 @@ const rejectSso = async (req: Request, res: Response, error: unknown): Promise<v
     entityType: "AuthSession",
     ipAddress: getRequestIpAddress(req),
   });
+  if (reason === "not_found" && identity) {
+    redirectToLogin(res, await requestAccess(req, identity));
+    return;
+  }
   redirectToLogin(res, reason === "cancelled" ? "cancelled"
     : reason === "provider_unavailable" || reason === "internal_error" ? "unavailable" : "failed");
 };
@@ -79,8 +94,9 @@ export const ssoCallback = async (req: Request, res: Response): Promise<void> =>
     return;
   }
   res.clearCookie(TRANSACTION_COOKIE, transactionCookieOptions());
+  let identity: SsoIdentity | undefined;
   try {
-    const identity = await completeSso(req.query, readTransaction(req));
+    identity = await completeSso(req.query, readTransaction(req));
     const user = await resolveSsoUser(identity, prisma);
     await startAuthSession(res, user, true);
     await writeAuthAuditLog({
@@ -91,8 +107,9 @@ export const ssoCallback = async (req: Request, res: Response): Promise<void> =>
       entityId: user.id,
       ipAddress: getRequestIpAddress(req),
     });
+    await clearPendingAccessRequest(identity, prisma).catch(() => logger.error("access_request.clear_failed"));
     redirectToLogin(res, "done");
   } catch (error) {
-    await rejectSso(req, res, error);
+    await rejectSso(req, res, error, identity);
   }
 };

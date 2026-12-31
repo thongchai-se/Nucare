@@ -2,10 +2,13 @@ import { Role } from "@prisma/client";
 import { Router } from "express";
 import {
   getExecutiveDashboard,
+  getExecutiveHomeSummary,
+  getExecutivePeriodReport,
   getExecutiveReferralDetail,
   getExecutiveScreeningComparison,
   getExecutiveScreeningOverview,
   getExecutiveStudentDetail,
+  getReportPeriodOptions,
   listExecutiveReferrals,
   listExecutiveStudents,
 } from "../controllers/executive.controller";
@@ -19,6 +22,9 @@ const router = Router();
 router.use(authenticateToken, authorizeRoles(Role.EXECUTIVE));
 
 router.get("/dashboard", getExecutiveDashboard);
+router.get("/home-summary", getExecutiveHomeSummary);
+router.get("/period-report", getExecutivePeriodReport);
+router.get("/period-report/options", getReportPeriodOptions);
 router.get("/screening-overview", getExecutiveScreeningOverview);
 router.get("/screening-comparison", getExecutiveScreeningComparison);
 router.get("/service-evaluations", makeListEvaluations(false));

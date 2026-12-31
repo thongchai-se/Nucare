@@ -23,9 +23,10 @@ test("staff also see students whose teacher has not responded", () => {
     { ...base, id: "c", sourceType: "ConsultationRequest" },
     { ...base, id: "d", status: "CLOSED" },
     { ...base, id: "f", sourceType: "StudentWellnessTrend" },
+    { ...base, id: "g", sourceType: "ConsultationNotice" },
     // รายการค้างของเจ้าหน้าที่อยู่ในส่วนแยก
     { ...base, id: "e", sourceType: "OverdueWork" },
   ];
-  assert.deepEqual(selectReferralUpdates(alerts, "staff").map(({ id }) => id), ["a", "b", "f"]);
+  assert.deepEqual(selectReferralUpdates(alerts, "staff").map(({ id }) => id), ["a", "b", "f", "g"]);
   assert.deepEqual(selectReferralUpdates(alerts).map(({ id }) => id), ["e"]);
 });

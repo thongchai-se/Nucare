@@ -135,6 +135,23 @@ async function main() {
     const executive = await createFixture(Role.EXECUTIVE);
     const executiveSession = await login(executive.email, temporary);
     assert.equal((await request("/api/executive/dashboard", executiveSession.cookies)).status, 200);
+    // สถิติหน้าแรกเปิดให้ผู้บริหารเท่านั้น และมีแต่ตัวเลขรวม
+    const homeSummary = await request("/api/executive/home-summary", executiveSession.cookies);
+    assert.equal(homeSummary.status, 200);
+    assert.doesNotMatch(await homeSummary.text(), new RegExp(student.id));
+    assert.equal((await request("/api/executive/home-summary", active.cookies)).status, 403);
+    assert.equal((await request("/api/executive/home-summary")).status, 401);
+    // รายงานตามช่วงเวลา: ผู้บริหารและผู้ดูแลระบบเท่านั้น ไม่มีข้อมูลรายบุคคล
+    const periodPath = "/api/executive/period-report";
+    const periodReport = await request(`${periodPath}?kind=year&value=2568&studyYear=1`, executiveSession.cookies);
+    assert.equal(periodReport.status, 200);
+    const periodText = await periodReport.text();
+    assert.equal(JSON.parse(periodText).months.length, 12);
+    assert.doesNotMatch(periodText, new RegExp(student.id));
+    assert.equal((await request(`${periodPath}?kind=term&value=2569-4`, executiveSession.cookies)).status, 400);
+    assert.equal((await request(`${periodPath}?kind=year&value=2569`, active.cookies)).status, 403);
+    assert.equal((await request(`${periodPath}?kind=year&value=2569`)).status, 401);
+    assert.equal((await request("/api/admin/reports/period?kind=year&value=2569", executiveSession.cookies)).status, 403);
     for (const endpoint of ["students", "referrals", `students/${student.id}/assessment-history`]) {
       const response = await request(`/api/executive/${endpoint}`, executiveSession.cookies);
       assert.equal(response.status, 403);
@@ -1215,6 +1232,19 @@ async function main() {
       studyYear: index === 2502 ? 3 : 2,
       isActive: index !== 2502,
     })) });
+    // ส่งออกครบทุกหน้าตามตัวกรอง เฉพาะผู้ดูแลระบบ และมีบันทึกผู้ดาวน์โหลด
+    const exportPath = `${rosterPath}/export?directory=students&search=${rosterFixtureTag}`;
+    assert.equal((await request(exportPath)).status, 401);
+    assert.equal((await request(exportPath, executiveSession.cookies)).status, 403);
+    assert.equal((await request(`${rosterPath}/export?directory=students&role=ADMIN`, owner.cookies)).status, 400);
+    const exported = await (await request(`${exportPath}&status=active`, owner.cookies)).json();
+    assert.equal(exported.users.length, 2502);
+    assert.equal("password" in exported.users[0], false);
+    const exportAudit = await prisma.auditLog.findFirstOrThrow({ where: { action: "admin.roster.export" }, orderBy: { createdAt: "desc" } });
+    assert.match(exportAudit.description, /directory=students count=2502/);
+    const adminReport = await (await request("/api/admin/reports/summary", owner.cookies)).json();
+    assert.equal(adminReport.members.students, await prisma.user.count({ where: { role: Role.STUDENT } }));
+    assert.equal((await request("/api/admin/reports/period?kind=month&value=2026-12", owner.cookies)).status, 200);
     const tail = await request(`${rosterPath}?${rosterQuery}&page=999`, owner.cookies);
     assert.equal(tail.status, 200);
     const tailPage = await tail.json();

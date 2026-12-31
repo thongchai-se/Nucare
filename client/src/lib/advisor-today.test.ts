@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { activeTodayTab, buildAdvisorToday, groupAgendaByDay, isContactFirst, isOverdue, nextStep, waitingLabel } from "./advisor-today";
+import type { LearningIssue } from "./learning-issues";
+
+const student = (id: string, riskLevel: "high" | "none" = "none") => ({ id, name: `นศ ${id}`, studentId: id, year: "1", riskLevel });
+const review = (id: string, followUp: "WAITING" | "ACKNOWLEDGED" | "FOLLOWED_UP", extra = {}) => ({
+  responseId: `r-${id}`, studentUserId: id, studentName: `นศ ${id}`, studentCode: id, year: "1",
+  riskLevel: "high" as const, urgent: false, submittedAt: "2026-12-30T01:00:00Z", followUp, ...extra,
+});
+const alert = (id: string, studentId: string | null, extra = {}) => ({
+  id, studentId, type: "BEHAVIOR_REPORTED", sourceType: "BehaviorRecord", priority: "MEDIUM", status: "OPEN",
+  title: "ข้อสังเกตจากอาจารย์", createdAt: "2026-12-29T01:00:00Z", ...extra,
+});
+const consult = (id: string, studentId: string, status: string) => ({
+  id, studentId, studentName: `นศ ${studentId}`, studentCode: studentId, year: "1", status,
+  createdAt: "2026-12-28T01:00:00Z", scheduledAt: null,
+});
+const build = (input: Partial<Parameters<typeof buildAdvisorToday>[0]>) =>
+  buildAdvisorToday({ students: [], reviews: [], alerts: [], consultations: [], learningIssues: [], now: new Date("2026-12-31T05:00:00Z"), ...input });
+const learning = (id: string, studentId: string, changed: Partial<LearningIssue> = {}): LearningIssue => ({
+  id, type: "COURSE", category: "PERFORMANCE", courseCode: null, courseName: "วิชา ก", practiceSite: null, absenceCount: null,
+  occurredAt: "2026-12-20T17:00:00Z", createdAt: "2026-12-30T01:00:00Z", details: "คะแนนต่ำ", resolvedAt: null, resolutionNote: null,
+  resolvedByName: null, reporterName: "อาจารย์ ก", isReporter: false, isAdvisee: true, isResponsible: true,
+  student: { id: studentId, name: `นศ ${studentId}`, studentId, studyYear: 1, section: null }, steps: [], ...changed,
+});
+const planStep = (changed: Partial<LearningIssue["steps"][number]> = {}) =>
+  ({ id: "p", title: "สอนเสริม", owner: "INSTRUCTOR" as const, dueAt: null, doneAt: null, result: null, ...changed });
+
+it("shows one row per student however many sources report them", () => {
+  const { people } = build({
+    students: [student("a", "high")], reviews: [review("a", "WAITING")],
+    alerts: [alert("x", "a")], consultations: [consult("c", "a", "PENDING")],
+  });
+  assert.equal(people.length, 1);
+  assert.deepEqual(people[0].tasks.map(({ kind }) => kind), ["review", "alert", "consultation"]);
+});
+
+it("removes a student once followed up, even when still high risk", () => {
+  const { people, followedUp } = build({ students: [student("a", "high")], reviews: [review("a", "FOLLOWED_UP")] });
+  assert.equal(people.length, 0);
+  assert.deepEqual(followedUp.map(({ studentUserId }) => studentUserId), ["a"]);
+});
+
+it("keeps acknowledged work and drops finished or waiting-on-others work", () => {
+  const { people } = build({
+    reviews: [review("a", "ACKNOWLEDGED")],
+    alerts: [alert("x", "b", { status: "ACKNOWLEDGED" }), alert("y", "c", { status: "CLOSED" })],
+    consultations: [consult("1", "d", "SCHEDULED"), consult("2", "e", "CLOSED"), consult("3", "f", "AWAITING_OUTCOME")],
+  });
+  assert.deepEqual(people.map(({ key }) => key).sort(), ["a", "b", "f"]);
+});
+
+it("puts urgent students first, then the longest waiting", () => {
+  const { people } = build({
+    reviews: [review("high", "WAITING"), review("urgent", "WAITING", { urgent: true })],
+    alerts: [alert("chat", "crisis", { type: "ADVISOR_FOLLOW_UP", sourceType: "StudentWellnessTrend", priority: "CRITICAL" })],
+    consultations: [consult("1", "ask", "PENDING")],
+  });
+  assert.deepEqual(people.map(({ key }) => key), ["crisis", "urgent", "high", "ask"]);
+  assert.deepEqual(people.map(({ urgent }) => urgent), [true, true, false, false]);
+});
+
+it("does not list a student as both waiting and followed up, and keeps reports without a student", () => {
+  const { people, followedUp } = build({ reviews: [review("a", "FOLLOWED_UP")], alerts: [alert("x", "a"), alert("y", null)] });
+  assert.deepEqual(people.map(({ key }) => key).sort(), ["a", "y"]);
+  assert.equal(followedUp.length, 0);
+});
+
+it("separates students to contact first from routine replies", () => {
+  const { people } = build({
+    reviews: [review("high", "WAITING"), review("medium", "WAITING", { riskLevel: "medium" })],
+    alerts: [alert("severe", "s", { priority: "HIGH" }), alert("mild", "m")], consultations: [consult("1", "ask", "PENDING")],
+  });
+  assert.deepEqual(people.filter(isContactFirst).map(({ key }) => key).sort(), ["high", "s"]);
+});
+
+it("gives each student one next step and keeps the rest as a count", () => {
+  const { people } = build({
+    alerts: [alert("x", "a"), alert("y", "a")],
+    consultations: [consult("1", "a", "AWAITING_OUTCOME"), consult("2", "b", "AWAITING_OUTCOME"), consult("3", "b", "PENDING"), consult("4", "c", "ACCEPTED")],
+  });
+  const steps = Object.fromEntries(people.map((person) => {
+    const { action, main, others } = nextStep(person);
+    return [person.key, [action, main.id, others.length]];
+  }));
+  assert.deepEqual(steps, { a: ["contact", "x", 2], b: ["outcome", "2", 1], c: ["schedule", "4", 0] });
+});
+
+it("lists learning problems only while this advisor has something to do", () => {
+  const { people } = build({
+    alerts: [alert("x", "both")],
+    learningIssues: [
+      learning("plan", "a"), learning("other", "b", { isResponsible: false }), learning("onTrack", "c", { steps: [planStep()] }),
+      learning("late", "d", { steps: [planStep({ dueAt: "2026-12-29T17:00:00Z" })] }),
+      learning("done", "e", { steps: [planStep({ doneAt: "2026-12-30T05:00:00Z" })] }), learning("extra", "both"),
+    ],
+  });
+  assert.deepEqual(people.map(({ key }) => key).sort(), ["a", "both", "d", "e"]);
+  assert.deepEqual(people.find(({ key }) => key === "both")!.tasks.map(({ kind }) => kind), ["alert", "learning"]);
+  assert.equal(nextStep(people.find(({ key }) => key === "a")!).action, "contact");
+  const now = new Date("2026-12-31T05:00:00Z");
+  const overdue = Object.fromEntries(people.map(({ key, tasks }) => [key, tasks.some((task) => task.kind === "learning" && isOverdue(task, now))]));
+  assert.deepEqual(overdue, { a: false, both: false, d: true, e: false });
+});
+
+it("opens the most pressing group and moves on when the picked one is finished", () => {
+  const counts = { contact: 2, outcome: 0, schedule: 7, done: 2 };
+  assert.equal(activeTodayTab(null, counts), "contact");
+  assert.equal(activeTodayTab("schedule", counts), "schedule");
+  assert.equal(activeTodayTab("contact", { ...counts, contact: 0 }), "schedule");
+  assert.equal(activeTodayTab(null, { contact: 0, outcome: 0, schedule: 0, done: 2 }), null);
+});
+
+it("marks work overdue by what it is waiting for", () => {
+  const now = new Date("2026-12-31T05:00:00Z");
+  const at = "2026-12-28T05:00:00Z"; // รอมา 3 วัน
+  assert.equal(isOverdue({ kind: "alert", at, alert: { status: "OPEN" } }, now), true);
+  assert.equal(isOverdue({ kind: "alert", at, alert: { status: "ACKNOWLEDGED" } }, now), false);
+  assert.equal(isOverdue({ kind: "consultation", at, consultation: { status: "PENDING" } }, now), true);
+  assert.equal(isOverdue({ kind: "consultation", at, consultation: { status: "ACCEPTED" } }, now), false);
+  assert.equal(isOverdue({ kind: "consultation", at: "2026-12-30T05:00:00Z", consultation: { status: "AWAITING_OUTCOME" } }, now), false);
+  assert.equal(isOverdue({ kind: "review", at: "2026-12-29T05:00:00Z", review: { followUp: "WAITING" } }, now), false);
+});
+
+it("counts waiting time and groups appointments by Bangkok day", () => {
+  const now = new Date("2026-12-30T18:00:00Z"); // 31 ธ.ค. 01:00 เวลาไทย
+  assert.equal(waitingLabel("2026-12-30T17:30:00Z", now), "วันนี้");
+  assert.equal(waitingLabel("2026-12-30T16:00:00Z", now), "เมื่อวาน");
+  assert.equal(waitingLabel("2026-12-28T10:00:00Z", now), "3 วันแล้ว");
+  const days = groupAgendaByDay([{ scheduledAt: "2027-01-01T02:00:00Z" }, { scheduledAt: "2026-12-31T07:30:00Z" }, { scheduledAt: "2026-12-31T02:00:00Z" }, { scheduledAt: "" }], now);
+  assert.deepEqual(days.map(({ isToday, items }) => [isToday, items.map(({ time }) => time)]), [[true, ["09:00", "14:30"]], [false, ["09:00"]]]);
+});

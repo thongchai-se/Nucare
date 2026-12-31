@@ -134,8 +134,20 @@ async function main() {
       { id, name, image, phone }
     )), [{ id: advisor.id, name: advisor.name, image: advisor.image, phone: advisor.phone }]);
     assert.deepEqual(providers.specialists.find(({ id }: { id: string }) => id === specialist.id), {
-      id: specialist.id, name: specialist.name, image: specialist.image, phone: specialist.phone,
+      id: specialist.id, name: specialist.name, image: specialist.image, phone: specialist.phone, officeRoom: null,
     });
+    // ห้องพักมาจากไฟล์นำเข้าของแอดมิน นักศึกษาในความดูแลเห็น และไฟล์ที่เว้นว่างไม่ลบค่าเดิม
+    const importUrl = "/api/admin/staff/import";
+    const staffRow = { name: advisor.name, email: advisor.email, roles: ["ADVISOR"] };
+    await request(403, importUrl, student.cookie, { rows: [{ ...staffRow, officeRoom: "6329" }] }, "POST");
+    await request(400, importUrl, admin.cookie, { rows: [{ ...staffRow, officeRoom: "ก".repeat(121) }] }, "POST");
+    for (const officeRoom of ["6329", undefined, ""]) {
+      await request(200, importUrl, admin.cookie, { rows: [{ ...staffRow, officeRoom }] }, "POST");
+      assert.equal((await (await request(200, profilePath, advisor.cookie)).json()).officeRoom, "6329");
+    }
+    const withRoom = await (await request(200, "/api/student/consultation-teachers", student.cookie)).json();
+    assert.equal(withRoom.teachers[0].officeRoom, "6329");
+    await request(400, profilePath, advisor.cookie, { officeRoom: "9999" });
     await request(200, advisor.image, student.cookie);
     await request(200, specialist.image, student.cookie);
     const adminSpecialist = staff.find(({ role }) => role === Role.ADMIN);

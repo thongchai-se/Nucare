@@ -16,6 +16,8 @@ export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
     log: process.env.NODE_ENV === "development" ? ["query", "warn", "error"] : ["error"],
+    // รูปแบบเต็มต้องเก็บ stack ทุก query ซึ่งเปลือง CPU เมื่อคนใช้พร้อมกันมาก และใส่ค่าใน query ลง log
+    errorFormat: process.env.NODE_ENV === "production" ? "minimal" : "pretty",
     ...(databaseUrl
       ? {
           datasources: {

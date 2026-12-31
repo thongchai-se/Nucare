@@ -59,6 +59,38 @@ export const chatHoursSettingsSchema = z
     }
   });
 
+/** หน้าสาธารณะที่แอดมินตั้ง Meta Title และ Description ได้ */
+export const SEO_PAGE_PATHS = ["/", "/activities", "/videos"] as const;
+
+/** ค่าว่างหมายถึงใช้ข้อความเริ่มต้นของหน้า */
+const seoEntrySchema = z.strictObject({
+  title: z.string().trim().max(70, "Meta Title ยาวได้ไม่เกิน 70 ตัวอักษร"),
+  description: z.string().trim().max(200, "Meta Description ยาวได้ไม่เกิน 200 ตัวอักษร"),
+});
+
+export const seoPagesSchema = z.strictObject({
+  "/": seoEntrySchema,
+  "/activities": seoEntrySchema,
+  "/videos": seoEntrySchema,
+} satisfies Record<(typeof SEO_PAGE_PATHS)[number], typeof seoEntrySchema>);
+
+export type SeoPages = z.infer<typeof seoPagesSchema>;
+
+/** ส่วนของหน้าแรกที่ปิดได้ สายด่วนต้องแสดงเสมอจึงไม่อยู่ในรายการ */
+export const HOME_SECTIONS = ["banner", "activities", "videos", "assessment", "support"] as const;
+export type HomeSection = (typeof HOME_SECTIONS)[number];
+
+/** ลิงก์วิดีโอสอนใช้งาน รับเฉพาะ HTTPS หรือเว้นว่าง */
+const guideUrlSchema = z.string().trim().max(500).refine((value) => {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, "ลิงก์วิดีโอต้องขึ้นต้นด้วย https://");
+
 /** แพตช์การตั้งค่าระบบ — ปฏิเสธฟิลด์ที่ไม่รู้จัก */
 export const patchSiteSettingsSchema = z
   .object({
@@ -83,6 +115,23 @@ export const patchSiteSettingsSchema = z
     chatDays: chatDaysSchema.optional(),
     chatStart: chatTimeSchema.optional(),
     chatEnd: chatTimeSchema.optional(),
+    counselorName: z.string().trim().max(120).optional(),
+    counselorPhone: z
+      .string()
+      .trim()
+      .regex(/^$|^(?=(?:\D*\d){9,15}\D*$)[0-9+()\-\s]{9,40}$/, "เบอร์โทรอาจารย์ไม่ถูกต้อง")
+      .optional(),
+    gaMeasurementId: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^$|^G-[A-Z0-9]{4,20}$/, "รหัส Google Analytics ต้องอยู่ในรูปแบบ G-XXXXXXXXXX")
+      .optional(),
+    seoPages: seoPagesSchema.optional(),
+    advisorGuideUrl: guideUrlSchema.optional(),
+    mentalHealthGuideUrl: guideUrlSchema.optional(),
+    hiddenHomeSections: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length)
+      .transform((sections) => HOME_SECTIONS.filter((section) => sections.includes(section))).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

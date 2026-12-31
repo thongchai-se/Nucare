@@ -221,6 +221,8 @@ export type ParsedStaff = {
   email: string;
   roles: ImportStaffRole[];
   rolesRaw: string;
+  /** ว่าง = ไฟล์ไม่ได้กรอก ระบบคงค่าเดิมไว้ */
+  officeRoom?: string;
   source: RosterSource;
 };
 
@@ -254,6 +256,7 @@ const readStaffSheet = (
         fallbackRoles ??
         (rolesRaw ? (parseStaffRoles(rolesRaw) ?? []) : ["ADVISOR"]),
       rolesRaw,
+      officeRoom: get(row, "officeRoom") || undefined,
       source: { sheet: sheet.name, row: header.rowIndex + offset + 2 },
     });
   });

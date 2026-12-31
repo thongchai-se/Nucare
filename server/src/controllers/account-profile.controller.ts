@@ -3,9 +3,11 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { accountProfileWhere, canManageAccountProfile, parseAccountProfileUpdate, profileAvatarAccessWhere } from "../lib/account-profile";
 import { displayAccountImage, readAccountAvatarFile, readAccountProfileMetadata, retireAccountProfile, stageAccountProfile } from "../lib/account-profile-storage";
+import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { formatAuditMetadata } from "../lib/audit-metadata";
 import { prisma } from "../lib/prisma";
 
-const profileSelect = { name: true, image: true, phone: true } as const;
+const profileSelect = { name: true, image: true, phone: true, officeRoom: true } as const;
 const avatarParams = z.strictObject({ userId: z.string().min(1).max(80) });
 
 /** โหลดเฉพาะข้อมูลโปรไฟล์ของเจ้าของบัญชี */
@@ -24,7 +26,7 @@ export async function getAccountProfile(req: Request, res: Response): Promise<vo
     return;
   }
   const metadata = await readAccountProfileMetadata(viewer.userId, profile.image);
-  res.json({ name: profile.name, image: displayAccountImage(viewer.userId, profile.image), phone: viewer.role === Role.STUDENT ? profile.phone : metadata.phone });
+  res.json({ name: profile.name, image: displayAccountImage(viewer.userId, profile.image), phone: viewer.role === Role.STUDENT ? profile.phone : metadata.phone, officeRoom: profile.officeRoom });
 }
 
 /** บันทึกข้อมูลและรูปของเจ้าของบัญชีในคำสั่งเดียว */
@@ -61,6 +63,12 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
         data: { phone: isStudent ? input.phone : undefined, image: staged?.reference },
         select: profileSelect,
       });
+      const state = (value: unknown) => value === undefined ? undefined : value ? "set" : "cleared";
+      await writeAuditLog({
+        actorUserId: viewer.userId, action: "account.profile.update", entityType: "User", entityId: viewer.userId,
+        description: formatAuditMetadata({ phone: state(input.phone), image: state(input.image) }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
       return { before, previous, updated };
     });
     if (staged) await retireAccountProfile(viewer.userId, result.before.image, result.previous.file, staged.metadata.file);
@@ -69,6 +77,7 @@ export async function updateAccountProfile(req: Request, res: Response): Promise
       name: updated.name,
       image: displayAccountImage(viewer.userId, updated.image),
       phone: isStudent ? updated.phone : (staged?.metadata ?? result.previous).phone,
+      officeRoom: updated.officeRoom,
     });
   } catch (error) {
     const rejected = staged;

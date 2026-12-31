@@ -1,6 +1,7 @@
 import { AuthProvider } from "@/context/auth.context";
 import { SiteSettingsProvider } from "@/context/site-settings.context";
 import CookieConsentPopup from "@/components/cookie-consent-popup";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import { DocumentLoadingBoundary } from "@/components/ui/document-loading-boundary";
 import { rootMetadata } from "@/lib/site-metadata";
 import { fontVariables } from "./fonts";
@@ -18,6 +19,7 @@ export default function RootLayout({
       <body className={`${fontVariables} min-h-screen bg-background font-sans text-foreground antialiased`}>
         <AuthProvider>
           <SiteSettingsProvider>
+            <GoogleAnalytics />
             <DocumentLoadingBoundary>
               <a
                 href="#main-content"

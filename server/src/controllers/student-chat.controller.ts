@@ -20,6 +20,7 @@ import { getStudentChatProvider } from "../lib/student-chat/provider";
 import { recordWellnessTrendsFromChatMessage } from "../lib/student-chat/record-wellness-trends";
 import { ChatProviderUnavailableError, STUDENT_CHAT_INTENTS } from "../lib/student-chat/types";
 import { logger } from "../lib/logger";
+import { getCounselorContact } from "../lib/site-settings";
 
 const MAX_MESSAGE_LENGTH = 2000;
 /** ยาวพอให้ AI จำเรื่องที่เล่าไว้ช่วงต้นห้องได้ ต้องตรงกับจำนวนที่หน้าเว็บส่ง */
@@ -41,16 +42,19 @@ const chatMemoryQuerySchema = z.object({
   personaId: z.enum(STUDENT_CHAT_PERSONA_IDS),
 });
 
-/** ส่งรายการเพื่อน AI ให้หน้าเลือก persona ของนิสิต */
+/** ส่งรายการเพื่อน AI และเบอร์อาจารย์ที่ใช้เมื่อพบความเสี่ยง */
 export const listStudentChatPersonas = async (req: Request, res: Response): Promise<void> => {
   if (!req.user?.userId || !hasAssignedRole(req.user, Role.STUDENT)) {
     res.status(401).json({ message: "Unauthorized" });
     return;
   }
 
-  res.status(200).json({
-    personas: listStudentChatPersonasPublic(),
+  // อ่านเบอร์ไม่ได้ก็ยังเข้าแชทได้ สายด่วน 1323 และ 1669 แสดงอยู่เสมอ
+  const counselor = await getCounselorContact().catch(() => {
+    logger.error("student_chat.counselor_contact_failed");
+    return null;
   });
+  res.status(200).json({ personas: listStudentChatPersonasPublic(), counselor });
 };
 
 /** คงเส้นทางทักทายของเว็บรุ่นเดิม โดยไม่เปิดเผยหัวข้อจากบทสนทนาก่อนหน้า */

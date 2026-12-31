@@ -53,6 +53,7 @@ import {
   type RawSheet,
   type RosterSource,
 } from "@/lib/data-import/parse-roster";
+import { findAdvisorsWithoutEmail, splitWaitingPairs } from "@/lib/data-import/pending-advisors";
 import {
   IMPORT_ACCEPT,
   IMPORT_MAX_FILE_BYTES,
@@ -109,7 +110,7 @@ type PairResponse = {
     status: PairStatus;
   }>;
   totalPairs: number;
-  errors: Array<{ index: number; message: string }>;
+  errors: Array<{ index: number; field: string; message: string }>;
 };
 
 type ImportedResult = {
@@ -350,13 +351,15 @@ function MetricGrid({ items }: { items: Array<[string, number]> }) {
 function IssueList({
   lines,
   title = "แก้ไฟล์ตามรายการนี้ แล้วอัปโหลดใหม่",
+  tone,
 }: {
   lines: string[];
   title?: string;
+  tone?: "info";
 }) {
   if (lines.length === 0) return null;
   return (
-    <InlineAlert className="p-4">
+    <InlineAlert tone={tone} className="p-4">
       <p className="mb-2 font-medium">{title}</p>
       <ul className="max-h-64 list-disc space-y-1 overflow-y-auto pl-5">
         {lines.slice(0, MAX_VISIBLE_ROWS).map((line, index) => (
@@ -491,6 +494,8 @@ type StaffPlan = {
     StaffImportRow & { existing: boolean; addedRoles: ImportStaffRole[] }
   >;
   issues: string[];
+  /** คนที่ยังไม่มีอีเมล ข้ามไปก่อน */
+  skipped: string[];
 };
 
 /**
@@ -509,9 +514,9 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
       defaultedAdvisor: extracted.defaultedAdvisor,
     };
     if (extracted.issues.length > 0)
-      return { ...base, fileIssues: extracted.issues, rows: [], issues: [] };
+      return { ...base, fileIssues: extracted.issues, rows: [], issues: [], skipped: [] };
 
-    const { rows, issues } = validateStaffRows(extracted.staff);
+    const { rows, issues, skipped } = validateStaffRows(extracted.staff);
     const existingByEmail = new Map<
       string,
       { role: string; roles: string[] }
@@ -556,6 +561,7 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
       fileIssues: [],
       rows: planned,
       issues: [...issueLines(issues), ...extraIssues],
+      skipped: issueLines(skipped),
     };
   });
 
@@ -583,7 +589,7 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
           failures: Array<{ email: string; reason: string }>;
           createdUsers: Array<{ email: string; temporaryPassword?: string }>;
         }>("/api/admin/staff/import", {
-          rows: batch.map(({ name, email, roles }) => ({ name, email, roles })),
+          rows: batch.map(({ name, email, roles, officeRoom }) => ({ name, email, roles, officeRoom })),
         });
         totals.created += data.summary.created;
         totals.updated += data.summary.updated;
@@ -691,6 +697,11 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
             ]}
           />
           <IssueList lines={plan.issues} />
+          <IssueList
+            lines={plan.skipped}
+            tone="info"
+            title={`ข้าม ${plan.skipped.length} คนที่ยังไม่มีอีเมล เติมอีเมลแล้วนำเข้าไฟล์นี้ซ้ำได้`}
+          />
           {plan.defaultedAdvisor && (
             <InlineAlert tone="info" className="p-4">
               ไฟล์ไม่มีคอลัมน์บทบาท ระบบจะนำเข้าทุกคนเป็นอาจารย์ที่ปรึกษา
@@ -698,14 +709,15 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
           )}
           {plan.rows.length > 0 && (
             <SimpleTable
-              headers={["ชื่อ-นามสกุล", "อีเมล", "บทบาทหลังนำเข้า", "สถานะ"]}
+              headers={["ชื่อ-นามสกุล", "อีเมล", "บทบาทหลังนำเข้า", "ห้องพัก", "สถานะ"]}
               rows={plan.rows.map((row) => [
                 row.name,
                 row.email,
                 row.roles.map((role) => STAFF_ROLE_LABEL[role]).join(", "),
+                row.officeRoom ?? "—",
                 <span
                   key="status"
-                  className={`${STATUS_BADGE_COMPACT} ${!row.existing ? UI_STATUS_PENDING : row.addedRoles.length ? UI_STATUS_ACTIVE : UI_STATUS_DONE}`}
+                  className={`${STATUS_BADGE_COMPACT} whitespace-nowrap ${!row.existing ? UI_STATUS_PENDING : row.addedRoles.length ? UI_STATUS_ACTIVE : UI_STATUS_DONE}`}
                 >
                   {!row.existing
                     ? "สร้างใหม่"
@@ -952,6 +964,7 @@ type PairPlan = {
   sheets: string[];
   fileIssues: string[];
   pairs: ParsedPair[];
+  advisorsWithoutEmail: Set<string>;
   preview: PairResponse | null;
 };
 
@@ -978,6 +991,7 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
         sheets: extracted.sheets,
         fileIssues: extracted.issues,
         pairs: [],
+        advisorsWithoutEmail: new Set(),
         preview: null,
       };
     }
@@ -990,30 +1004,35 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
       sheets: extracted.sheets,
       fileIssues: [],
       pairs: extracted.pairs,
+      advisorsWithoutEmail: findAdvisorsWithoutEmail(sheets),
       preview: data,
     };
   });
 
   const plan = step.result;
   const preview = plan?.preview ?? null;
-  const errors = preview
-    ? preview.errors.map((error) => {
-        const where = describeSource(plan?.pairs[error.index]?.source);
-        return where ? `${where}: ${error.message}` : error.message;
-      })
-    : [];
+  const checked =
+    plan && preview
+      ? splitWaitingPairs(plan.pairs, preview.errors, plan.advisorsWithoutEmail)
+      : null;
+  const errors = (checked?.blocking ?? []).map((error) => {
+    const where = describeSource(plan?.pairs[error.index]?.source);
+    return where ? `${where}: ${error.message}` : error.message;
+  });
+  const waiting = checked?.waiting ?? [];
+  const waitingStudents = waiting.reduce((sum, item) => sum + item.studentCount, 0);
   const toWrite = preview ? preview.summary.create + preview.summary.change : 0;
   const canImport = Boolean(
     preview && errors.length === 0 && toWrite > 0 && !step.checking,
   );
 
   const handleImport = async () => {
-    if (!plan) return;
+    if (!checked) return;
     setImporting(true);
     try {
       const { data } = await api.post<PairResponse>(
         "/api/admin/advisor-assignments/import",
-        toPairPayload(plan.pairs, false),
+        toPairPayload(checked.ready, false),
       );
       onImported({
         ok: true,
@@ -1096,6 +1115,11 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
             ]}
           />
           <IssueList lines={errors} />
+          <IssueList
+            lines={waiting.map((item) => `${item.advisorName}: นักศึกษา ${item.studentCount} คน`)}
+            tone="info"
+            title={`ข้ามนักศึกษา ${waitingStudents} คนที่อาจารย์ยังไม่มีอีเมล เติมอีเมลแล้วนำเข้าไฟล์นี้ซ้ำได้`}
+          />
           {preview.advisors.length > 0 && (
             <SimpleTable
               headers={["อาจารย์ที่ปรึกษา", "อีเมล", "นักศึกษาในความดูแล"]}

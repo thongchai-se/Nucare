@@ -2,7 +2,7 @@ import type { Prisma, SiteSettings } from "@prisma/client";
 import { prisma } from "./prisma";
 import { readPilotFeatures } from "./pilot-features";
 import { readPublicAnnouncement, toPublicAnnouncementDto } from "./site-announcements";
-import { parseChatTimeMinutes } from "../validators/site-settings";
+import { HOME_SECTIONS, parseChatTimeMinutes, seoPagesSchema, type HomeSection, type SeoPages } from "../validators/site-settings";
 
 export const SITE_SETTINGS_ID = "default";
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -39,6 +39,18 @@ export const SITE_SETTINGS_DEFAULTS = {
   chatEnd: "16:30",
 } as const;
 
+const EMPTY_SEO_PAGES: SeoPages = {
+  "/": { title: "", description: "" },
+  "/activities": { title: "", description: "" },
+  "/videos": { title: "", description: "" },
+};
+
+/** อ่านข้อความ SEO ที่บันทึกไว้ ข้อมูลที่ไม่ครบหรือผิดรูปแบบจะใช้ค่าว่าง */
+export function readSeoPages(value: Prisma.JsonValue | undefined): SeoPages {
+  const parsed = seoPagesSchema.safeParse(value);
+  return parsed.success ? parsed.data : EMPTY_SEO_PAGES;
+}
+
 export type SiteSettingsPublicDto = {
   announcement: ReturnType<typeof toPublicAnnouncementDto>;
   executiveDetailsEnabled: boolean;
@@ -59,10 +71,17 @@ export type SiteSettingsPublicDto = {
   chatDays: number[];
   chatStart: string;
   chatEnd: string;
+  gaMeasurementId: string;
+  seoPages: SeoPages;
+  advisorGuideUrl: string;
+  mentalHealthGuideUrl: string;
+  hiddenHomeSections: HomeSection[];
   updatedAt: string;
 };
 
 export type SiteSettingsAdminDto = SiteSettingsPublicDto & {
+  counselorName: string;
+  counselorPhone: string;
   updatedByUserId: string | null;
 };
 
@@ -82,6 +101,13 @@ export type SiteSettingsPatchInput = {
   chatDays?: number[];
   chatStart?: string;
   chatEnd?: string;
+  counselorName?: string;
+  counselorPhone?: string;
+  gaMeasurementId?: string;
+  seoPages?: SeoPages;
+  advisorGuideUrl?: string;
+  mentalHealthGuideUrl?: string;
+  hiddenHomeSections?: HomeSection[];
 };
 
 /** จัดเรียงและตัดค่าซ้ำของวันเปิดทำการแชทให้อยู่ในช่วง 1..7 (จันทร์..อาทิตย์) */
@@ -191,14 +217,21 @@ export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDt
     chatDays: normalizeChatDays(row.chatDays),
     chatStart: row.chatStart ?? SITE_SETTINGS_DEFAULTS.chatStart,
     chatEnd: row.chatEnd ?? SITE_SETTINGS_DEFAULTS.chatEnd,
+    gaMeasurementId: row.gaMeasurementId ?? "",
+    seoPages: readSeoPages(row.seoPages),
+    advisorGuideUrl: row.advisorGuideUrl ?? "",
+    mentalHealthGuideUrl: row.mentalHealthGuideUrl ?? "",
+    hiddenHomeSections: HOME_SECTIONS.filter((section) => row.hiddenHomeSections?.includes(section)),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
-/** แปลงแถว SiteSettings เป็น DTO สำหรับแอดมิน */
+/** แปลงแถว SiteSettings เป็น DTO สำหรับแอดมิน เบอร์อาจารย์ไม่อยู่ในข้อมูลสาธารณะ */
 export function toAdminSiteSettingsDto(row: SiteSettings): SiteSettingsAdminDto {
   return {
     ...toPublicSiteSettingsDto(row),
+    counselorName: row.counselorName ?? "",
+    counselorPhone: row.counselorPhone ?? "",
     updatedByUserId: row.updatedByUserId,
   };
 }
@@ -274,6 +307,15 @@ export function buildSiteSettingsUpdateData(
   if (patch.chatEnd !== undefined && patch.chatEnd !== current.chatEnd) {
     next.chatEnd = patch.chatEnd;
   }
+  for (const field of ["counselorName", "counselorPhone", "gaMeasurementId", "advisorGuideUrl", "mentalHealthGuideUrl"] as const) {
+    if (patch[field] !== undefined && patch[field] !== current[field]) next[field] = patch[field];
+  }
+  if (patch.seoPages && JSON.stringify(patch.seoPages) !== JSON.stringify(readSeoPages(current.seoPages))) {
+    next.seoPages = patch.seoPages;
+  }
+  if (patch.hiddenHomeSections && patch.hiddenHomeSections.join() !== (current.hiddenHomeSections ?? []).join()) {
+    next.hiddenHomeSections = patch.hiddenHomeSections;
+  }
 
   return next;
 }
@@ -308,13 +350,16 @@ export async function getOrCreateSiteSettings(): Promise<SiteSettings> {
     return existing;
   }
 
-  return prisma.siteSettings.create({
+  // หลายคนเปิดเว็บพร้อมกันครั้งแรกได้ จึงข้ามแถวที่คำขออื่นสร้างไปก่อน
+  await prisma.siteSettings.createMany({
     data: {
       id: SITE_SETTINGS_ID,
       ...SITE_SETTINGS_DEFAULTS,
       chatDays: [...SITE_SETTINGS_DEFAULTS.chatDays],
     },
+    skipDuplicates: true,
   });
+  return prisma.siteSettings.findUniqueOrThrow({ where: { id: SITE_SETTINGS_ID } });
 }
 
 /** อ่านเวลาทำการแชทจากฐานข้อมูลหรือค่าเริ่มต้น พร้อมแคชระยะสั้นสำหรับหน้าห้องสนทนา */
@@ -344,6 +389,16 @@ export async function getChatHoursSnapshot(
     chatHoursSnapshotCache = { at: Date.now(), hours };
   }
   return { ...hours, chatDays: [...hours.chatDays] };
+}
+
+/** เบอร์อาจารย์ที่ปรึกษาสำหรับนักศึกษาในห้องแชท AI คืน null เมื่อยังไม่ได้ตั้ง */
+export async function getCounselorContact(
+  db: Pick<Prisma.TransactionClient, "siteSettings"> = prisma,
+): Promise<{ name: string; phone: string } | null> {
+  const row = await db.siteSettings.findUnique({
+    where: { id: SITE_SETTINGS_ID }, select: { counselorName: true, counselorPhone: true },
+  });
+  return row?.counselorPhone ? { name: row.counselorName, phone: row.counselorPhone } : null;
 }
 
 /** อ่านเฉพาะสถานะปิดปรับปรุงสำหรับ middleware และแคชผลช่วงสั้น */

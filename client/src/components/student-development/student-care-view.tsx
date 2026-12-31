@@ -16,6 +16,7 @@ import {
   RosterTable, RosterTableCard, RosterTd, RosterToolbarEnd, RosterWideFallback,
 } from "@/components/ui/roster-table";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
 import { CARE_STATUS, careStatusHint, type StudentCareStatus } from "@/lib/care-level";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
@@ -255,7 +256,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
   const onSent = () => {
     setRecipient(null);
     headingRef.current?.focus({ preventScroll: true });
-    pushToast({ title: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว", tone: "success" });
+    pushToast({ title: "ส่งแจ้งเตือนถึงอาจารย์ที่ปรึกษาแล้ว", tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
     refresh();
   };
   const emptyMessage = careFilter || risk ? "ไม่พบนักศึกษาที่ตรงกับตัวกรอง" : "ไม่พบนักศึกษาที่ตรงกับคำค้น";
@@ -416,6 +417,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
             pushToast({
               title: destination === "SELF" ? "เปิดเคสแล้ว ดูต่อได้ที่เมนูเคสส่งต่อ" : "ส่งเคสให้ทีมสุขภาพจิตแล้ว",
               tone: "success",
+              durationMs: SHORT_TOAST_DURATION_MS,
             });
           }}
         />

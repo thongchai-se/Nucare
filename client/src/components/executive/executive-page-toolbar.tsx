@@ -23,7 +23,7 @@ export function ExecutivePageToolbar({
   actions,
 }: ExecutivePageToolbarProps) {
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-end 2xl:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className={UI_PAGE_TITLE}>{title}</h1>

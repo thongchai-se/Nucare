@@ -24,9 +24,9 @@ import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SCHEDULE_COMPACT, UI_ACTION_SECOND
 import {
   CANCELLED_CASE_LABEL,
   CANCEL_REQUESTED_LABEL,
-  CLOSED_CASE_LABEL,
   consultationClosedBadgeClassName,
   consultationClosedStatusLabel,
+  isCancelRequestNote,
 } from "@/lib/consultation-close";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { sortScheduledByAppointment } from "./consultation-negotiate";
@@ -45,15 +45,17 @@ type ConsultationRequestsViewProps = {
   formatThaiDateTime: (value: string | null) => string;
   onAcceptRequest: (requestId: string) => void;
   onScheduleAppointment: (requestId: string) => void;
-  onCloseRequest: (requestId: string) => void;
+  onRecordConversation: (requestId: string) => void;
   onDirectCancel: (requestId: string, noShow?: boolean) => void;
   onReferralCreated: () => void;
+  /** ลิงก์ไปหน้านักศึกษา ไม่มีเมื่อไม่ใช่นักศึกษาในที่ปรึกษา */
+  studentLink: (studentId: string) => (() => void) | undefined;
 };
 
 
 const TAB_META: Array<{ id: ConsultationTab; label: string; empty: string }> = [
   { id: "awaiting", label: "รอบันทึกผล", empty: "ไม่มีนัดที่รอบันทึกผล" },
-  { id: "pending", label: "รอรับคำขอ", empty: "ไม่มีคำขอที่รอรับ" },
+  { id: "pending", label: "รอรับเรื่อง", empty: "ไม่มีคำขอที่รอรับเรื่อง" },
   { id: "accepted", label: "รอนัด", empty: "ไม่มีคำขอที่รอนัด" },
   { id: "scheduled", label: "นัดหมายแล้ว", empty: "ยังไม่มีนัดที่ยืนยันแล้ว" },
   { id: "closed", label: "ปิด/ยกเลิก", empty: "ยังไม่มีคำขอที่ปิดหรือยกเลิก" },
@@ -78,9 +80,10 @@ export function ConsultationRequestsView({
   formatThaiDateTime,
   onAcceptRequest,
   onScheduleAppointment,
-  onCloseRequest,
+  onRecordConversation,
   onDirectCancel,
   onReferralCreated,
+  studentLink,
 }: ConsultationRequestsViewProps) {
 
   const countByTab = useMemo(() => {
@@ -92,7 +95,8 @@ export function ConsultationRequestsView({
   const filtered = useMemo(() => {
     const rows = consultationRequests.filter((item) => tabByStatus[item.status] === activeTab);
     if (activeTab === "scheduled" || activeTab === "awaiting") return sortScheduledByAppointment(rows);
-    if (activeTab === "pending") return rows.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    // รอนานสุดก่อน ลำดับเดียวกับหน้างานวันนี้
+    if (activeTab === "pending" || activeTab === "accepted") return rows.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     return rows;
   }, [activeTab, consultationRequests]);
 
@@ -106,10 +110,10 @@ export function ConsultationRequestsView({
 
   const scheduledColumns = showActionsColumn
     ? [
-        { key: "student", label: "นักศึกษา", width: "26%" },
-        { key: "when", label: "วันเวลานัด", width: "20%" },
-        { key: "topic", label: "หัวข้อ / สถานที่", width: "22%", wideOnly: true },
-        { key: "actions", label: "จัดการ", align: "center" as const, width: "32%" },
+        { key: "student", label: "นักศึกษา", width: "23%" },
+        { key: "when", label: "วันเวลานัด", width: "18%" },
+        { key: "topic", label: "หัวข้อ / สถานที่", width: "19%", wideOnly: true },
+        { key: "actions", label: "จัดการ", align: "center" as const, width: "40%" },
       ]
     : [
         { key: "student", label: "นักศึกษา", width: "32%" },
@@ -119,10 +123,10 @@ export function ConsultationRequestsView({
 
   const defaultColumns = showActionsColumn
     ? [
-        { key: "student", label: "นักศึกษา", width: "26%" },
-        { key: "topic", label: "หัวข้อ / ช่องทาง", width: "22%", wideOnly: true },
-        { key: "status", label: "สถานะ / นัด", width: "20%" },
-        { key: "actions", label: "จัดการ", align: "center" as const, width: "32%" },
+        { key: "student", label: "นักศึกษา", width: "23%" },
+        { key: "topic", label: "หัวข้อ / ช่องทาง", width: "19%", wideOnly: true },
+        { key: "status", label: "สถานะ / นัด", width: "18%" },
+        { key: "actions", label: "จัดการ", align: "center" as const, width: "40%" },
       ]
     : [
         { key: "student", label: "นักศึกษา", width: "32%" },
@@ -173,9 +177,10 @@ export function ConsultationRequestsView({
                     request={request}
                     formatThaiDateTime={formatThaiDateTime}
                     onScheduleAppointment={onScheduleAppointment}
-                    onCloseRequest={onCloseRequest}
+                    onRecordConversation={onRecordConversation}
                     onDirectCancel={onDirectCancel}
                     onReferralCreated={onReferralCreated}
+                    studentLink={studentLink}
                     onAcceptRequest={onAcceptRequest}
                     showActions={showActionsColumn}
                   />
@@ -187,9 +192,10 @@ export function ConsultationRequestsView({
                     formatThaiDateTime={formatThaiDateTime}
                     onAcceptRequest={onAcceptRequest}
                     onScheduleAppointment={onScheduleAppointment}
-                    onCloseRequest={onCloseRequest}
+                    onRecordConversation={onRecordConversation}
                     onDirectCancel={onDirectCancel}
                     onReferralCreated={onReferralCreated}
+                    studentLink={studentLink}
                     showActions={showActionsColumn}
                   />
                 )
@@ -205,9 +211,10 @@ export function ConsultationRequestsView({
                   formatThaiDateTime={formatThaiDateTime}
                   onAcceptRequest={onAcceptRequest}
                   onScheduleAppointment={onScheduleAppointment}
-                  onCloseRequest={onCloseRequest}
+                  onRecordConversation={onRecordConversation}
                   onDirectCancel={onDirectCancel}
                   onReferralCreated={onReferralCreated}
+                  studentLink={studentLink}
                   emphasizeSchedule={activeTab === "scheduled"}
                   showActions={showActionsColumn}
                 />
@@ -239,9 +246,11 @@ type RowActionsProps = {
   formatThaiDateTime: (value: string | null) => string;
   onAcceptRequest: (requestId: string) => void;
   onScheduleAppointment: (requestId: string) => void;
-  onCloseRequest: (requestId: string) => void;
+  onRecordConversation: (requestId: string) => void;
   onDirectCancel: (requestId: string, noShow?: boolean) => void;
   onReferralCreated: () => void;
+  /** ลิงก์ไปหน้านักศึกษา ไม่มีเมื่อไม่ใช่นักศึกษาในที่ปรึกษา */
+  studentLink: (studentId: string) => (() => void) | undefined;
   emphasizeSchedule?: boolean;
   showActions?: boolean;
 };
@@ -263,8 +272,9 @@ function closedStatusMeta(
     };
   }
   if (request.status === "CLOSED") {
+    // คำขอรุ่นเดิมที่ปิดเพราะยกเลิกยังแสดงว่ายกเลิก
     return {
-      label: consultationClosedStatusLabel("CLOSED", request.advisorNote) || CLOSED_CASE_LABEL,
+      label: isCancelRequestNote(request.advisorNote) ? CANCELLED_CASE_LABEL : consultationStatusMap.CLOSED.label,
       className: consultationClosedBadgeClassName("CLOSED", request.advisorNote),
     };
   }
@@ -288,16 +298,17 @@ function ConsultationActions({
   request,
   onAcceptRequest,
   onScheduleAppointment,
-  onCloseRequest,
+  onRecordConversation,
   onDirectCancel,
   onReferralCreated,
-}: Omit<RowActionsProps, "consultationStatusMap" | "formatThaiDateTime" | "emphasizeSchedule">) {
+}: Omit<RowActionsProps, "consultationStatusMap" | "formatThaiDateTime" | "emphasizeSchedule" | "studentLink">) {
   const hasAppointment = request.status === "SCHEDULED" || request.status === "AWAITING_OUTCOME";
+  const canRefer = request.teacherKind === "INSTRUCTOR" && (request.status === "ACCEPTED" || request.status === "SCHEDULED");
   const compactAction = "whitespace-nowrap px-2.5 py-1.5";
 
   return (
-    <div className="inline-flex max-w-full flex-wrap items-center justify-end gap-1.5 md:justify-center">
-      {request.teacherKind === "INSTRUCTOR" && (request.status === "ACCEPTED" || request.status === "SCHEDULED") ? (
+    <div className={`inline-flex max-w-full flex-wrap items-center justify-end gap-1.5 md:justify-center ${canRefer ? "2xl:flex-nowrap" : "xl:flex-nowrap"}`}>
+      {canRefer ? (
         <ConsultationReferralAction requestId={request.id} studentName={request.studentName} onSent={onReferralCreated} />
       ) : null}
       {request.status === "PENDING" && request.preferredChannel === "MESSAGE" ? (
@@ -306,7 +317,7 @@ function ConsultationActions({
           onClick={() => onAcceptRequest(request.id)}
           className={`${UI_ACTION_PRIMARY_COMPACT} ${compactAction}`}
         >
-          <ConfirmSubmitLabel>รับคำขอ</ConfirmSubmitLabel>
+          <ConfirmSubmitLabel>รับเรื่อง</ConfirmSubmitLabel>
         </button>
       ) : null}
 
@@ -335,10 +346,10 @@ function ConsultationActions({
       (request.status === "ACCEPTED" && request.preferredChannel === "MESSAGE") ? (
         <button
           type="button"
-          onClick={() => onCloseRequest(request.id)}
+          onClick={() => onRecordConversation(request.id)}
           className={`${UI_ACTION_SECONDARY_COMPACT} ${compactAction}`}
         >
-          {request.status === "AWAITING_OUTCOME" ? "บันทึกผล" : "ปิดเคส"}
+          บันทึกการพูดคุย
         </button>
       ) : null}
 
@@ -361,9 +372,10 @@ function ScheduledTableRow({
   formatThaiDateTime,
   onAcceptRequest,
   onScheduleAppointment,
-  onCloseRequest,
+  onRecordConversation,
   onDirectCancel,
   onReferralCreated,
+  studentLink,
   showActions = true,
 }: Omit<RowActionsProps, "consultationStatusMap" | "emphasizeSchedule">) {
   const code = formatStudentIdDisplay(request.studentCode);
@@ -377,6 +389,7 @@ function ScheduledTableRow({
       <RosterTd>
         <RosterPersonCell
           name={request.studentName}
+          onClick={studentLink(request.studentId)}
           meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
@@ -394,7 +407,7 @@ function ScheduledTableRow({
       </RosterTd>
       <RosterTd wideOnly={showActions}>
         <p className="font-medium text-slate-800">{request.topic}</p>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
           {schedulePlaceLabel(request)}
         </p>
       </RosterTd>
@@ -404,7 +417,7 @@ function ScheduledTableRow({
             request={request}
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
-            onCloseRequest={onCloseRequest}
+            onRecordConversation={onRecordConversation}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />
@@ -420,9 +433,10 @@ function ConsultationTableRow({
   formatThaiDateTime,
   onAcceptRequest,
   onScheduleAppointment,
-  onCloseRequest,
+  onRecordConversation,
   onDirectCancel,
   onReferralCreated,
+  studentLink,
   showActions = true,
 }: RowActionsProps) {
   const statusMeta = closedStatusMeta(request, consultationStatusMap);
@@ -433,6 +447,7 @@ function ConsultationTableRow({
       <RosterTd>
         <RosterPersonCell
           name={request.studentName}
+          onClick={studentLink(request.studentId)}
           meta={`${code}${request.year && request.year !== "-" ? ` · ปี ${request.year}` : ""}`}
           avatarText={code}
         />
@@ -476,7 +491,7 @@ function ConsultationTableRow({
             request={request}
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
-            onCloseRequest={onCloseRequest}
+            onRecordConversation={onRecordConversation}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />
@@ -492,9 +507,10 @@ function ConsultationMobileCard({
   formatThaiDateTime,
   onAcceptRequest,
   onScheduleAppointment,
-  onCloseRequest,
+  onRecordConversation,
   onDirectCancel,
   onReferralCreated,
+  studentLink,
   emphasizeSchedule = false,
   showActions = true,
 }: RowActionsProps) {
@@ -506,6 +522,7 @@ function ConsultationMobileCard({
       <div className="flex items-start justify-between gap-3">
         <RosterPersonCell
           name={request.studentName}
+          onClick={studentLink(request.studentId)}
           meta={`${code} · ปี ${request.year || "-"} · ${request.topic}`}
           avatarText={code}
         />
@@ -546,7 +563,7 @@ function ConsultationMobileCard({
             request={request}
             onAcceptRequest={onAcceptRequest}
             onScheduleAppointment={onScheduleAppointment}
-            onCloseRequest={onCloseRequest}
+            onRecordConversation={onRecordConversation}
             onDirectCancel={onDirectCancel}
             onReferralCreated={onReferralCreated}
           />

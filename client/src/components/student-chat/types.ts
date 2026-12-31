@@ -22,3 +22,6 @@ export type StudentChatMessage = {
 };
 
 export const STUDENT_CHAT_PERSONA_STORAGE_KEY = "nucare_student_chat_persona";
+
+/** อาจารย์ที่โทรหาได้เมื่อพบความเสี่ยงสูง แอดมินเป็นผู้ตั้ง */
+export type ChatCounselor = { name: string; phone: string };

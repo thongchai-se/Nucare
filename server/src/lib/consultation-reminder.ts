@@ -9,6 +9,8 @@ import { studentUpdateEmail } from "./student-notification";
 
 /** แจ้งเตือนถึงเจ้าหน้าที่เรื่องคำขอปรึกษาที่ไม่มีอาจารย์ตอบ แยกจากแจ้งเตือนของอาจารย์และนิสิต */
 export const CONSULTATION_STAFF_SOURCE = "ConsultationFollowUp";
+/** แจ้งงานพัฒนานักศึกษาว่ามีคำขอปรึกษาใหม่ ยังไม่ต้องดำเนินการเพราะอาจารย์เป็นผู้ตอบ */
+export const CONSULTATION_NOTICE_SOURCE = "ConsultationNotice";
 /** เตือนครั้งที่เท่าไรจึงแจ้งเจ้าหน้าที่และบอกนิสิตว่าเลือกคนอื่นได้ */
 const STAFF_REMINDER_COUNT = 2;
 const BATCH = 100;
@@ -29,6 +31,21 @@ const reminderEmail = {
 /** อีเมลถึงอาจารย์เมื่อมีคำขอใหม่ ไม่มีชื่อนิสิตหรือเรื่องที่ขอ และไม่กระทบคำขอที่บันทึกแล้ว */
 export function sendConsultationRequestEmail(teacher: { id: string; email: string | null }): void {
   void emailRecipients([teacher], newRequestEmail).catch(() => logger.error("consultation.email_failed"));
+}
+
+/** แจ้งงานพัฒนานักศึกษาพร้อมกับอาจารย์ บอกเพียงใครขอถึงใคร ไม่ส่งหัวข้อหรือรายละเอียดที่นักศึกษาเขียน */
+export async function notifyStaffOfConsultation(tx: Prisma.TransactionClient, request: {
+  id: string; student: { id: string; name: string }; teacher: { id: string; name: string };
+}) {
+  const staff = await tx.user.findMany({
+    where: { ...activeRecipientWhere(Role.STUDENT_DEVELOPMENT), id: { not: request.teacher.id } }, select: selectRecipient,
+  });
+  return recordFollowUp(tx, staff, {
+    actorUserId: request.student.id, studentId: request.student.id, type: AlertType.ADVISOR_FOLLOW_UP,
+    priority: AlertPriority.MEDIUM, sourceType: CONSULTATION_NOTICE_SOURCE, sourceId: request.id,
+    title: `${request.student.name} ขอปรึกษาอาจารย์`,
+    message: `ส่งคำขอถึง ${request.teacher.name} แล้ว ระบบจะแจ้งอีกครั้งหากอาจารย์ยังไม่ตอบ`,
+  }, { subject: "[NUCare] มีนักศึกษาขอปรึกษาอาจารย์", text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูรายละเอียด" });
 }
 
 /** เตือนอาจารย์ซ้ำ ตั้งแต่ครั้งที่สองแจ้งเจ้าหน้าที่และนิสิตด้วย ล็อกคำขอเพื่อไม่ให้ชนกับการกดรับ */
@@ -63,6 +80,11 @@ export async function claimConsultationReminder(tx: Prisma.TransactionClient, id
     });
   }
   if (count === STAFF_REMINDER_COUNT || count > MAX_REMINDERS) {
+    // เรื่องเดียวกันเปลี่ยนเป็นงานที่ต้องประสานแล้ว จึงปิดแจ้งเตือนตอนส่งคำขอ
+    await tx.alert.updateMany({
+      where: { sourceType: CONSULTATION_NOTICE_SOURCE, sourceId: id, status: { not: AlertStatus.CLOSED } },
+      data: { status: AlertStatus.CLOSED, closedAt: now },
+    });
     sends.push(await recordFollowUp(tx, await findFollowUpStaff(tx), {
       studentId: request.studentId, type: AlertType.ADVISOR_FOLLOW_UP, priority: AlertPriority.HIGH,
       sourceType: CONSULTATION_STAFF_SOURCE, sourceId: id, isEscalation: true,
@@ -117,7 +139,10 @@ export async function releaseUnavailableTeacherRequest(tx: Prisma.TransactionCli
 
 /** ปิดแจ้งเตือนของเจ้าหน้าที่เมื่อคำขอได้รับคำตอบหรือถูกยกเลิกแล้ว */
 async function closeAnsweredStaffAlerts(now: Date) {
-  const where = { sourceType: CONSULTATION_STAFF_SOURCE, isEscalation: true, status: AlertStatus.OPEN };
+  const where = {
+    status: AlertStatus.OPEN,
+    OR: [{ sourceType: CONSULTATION_STAFF_SOURCE, isEscalation: true }, { sourceType: CONSULTATION_NOTICE_SOURCE }],
+  };
   const alerts = await prisma.alert.findMany({ where, distinct: ["sourceId"], select: { sourceId: true } });
   if (!alerts.length) return;
   const ids = alerts.flatMap(({ sourceId }) => sourceId ?? []);

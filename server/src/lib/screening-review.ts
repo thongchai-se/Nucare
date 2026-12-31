@@ -11,6 +11,7 @@ import { canAccessStudent } from "./access-control";
 import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
+  advisorReferralConflictMessage,
   isActiveReferralStatus,
 } from "./active-referral";
 import { writeAuditLog } from "./audit-log";
@@ -210,13 +211,13 @@ export function matchesScreeningReviewStatus(
   return status === filter;
 }
 
-/** ลำดับคนที่ยังไม่มีใครติดตาม: ต้องติดต่อโดยเร็ว แล้วคนที่ขอความช่วยเหลือ ที่เหลือเรียงตามความเสี่ยง */
+/** ลำดับ: ต้องติดต่อโดยเร็ว แล้วคนที่ขอความช่วยเหลือ แล้วคนอื่นที่ยังไม่มีใครติดตาม คนที่ติดตามแล้วอยู่ท้ายสุด */
 const waitingRank = (item: Pick<ScreeningReviewItem, "urgent" | "helpRequest" | "followUp">): number => {
-  if (item.followUp === "FOLLOWED_UP") return 0;
+  if (item.followUp === "FOLLOWED_UP") return -1;
   return item.urgent ? 2 : Number(item.helpRequest !== null);
 };
 
-/** เรียงผลที่ต้องติดต่อโดยเร็วและยังไม่มีการติดตามก่อน แล้วคำขอความช่วยเหลือ แล้ว HIGH แล้วใหม่ไปเก่า */
+/** เรียงผลที่ต้องติดต่อโดยเร็วและยังไม่มีการติดตามก่อน แล้วคำขอความช่วยเหลือ แล้ว HIGH แล้วใหม่ไปเก่า คนที่ติดตามแล้วอยู่ท้ายสุด */
 export function compareScreeningReviews(
   left: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt" | "urgent" | "helpRequest" | "followUp">,
   right: Pick<ScreeningReviewItem, "riskLevel" | "submittedAt" | "urgent" | "helpRequest" | "followUp">
@@ -813,7 +814,7 @@ export async function createReferralFromScreening(input: {
           orderBy: { createdAt: "desc" },
         });
         if (open && isActiveReferralStatus(open.status)) {
-          const error = new Error(activeReferralConflictMessage(open.status, open.target));
+          const error = new Error((input.viewer === "advisor" ? advisorReferralConflictMessage : activeReferralConflictMessage)(open.status, open.target));
           (error as Error & { code?: string }).code = "ACTIVE_REFERRAL";
           throw error;
         }

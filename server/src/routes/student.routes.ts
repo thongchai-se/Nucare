@@ -19,6 +19,7 @@ import {
 } from "../controllers/student-chat.controller";
 import {
   getActiveStudentSurvey,
+  getMySurveyResults,
   submitStudentSurveyResponse,
 } from "../controllers/survey.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
@@ -26,13 +27,14 @@ import { requirePilotFeature } from "../lib/pilot-features";
 import { openConsultationRoutes } from "./open-consultation.routes";
 import { requireHealthDataConsent } from "../lib/health-data-consent";
 import {
-  downloadStudentData, getHealthConsent, setHealthConsent,
+  getHealthConsent, setHealthConsent,
 } from "../controllers/student-privacy.controller";
+import { getMyPrivacyRequests, submitMyPrivacyRequest } from "../controllers/privacy-request.controller";
 import {
   assessmentSubmitRateLimit,
   consultationRequestRateLimit,
+  privacyRequestRateLimit,
   studentChatRateLimit,
-  studentDataExportRateLimit,
   surveySubmitRateLimit,
 } from "../middleware/rate-limit.middleware";
 
@@ -42,12 +44,14 @@ router.use(authenticateToken, authorizeRoles(Role.STUDENT));
 
 router.get("/me/health-consent", getHealthConsent);
 router.put("/me/health-consent", setHealthConsent);
-router.get("/me/data-export", studentDataExportRateLimit, downloadStudentData);
+router.get("/me/privacy-requests", getMyPrivacyRequests);
+router.post("/me/privacy-requests", privacyRequestRateLimit, submitMyPrivacyRequest);
 router.use("/consultation-room", openConsultationRoutes("STUDENT"));
 router.get("/dashboard", getStudentDashboard);
 router.get("/consultation-teachers", listConsultationTeachers);
 router.get("/consultation-requests", listConsultationRequests);
 router.get("/surveys/active", getActiveStudentSurvey);
+router.get("/surveys/results", getMySurveyResults);
 router.get("/surveys/start", requireHealthDataConsent, getActiveStudentSurvey);
 router.use("/chat", requirePilotFeature("studentAiChatEnabled"), requireHealthDataConsent);
 router.get("/chat/personas", listStudentChatPersonas);

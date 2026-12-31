@@ -221,6 +221,13 @@ test("ระดับความเสี่ยงล่าสุดตรง�
     assert.ok(!reminded[0].title.includes("สุขภาพจิต"));
     assert.equal((await remind({ waveId: firstRound.id })).status, 404);
     assert.equal((await remind({ waveId: secondRound.id, studentUserIds: [never.id] })).status, 400);
+    // คนที่ทำเสร็จหลังเปิดหน้ารายชื่อถูกข้าม คนอื่นยังได้รับ
+    const partial = await remind({ waveId: secondRound.id, studentUserIds: [never.id, kept.id] });
+    assert.equal(partial.status, 201);
+    assert.equal((await partial.json()).sentCount, 1);
+    const manyIds = [kept.id, ...Array.from({ length: 600 }, (_, index) => `missing-${index}`)];
+    assert.equal((await remind({ studentUserIds: manyIds })).status, 201);
+    assert.equal(await prisma.alert.count({ where: { sourceType: "StudentDevelopmentReminder", recipientUserId: never.id } }), 0);
   });
 
   /** ผลที่อาจารย์เห็นในคิวทบทวนของแบบสอบถามที่ระบุ */

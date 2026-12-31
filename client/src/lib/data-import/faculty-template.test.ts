@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { STEP_SHEETS } from "./examples";
 import { fillStudentPlacement } from "./fill-placement";
 import { extractPairStep, extractStaffStep, extractStudentStep, type RawSheet } from "./parse-roster";
+import { findAdvisorsWithoutEmail, splitWaitingPairs } from "./pending-advisors";
 import { validateStaffRows, validateStudentRows } from "./validate";
 
 const now = new Date("2026-12-25T12:00:00+07:00");
@@ -46,12 +47,43 @@ const pairs: RawSheet = {
 const workbook = [advisors, students, pairs];
 
 describe("แบบฟอร์มของคณะ (หัวตารางซ้ำกลางชีต จับคู่ด้วยชื่ออาจารย์)", () => {
-  it("ขั้นที่ 1 อ่านอาจารย์ และบอกว่าขาดอีเมลเมื่อเว้นไว้", () => {
+  it("ขั้นที่ 1 อ่านอาจารย์พร้อมห้องพัก และข้ามคนที่ยังไม่มีอีเมลโดยไม่กั้นคนอื่น", () => {
     const { staff, sheets } = extractStaffStep(workbook);
     assert.deepEqual(sheets, [advisors.name]);
-    const { rows, issues } = validateStaffRows(staff);
-    assert.deepEqual(rows.map((row) => row.email), ["somjai@uni.test"]);
-    assert.deepEqual(issues.map((issue) => [issue.source.row, issue.message]), [[4, "กรุณากรอกอีเมล"]]);
+    const { rows, issues, skipped } = validateStaffRows(staff);
+    assert.deepEqual(rows.map((row) => [row.email, row.officeRoom]), [["somjai@uni.test", "6329"]]);
+    assert.deepEqual(issues, []);
+    assert.deepEqual(skipped.map((item) => [item.source.row, item.message]), [[4, "อ.มานะ สมมติ"]]);
+  });
+
+  it("ขั้นที่ 1 รับ Counselor เป็นผู้เชี่ยวชาญ และยังแจ้งบทบาทที่ไม่รู้จักหรืออีเมลผิด", () => {
+    const [title, header] = advisors.rows;
+    const sheet = { ...advisors, rows: [title, header,
+      [1, "ผศ.", "สมใจ ตัวอย่าง", "a@uni.test", "อาจารย์ที่ปรึกษา, Counselor, ผู้บริหาร", ""],
+      [2, "อ.", "มานะ สมมติ", "b@uni.test", "ผู้จัดการ", ""],
+      [3, "อ.", "วิไล ใจงาม", "ไม่ใช่อีเมล", "", ""],
+      [4, "อ.", "มีนา ทดลอง", "d@uni.test", "", "ก".repeat(121)],
+    ] };
+    const { rows, issues, skipped } = validateStaffRows(extractStaffStep([sheet]).staff);
+    assert.deepEqual(rows.map((row) => [row.roles, row.officeRoom]), [[["EXECUTIVE", "MENTAL_HEALTH", "ADVISOR"], undefined]]);
+    assert.deepEqual(issues.map((issue) => issue.source.row), [4, 5, 6]);
+    assert.deepEqual(skipped, []);
+  });
+
+  it("ขั้นที่ 3 ข้ามเฉพาะนักศึกษาของอาจารย์ที่ยังไม่มีอีเมล ปัญหาอื่นยังต้องแก้", () => {
+    const step = extractPairStep(workbook);
+    const withoutEmail = findAdvisorsWithoutEmail(workbook);
+    const typo = { ...step.pairs[0], advisorName: "อ. มานะ สมมุติ" };
+    const checked = splitWaitingPairs([...step.pairs, typo], [
+      { index: 2, field: "advisorName" },
+      { index: 3, field: "advisorName" },
+      { index: 4, field: "advisorName" },
+    ], withoutEmail);
+    assert.deepEqual(checked.waiting, [{ advisorName: "อ. มานะ สมมติ", studentCount: 1 }]);
+    assert.deepEqual(checked.blocking.map((error) => error.index), [2, 4]);
+    assert.equal(checked.ready.includes(step.pairs[3]), false);
+    // อาจารย์ชื่อเดียวกันแต่นักศึกษาไม่มีในระบบ ยังเป็นข้อผิดพลาด
+    assert.equal(splitWaitingPairs(step.pairs, [{ index: 3, field: "studentId" }], withoutEmail).blocking.length, 1);
   });
 
   it("ขั้นที่ 2 ข้ามหัวตารางซ้ำและชีตจับคู่ แต่เติมเบอร์ที่ว่างจากชีตจับคู่", () => {

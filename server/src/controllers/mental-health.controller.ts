@@ -2,6 +2,8 @@ import {
   AlertPriority,
   AlertStatus,
   AlertType,
+  CareActivityType,
+  CareProgress,
   EmergencyCaseStatus,
   MentalHealthAppointmentStatus,
   Prisma,
@@ -94,6 +96,8 @@ const createSpecializedCareRecordSchema = z
     studentId: z.string().trim().min(1),
     referralId: z.string().trim().min(1),
     sessionDate: z.string().trim().min(1),
+    activityType: z.nativeEnum(CareActivityType).optional(),
+    progress: z.nativeEnum(CareProgress).optional(),
     summary: z.string().trim().min(1).max(4000),
     interventionPlan: z.string().trim().min(1).max(4000),
     confidentialNotes: z.string().trim().max(4000).optional(),
@@ -979,7 +983,7 @@ async function notifyReferralAdvisor(
     },
     email: {
       subject: `NuCare: ${statusLabel}`,
-      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\n${nextStep ? "ดูสิ่งที่ควรทำต่อได้ในหน้าเคสส่งต่อ" : `เหตุผลส่งต่อ: ${referral.reason}`}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\n${nextStep ? "ดูสิ่งที่ควรทำต่อได้ที่เมนูติดตามการส่งต่อ" : `เหตุผลส่งต่อ: ${referral.reason}`}\n\nเข้าสู่ระบบเพื่อติดตาม`,
     },
   });
 }
@@ -1252,7 +1256,8 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"
         : "ผู้เชี่ยวชาญปิดเคสแล้ว";
 
-    await notifyReferralAdvisor(existingReferral, userId, statusLabel,
+    await notifyReferralAdvisor(existingReferral, userId,
+      nextStatus === ReferralStatus.ACCEPTED ? "ผู้เชี่ยวชาญรับเรื่องที่ส่งต่อแล้ว" : "ผู้เชี่ยวชาญปิดเรื่องที่ส่งต่อแล้ว",
       closingOwnedCase ? parsedBody.data.advisorMessage || DEFAULT_ADVISOR_MESSAGE : undefined);
     await notifyStudent(existingReferral.student, {
       actorUserId: userId,
@@ -1368,6 +1373,8 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
           mentalHealthUserId: userId,
           referralId,
           sessionDate,
+          activityType: parsed.data.activityType,
+          progress: parsed.data.progress,
           summary: parsed.data.summary,
           interventionPlan: parsed.data.interventionPlan,
           confidentialNotes: parsed.data.confidentialNotes || null,
@@ -1375,6 +1382,8 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
         select: {
           id: true,
           sessionDate: true,
+          activityType: true,
+          progress: true,
           summary: true,
           interventionPlan: true,
           referralId: true,

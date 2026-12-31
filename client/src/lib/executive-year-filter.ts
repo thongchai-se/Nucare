@@ -1,7 +1,7 @@
 import { STUDY_YEAR_OPTIONS } from "./study-year";
 import type { ExecutiveYearFilter } from "@/types/executive";
 
-export type ExecutiveReportsPanel = "summary" | "comparison";
+export type ExecutiveReportsPanel = "summary" | "period" | "comparison";
 
 export type ExecutiveActiveView =
   | "dashboard"
@@ -19,7 +19,7 @@ export function parseExecutiveYearFilter(raw: string | null | undefined): Execut
 
 /** อ่านแท็บย่อยของรายงานเชิงลึกจาก query */
 export function parseExecutiveReportsPanel(raw: string | null | undefined): ExecutiveReportsPanel {
-  return raw === "comparison" ? "comparison" : "summary";
+  return raw === "comparison" || raw === "period" ? raw : "summary";
 }
 
 /**

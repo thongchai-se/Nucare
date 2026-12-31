@@ -7,19 +7,21 @@ import {
   CalendarClock,
   ClipboardList,
 } from "lucide-react";
+import { CrisisContacts } from "@/components/crisis-contacts";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
+import { SurveyResultHistory } from "@/components/student/survey-result-history";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import api from "@/lib/axios";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 import {
   type ActiveStudentSurveyResponse,
   getApiErrorMessage,
 } from "@/lib/student-dashboard";
 import { getPendingStudentSurveys, getStudentSurveyHref, getStudentSurveyKey, getSurveyClosesAtLabel, SURVEY_AUDIENCE_NOTICE, type StudentSurveyItem } from "@/lib/student-survey";
-import type { Survey } from "@/types/survey";
+import type { StudentSurveyAdvice, Survey } from "@/types/survey";
 
 /** จำนวนคำถามของแบบประเมิน รองรับทั้ง payload ของนักศึกษา (questions) และแบบเต็ม (questionCount) */
 const getSurveyQuestionCount = (survey: StudentSurveyItem): number => {
@@ -29,6 +31,26 @@ const getSurveyQuestionCount = (survey: StudentSurveyItem): number => {
   }
   return Number((survey as Survey).questionCount || 0);
 };
+
+const RESULT_ADVICE: Record<StudentSurveyAdvice, { text: string; action: string }> = {
+  SPECIALIST: { text: "ช่วงนี้คุณอาจรับมือกับหลายอย่างอยู่ แนะนำให้คุยกับผู้เชี่ยวชาญ จะได้มีคนช่วยดูแลไปด้วยกัน", action: "ขอคำปรึกษา" },
+  ADVISOR: { text: "ลองคุยกับอาจารย์ที่ปรึกษาหรืออาจารย์ที่คุณไว้ใจ และสังเกตความรู้สึกของตัวเองต่อไป", action: "ปรึกษาอาจารย์" },
+  SELF_CARE: { text: "ดูแลการนอน การพักผ่อน และคุยกับคนที่ไว้ใจต่อไป หากเริ่มไม่ไหว ขอคำปรึกษาได้เสมอ", action: "ดูช่องทางปรึกษา" },
+};
+
+/** บอกสิ่งที่ทำต่อได้หลังรู้ผล ผลที่ควรขอคำปรึกษามีเบอร์โทรทันที */
+function ResultAdvice({ advice }: { advice: StudentSurveyAdvice }) {
+  const { text, action } = RESULT_ADVICE[advice];
+  return (
+    <div className="mt-4 space-y-3">
+      <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <p className="max-w-prose text-sm leading-6 text-slate-800">{text}</p>
+        <Link href="/student/advisor" className={`${advice === "SELF_CARE" ? UI_BUTTON_SECONDARY : UI_BUTTON_PRIMARY} min-h-11 shrink-0`}>{action}</Link>
+      </div>
+      {advice === "SPECIALIST" ? <CrisisContacts compact /> : null}
+    </div>
+  );
+}
 
 function StudentAssessmentContent() {
   const [serverError, setServerError] = useState("");
@@ -158,6 +180,7 @@ function StudentAssessmentContent() {
                 </div>
               ) : null}
             </dl>
+            {surveyResult.advice ? <ResultAdvice advice={surveyResult.advice} /> : null}
           </article>
         ) : !hasPending && !loadingData && !serverError ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -166,6 +189,8 @@ function StudentAssessmentContent() {
           </div>
         ) : null}
       </section>
+
+      {surveyData ? <SurveyResultHistory shownId={showCompletedCard ? surveyResult?.id : undefined} /> : null}
     </>
   );
 }

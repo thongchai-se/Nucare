@@ -8,6 +8,7 @@ import {
 } from "./welfare-queue";
 
 const sample = (overrides: Partial<WelfareTask> & Pick<WelfareTask, "id" | "referralStatus">): WelfareTask => ({
+  studentUserId: "student-1",
   title: "นักศึกษา ตัวอย่าง",
   studentName: "นักศึกษา ตัวอย่าง",
   studentCode: "681100001-1",

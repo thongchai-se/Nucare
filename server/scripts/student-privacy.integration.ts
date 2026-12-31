@@ -8,7 +8,7 @@ import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
-/** ตรวจความยินยอม การส่งออก และการลบบัญชีที่ปิดครบกำหนดจาก Express พร้อม PostgreSQL สำหรับทดสอบเท่านั้น */
+/** ตรวจความยินยอมและการลบบัญชีที่ปิดครบกำหนดจาก Express พร้อม PostgreSQL สำหรับทดสอบเท่านั้น */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
@@ -70,13 +70,13 @@ async function main() {
     const previousCoordinator = await account(Role.STUDENT_DEVELOPMENT);
     const nextCoordinator = await account(Role.STUDENT_DEVELOPMENT);
     const consentPath = "/api/student/me/health-consent";
-    const exportPath = "/api/student/me/data-export";
     const startPath = "/api/student/surveys/start";
     const chatPath = "/api/student/chat";
     const message = { personaId: "peer-female", content: "ข้อความสังเคราะห์สำหรับทดสอบ" };
 
-    await request("GET", exportPath, 401);
-    await request("GET", exportPath, 403, advisor.cookie);
+    await request("GET", consentPath, 401);
+    await request("GET", consentPath, 403, advisor.cookie);
+    await request("GET", "/api/student/me/data-export", 404, student.cookie);
     await request("GET", "/api/student/me/erasure-request", 404, student.cookie);
     await request("GET", "/api/admin/erasure-requests", 404, admin.cookie);
     const check = await (await request("GET", consentPath, 200, student.cookie)).json();
@@ -114,15 +114,17 @@ async function main() {
 
     const welfare = await prisma.caseReferral.create({ data: {
       studentId: student.id, target: "STUDENT_DEVELOPMENT", status: "ACCEPTED",
-      acceptedByUserId: previousCoordinator.id, reason: "Private welfare reason",
+      acceptedByUserId: previousCoordinator.id, reason: "Private welfare reason", staffNote: "Accept note",
     } });
     const previousClose = welfareStatusUpdateWhere(welfare.id, welfare.status, previousCoordinator.id);
-    await request("POST", "/api/student-development/referrals/" + welfare.id + "/claim", 200, nextCoordinator.cookie);
+    await request("POST", "/api/student-development/referrals/" + welfare.id + "/claim", 200, nextCoordinator.cookie, { staffNote: "Claim note" });
     assert.equal((await prisma.caseReferral.updateMany({ where: previousClose, data: { status: "CLOSED" } })).count, 0);
     const welfarePath = "/api/student-development/referrals/" + welfare.id + "/status";
-    const closeWelfare = { status: "CLOSED", closedReason: "Private closure reason" };
+    const closeWelfare = { status: "CLOSED", closedReason: "Private closure reason", staffNote: "Closing note" };
     await request("PATCH", welfarePath, 403, previousCoordinator.cookie, closeWelfare);
     await request("PATCH", welfarePath, 200, nextCoordinator.cookie, closeWelfare);
+    assert.equal((await prisma.caseReferral.findUniqueOrThrow({ where: { id: welfare.id } })).staffNote,
+      "Accept note\nClaim note\nClosing note");
 
     await prisma.consultationRequest.createMany({ data: [
       { studentId: student.id, teacherId: advisor.id, topic: "My synthetic request", advisorNote: "Private staff text" },
@@ -142,28 +144,12 @@ async function main() {
       { roomId: room.id, sequence: 1, author: "STUDENT", clientMessageId: randomUUID(), body: "My open message" },
       { roomId: room.id, sequence: 2, author: "SPECIALIST", clientMessageId: randomUUID(), body: "Private open message" },
     ] });
-    const download = await request("GET", exportPath, 200, student.cookie);
-    assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
-    assert.equal(download.headers.get("cache-control"), "no-store");
-    const data = await download.json();
-    assert.equal(data.profile.email, student.email);
-    assert.deepEqual(data.consents.healthData.map(({ granted }: { granted: boolean }) => granted), [true, false]);
-    assert.equal(data.consultationRequests.length, 1);
-    assert.equal(data.consultationRequests[0].topic, "My synthetic request");
-    assert.deepEqual(data.counselingRequests.map((item: { studentRequestNote: string }) => item.studentRequestNote), ["My specialist note"]);
-    assert.equal(data.openConsultationRequest.id, room.id);
-    assert.deepEqual(data.chatHistory.openConsultationMessages.map((item: { body: string }) => item.body), ["My open message"]);
-    assert.doesNotMatch(JSON.stringify(data), /Private staff text|password|Someone else's|Private specialist note|Private open message|Staff-initiated referral/);
-    await request("GET", exportPath, 200, student.cookie);
-    await request("GET", exportPath, 200, student.cookie);
-    await request("GET", exportPath, 429, student.cookie);
 
     const ownerFolder = path.join(uploadRoot, "profiles", uploadOwnerKey(student.id));
     await mkdir(ownerFolder, { recursive: true });
     const file = path.join(ownerFolder, "fixture-profile.json");
     await writeFile(file, "{}");
-    assert.equal(await prisma.auditLog.count({ where: { actorUserId: student.id, action: "student.data-export.download" } }), 3);
-    const exactAudit = await prisma.auditLog.findFirstOrThrow({ where: { actorUserId: student.id, action: "student.data-export.download" } });
+    const exactAudit = await prisma.auditLog.findFirstOrThrow({ where: { actorUserId: student.id, action: "student.health-consent.withdraw" } });
 
     const traffic = await prisma.trafficLog.create({ data: {
       actorUserId: student.id, ipAddress: "192.0.2.10", userAgent: "Fixture Agent", method: "GET",

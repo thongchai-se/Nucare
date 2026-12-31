@@ -174,14 +174,24 @@ export const consultationRequestRateLimit = createLimiter(
   { keyGenerator: authenticatedUserKey }
 );
 
+export const privacyRequestRateLimit = createLimiter(
+  60 * 60 * 1000,
+  10,
+  "คุณส่งคำขอบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
+  { keyGenerator: authenticatedUserKey }
+);
+
+/** กันการกดส่งอีเมลประกาศซ้ำถี่จนผู้รับได้หลายฉบับ */
+export const emailBlastRateLimit = createLimiter(
+  60 * 60 * 1000,
+  10,
+  "ส่งอีเมลประกาศบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
+  { keyGenerator: authenticatedUserKey }
+);
+
 export const studentChatRateLimit = createLimiter(
   parsePositiveInt(process.env.STUDENT_CHAT_RATE_LIMIT_WINDOW_MS, 10 * 60 * 1000),
   parsePositiveInt(process.env.STUDENT_CHAT_RATE_LIMIT_MAX, 40),
   "คุณส่งข้อความแชทบ่อยเกินไป กรุณาพักสักครู่แล้วลองใหม่",
   { keyGenerator: authenticatedUserKey }
-);
-
-export const studentDataExportRateLimit = createLimiter(
-  60 * 60 * 1000, 3, "ดาวน์โหลดข้อมูลบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
-  { keyGenerator: authenticatedUserKey, securityScope: "student-data-export" },
 );

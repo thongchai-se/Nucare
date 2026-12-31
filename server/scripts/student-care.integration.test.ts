@@ -172,6 +172,12 @@ test("ฝ่ายพัฒนานักศึกษาแจ้งผู้�
   assert.equal((await request(`/api/alerts/${alert.id}/close`, advisorCookie, "PATCH", { resolutionNote: "Fixture completed" })).status, 200);
   assert.equal(await state(), "CLOSED");
   assert.equal((await roster()).students[0].reminder.resolutionNote, "Fixture completed");
+  const [closed] = await myAlerts(advisorCookie);
+  assert.deepEqual([closed.id, closed.status, closed.resolutionNote], [alert.id, "CLOSED", "Fixture completed"]);
+  assert.match(closed.reporterName, /Development$/);
+  assert.ok(!Object.hasOwn(closed, "actor"));
+  const { history } = await (await request(`/api/advisor/students/${student.id}/history`, advisorCookie)).json();
+  assert.equal(history.find((item: { id: string }) => item.id === alert.id)?.action, "Fixture completed");
   assert.equal((await send(advisor.id)).status, 201);
   assert.equal((await roster()).students[0].reminder.resolutionNote, null);
 

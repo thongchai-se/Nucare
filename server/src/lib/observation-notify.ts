@@ -21,7 +21,7 @@ const reminderEmail = {
 };
 
 /** ที่ปรึกษาที่ยังใช้งานได้ของนิสิต */
-function findActiveAdvisors(tx: Prisma.TransactionClient, studentId: string) {
+export function findActiveAdvisors(tx: Prisma.TransactionClient, studentId: string) {
   return tx.user.findMany({
     where: {
       isActive: true,

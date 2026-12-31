@@ -5,6 +5,8 @@ import { getStudentUpdateHref, getUnreadBadgeLabel } from "./student-updates";
 it("SU-01 ลิงก์ได้เฉพาะแหล่งที่อนุญาต", () => {
   assert.equal(getStudentUpdateHref("ConsultationRequest"), "/student/advisor");
   assert.equal(getStudentUpdateHref("MentalHealthAppointment"), "/student/advisor#upcoming-appointments");
+  assert.equal(getStudentUpdateHref("LearningIssue"), "/student#learning-plan");
+  assert.equal(getStudentUpdateHref("PrivacyRequest"), "/student/profile");
   for (const source of [null, "EmergencyCase", "https://example.test", "constructor"]) {
     assert.equal(getStudentUpdateHref(source), null);
   }

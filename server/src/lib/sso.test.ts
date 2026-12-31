@@ -39,13 +39,14 @@ describe("SSO login", () => {
   const originals = {
     findUnique: prisma.user.findUnique, findMany: prisma.user.findMany, updateMany: prisma.user.updateMany,
     tokenDelete: prisma.refreshToken.deleteMany, tokenCreate: prisma.refreshToken.create,
-    audit: prisma.auditLog.create,
+    audit: prisma.auditLog.create, request: { ...prisma.accessRequest },
   };
   const codes = new Map<string, { nonce: string; challenge: string }>();
   let provider: Server, app: Server, issuer: string, base: string;
   let claims: Record<string, unknown>, userinfo: Record<string, unknown>, signer = privateKey, nonceOverride: string | null;
   let signingAlg: "RS256" | "ES384" | "HS256", announcedAlgs: string[];
   let accounts: Account[], audits: string[], sessions: number;
+  let requests: Array<Record<string, unknown>>, requestsFail: boolean;
 
   before(async () => {
     provider = createServer(async (req, res) => {
@@ -110,6 +111,27 @@ describe("SSO login", () => {
     const tokens = prisma.refreshToken as unknown as Record<string, unknown>;
     tokens.deleteMany = async () => ({ count: 0 });
     tokens.create = async () => { sessions += 1; return {}; };
+    type RequestQuery = { where: Record<string, Record<string, string>>; create: Record<string, unknown>; update: Record<string, unknown> };
+    const findRequest = ({ where }: Pick<RequestQuery, "where">) =>
+      requests.find((row) => row.ssoSubject === (where.ssoIssuer_ssoSubject ?? where).ssoSubject);
+    Object.assign(prisma.accessRequest as unknown as Record<string, unknown>, {
+      findUnique: async (query: RequestQuery) => {
+        if (requestsFail) throw new Error("database detail");
+        return findRequest(query) ?? null;
+      },
+      upsert: async (query: RequestQuery) => {
+        const row = findRequest(query);
+        if (row) return Object.assign(row, query.update);
+        requests.push({ id: `request-${requests.length + 1}`, status: "PENDING", ...query.create });
+        return requests.at(-1);
+      },
+      deleteMany: async (query: RequestQuery) => {
+        const row = findRequest(query);
+        if (row?.status !== "PENDING") return { count: 0 };
+        requests.splice(requests.indexOf(row), 1);
+        return { count: 1 };
+      },
+    });
     (prisma.auditLog as unknown as Record<string, unknown>).create =
       async ({ data }: { data: { action: string; description: string } }) => {
         audits.push(`${data.action} ${data.description}`);
@@ -123,6 +145,7 @@ describe("SSO login", () => {
     });
     Object.assign(prisma.refreshToken, { deleteMany: originals.tokenDelete, create: originals.tokenCreate });
     Object.assign(prisma.auditLog, { create: originals.audit });
+    Object.assign(prisma.accessRequest, originals.request);
     for (const [name, value] of Object.entries(originalEnv)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
@@ -149,6 +172,8 @@ describe("SSO login", () => {
     nonceOverride = null;
     audits = [];
     sessions = 0;
+    requests = [];
+    requestsFail = false;
   });
 
   const cookieOf = (response: Response, name: string) =>
@@ -174,11 +199,14 @@ describe("SSO login", () => {
     const { code, state, cookie } = await start();
     return callback({ code, state }, cookie);
   };
-  const assertRefused = (response: Response, reason: string, status = "failed") => {
+  const assertRefused = (response: Response, reason: string, status = "failed", created = false) => {
     assert.equal(statusOf(response), status);
     assert.equal(cookieOf(response, "accessToken"), undefined);
     assert.equal(sessions, 0);
-    assert.deepEqual(audits, [`auth.login.failed outcome=failed method=sso reason=${reason}`]);
+    assert.deepEqual(audits, [
+      `auth.login.failed outcome=failed method=sso reason=${reason}`,
+      ...(created ? ["auth.access-request.create outcome=PENDING"] : []),
+    ]);
   };
 
   it("SSO-01 links one verified account and the session skips the temporary password", async () => {
@@ -235,7 +263,6 @@ describe("SSO login", () => {
   it("SSO-07 refuses unknown, inactive, ambiguous and already linked accounts", async () => {
     process.env.OIDC_EMPLOYEE_ID_CLAIM = "employee";
     for (const [rows, reason] of [
-      [[], "not_found"],
       [[account("student", { isActive: false })], "inactive"],
       [[account("student", { isActive: false, ssoIssuer: issuer, ssoSubject: "subject" })], "inactive"],
       [[account("student"), account("staff", { employeeId: "E1" })], "ambiguous"],
@@ -246,6 +273,43 @@ describe("SSO login", () => {
       claims.employee = "E1";
       assertRefused(await signIn(), reason);
     }
+  });
+
+  it("SSO-18 turns an unknown verified person into one pending request without signing them in", async () => {
+    accounts = [];
+    claims.name = "  Synthetic Person  ";
+    assertRefused(await signIn(), "not_found", "requested", true);
+    assert.equal(requests.length, 1);
+    assert.deepEqual([requests[0].name, requests[0].email, requests[0].studentId], ["Synthetic Person", "student@kkumail.example", null]);
+
+    audits = [];
+    assertRefused(await signIn(), "not_found", "requested");
+    assert.equal(requests.length, 1);
+
+    audits = [];
+    requests[0].status = "REJECTED";
+    assertRefused(await signIn(), "not_found", "declined");
+
+    // อนุมัติแล้วแต่บัญชีถูกลบภายหลัง ต้องรออนุมัติใหม่
+    audits = [];
+    requests[0].status = "APPROVED";
+    assertRefused(await signIn(), "not_found", "requested", true);
+    assert.equal(requests[0].status, "PENDING");
+
+    accounts = [account("student")];
+    assert.equal(statusOf(await signIn()), "done");
+    assert.deepEqual(requests, []);
+  });
+
+  it("SSO-19 keeps the plain refusal when the request has no verified identity or cannot be saved", async () => {
+    accounts = [];
+    claims.email_verified = false;
+    assertRefused(await signIn(), "not_found");
+    assert.deepEqual(requests, []);
+    audits = [];
+    claims.email_verified = true;
+    requestsFail = true;
+    assertRefused(await signIn(), "not_found");
   });
 
   it("SSO-08 matches a student ID claim from userinfo in either format", async () => {

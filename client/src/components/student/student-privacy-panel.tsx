@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { isAxiosError } from "axios";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
 import { HealthConsentDialog } from "@/components/student/health-consent";
+import { StudentPrivacyRequests } from "@/components/student/student-privacy-requests";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { getApiErrorMessage } from "@/lib/api-error";
@@ -17,7 +17,6 @@ export function StudentPrivacyPanel() {
   const [consent, setConsent] = useState<HealthConsentState | null>(null);
   const [dialog, setDialog] = useState<"grant" | "withdraw" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
@@ -52,26 +51,6 @@ export function StudentPrivacyPanel() {
     }
   };
 
-  const download = async () => {
-    setDownloading(true);
-    setError("");
-    try {
-      const { data } = await api.get<Blob>("/api/student/me/data-export", { responseType: "blob" });
-      const url = URL.createObjectURL(data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "nucare-personal-data.json";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-      setNotice("ดาวน์โหลดไฟล์ข้อมูลแล้ว");
-    } catch (error) {
-      setError(isAxiosError(error) && error.response?.status === 429
-        ? "ดาวน์โหลดข้อมูลบ่อยเกินไป กรุณาลองใหม่ภายหลัง" : "ดาวน์โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่");
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   const closeForm = () => {
     if (!busy) setDialog(null);
   };
@@ -87,7 +66,7 @@ export function StudentPrivacyPanel() {
       }}>ลองใหม่</button> : null}
       {!consent && !loadFailed ? <InlineLoader label="กำลังโหลดสถานะความยินยอม" /> : null}
       {consent ? (
-        <div className="grid gap-3 border-b border-slate-200 pb-4 sm:grid-cols-[1fr_auto] sm:items-center">
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
           <div>
             <h3 className="font-semibold text-slate-950">การใช้ข้อมูลสุขภาพ</h3>
             <p className="mt-1 text-sm text-slate-700">
@@ -103,12 +82,7 @@ export function StudentPrivacyPanel() {
           </div>
         </div>
       ) : null}
-
-      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-        <button type="button" className={UI_DIALOG_CANCEL} disabled={downloading} onClick={() => void download()}>
-          {downloading ? "กำลังดาวน์โหลด…" : "ดาวน์โหลดข้อมูลของฉัน (JSON)"}
-        </button>
-      </div>
+      <StudentPrivacyRequests />
       {dialog === "grant" && consent ? <HealthConsentDialog version={consent.version} onDecline={closeForm} onAccept={(state) => {
         setConsent(state);
         setDialog(null);

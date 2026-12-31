@@ -7,7 +7,7 @@ import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { isObservation, selectReferralUpdates, type ReferralUpdateAlert } from "@/lib/referral-updates";
+import { isConsultationNotice, isObservation, selectReferralUpdates, type ReferralUpdateAlert } from "@/lib/referral-updates";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
 
 const PREVIEW_COUNT = 5;
@@ -16,10 +16,11 @@ const formatWhen = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
 /** เรื่องที่ผู้ใช้ต้องรู้หรือติดตามต่อ ซ่อนทั้งส่วนเมื่อไม่มีรายการใหม่ */
-export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpened }: {
+export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpened, onAcknowledged }: {
   viewer?: "advisor" | "staff";
   onOpenReferrals?: () => void;
   onCaseOpened?: () => void;
+  onAcknowledged?: () => void;
 }) {
   const heading = viewer === "staff" ? "เรื่องใหม่ที่ส่งถึงทีม" : "แจ้งเตือนเรื่องส่งต่อ";
   const [intake, setIntake] = useState<ReferralUpdateAlert | null>(null);
@@ -49,8 +50,9 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
     try {
       await api.patch(`/api/alerts/${id}/acknowledge`);
       setUpdates((current) => current.filter((item) => item.id !== id));
+      onAcknowledged?.();
     } catch (saveError) {
-      setError(getApiErrorMessage(saveError, "รับทราบไม่สำเร็จ กรุณาลองใหม่"));
+      setError(getApiErrorMessage(saveError, "บันทึกไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setBusyId(null);
     }
@@ -63,7 +65,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
       title={updates.length ? `${heading} (${updates.length})` : heading}
       icon={Send}
       action={onOpenReferrals ? (
-        <button type="button" onClick={onOpenReferrals} className={UI_TEXT_LINK}>ดูเคสส่งต่อ</button>
+        <button type="button" onClick={onOpenReferrals} className={UI_TEXT_LINK}>ดูการส่งต่อ</button>
       ) : null}
     >
       {error ? <InlineAlert>{error}</InlineAlert> : null}
@@ -76,7 +78,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
               <p className="mt-1 text-xs text-slate-600">{formatWhen(item.createdAt)}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {item.studentId && viewer === "staff" && item.sourceType !== "CaseReferral" ? (
+              {item.studentId && viewer === "staff" && item.sourceType !== "CaseReferral" && !isConsultationNotice(item) ? (
                 <button type="button" disabled={busyId !== null} onClick={() => setIntake(item)} className={UI_ACTION_PRIMARY_COMPACT}>
                   เปิดเคส
                 </button>
@@ -87,7 +89,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
                 onClick={() => void acknowledge(item.id)}
                 className={UI_ACTION_SECONDARY_COMPACT}
               >
-                รับทราบ
+                {viewer === "advisor" ? "อ่านแล้ว" : "รับทราบ"}
               </button>
             </div>
           </li>

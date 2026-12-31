@@ -8,12 +8,14 @@ type AnimatedDownloadButtonProps = Pick<ComponentPropsWithoutRef<"button">,
 > & {
   label?: string;
   busy?: boolean;
+  busyLabel?: string;
   primary?: boolean;
 };
 
 export function AnimatedDownloadButton({
   label = "ดาวน์โหลด CSV",
   busy = false,
+  busyLabel = "กำลังดาวน์โหลด…",
   primary = false,
   className = "",
   disabled,
@@ -35,7 +37,7 @@ export function AnimatedDownloadButton({
         : <Download className={`${styles.icon} size-4 shrink-0`} aria-hidden />}
       <span className={styles.label}>
         <span aria-hidden={busy || undefined} className={busy ? "invisible" : undefined}>{label}</span>
-        <span aria-hidden={!busy} className={busy ? undefined : "invisible"}>กำลังดาวน์โหลด…</span>
+        <span aria-hidden={!busy} className={busy ? undefined : "invisible"}>{busyLabel}</span>
       </span>
     </button>
   );

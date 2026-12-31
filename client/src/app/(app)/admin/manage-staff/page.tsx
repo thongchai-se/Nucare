@@ -9,8 +9,9 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
-import { useAdminRoster } from "@/hooks/use-admin-roster";
+import { useAdminRoster, type RosterFilters } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
+import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -179,12 +180,11 @@ export default function ManageStaffPage() {
 
   const isAdmin = useMemo(() => hasRole(user, "ADMIN"), [user]);
 
+  const rosterFilters: RosterFilters = { directory: "staff", search: searchKeyword, status: statusFilter, role: roleFilter };
   const {
     users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,
     endIndex: endItemIndex, loading: loadingUsers, hasRequestedPage, error: rosterError, refresh: refreshRoster,
-  } = useAdminRoster<ManagedUser>(!loading && isAdmin, {
-    directory: "staff", search: searchKeyword, status: statusFilter, role: roleFilter,
-  }, currentPage, rowsPerPage);
+  } = useAdminRoster<ManagedUser>(!loading && isAdmin, rosterFilters, currentPage, rowsPerPage);
   const canGoPrev = visiblePage > 1;
   const canGoNext = visiblePage < totalPages;
 
@@ -547,6 +547,7 @@ export default function ManageStaffPage() {
             <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ แยกจากบัญชีนักศึกษาอย่างชัดเจน</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+            <RosterExportButton filters={rosterFilters} total={total} disabled={loadingUsers} />
             <Link
               href="/admin/import"
               className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"

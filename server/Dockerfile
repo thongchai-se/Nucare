@@ -13,6 +13,8 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=5000
+# Prisma บน Alpine แย่งหน่วยความจำกันเมื่อมีหลายเธรด เครื่องหลายคอร์จึงยิ่งช้า (วัดด้วย scripts/load-test-faculty.sh)
+ENV TOKIO_WORKER_THREADS=1
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma

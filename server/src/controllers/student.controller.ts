@@ -1,5 +1,6 @@
 import { escalationHours } from "../lib/escalation-config";
 import { recordFollowUp } from "../lib/follow-up-notification";
+import { ACTIVE_CONSULTATION_STATUSES } from "../lib/active-consultation";
 import { openDueSpecialistRequests, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import {
   AlertPriority,
@@ -22,6 +23,7 @@ import { displayAccountImage, readAccountProfileMetadata } from "../lib/account-
 import { writeAuditLog, getRequestIpAddress } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { consultationTeacherWhere } from "../lib/care-teacher";
+import { listStudentLearningPlans } from "../lib/learning-issues";
 import {
   canStudentCancelConsultation,
   consultationChannelLabel,
@@ -45,7 +47,7 @@ import {
 } from "../lib/mental-health-schedule-offers";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { notifyUser } from "../lib/notify-user";
-import { sendConsultationRequestEmail } from "../lib/consultation-reminder";
+import { notifyStaffOfConsultation, sendConsultationRequestEmail } from "../lib/consultation-reminder";
 import { prisma } from "../lib/prisma";
 import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -206,6 +208,7 @@ const consultationOfferSelect = {
   },
 };
 
+const DASHBOARD_CONSULTATION_LIMIT = 10;
 const dashboardConsultationSelect = {
   id: true,
   teacherKind: true,
@@ -321,10 +324,10 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       emergencyCases,
       advisorAssignments,
       consultationRequests,
-      openAdvisorConsultation,
       mentalHealthAppointments,
       mentalHealthAppointmentHistory,
       openCounselingReferral,
+      learningPlans,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -391,10 +394,9 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
           studentId: userId,
         },
         orderBy: { updatedAt: "desc" },
-        take: 10,
+        take: DASHBOARD_CONSULTATION_LIMIT,
         select: dashboardConsultationSelect,
       }),
-      findOpenAdvisorConsultation(prisma, userId),
       prisma.mentalHealthAppointment.findMany({
         where: {
           studentId: userId,
@@ -473,8 +475,14 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         },
         orderBy: { updatedAt: "desc" },
       }),
+      listStudentLearningPlans(userId),
     ]);
 
+    // รายการข้างบนเรียงแบบเดียวกันอยู่แล้ว ค้นเพิ่มเฉพาะเมื่อยังมีคำขอเก่ากว่าที่ไม่ได้โหลดมา
+    const listedOpen = consultationRequests.find(({ status }) => ACTIVE_CONSULTATION_STATUSES.includes(status));
+    const openAdvisorConsultation = listedOpen
+      ? { id: listedOpen.id, status: listedOpen.status }
+      : consultationRequests.length < DASHBOARD_CONSULTATION_LIMIT ? null : await findOpenAdvisorConsultation(prisma, userId);
     if (openAdvisorConsultation && !consultationRequests.some(({ id }) => id === openAdvisorConsultation.id)) {
       const openRequest = await prisma.consultationRequest.findUnique({
         where: { id: openAdvisorConsultation.id, studentId: userId },
@@ -521,6 +529,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       }),
       mentalHealthScheduleOffers,
       openAdvisorConsultation,
+      learningPlans,
       openCounselingReferral: openCounselingReferral
         ? {
             id: openCounselingReferral.id,
@@ -682,12 +691,12 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
       prisma.user.findMany({
         where: { AND: [consultationTeacherWhere(userId, CareTeacherKind.ADVISOR), searchFilter] },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, employeeId: true, image: true, role: true, additionalRoles: true },
+        select: { id: true, name: true, employeeId: true, image: true, role: true, additionalRoles: true, officeRoom: true },
       }),
       prisma.user.findMany({
         where: { AND: [specialistRoleWhere, searchFilter] },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, image: true },
+        select: { id: true, name: true, image: true, officeRoom: true },
       }),
     ]);
 
@@ -697,12 +706,14 @@ export const listConsultationTeachers = async (req: Request, res: Response): Pro
       Promise.all(teachers.map(async (teacher) => ({
         ...mapConsultationTeacher(teacher, true),
         phone: await contactPhone(teacher),
+        officeRoom: teacher.officeRoom,
       }))),
       Promise.all(specialists.map(async (specialist) => ({
         id: specialist.id,
         name: specialist.name,
         image: displayAccountImage(specialist.id, specialist.image),
         phone: await contactPhone(specialist),
+        officeRoom: specialist.officeRoom,
       }))),
     ]);
     res.status(200).json({
@@ -930,7 +941,8 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
         description: formatAuditMetadata({ teacherId: teacher.id, channel: parsed.data.preferredChannel }),
         ipAddress: getRequestIpAddress(req),
       }, tx);
-      return { kind: "created", consultationRequest } as const;
+      const sendStaffEmail = await notifyStaffOfConsultation(tx, { id: request.id, student: { id: userId, name: student.name }, teacher });
+      return { kind: "created", consultationRequest, sendStaffEmail } as const;
     }, { timeout: 15000 });
 
     if (outcome.kind === "unassigned") {
@@ -943,6 +955,7 @@ export const createConsultationRequest = async (req: Request, res: Response): Pr
     }
     const { consultationRequest } = outcome;
     sendConsultationRequestEmail(teacher);
+    void outcome.sendStaffEmail().catch(() => logger.error("consultation.staff_email_failed"));
 
     res.status(201).json({
       message: "ส่งคำขอรับคำปรึกษาสำเร็จ",

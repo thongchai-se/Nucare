@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Prisma } from "@prisma/client";
-import { claimConsultationReminder, CONSULTATION_STAFF_SOURCE, releaseUnavailableTeacherRequest } from "./consultation-reminder";
+import {
+  claimConsultationReminder, CONSULTATION_NOTICE_SOURCE, CONSULTATION_STAFF_SOURCE, notifyStaffOfConsultation, releaseUnavailableTeacherRequest,
+} from "./consultation-reminder";
 import { getEmailProvider } from "./email";
 import { HOUR_MS, isReminderDue } from "./escalation-config";
 
@@ -45,6 +47,20 @@ describe("reminder timing", () => {
     assert.equal(isReminderDue({ ...item, escalationCount: 3, lastEscalatedAt: hoursAgo(99) }, 24 * HOUR_MS, now), false);
     assert.equal(isReminderDue({ ...item, escalationCount: 3, lastEscalatedAt: hoursAgo(168) }, 24 * HOUR_MS, now), true);
     assert.equal(isReminderDue({ ...item, escalationCount: 9, lastEscalatedAt: hoursAgo(167) }, 24 * HOUR_MS, now), false);
+  });
+});
+
+describe("telling the student development team about a new request", () => {
+  it("names the student and the teacher in the system only, and keeps names out of the email", async (t) => {
+    const mails: { subject: string; text: string }[] = [];
+    t.mock.method(getEmailProvider(), "send", async (mail: { subject: string; text: string }) => { mails.push(mail); return { ok: true as const }; });
+    const { tx, created } = fixture({});
+    const send = await notifyStaffOfConsultation(tx, { id: "request", student: user("student"), teacher: user("teacher") });
+    await send();
+    assert.deepEqual(created.map((alert) => [alert.recipientUserId, alert.sourceType, alert.sourceId]), [["staff", CONSULTATION_NOTICE_SOURCE, "request"]]);
+    assert.match(`${created[0].title}${created[0].message}`, /ชื่อ student.*ชื่อ teacher/);
+    assert.equal(mails.length, 1);
+    assert.doesNotMatch(`${mails[0].subject}${mails[0].text}`, /ชื่อ/);
   });
 });
 

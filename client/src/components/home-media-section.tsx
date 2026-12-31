@@ -329,11 +329,12 @@ export function VideoCollection() {
   );
 }
 
-export function HomeMediaSection() {
+export function HomeMediaSection({ showActivities = true, showVideo = true }: { showActivities?: boolean; showVideo?: boolean }) {
+  if (!showActivities && !showVideo) return null;
   return <div id="media" className="bg-white">
     <div className="mx-auto flex max-w-7xl flex-col gap-8 px-4 py-8 sm:gap-10 sm:px-6 sm:py-10 lg:gap-12 lg:px-8 lg:py-14">
-      <ActivityCollection preview />
-      <HomeFeaturedVideo />
+      {showActivities ? <ActivityCollection preview /> : null}
+      {showVideo ? <HomeFeaturedVideo /> : null}
     </div>
   </div>;
 }

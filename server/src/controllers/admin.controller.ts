@@ -9,6 +9,7 @@ import { isLastActiveAdmin, lockActiveAdminChanges } from "../lib/active-admin-l
 import { adminRosterQuerySchema, buildAdminRosterWhere } from "../lib/admin-roster";
 import { formatAuditMetadata, getAdminUserAuditMetadata } from "../lib/audit-metadata";
 import { buildExecutiveDashboardStats } from "../lib/executive-analytics";
+import { loadMemberReport } from "../lib/member-report";
 import { normalizePersonNameForRole } from "../lib/name-prefix";
 import { prisma } from "../lib/prisma";
 import { openDueSpecialistRequests } from "../lib/specialist-request-escalation";
@@ -29,6 +30,7 @@ import {
   STUDY_YEAR_PROMOTION_ACTION,
   studyYearPromotionSchema,
 } from "../lib/study-year-promotion";
+import { generateNextStaffEmployeeId } from "../lib/staff-employee-id";
 import { createTemporaryPassword } from "../lib/temporary-password";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import {
@@ -206,6 +208,7 @@ const importStaffRowSchema = z
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().email(),
     roles: z.array(managedStaffRoleSchema).min(1).max(managedStaffRoleValues.length),
+    officeRoom: z.string().trim().max(120).optional(),
   })
   .strict();
 
@@ -249,6 +252,8 @@ type ImportStaffRow = {
   name: string;
   email: string;
   roles: ManagedStaffRole[];
+  /** undefined = ไฟล์ไม่ได้กรอก คงค่าเดิมไว้ */
+  officeRoom?: string;
 };
 
 type ImportAuditOutcome = "success" | "partial" | "failed";
@@ -344,17 +349,6 @@ const normalizeSection = (raw?: string | null): string => {
 };
 
 const normalizeComparableSection = (raw?: string | null): string => (raw?.trim() || "").toLowerCase();
-
-const staffEmployeeIdPrefixMap: Record<ManagedStaffRole | typeof Role.INSTRUCTOR, string> = {
-  ADMIN: "ADM",
-  ADVISOR: "ADV",
-  EXECUTIVE: "EXE",
-  INSTRUCTOR: "INS",
-  MENTAL_HEALTH: "MHT",
-  STUDENT_DEVELOPMENT: "SDV",
-};
-
-const EMPLOYEE_ID_SEQUENCE_PAD_LENGTH = 3;
 
 const normalizeAdvisorId = (raw?: string | null): string | null => {
   const trimmed = raw?.trim() || "";
@@ -522,6 +516,7 @@ const hasStaffProfileChanges = (
     email: string | null;
     role: Role;
     additionalRoles?: Role[] | null;
+    officeRoom: string | null;
     isActive: boolean;
   },
   row: ImportStaffRow
@@ -536,6 +531,7 @@ const hasStaffProfileChanges = (
     normalizeEmail(user.email) !== normalizeEmail(row.email) ||
     existingRoles.length !== nextRoles.length ||
     existingRoles.some((role, index) => role !== nextRoles[index]) ||
+    (row.officeRoom !== undefined && row.officeRoom !== user.officeRoom) ||
     !user.isActive
   );
 };
@@ -547,6 +543,7 @@ type ExistingStaffImportUser = {
   employeeId: string | null;
   role: Role;
   additionalRoles?: Role[] | null;
+  officeRoom: string | null;
   isActive: boolean;
 };
 
@@ -633,44 +630,6 @@ const mapManagedUser = (user: {
 const normalizeEmployeeId = (raw?: string): string | null => {
   const trimmed = raw?.trim() || "";
   return trimmed.length > 0 ? trimmed : null;
-};
-
-const buildStaffEmployeeId = (prefix: string, sequence: number): string =>
-  `${prefix}${String(sequence).padStart(EMPLOYEE_ID_SEQUENCE_PAD_LENGTH, "0")}`;
-
-const generateNextStaffEmployeeId = async (
-  tx: Prisma.TransactionClient,
-  role: ManagedStaffRole
-): Promise<string> => {
-  const prefix = staffEmployeeIdPrefixMap[role];
-  const existingUsers = await tx.user.findMany({
-    where: {
-      role,
-      employeeId: {
-        not: null,
-      },
-    },
-    select: {
-      employeeId: true,
-    },
-  });
-
-  let maxSequence = 0;
-
-  for (const user of existingUsers) {
-    const normalizedEmployeeId = user.employeeId?.trim().toUpperCase() || "";
-    const match = new RegExp(`^${prefix}(\\d+)$`).exec(normalizedEmployeeId);
-    if (!match) {
-      continue;
-    }
-
-    const sequence = Number.parseInt(match[1], 10);
-    if (Number.isFinite(sequence)) {
-      maxSequence = Math.max(maxSequence, sequence);
-    }
-  }
-
-  return buildStaffEmployeeId(prefix, maxSequence + 1);
 };
 
 const parseManagedUserPayload = (
@@ -861,6 +820,38 @@ export const listAdminRoster = async (req: Request, res: Response): Promise<void
     res.json(result);
   } catch {
     res.status(500).json({ message: "Failed to list directory" });
+  }
+};
+
+/** ส่งรายชื่อทั้งหมดตามตัวกรองเดียวกับหน้าทะเบียน บันทึกผู้ดาวน์โหลดก่อนส่งข้อมูลทุกครั้ง */
+export const exportAdminRoster = async (req: Request, res: Response): Promise<void> => {
+  const actorUserId = req.user?.userId;
+  if (!actorUserId) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const parsed = adminRosterQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ message: "ตัวกรองรายชื่อไม่ถูกต้อง" });
+    return;
+  }
+  try {
+    const rows = await prisma.user.findMany({
+      where: buildAdminRosterWhere(parsed.data, actorUserId),
+      select: managedUserSelect,
+      orderBy: [{ role: "asc" }, { name: "asc" }, { id: "asc" }],
+    });
+    await writeAuditLog({
+      actorUserId,
+      action: "admin.roster.export",
+      entityType: "User",
+      description: formatAuditMetadata({ directory: parsed.data.directory, count: rows.length }),
+      ipAddress: getRequestIpAddress(req),
+    });
+    res.json({ users: rows.map(mapManagedUser) });
+  } catch {
+    logger.error("admin.roster_export_failed");
+    res.status(500).json({ message: "ส่งออกรายชื่อไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -2123,6 +2114,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       ),
       email: normalizeEmail(row.email) as string,
       roles: splitPrimaryAndAdditionalStaffRoles(row.roles).assignedRoles,
+      officeRoom: row.officeRoom || undefined,
     }));
   } catch (error) {
     res.status(400).json({
@@ -2148,6 +2140,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
         employeeId: true,
         role: true,
         additionalRoles: true,
+        officeRoom: true,
         isActive: true,
       },
     });
@@ -2236,6 +2229,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
                 role: nextRoles.primaryRole,
                 additionalRoles: nextRoles.additionalRoles,
                 employeeId,
+                officeRoom: row.officeRoom,
                 ...accountStatusData(true),
               },
               select: {
@@ -2244,6 +2238,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
                 employeeId: true,
                 role: true,
                 additionalRoles: true,
+                officeRoom: true,
                 name: true,
                 isActive: true,
               },
@@ -2283,6 +2278,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
               role: nextRoles.primaryRole,
               additionalRoles: nextRoles.additionalRoles,
               employeeId,
+              officeRoom: row.officeRoom,
               password: passwordHash,
               mustChangePassword: true,
               isActive: true,
@@ -2293,6 +2289,7 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
               employeeId: true,
               role: true,
               additionalRoles: true,
+              officeRoom: true,
               name: true,
               isActive: true,
             },
@@ -2599,8 +2596,8 @@ export const getAdminReportsSummary = async (req: Request, res: Response): Promi
   }
 
   try {
-    const payload = await buildExecutiveDashboardStats();
-    res.status(200).json(payload);
+    const [payload, members] = await Promise.all([buildExecutiveDashboardStats(), loadMemberReport()]);
+    res.status(200).json({ ...payload, members });
   } catch (error) {
     logger.error("Get admin reports summary error:", error);
     res.status(500).json({ message: "Failed to fetch admin reports summary" });

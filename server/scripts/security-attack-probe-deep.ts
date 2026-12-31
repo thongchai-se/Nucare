@@ -80,11 +80,8 @@ async function main() {
           Cookie: a1.cookie,
         },
         body: JSON.stringify({
-          careDate: new Date().toISOString(),
-          careType: "probe",
-          topic: "attack topic probe line",
-          action: "should fail IDOR",
-          outcome: "x",
+          contactType: "โทรศัพท์",
+          note: "attack probe note",
         }),
       }
     );
@@ -103,11 +100,8 @@ async function main() {
             Cookie: a1.cookie,
           },
           body: JSON.stringify({
-            careDate: new Date().toISOString().slice(0, 10),
-            careType: "probe-mass",
-            topic: "mass assignment probe topic",
-            action: "extra fields should be rejected",
-            outcome: "ok",
+            contactType: "โทรศัพท์",
+            note: "attack probe note",
             advisorId: "hijack-advisor",
             studentId: foreign.id,
             isUrgent: true,

@@ -51,7 +51,7 @@ export function resolveAlertCloseData(input: AlertClosePolicyInput): AlertCloseP
     return {
       allowed: false,
       code: "MUST_ACKNOWLEDGE",
-      message: "ต้องกดรับเรื่องก่อนจึงจะบันทึกและปิดเคสได้",
+      message: "ต้องกดรับเรื่องก่อนจึงจะบันทึกและปิดเรื่องได้",
     };
   }
 

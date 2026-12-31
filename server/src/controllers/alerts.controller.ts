@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { resolveAlertCloseData } from "../lib/alert-close-policy";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { incomingAlertWhere, withReporterName } from "../lib/incoming-alerts";
 import { prisma } from "../lib/prisma";
 import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter";
 import { hasAssignedRole } from "../lib/roles";
@@ -29,7 +30,9 @@ async function ownAlertWhere(req: Request, userId: string): Promise<Prisma.Alert
   };
 }
 
-/** รายการแจ้งเตือนของผู้ใช้ที่ล็อกอิน (สูงสุด 100 รายการล่าสุด) */
+const RECENT_ALERT_LIMIT = 100;
+
+/** แจ้งเตือนล่าสุด 100 รายการ รวมคำขอติดตามที่ค้าง และเรื่องที่ปิดแล้ว 100 รายการล่าสุดเพื่อดูบันทึกย้อนหลัง */
 export const listMyAlerts = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.userId;
   if (!userId) {
@@ -39,15 +42,24 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
 
   try {
     const where = await ownAlertWhere(req, userId);
-    const [recent, pendingCare] = await Promise.all([
-      prisma.alert.findMany({ where, orderBy: { createdAt: "desc" }, take: 100 }),
+    const include = { actor: { select: { name: true } } } as const;
+    const recent = await prisma.alert.findMany({ where, include, orderBy: { createdAt: "desc" }, take: RECENT_ALERT_LIMIT });
+    // ไม่ถึงขีดจำกัดแปลว่าได้ครบทุกรายการแล้ว ค้นรายการเก่าเพิ่มเฉพาะคนที่มีแจ้งเตือนมาก
+    const [pendingCare, closedIncoming] = recent.length < RECENT_ALERT_LIMIT ? [[], []] : await Promise.all([
       prisma.alert.findMany({
         where: { ...where, sourceType: STUDENT_CARE_ALERT_SOURCE, status: pendingCareReminder },
+        include,
         orderBy: { createdAt: "desc" },
       }),
+      prisma.alert.findMany({
+        where: { AND: [where, incomingAlertWhere], status: AlertStatus.CLOSED },
+        include,
+        orderBy: { closedAt: { sort: "desc", nulls: "last" } },
+        take: 100,
+      }),
     ]);
-    const recentIds = new Set(recent.map(({ id }) => id));
-    const alerts = recent.concat(pendingCare.filter(({ id }) => !recentIds.has(id)));
+    const alerts = [...new Map([...recent, ...pendingCare, ...closedIncoming].map((alert) => [alert.id, alert])).values()]
+      .map(withReporterName);
 
     res.status(200).json({ alerts: await redactWelfareReferralAlerts(alerts) });
   } catch (error) {

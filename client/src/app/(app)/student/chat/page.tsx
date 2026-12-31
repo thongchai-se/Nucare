@@ -9,6 +9,7 @@ import { ArrowLeft, MessageCircle } from "lucide-react";
 import { ChatRoom } from "@/components/student-chat/chat-room";
 import {
   STUDENT_CHAT_PERSONA_STORAGE_KEY,
+  type ChatCounselor,
   type StudentChatPersona,
   type StudentChatPersonaId,
 } from "@/components/student-chat/types";
@@ -56,12 +57,16 @@ function StudentChatContent() {
   const router = useRouter();
   const requested = useSearchParams().get("persona");
   const [personas, setPersonas] = useState<StudentChatPersona[]>([]);
+  const [counselor, setCounselor] = useState<ChatCounselor | null>(null);
 
   // รอคำทักของรอบนี้จากเซิร์ฟเวอร์ก่อนเปิดห้อง ถ้าโหลดไม่ได้ยังคุยต่อด้วยข้อมูลสำรอง
   useEffect(() => {
     const controller = new AbortController();
-    api.get<{ personas: StudentChatPersona[] }>("/api/student/chat/personas", { signal: controller.signal })
-      .then(({ data }) => setPersonas(data.personas?.length ? data.personas : FALLBACK_PERSONAS))
+    api.get<{ personas: StudentChatPersona[]; counselor?: ChatCounselor | null }>("/api/student/chat/personas", { signal: controller.signal })
+      .then(({ data }) => {
+        setPersonas(data.personas?.length ? data.personas : FALLBACK_PERSONAS);
+        setCounselor(data.counselor ?? null);
+      })
       .catch(() => { if (!controller.signal.aborted) setPersonas(FALLBACK_PERSONAS); });
     return () => controller.abort();
   }, []);
@@ -96,7 +101,7 @@ function StudentChatContent() {
           <MessageCircle className="size-4 shrink-0" aria-hidden="true" /> แชทกับผู้เชี่ยวชาญ
         </Link>
       </nav>
-      <ChatRoom key={persona.id} persona={persona} />
+      <ChatRoom key={persona.id} persona={persona} counselor={counselor} />
     </div>
   );
 }

@@ -10,7 +10,7 @@ test("staff see whether the advisor has acted", () => {
 });
 
 test("acknowledging alone never reads as followed up", () => {
-  assert.equal(followUpLabel({ followUp: "ACKNOWLEDGED", advisorName: null }, "advisor"), "รับทราบแล้ว ยังไม่ติดตาม");
+  assert.equal(followUpLabel({ followUp: "ACKNOWLEDGED", advisorName: null }, "advisor"), "รับเรื่องแล้ว ยังไม่ติดตาม");
   assert.equal(followUpLabel({ followUp: "FOLLOWED_UP", advisorName: null }, "advisor"), "ติดตามแล้ว");
 });
 

@@ -8,8 +8,9 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { useAuth } from "@/context/auth.context";
-import { useAdminRoster } from "@/hooks/use-admin-roster";
+import { useAdminRoster, type RosterFilters } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
+import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { StudyYearPromotionDialog } from "@/components/admin/study-year-promotion-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
@@ -189,12 +190,11 @@ export default function ManageStudentsPage() {
 
   const isAdmin = useMemo(() => hasRole(user, "ADMIN"), [user]);
 
+  const rosterFilters: RosterFilters = { directory: "students", search: searchKeyword, status: statusFilter, year: yearFilter };
   const {
     users: paginatedUsers, total, visiblePage, totalPages, startIndex: startItemIndex,
     endIndex: endItemIndex, yearCounts, loading: loadingUsers, hasRequestedPage, error: rosterError, refresh: refreshRoster,
-  } = useAdminRoster<ManagedUser>(!loading && isAdmin, {
-    directory: "students", search: searchKeyword, status: statusFilter, year: yearFilter,
-  }, currentPage, rowsPerPage);
+  } = useAdminRoster<ManagedUser>(!loading && isAdmin, rosterFilters, currentPage, rowsPerPage);
   const canGoPrev = visiblePage > 1;
   const canGoNext = visiblePage < totalPages;
   const yearOptions = yearCounts.flatMap(({ studyYear }) => studyYear !== null && studyYear > 0 ? [studyYear] : []);
@@ -530,6 +530,7 @@ export default function ManageStudentsPage() {
             <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีนักศึกษาโดยเฉพาะ แยกออกจากบุคลากรเพื่อให้ค้นหา แก้ไข และตรวจสอบได้ง่ายขึ้น</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+            <RosterExportButton filters={rosterFilters} total={total} disabled={loadingUsers} />
             <button
               type="button"
               onClick={() => setBulkModalOpen(true)}

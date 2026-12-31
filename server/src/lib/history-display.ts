@@ -50,15 +50,15 @@ export function behaviorSeverityLabel(severity: BehaviorSeverity | string): stri
   return "ไม่ระบุ";
 }
 
-/** ป้ายสถานะคำขอปรึกษา */
+/** ป้ายสถานะคำขอปรึกษาในประวัติที่ที่ปรึกษาเห็น */
 export function consultationHistoryStatusLabel(status: ConsultationRequestStatus | string): string {
   switch (status) {
     case ConsultationRequestStatus.PENDING:
     case "PENDING":
-      return "รอรับคำขอ";
+      return "รอรับเรื่อง";
     case ConsultationRequestStatus.ACCEPTED:
     case "ACCEPTED":
-      return "รับคำขอแล้ว";
+      return "รับเรื่องแล้ว";
     case ConsultationRequestStatus.SCHEDULED:
     case "SCHEDULED":
       return "นัดหมายแล้ว";
@@ -69,7 +69,7 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
       return "นศขอยกเลิก";
     case ConsultationRequestStatus.CLOSED:
     case "CLOSED":
-      return "ปิดเคสแล้ว";
+      return "ปิดเรื่องแล้ว";
     case ConsultationRequestStatus.CANCELLED:
     case "CANCELLED":
       return "ยกเลิก";
@@ -78,7 +78,13 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
   }
 }
 
-/** ป้ายสถานะส่งต่อ */
+const ADVISOR_REFERRAL_STATUS_LABEL: Record<string, string> = {
+  PENDING: "รอรับเรื่อง",
+  ACCEPTED: "กำลังดูแล",
+  CLOSED: "ปิดเรื่องแล้ว",
+};
+
+/** ป้ายสถานะส่งต่อที่ผู้บริหารเห็น */
 export function referralHistoryStatusLabel(status: ReferralStatus | string): string {
   switch (status) {
     case ReferralStatus.PENDING:
@@ -151,7 +157,7 @@ export function formatBehaviorHistoryOutcome(severity: BehaviorSeverity | string
   return `ความเร่งด่วน: ${behaviorSeverityLabel(severity)}`;
 }
 
-/** สร้างข้อความ outcome ของการส่งต่อ */
+/** สร้างข้อความ outcome ของการส่งต่อในประวัติที่ที่ปรึกษาเห็น */
 export function formatReferralHistoryOutcome(status: ReferralStatus | string): string {
-  return `สถานะ: ${referralHistoryStatusLabel(status)}`;
+  return `สถานะ: ${ADVISOR_REFERRAL_STATUS_LABEL[status] ?? "ไม่ทราบสถานะ"}`;
 }

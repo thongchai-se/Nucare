@@ -12,6 +12,8 @@ import {
   Server,
   ShieldAlert,
 } from "lucide-react";
+import { AcademicCalendarSettings } from "@/components/admin/academic-calendar-settings";
+import { WebsiteSettings, type WebsiteSettingsValue } from "@/components/admin/website-settings";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
@@ -29,6 +31,27 @@ import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_DAN
 import api from "@/lib/axios";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 
+const SETTINGS_TOPICS = [
+  { id: "settings-status", label: "สถานะระบบ" },
+  { id: "settings-maintenance", label: "ปิดปรับปรุง" },
+  { id: "settings-chat", label: "เวลาแชท" },
+  { id: "settings-calendar", label: "ภาคเรียน" },
+  { id: "settings-home", label: "หน้าแรก" },
+  { id: "settings-guides", label: "วิดีโอสอนใช้งาน" },
+  { id: "settings-counselor", label: "เบอร์อาจารย์" },
+  { id: "settings-website", label: "การค้นหาและสถิติ" },
+  { id: "settings-contact", label: "ข้อมูลคณะ" },
+] as const;
+
+/** เลื่อนและย้ายโฟกัสไปที่การ์ด ผู้ใช้คีย์บอร์ดจึงทำต่อจากหัวข้อนั้นได้ */
+function openTopic(id: string) {
+  const topic = document.getElementById(id);
+  if (!topic) return;
+  topic.tabIndex = -1;
+  topic.focus({ preventScroll: true });
+  topic.scrollIntoView({ block: "start" });
+}
+
 const MAINTENANCE_CONFIRM_PHRASE = "ปิดปรับปรุง";
 
 type SystemHealth = {
@@ -40,7 +63,7 @@ type SystemHealth = {
   timestamp: string;
 };
 
-type SiteSettingsAdmin = {
+type SiteSettingsAdmin = WebsiteSettingsValue & {
   maintenanceEnabled: boolean;
   maintenanceMessage: string;
   facultyNameTh: string;
@@ -365,15 +388,20 @@ export function SettingsView() {
       <div>
         <h1 className={UI_PAGE_TITLE}>ตั้งค่าระบบ</h1>
         <p className={UI_PAGE_DESCRIPTION}>
-          สถานะระบบ โหมดปิดปรับปรุง และข้อมูลติดต่อคณะ
+          สถานะระบบ การเปิดปิดบริการ เว็บไซต์ และข้อมูลติดต่อคณะ
         </p>
+        <nav aria-label="หัวข้อการตั้งค่า" className="mt-4 flex flex-wrap gap-2">
+          {SETTINGS_TOPICS.map(({ id, label }) => (
+            <button key={id} type="button" className={`${UI_FILTER_CHIP.base} ${UI_FILTER_CHIP.inactive} min-h-10`} onClick={() => openTopic(id)}>{label}</button>
+          ))}
+        </nav>
       </div>
 
       {loadError ? (
         <InlineAlert tone="error">{loadError}</InlineAlert>
       ) : null}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section id="settings-status" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Activity className="h-5 w-5 text-[#0057A8]" />
@@ -438,7 +466,7 @@ export function SettingsView() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section id="settings-maintenance" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-amber-600" />
           <h3 className="font-bold text-slate-800">โหมดปิดปรับปรุง</h3>
@@ -487,7 +515,7 @@ export function SettingsView() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section id="settings-chat" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2">
           <Clock className="h-5 w-5 text-[#0057A8]" />
           <h3 className="font-bold text-slate-800">เวลาทำการแชทผู้เชี่ยวชาญ</h3>
@@ -586,7 +614,11 @@ export function SettingsView() {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div id="settings-calendar" className="scroll-mt-4"><AcademicCalendarSettings /></div>
+
+      {settings ? <WebsiteSettings settings={settings} /> : null}
+
+      <section id="settings-contact" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2">
           <Building2 className="h-5 w-5 text-emerald-600" />
           <h3 className="font-bold text-slate-800">ข้อมูลคณะ / ติดต่อ</h3>

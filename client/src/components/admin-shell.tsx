@@ -1,13 +1,17 @@
 "use client";
 
-import { ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BarChart3,
   BriefcaseBusiness,
   Database,
   FileText,
   LayoutDashboard,
+  Mail,
   Settings,
+  ShieldCheck,
+  UserPlus,
+  UserRoundPen,
   Users,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -15,12 +19,20 @@ import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavLink } from "@/components/staff-sidebar-nav-item";
 import { StaffSidebarSection } from "@/components/staff-sidebar-section";
 import { StaffTopBar } from "@/components/staff-top-bar";
+import api from "@/lib/axios";
+import { AdminPendingContext, NO_ADMIN_PENDING, type AdminPendingCounts } from "@/context/admin-pending.context";
+import { ADMIN_ACCESS_REQUESTS_URL } from "@/lib/access-requests";
+import { ADMIN_PRIVACY_REQUESTS_URL } from "@/lib/privacy-requests";
 
-type AdminNavKey =
+export type AdminNavKey =
   | "dashboard"
   | "students"
   | "staff"
   | "import"
+  | "access-requests"
+  | "privacy-requests"
+  | "consent-logs"
+  | "email-blasts"
   | "reports"
   | "audit"
   | "settings"
@@ -37,6 +49,8 @@ type AdminShellProps = {
   children: ReactNode;
   headerSearch?: HeaderSearchProps;
   onLogout: () => Promise<void> | void;
+  /** จำนวนคำขอของเมนูที่เปิดอยู่ ใช้แทนตัวเลขที่เมนูโหลดเอง */
+  pendingRequests?: number;
   title: string;
 };
 
@@ -75,6 +89,24 @@ const dataNavItems: NavItem[] = [
     href: "/admin/import",
     icon: <Database size={20} />,
   },
+  {
+    key: "access-requests",
+    label: "คำขอเข้าใช้ระบบ",
+    href: "/admin/access-requests",
+    icon: <UserPlus size={20} />,
+  },
+  {
+    key: "privacy-requests",
+    label: "คำขอข้อมูลส่วนบุคคล",
+    href: "/admin/privacy-requests",
+    icon: <UserRoundPen size={20} />,
+  },
+  {
+    key: "email-blasts",
+    label: "ส่งอีเมลประกาศ",
+    href: "/admin/email-blasts",
+    icon: <Mail size={20} />,
+  },
 ];
 
 const secondaryNavItems: NavItem[] = [
@@ -89,6 +121,12 @@ const secondaryNavItems: NavItem[] = [
     label: "บันทึกระบบ (Audit Logs)",
     href: "/admin?view=audit",
     icon: <FileText size={20} />,
+  },
+  {
+    key: "consent-logs",
+    label: "ประวัติความยินยอม",
+    href: "/admin/consent-logs",
+    icon: <ShieldCheck size={20} />,
   },
 ];
 
@@ -106,11 +144,25 @@ export function AdminShell({
   children,
   headerSearch: _headerSearch,
   onLogout,
+  pendingRequests,
   title,
 }: AdminShellProps) {
   const router = useRouter();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [loadedPending, setLoadedPending] = useState<AdminPendingCounts>(NO_ADMIN_PENDING);
   const shellRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = <T,>(url: string, key: keyof AdminPendingCounts, count: (data: T) => number) =>
+      void api.get<T>(`${url}/pending-count`, { signal: controller.signal })
+        .then(({ data }) => { if (!controller.signal.aborted) setLoadedPending((current) => ({ ...current, [key]: count(data) })); })
+        .catch(() => { /* ตัวเลขบนเมนูเป็นข้อมูลเสริม หน้ารายการแจ้งข้อผิดพลาดเอง */ });
+    load<{ pending: { correction: number; erasure: number } }>(ADMIN_PRIVACY_REQUESTS_URL, "privacy-requests", ({ pending }) => pending.correction + pending.erasure);
+    load<{ pending: number }>(ADMIN_ACCESS_REQUESTS_URL, "access-requests", ({ pending }) => pending);
+    return () => controller.abort();
+  }, [activeNav]);
+
   // เมื่อย้อนหรือเดินหน้าระหว่างเมนูใน URL เดียวกัน แผงมือถือจะปิดพร้อมกับการเปลี่ยนมุมมอง
   useLayoutEffect(() => {
     setIsMobileMenuOpen(false);
@@ -136,6 +188,7 @@ export function AdminShell({
     items.map(({ key, href, icon, label }) => (
       <StaffSidebarNavLink
         key={key}
+        badge={(key === activeNav ? pendingRequests : undefined) ?? (key in loadedPending ? loadedPending[key as keyof AdminPendingCounts] : undefined)}
         href={href}
         icon={icon}
         isActive={activeNav === key}
@@ -167,7 +220,9 @@ export function AdminShell({
         <StaffTopBar mobileMenuOpen={isMobileMenuOpen} onOpenMenu={() => setIsMobileMenuOpen(true)} profile={{ active: activeNav === "profile", onOpen: () => router.push("/admin?view=profile") }} />
 
         <main className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl">{children}</div>
+          <div className="mx-auto max-w-7xl">
+            <AdminPendingContext.Provider value={loadedPending}>{children}</AdminPendingContext.Provider>
+          </div>
         </main>
       </div>
     </div>

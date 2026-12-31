@@ -4,6 +4,7 @@ import { ReferralStatus, ReferralTarget } from "@prisma/client";
 import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
+  advisorReferralConflictMessage,
   isActiveReferralStatus,
   shouldBlockReferralForTarget,
 } from "./active-referral";
@@ -20,6 +21,12 @@ describe("isActiveReferralStatus", () => {
 
   it("ACTIVE_REFERRAL_STATUSES lists open states only", () => {
     assert.deepEqual(ACTIVE_REFERRAL_STATUSES, ["PENDING", "ACCEPTED"]);
+  });
+
+  it("ข้อความถึงที่ปรึกษาใช้คำว่าเรื่อง", () => {
+    const message = advisorReferralConflictMessage(ReferralStatus.PENDING, ReferralTarget.STUDENT_DEVELOPMENT);
+    assert.match(message, /รอรับเรื่อง/);
+    assert.doesNotMatch(message, /เคส/);
   });
 
   it("conflict message matches status", () => {

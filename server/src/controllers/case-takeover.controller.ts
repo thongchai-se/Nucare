@@ -95,7 +95,7 @@ export async function takeOverCounselingCase(req: Request, res: Response): Promi
           ...alert, title: "มีผู้รับช่วงเคสของคุณแล้ว", message: `${referral.student.name} · ผู้เชี่ยวชาญในทีมรับช่วงดูแลต่อ`,
         }, referralProgressEmail),
         await recordFollowUp(tx, referral.advisorId === referral.acceptedByUserId || referral.advisorId === userId ? [] : active(referral.advisor), {
-          ...alert, title: "เปลี่ยนผู้เชี่ยวชาญที่ดูแลเคส", message: `${referral.student.name} · มีผู้รับช่วงดูแลต่อแล้ว`,
+          ...alert, title: "เปลี่ยนผู้เชี่ยวชาญที่ดูแลเรื่องที่คุณส่งต่อ", message: `${referral.student.name} · มีผู้รับช่วงดูแลต่อแล้ว`,
         }, referralProgressEmail),
         ...(inCare ? [await recordFollowUp(tx, active(referral.student), {
           ...alert,

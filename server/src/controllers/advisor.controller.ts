@@ -25,6 +25,8 @@ import {
 } from "../lib/behavior-observation";
 import { notifyStudent } from "../lib/student-notification";
 import { observationSavedMessage } from "../lib/observation-notify";
+import { closeConsultations, createCareRecordSchema, recordConversation } from "../lib/conversation-record";
+import { closeIncomingAlerts, CONVERSATION_CLOSE_NOTE, INCOMING_FOLLOW_UP_TYPE, incomingAlertWhere, MatterChangedError } from "../lib/incoming-alerts";
 import { prisma } from "../lib/prisma";
 import { HOSPITAL_OUTCOME_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
 import { notifyReferralReceived } from "../lib/referral-reminder";
@@ -37,10 +39,10 @@ import {
 } from "../lib/consultation-reschedule";
 import {
   ACTIVE_REFERRAL_STATUSES,
-  activeReferralConflictMessage,
+  advisorReferralConflictMessage,
   isActiveReferralStatus,
 } from "../lib/active-referral";
-import { buildReferralRoadmap, DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
+import { ADVISOR_ROADMAP_WORDS, buildReferralRoadmap, DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
 import {
   canAdvisorCloseCompletedConsultation,
@@ -90,22 +92,14 @@ const studentParamSchema = z.object({
   studentUserId: z.string().trim().min(1),
 });
 
-export const createCareRecordSchema = z
-  .object({
-    careDate: z.string().trim().min(1),
-    careType: z.string().trim().min(1).max(120),
-    topic: z.string().trim().min(1).max(4000),
-    action: z.string().trim().min(1).max(4000),
-    outcome: z.string().trim().max(4000).optional(),
-  })
-  .strict();
-
 export const createReferralSchema = z
   .object({
     target: z.nativeEnum(ReferralTarget),
     /** ต้องมีข้อความสั้น ๆ ให้ทีมรับเคสเข้าใจบริบท — ไม่บังคับความยาวขั้นต่ำยาว */
     reason: z.string().trim().min(1).max(4000),
     isUrgent: z.boolean().optional(),
+    /** เรื่องที่แจ้งเข้ามาซึ่งจบด้วยการส่งต่อครั้งนี้ */
+    closeAlertIds: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
   })
   .strict();
 
@@ -136,11 +130,6 @@ export const updateConsultationRequestStatusSchema = z
 const normalizeSearch = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
   return trimmed || undefined;
-};
-
-const parseCareDate = (value: string): Date | null => {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
 const parseOptionalDateTime = (value: string | undefined): Date | null | undefined => {
@@ -309,7 +298,7 @@ const mapHistoryEntry = (
       }
     | {
         id: string;
-        kind: "BEHAVIOR";
+        kind: "BEHAVIOR" | "LEARNING";
         date: Date;
         type: string;
         topic: string;
@@ -408,6 +397,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           select: {
             studentCareRecords: true,
             studentBehaviorRecords: true,
+            learningIssues: { where: { resolvedAt: null } },
           },
         },
       },
@@ -448,6 +438,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
           careRecordCount: student._count.studentCareRecords,
           behaviorRecordCount: student._count.studentBehaviorRecords,
+          openLearningIssueCount: student._count.learningIssues,
           latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
           latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
           wellnessSignals,
@@ -582,7 +573,7 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
             careSessionCount: referral._count.specializedCareRecords,
             latestCareSessionAt: latestCareRecord?.sessionDate ?? null,
             latestCareProviderName: latestCareRecord?.mentalHealthUser.name ?? null,
-          }),
+          }, ADVISOR_ROADMAP_WORDS),
         };
       }),
     });
@@ -809,7 +800,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
         )
       ) {
         res.status(400).json({
-          message: "ปิดเคสหลังคุยได้เมื่อมีนัดยืนยันแล้ว — หากจะเลิกคิวก่อนนัดให้ใช้ปุ่มยกเลิก",
+          message: "ปิดเรื่องหลังคุยได้เมื่อมีนัดยืนยันแล้ว — หากจะเลิกก่อนนัดให้ใช้ปุ่มยกเลิก",
           code: "CLOSE_NOT_ALLOWED",
         });
         return;
@@ -1059,7 +1050,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       return;
     }
 
-    const [careRecords, referrals, behaviorRecords, specializedCareRecords, consultationRequests] = await Promise.all([
+    const [careRecords, referrals, behaviorRecords, specializedCareRecords, consultationRequests, closedAlerts, learningIssues] = await Promise.all([
       prisma.careRecord.findMany({
         where: {
           studentId: student.id,
@@ -1172,6 +1163,25 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
         },
         take: 20,
       }),
+      // บันทึกตอนปิดเรื่องที่แจ้งเข้ามา เห็นเฉพาะเรื่องที่ส่งถึงตัวเอง
+      prisma.alert.findMany({
+        where: {
+          AND: [incomingAlertWhere], studentId: student.id, recipientUserId: userId,
+          status: AlertStatus.CLOSED, resolutionNote: { not: null },
+        },
+        select: { id: true, title: true, resolutionNote: true, closedAt: true, updatedAt: true, recipient: { select: { name: true } } },
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+      }),
+      prisma.learningIssue.findMany({
+        where: { studentId: student.id },
+        select: {
+          id: true, type: true, courseCode: true, courseName: true, details: true, occurredAt: true, resolvedAt: true, resolutionNote: true,
+          reporter: { select: { name: true } },
+        },
+        orderBy: { occurredAt: "desc" },
+        take: 20,
+      }),
     ]);
 
     const acceptedOwnerByReferralId = await getAcceptedReferralOwners(referrals.map((referral) => referral.id));
@@ -1195,6 +1205,20 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
     });
 
     const history = [
+      // ข้อความอัตโนมัติไม่ต้องแสดงซ้ำ เพราะมีบันทึกการพูดคุยอยู่ในประวัติแล้ว
+      ...closedAlerts.filter(({ resolutionNote }) => resolutionNote !== CONVERSATION_CLOSE_NOTE).map((alert) =>
+        mapHistoryEntry({
+          id: alert.id,
+          kind: "CARE",
+          date: alert.closedAt ?? alert.updatedAt,
+          type: INCOMING_FOLLOW_UP_TYPE,
+          topic: stripSeedMarkers(alert.title) || alert.title,
+          action: stripSeedMarkers(alert.resolutionNote ?? "") || "",
+          outcome: null,
+          actorName: alert.recipient.name,
+          isUrgent: false,
+        })
+      ),
       ...careRecords.map((record) =>
         mapHistoryEntry({
           id: record.id,
@@ -1228,7 +1252,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           id: record.id,
           kind: "REFERRAL",
           date: record.createdAt,
-          type: "ส่งต่อเคส",
+          type: "ส่งต่อ",
           topic: `ส่งต่อไปยัง ${mapReferralTargetLabel(record.target)}`,
           action: stripSeedMarkers(reason) || reason,
           outcome: formatReferralHistoryOutcome(record.status),
@@ -1247,6 +1271,19 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           outcome: formatBehaviorHistoryOutcome(record.severity),
           actorName: record.instructor.name,
           isUrgent: record.severity === "HIGH",
+        })
+      ),
+      ...learningIssues.map((record) =>
+        mapHistoryEntry({
+          id: record.id,
+          kind: "LEARNING",
+          date: record.occurredAt,
+          type: record.type === "PRACTICE" ? "ปัญหาการฝึก" : "ปัญหาการเรียน",
+          topic: [record.courseCode, record.courseName].filter(Boolean).join(" "),
+          action: record.details,
+          outcome: record.resolvedAt ? record.resolutionNote : null,
+          actorName: record.reporter.name,
+          isUrgent: false,
         })
       ),
       ...consultationRequests.map((record) =>
@@ -1321,6 +1358,23 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
   }
 };
 
+/** แจ้งนักศึกษาหลังปิดคำขอปรึกษา เรียกหลัง commit เท่านั้น */
+async function notifyConsultationsClosed(advisorId: string, requests: Awaited<ReturnType<typeof closeConsultations>>) {
+  const label = consultationClosedStatusLabel(ConsultationRequestStatus.CLOSED);
+  for (const request of requests) {
+    await notifyStudent(request.student, {
+      actorUserId: advisorId,
+      title: `อัปเดตคำขอปรึกษา: ${label}`,
+      message: `${request.topic} — ${label}`,
+      sourceType: "ConsultationRequest",
+      sourceId: request.id,
+    });
+  }
+}
+
+/** นักศึกษาเห็นข้อความนี้ จึงไม่ระบุหน่วยงานที่ส่งต่อ */
+const REFERRED_CONSULTATION_NOTE = "อาจารย์ประสานหน่วยงานที่ดูแลให้ติดต่อคุณต่อแล้ว";
+
 export const createCareRecord = async (req: Request, res: Response): Promise<void> => {
   const advisorId = req.user?.userId;
   const advisorRoles = req.user?.roles ?? (req.user?.role ? [req.user.role] : []);
@@ -1347,12 +1401,6 @@ export const createCareRecord = async (req: Request, res: Response): Promise<voi
     return;
   }
 
-  const parsedDate = parseCareDate(parsedBody.data.careDate);
-  if (!parsedDate) {
-    res.status(400).json({ message: "รูปแบบวันที่ไม่ถูกต้อง" });
-    return;
-  }
-
   try {
     const canView = await canAccessStudent(Role.ADVISOR, advisorId, parsedParams.data.studentUserId);
     if (!canView) {
@@ -1366,25 +1414,13 @@ export const createCareRecord = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    const record = await prisma.careRecord.create({
-      data: {
-        studentId: student.id,
-        advisorId,
-        careDate: parsedDate,
-        careType: parsedBody.data.careType.trim(),
-        topic: parsedBody.data.topic.trim(),
-        action: parsedBody.data.action.trim(),
-        outcome: parsedBody.data.outcome?.trim() || null,
-      },
-      select: {
-        id: true,
-        careDate: true,
-        careType: true,
-        topic: true,
-        action: true,
-        outcome: true,
-      },
+    const { record, closedConsultations } = await recordConversation({
+      ...parsedBody.data,
+      actorUserId: advisorId,
+      studentId: student.id,
+      ipAddress: getRequestIpAddress(req),
     });
+    await notifyConsultationsClosed(advisorId, closedConsultations);
 
     res.status(201).json({
       message: "บันทึกข้อมูลการดูแลสำเร็จ",
@@ -1392,6 +1428,10 @@ export const createCareRecord = async (req: Request, res: Response): Promise<voi
       advisorRole: "ADVISOR",
     });
   } catch (error) {
+    if (error instanceof MatterChangedError) {
+      res.status(409).json({ message: error.message });
+      return;
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       logger.error("Create care record prisma error", { code: error.code, err: error });
     } else {
@@ -1467,13 +1507,15 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
       status: ReferralStatus;
       createdAt: Date;
     } | null;
+    let closedConsultations: Awaited<ReturnType<typeof closeConsultations>> = [];
 
     try {
       referral = await prisma.$transaction(
         async (tx) => {
-          if (eligibleConsultation && !await tx.consultationRequest.findFirst({
-            where: eligibleConsultation, select: { id: true },
-          })) return null;
+          const source = eligibleConsultation ? await tx.consultationRequest.findFirst({
+            where: eligibleConsultation, select: { id: true, scheduledAt: true },
+          }) : null;
+          if (eligibleConsultation && !source) return null;
           // ตรวจเคสซ้ำเฉพาะปลายทางเดียวกัน
           const openReferral = await tx.caseReferral.findFirst({
             where: {
@@ -1491,13 +1533,13 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
 
           if (openReferral && isActiveReferralStatus(openReferral.status)) {
             const error = new Error(
-              activeReferralConflictMessage(openReferral.status, openReferral.target)
+              advisorReferralConflictMessage(openReferral.status, openReferral.target)
             );
             (error as Error & { code?: string }).code = "ACTIVE_REFERRAL";
             throw error;
           }
 
-          return tx.caseReferral.create({
+          const created = await tx.caseReferral.create({
             data: {
               studentId: student.id,
               advisorId,
@@ -1516,20 +1558,31 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
               createdAt: true,
             },
           });
+          const now = new Date();
+          const closing = { actorUserId: advisorId, studentId: student.id, now, ipAddress: getRequestIpAddress(req) };
+          await closeIncomingAlerts(tx, {
+            ...closing, ids: parsedBody.data.closeAlertIds ?? [], note: `ส่งต่อให้${mapReferralTargetLabel(created.target)}แล้ว`,
+          });
+          // นัดที่ยังไม่ถึงเวลาต้องคงไว้ เพราะนักศึกษายังรอพบอาจารย์ตามนัด
+          closedConsultations = source && !(source.scheduledAt && source.scheduledAt > now)
+            ? await closeConsultations(tx, { ...closing, ids: [source.id], studentNote: REFERRED_CONSULTATION_NOTE, where: eligibleConsultation! })
+            : [];
+          return created;
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
       );
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
-        res.status(409).json({ message: "มีการส่งต่อหรืออัปเดตเคสนี้แล้ว กรุณาตรวจสอบรายการก่อนลองใหม่" });
+        res.status(409).json({ message: "มีการส่งต่อหรืออัปเดตเรื่องนี้แล้ว กรุณาตรวจสอบรายการก่อนลองใหม่" });
+        return;
+      }
+      if (error instanceof MatterChangedError) {
+        res.status(409).json({ message: error.message });
         return;
       }
       if (
         error instanceof Error &&
-        ((error as Error & { code?: string }).code === "ACTIVE_REFERRAL" ||
-          /มีเคสที่กำลังดูแล|มีเคสที่รอรับเคส|มีเคสที่รอประสานงาน|มีเคสส่งต่อที่รอรับ/.test(
-            error.message
-          ))
+        (error as Error & { code?: string }).code === "ACTIVE_REFERRAL"
       ) {
         res.status(409).json({ message: error.message });
         return;
@@ -1543,6 +1596,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
     }
 
     await notifyReferralReceived({ ...referral, studentId: student.id }, advisorId);
+    await notifyConsultationsClosed(advisorId, closedConsultations);
 
     await writeAuditLog({
       actorUserId: advisorId,
@@ -1554,7 +1608,7 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
     });
 
     res.status(201).json({
-      message: "ส่งต่อเคสสำเร็จ",
+      message: "ส่งต่อสำเร็จ",
       referral: {
         ...referral,
         reason: referral.target === ReferralTarget.STUDENT_DEVELOPMENT ? WELFARE_REFERRAL_LABEL : referral.reason,

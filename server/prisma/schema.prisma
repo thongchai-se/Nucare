@@ -238,6 +238,8 @@ model User {
   phone                             String?
   /// เบอร์ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน (นิสิตแก้เองได้)
   guardianPhone                     String?
+  /// ห้องพักอาจารย์ นำเข้าจากไฟล์รายชื่อ นักศึกษาในความดูแลเห็นได้
+  officeRoom                        String?
   password                          String
   /// บังคับเปลี่ยนรหัสผ่านหลังสร้าง/นำเข้าด้วยรหัสชั่วคราว
   mustChangePassword                Boolean                       @default(false)
@@ -275,8 +277,15 @@ model User {
   healthDataConsents                HealthDataConsent[]
   erasureRequests                   ErasureRequest[]              @relation("ErasureRequestStudent")
   reviewedErasureRequests           ErasureRequest[]              @relation("ErasureRequestReviewer")
+  dataCorrectionRequests            DataCorrectionRequest[]       @relation("DataCorrectionRequestStudent")
+  reviewedDataCorrectionRequests    DataCorrectionRequest[]       @relation("DataCorrectionRequestReviewer")
+  reviewedAccessRequests            AccessRequest[]
+  emailBlasts                       EmailBlast[]
   instructorBehaviorRecords         BehaviorRecord[]              @relation("BehaviorRecordInstructor")
   studentBehaviorRecords            BehaviorRecord[]              @relation("BehaviorRecordStudent")
+  learningIssues                    LearningIssue[]               @relation("LearningIssueStudent")
+  reportedLearningIssues            LearningIssue[]               @relation("LearningIssueReporter")
+  resolvedLearningIssues            LearningIssue[]               @relation("LearningIssueResolver")
   receivedAlerts                    Alert[]                       @relation("AlertRecipient")
   triggeredAlerts                   Alert[]                       @relation("AlertActor")
   reportedEmergencyCases            EmergencyCase[]               @relation("EmergencyCaseReporter")
@@ -608,6 +617,83 @@ model ErasureRequest {
   @@index([status, createdAt, id])
 }
 
+/// คำขอแก้ไขข้อมูลส่วนบุคคลจากนักศึกษา ลบตามบัญชี
+enum CareActivityType {
+  COUNSELING
+  REHABILITATION
+}
+
+enum CareProgress {
+  BETTER
+  SAME
+  WORSE
+}
+
+/// ผู้ที่ยืนยันตัวตนกับ KKU SSO แล้วแต่ยังไม่มีบัญชี รอผู้ดูแลระบบอนุมัติ
+model AccessRequest {
+  id           String               @id @default(cuid())
+  ssoIssuer    String
+  ssoSubject   String
+  name         String?
+  email        String?
+  studentId    String?
+  employeeId   String?
+  status       ErasureRequestStatus @default(PENDING)
+  reviewerId   String?
+  reviewReason String?
+  createdAt    DateTime             @default(now())
+  reviewedAt   DateTime?
+  reviewer     User?                @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@unique([ssoIssuer, ssoSubject])
+  @@index([status, createdAt, id])
+  @@index([reviewerId])
+}
+
+model DataCorrectionRequest {
+  id           String               @id @default(cuid())
+  studentId    String
+  reviewerId   String?
+  status       ErasureRequestStatus @default(PENDING)
+  /// เข้ารหัสระดับฟิลด์
+  reason       String
+  /// เข้ารหัสระดับฟิลด์
+  reviewReason String?
+  createdAt    DateTime             @default(now())
+  reviewedAt   DateTime?
+  student      User                 @relation("DataCorrectionRequestStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  reviewer     User?                @relation("DataCorrectionRequestReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([reviewerId])
+  @@index([status, createdAt, id])
+}
+
+enum EmailBlastStatus {
+  SENDING
+  COMPLETED
+}
+
+/// อีเมลประกาศที่แอดมินส่งถึงผู้ใช้หลายคน เก็บเฉพาะจำนวนผู้รับ ไม่เก็บรายชื่อ
+model EmailBlast {
+  id             String           @id @default(cuid())
+  subject        String
+  body           String
+  audience       String
+  status         EmailBlastStatus @default(SENDING)
+  recipientCount Int
+  sentCount      Int              @default(0)
+  failedCount    Int              @default(0)
+  actorUserId    String?
+  createdAt      DateTime         @default(now())
+  /// เวลาที่บันทึกความคืบหน้าล่าสุด ใช้บอกว่ารอบส่งหยุดกลางคัน
+  updatedAt      DateTime         @updatedAt
+  actor          User?            @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([actorUserId])
+}
+
 model BehaviorRecord {
   id           String           @id @default(cuid())
   studentId    String
@@ -624,6 +710,75 @@ model BehaviorRecord {
 
   @@index([studentId, observedAt])
   @@index([instructorId, createdAt])
+}
+
+enum LearningIssueType {
+  COURSE
+  PRACTICE
+}
+
+enum LearningIssueCategory {
+  ABSENCE
+  PERFORMANCE
+  ASSIGNMENT
+  ADJUSTMENT
+  REGISTRATION
+  OTHER
+}
+
+enum LearningStepOwner {
+  STUDENT
+  ADVISOR
+  INSTRUCTOR
+  REGISTRAR
+}
+
+/// ปัญหาการเรียนรายวิชาหรือการฝึกปฏิบัติที่อาจารย์แจ้ง ยังไม่จบเมื่อ resolvedAt ว่าง
+model LearningIssue {
+  id               String                @id @default(cuid())
+  studentId        String
+  reporterId       String
+  type             LearningIssueType
+  category         LearningIssueCategory
+  courseCode       String?
+  courseName       String
+  practiceSite     String?
+  /// จำนวนครั้งที่ขาด เฉพาะ category ABSENCE
+  absenceCount     Int?
+  occurredAt       DateTime
+  details          String
+  resolvedAt       DateTime?
+  resolvedByUserId String?
+  resolutionNote   String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  student    User               @relation("LearningIssueStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  reporter   User               @relation("LearningIssueReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  resolvedBy User?              @relation("LearningIssueResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  steps      LearningPlanStep[]
+
+  @@index([studentId, resolvedAt, createdAt])
+  @@index([reporterId, createdAt])
+  @@index([resolvedByUserId])
+  @@index([occurredAt])
+}
+
+/// ขั้นตอนของแผนช่วยเหลือด้านการเรียน นักศึกษาเห็น title, owner และกำหนด ไม่เห็น result
+model LearningPlanStep {
+  id        String            @id @default(cuid())
+  issueId   String
+  title     String
+  owner     LearningStepOwner
+  dueAt     DateTime?
+  doneAt    DateTime?
+  result    String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  issue LearningIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@index([issueId, createdAt])
 }
 
 model CaseReferral {
@@ -828,6 +983,10 @@ model SpecializedCareRecord {
   mentalHealthUserId String
   referralId         String?
   sessionDate        DateTime
+  /// ชนิดกิจกรรม ว่างได้สำหรับบันทึกก่อนมีช่องนี้
+  activityType       CareActivityType?
+  /// ความก้าวหน้าเทียบกับครั้งก่อน ว่างเมื่อยังเทียบไม่ได้
+  progress           CareProgress?
   summary            String
   interventionPlan   String
   confidentialNotes  String?
@@ -1193,6 +1352,17 @@ model ActivityPhoto {
   @@unique([activityId, digest])
 }
 
+/// วันเริ่มภาคเรียนรายปี ปีที่ไม่มีแถวใช้ค่าเริ่มต้นใน lib/academic-calendar
+model AcademicTermCalendar {
+  /// ปีการศึกษา พ.ศ.
+  academicYear Int      @id
+  firstStart   DateTime @db.Date
+  secondStart  DateTime @db.Date
+  summerStart  DateTime @db.Date
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
 /// การตั้งค่าระบบ/ไซต์ — แถวเดียว id = "default" (ไม่เก็บ secrets)
 model SiteSettings {
   id                      String   @id @default("default")
@@ -1213,6 +1383,18 @@ model SiteSettings {
   chatDays                Int[]    @default([1, 2, 3, 4, 5])
   chatStart               String   @default("08:30")
   chatEnd                 String   @default("16:30")
+  /// ช่องทางโทรหาอาจารย์ที่แสดงในแชท AI เมื่อพบความเสี่ยง เว้นว่างได้
+  counselorName           String   @default("")
+  counselorPhone          String   @default("")
+  /// รหัส Google Analytics (G-XXXX) เว้นว่างคือไม่เก็บสถิติ
+  gaMeasurementId         String   @default("")
+  /// Meta Title และ Description รายหน้า คีย์คือเส้นทางของหน้า
+  seoPages                Json?
+  /// ลิงก์วิดีโอสอนใช้งานรายบทบาท เว้นว่างได้
+  advisorGuideUrl         String   @default("")
+  mentalHealthGuideUrl    String   @default("")
+  /// ส่วนของหน้าแรกที่ปิดไว้
+  hiddenHomeSections      String[] @default([])
   updatedByUserId         String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt

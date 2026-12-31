@@ -2,23 +2,14 @@ import { ConsultationOfferStatus, ConsultationRequestStatus, MentalHealthAppoint
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 
+const DAY_MS = 86_400_000;
+const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 /** คืนจุดเริ่มต้นวันตามเวลา Asia/Bangkok สำหรับตัดรอบนัดหมาย */
 export function getAsiaBangkokDayStart(now = new Date()): Date {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
-  if (!year || !month || !day) {
-    const fallback = new Date(now);
-    fallback.setHours(0, 0, 0, 0);
-    return fallback;
-  }
-  return new Date(`${year}-${month}-${day}T00:00:00+07:00`);
+  // ไทยใช้ +07:00 ตลอดปี จึงคิดด้วยเลขได้ทันที ฟังก์ชันนี้ถูกเรียกทุกครั้งที่เปิดแดชบอร์ด
+  const local = now.getTime() + BANGKOK_OFFSET_MS;
+  return new Date(Math.floor(local / DAY_MS) * DAY_MS - BANGKOK_OFFSET_MS);
 }
 
 export const nextAppointmentDayStart = (now: Date) => new Date(getAsiaBangkokDayStart(now).getTime() + 86_400_000);

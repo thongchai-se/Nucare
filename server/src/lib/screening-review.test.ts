@@ -192,6 +192,13 @@ describe("compareScreeningReviews", () => {
     assert.deepEqual(rows.map(({ submittedAt }) => submittedAt.toISOString().slice(0, 10)), ["2026-11-01", "2026-11-05", "2026-11-06"]);
   });
 
+  it("puts followed-up results last, even when their score is higher", () => {
+    const rows = [
+      row("high", "2026-11-06", false, "FOLLOWED_UP"), row("medium", "2026-11-01"), row("high", "2026-11-05", true, "FOLLOWED_UP"),
+    ].sort(compareScreeningReviews);
+    assert.deepEqual(rows.map(({ submittedAt }) => submittedAt.toISOString().slice(0, 10)), ["2026-11-01", "2026-11-06", "2026-11-05"]);
+  });
+
   it("sorts HIGH first then newest", () => {
     const rows = [row("medium", "2026-11-10"), row("high", "2026-11-01"), row("high", "2026-11-05")];
     rows.sort(compareScreeningReviews);

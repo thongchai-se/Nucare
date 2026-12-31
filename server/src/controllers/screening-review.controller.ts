@@ -234,7 +234,7 @@ export const makeCreateReferralFromScreening =
         return;
       }
 
-      res.status(201).json({ message: "ส่งต่อเคสสำเร็จ", referral: result.referral });
+      res.status(201).json({ message: "ส่งต่อสำเร็จ", referral: result.referral });
     } catch (error) {
       logger.error("Create referral from screening error:", error);
       res.status(500).json({ message: "Failed to create referral" });

@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CrisisContacts } from "@/components/crisis-contacts";
 import { RoleToast } from "@/components/role-toast";
 import { ConsultationImageChoice } from "@/components/student/consultation-image-choice";
+import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { useConsultationPolling } from "@/hooks/use-consultation-polling";
@@ -359,7 +360,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
               {busy ? "กำลังรับห้อง…" : "รับห้องสนทนา"}
             </button>
           </div>
-        ) : <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">ยังไม่มีนักศึกษารอเข้าห้องสนทนา</p>
+        ) : <div role="status"><EmptyState icon={MessageSquare} title="ยังไม่มีนักศึกษารอเข้าห้องสนทนา" description="เปิดหน้านี้ไว้ได้ คิวใหม่จะขึ้นเอง" /></div>
       ) : null}
 
       {snapshot && room ? (

@@ -1,8 +1,10 @@
+import { publicPageMetadata } from "@/lib/seo-pages";
 import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
 import { ActivityCollection } from "@/components/home-media-section";
 
-export const metadata = { title: "พื้นที่กิจกรรม | NUCare" };
+export const revalidate = 60;
+export const generateMetadata = () => publicPageMetadata("/activities");
 
 export default function ActivitiesPage() {
   return (

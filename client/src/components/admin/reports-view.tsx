@@ -3,13 +3,17 @@
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
+import { MemberReportSection } from "@/components/reports/member-report-section";
+import { PeriodReportPanel } from "@/components/reports/period-report-panel";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import type { MemberReport } from "@/lib/member-export";
 import { UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import { RISK_LABELS } from "@/lib/risk-labels";
 
 export type AdminReportsSummary = {
   generatedAt: string;
   activeSurvey: { id: string; title: string } | null;
+  members: MemberReport;
   overall: {
     totalStudents: number;
     screenedCount: number;
@@ -115,6 +119,9 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
           </div>
         </>
       ) : null}
+
+      <PeriodReportPanel endpoint="/api/admin/reports/period" studyYear={null} />
+      {summary ? <MemberReportSection report={summary.members} /> : null}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-4 flex items-center gap-2">

@@ -10,6 +10,7 @@ const studentHistory: Prisma.UserWhereInput[] = [
   { studentCareRecords: { some: {} } },
   { studentReferrals: { some: {} } },
   { studentBehaviorRecords: { some: {} } },
+  { learningIssues: { some: {} } },
   { studentEmergencyCases: { some: {} } },
   { studentSpecializedCareRecords: { some: {} } },
   { studentAssignments: { some: {} } },
