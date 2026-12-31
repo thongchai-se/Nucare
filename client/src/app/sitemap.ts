@@ -1,10 +1,20 @@
 import type { MetadataRoute } from "next";
+import { contentPageHref } from "@/lib/content-pages";
+import { readContentPageLinks } from "@/lib/content-pages.server";
 import { SEO_PAGES } from "@/lib/seo-pages";
 import { metadataBase } from "@/lib/site-metadata";
 
-/** เฉพาะหน้าสาธารณะ ไม่เปิดเผยเส้นทางหลังเข้าสู่ระบบ */
-export default function sitemap(): MetadataRoute.Sitemap {
-  return SEO_PAGES.map(({ path }) => ({
-    url: new URL(path, metadataBase).toString(), changeFrequency: "weekly", priority: path === "/" ? 1 : 0.7,
-  }));
+export const revalidate = 60;
+
+/** เฉพาะหน้าสาธารณะ รวมหน้าที่แอดมินเผยแพร่ ไม่เปิดเผยเส้นทางหลังเข้าสู่ระบบ */
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const pages = await readContentPageLinks();
+  return [
+    ...SEO_PAGES.map(({ path }) => ({
+      url: new URL(path, metadataBase).toString(), changeFrequency: "weekly" as const, priority: path === "/" ? 1 : 0.7,
+    })),
+    ...pages.map((page) => ({
+      url: new URL(contentPageHref(page), metadataBase).toString(), lastModified: page.updatedAt, changeFrequency: "monthly" as const, priority: 0.6,
+    })),
+  ];
 }

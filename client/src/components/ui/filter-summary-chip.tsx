@@ -68,7 +68,7 @@ export function FilterSummaryChip({
           : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
       } ${className}`}
     >
-      <p className="flex items-center gap-1.5 text-[11px] font-semibold leading-4 text-slate-500">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold leading-4 text-slate-600">
         {leading}
         {label}
       </p>

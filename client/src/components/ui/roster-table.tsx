@@ -37,7 +37,7 @@ export function RosterTableCard({
           {toolbar}
         </div>
       ) : null}
-      <div className="overflow-hidden rounded-b-2xl">{children}</div>
+      <div className={`overflow-hidden ${toolbar ? "rounded-b-2xl" : "rounded-2xl"}`}>{children}</div>
     </section>
   );
 }
@@ -56,7 +56,7 @@ export function RosterSearchInput({
 }) {
   return (
     <div className="relative min-w-0 flex-1">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
       <input
         type="search"
         value={value}
@@ -105,7 +105,7 @@ export function RosterSelectFilter({
 }) {
   return (
     <div className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 focus-within:ring-2 focus-within:ring-blue-500">
-      <Filter className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+      <Filter className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -133,6 +133,39 @@ function columnWidthStyle(width?: string): { width: string } | undefined {
     return undefined;
   }
   return { width };
+}
+
+/**
+ * แถวข้อความเมื่อตารางไม่มีรายการ
+ * colSpan ต้องเท่ากับคอลัมน์ที่เห็นจริง ถ้านับคอลัมน์ที่ซ่อนอยู่ เบราว์เซอร์จะเพิ่มคอลัมน์เปล่าจนหัวตารางไม่เต็มความกว้าง
+ */
+export function TableEmptyRow({
+  columnCount,
+  narrowColumnCount = columnCount,
+  wideFrom = "xl",
+  children,
+}: {
+  columnCount: number;
+  /** จำนวนคอลัมน์ที่เห็นบนจอแคบกว่า wideFrom */
+  narrowColumnCount?: number;
+  /** ขนาดจอที่คอลัมน์รองเริ่มแสดง */
+  wideFrom?: "xl" | "2xl";
+  children: ReactNode;
+}) {
+  const cellClass = `${CELL_PADDING_X} py-10 text-center text-sm text-slate-600`;
+  if (narrowColumnCount === columnCount) {
+    return <tr><td colSpan={columnCount} className={cellClass}>{children}</td></tr>;
+  }
+  return (
+    <>
+      <tr className={wideFrom === "2xl" ? "2xl:hidden" : "xl:hidden"}>
+        <td colSpan={narrowColumnCount} className={cellClass}>{children}</td>
+      </tr>
+      <tr className={wideFrom === "2xl" ? "hidden 2xl:table-row" : "hidden xl:table-row"}>
+        <td colSpan={columnCount} className={cellClass}>{children}</td>
+      </tr>
+    </>
+  );
 }
 
 /** ตารางเดสก์ท็อป — โทนหัวคอลัมน์และช่องว่างแบบ Admin */
@@ -185,11 +218,9 @@ export function RosterTable({
         </thead>
         <tbody className="divide-y divide-slate-100 text-slate-700">
           {showEmpty ? (
-            <tr>
-              <td colSpan={columns.length} className={`${CELL_PADDING_X} py-10 text-center text-slate-500`}>
-                {emptyMessage}
-              </td>
-            </tr>
+            <TableEmptyRow columnCount={columns.length} narrowColumnCount={columns.filter((column) => !column.wideOnly).length}>
+              {emptyMessage}
+            </TableEmptyRow>
           ) : (
             children
           )}
@@ -245,7 +276,7 @@ export function RosterTd({
 
 /** ข้อมูลของคอลัมน์ wideOnly ที่แสดงในคอลัมน์หลักแทน เมื่อจอแคบกว่า xl */
 export function RosterWideFallback({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`mt-1 text-xs text-slate-500 xl:hidden ${className}`}>{children}</div>;
+  return <div className={`mt-1 text-xs text-slate-600 xl:hidden ${className}`}>{children}</div>;
 }
 
 /**
@@ -270,13 +301,13 @@ export function RosterPersonCell({
   const body = (
     <div className={`flex min-w-0 items-center ${showAvatar ? "gap-3" : ""}`}>
       {showAvatar ? (
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-500">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-600">
           {mark}
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-slate-900">{name}</p>
-        {meta ? <p className="mt-1 truncate text-xs font-normal text-slate-500">{meta}</p> : null}
+        {meta ? <p className="mt-1 truncate text-xs font-normal text-slate-600">{meta}</p> : null}
       </div>
     </div>
   );
@@ -311,7 +342,7 @@ export function RosterMobileList({
 }) {
   const rowCount = Children.count(children);
   if (rowCount === 0 && emptyMessage) {
-    return <div className={`px-5 py-10 text-center text-sm text-slate-500 ${hiddenClass}`}>{emptyMessage}</div>;
+    return <div className={`px-5 py-10 text-center text-sm text-slate-600 ${hiddenClass}`}>{emptyMessage}</div>;
   }
   return <div className={`divide-y divide-slate-100 ${hiddenClass}`}>{children}</div>;
 }

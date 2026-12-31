@@ -1,6 +1,7 @@
 import { ReferralTarget, type CareLevel, type Prisma, type ReferralStatus, type RiskLevel } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
 import { CASE_INTAKE_SOURCE } from "./case-intake";
+import { STUDENT_DEVELOPMENT_REQUEST_SOURCE } from "./student-development-request";
 import { formatAuditMetadata } from "./audit-metadata";
 import { formatStudentIdForResponse, inferStudyYear, normalizeLatestRiskLevel } from "./user-format";
 
@@ -16,13 +17,14 @@ export function visibleWelfareReferralReason(
     : row.reason;
 }
 
-export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIRECT";
+export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "STUDENT" | "DIRECT";
 
 /** ที่มาของเคสแบบกว้าง ใช้ตัดสินใจก่อนรับเคสโดยไม่เผยเหตุผล */
 export function welfareCaseOrigin(sourceType: string | null): WelfareCaseOrigin {
   if (sourceType === "SurveyResponse" || sourceType === "StudentAssessment") return "SCREENING";
   if (sourceType === CASE_INTAKE_SOURCE) return "INTAKE";
   if (sourceType === "ConsultationRequest") return "CONSULTATION";
+  if (sourceType === STUDENT_DEVELOPMENT_REQUEST_SOURCE) return "STUDENT";
   return "DIRECT";
 }
 

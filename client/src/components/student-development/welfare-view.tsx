@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CarePlanPanel } from "@/components/care-plan-panel";
 import { CaseFollowUpPanel } from "@/components/case-follow-up-panel";
 import { caseCareStatus } from "@/lib/care-level";
 import { StudentContactPanel } from "@/components/student-contact-panel";
@@ -68,6 +69,7 @@ const ORIGIN_LABEL: Record<WelfareCaseOrigin, string> = {
   SCREENING: "มาจากผลแบบประเมิน",
   INTAKE: "เจ้าหน้าที่เปิดเคส",
   CONSULTATION: "มาจากคำขอปรึกษา",
+  STUDENT: "นักศึกษาขอนัดเอง",
   DIRECT: "ส่งต่อโดยตรง",
 };
 
@@ -219,7 +221,7 @@ export function WelfareView({
             ค้นหาเคสส่งต่อ
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600" />
             <input
               id="sd-welfare-search"
               type="search"
@@ -408,7 +410,7 @@ export function WelfareView({
                   {onUpdateStatus && selectedTask.referralStatus !== "CLOSED" ? (
                     ownedByOther ? (
                       <div className="flex min-w-0 flex-col items-start gap-2">
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-600">
                           ผู้รับเคสตอนนี้: {selectedTask.acceptedByName || "เพื่อนร่วมทีม"} ·
                           ปิดเคสได้เฉพาะผู้รับ
                         </p>
@@ -445,6 +447,15 @@ export function WelfareView({
                   basePath="/api/student-development"
                   item={{ ...selectedTask, referralId: selectedTask.id }}
                   onSaved={onFollowUpSaved}
+                />
+              ) : null}
+              {selectedTask.referralStatus !== "PENDING" && currentUserId && selectedTask.acceptedByUserId === currentUserId ? (
+                <CarePlanPanel
+                  key={`plan-${selectedTask.id}`}
+                  basePath="/api/student-development"
+                  referralId={selectedTask.id}
+                  studentName={selectedTask.studentName}
+                  readOnly={selectedTask.referralStatus === "CLOSED"}
                 />
               ) : null}
 

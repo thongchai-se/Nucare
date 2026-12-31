@@ -7,6 +7,7 @@ import {
   SurveyVersionStatus,
 } from "@prisma/client";
 import { prisma } from "./prisma";
+import { isFollowUpInstrument } from "./survey-instruments";
 import {
   parseSurveyScoringRules,
   resolveRiskCutoffs,
@@ -411,7 +412,8 @@ export async function duplicateSurvey(
         scheduleEvery: source.scheduleEvery,
         scheduleUnit: source.scheduleUnit,
         audienceType: source.audienceType,
-        instrumentCode: source.instrumentCode,
+        // สำเนาของแบบต่อเนื่องเป็นแบบทั่วไป ระบบใช้ต้นฉบับชุดเดียวในการทำต่อ
+        instrumentCode: isFollowUpInstrument(source.instrumentCode) ? SurveyInstrumentCode.CUSTOM : source.instrumentCode,
         createdById: actorUserId ?? null,
         questions: {
           create: source.questions.map((question) => ({

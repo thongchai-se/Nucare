@@ -6,7 +6,7 @@ export const ghq28DistressMeta: Record<
 > = {
   NORMAL: {
     barClassName: "bg-emerald-400",
-    textClassName: "text-emerald-600",
+    textClassName: "text-emerald-700",
     label: "ปกติ",
   },
   MILD: {
@@ -16,7 +16,7 @@ export const ghq28DistressMeta: Record<
   },
   MODERATE: {
     barClassName: "bg-amber-400",
-    textClassName: "text-amber-600",
+    textClassName: "text-amber-700",
     label: "ระดับปานกลาง",
   },
   SEVERE: {

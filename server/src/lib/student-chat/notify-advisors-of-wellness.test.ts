@@ -7,15 +7,20 @@ import { claimCrisisReminder, notifyAdvisorsOfWellnessSignals, shouldNotifyCrisi
 const now = new Date("2026-12-20T09:00:00Z");
 const hoursAgo = (hours: number) => new Date(+now - hours * HOUR_MS);
 
-function fixture(options: { recent?: boolean; advisors?: string[]; specialists?: string[]; copies?: object[]; createdAt?: Date } = {}) {
+function fixture(options: { recent?: boolean; finishedAt?: Date; advisors?: string[]; specialists?: string[]; copies?: object[]; createdAt?: Date } = {}) {
   const created: Prisma.AlertCreateManyInput[] = [];
   const updates: unknown[] = [];
+  const recentQueries: Date[] = [];
   let userQueries = 0;
   const people = (ids: string[]) => ids.map((id) => ({ id, email: null }));
   const tx = {
     $queryRaw: async () => [],
+    crisisContact: { findFirst: async () => options.finishedAt ? { createdAt: options.finishedAt } : null },
     alert: {
-      findFirst: async () => options.copies ? { createdAt: options.createdAt } : options.recent ? { id: "existing" } : null,
+      findFirst: async ({ where }: { where: { createdAt?: { gte: Date } } }) => {
+        if (where.createdAt) recentQueries.push(where.createdAt.gte);
+        return options.copies ? { createdAt: options.createdAt } : options.recent ? { id: "existing" } : null;
+      },
       findMany: async () => options.copies ?? [],
       updateMany: async ({ data }: Prisma.AlertUpdateManyArgs) => { updates.push(data); return { count: 1 }; },
       createMany: async ({ data }: { data: Prisma.AlertCreateManyInput[] }) => { created.push(...data); return { count: data.length }; },
@@ -28,7 +33,7 @@ function fixture(options: { recent?: boolean; advisors?: string[]; specialists?:
       findMany: async () => people(!options.copies && userQueries++ === 0 ? options.specialists ?? [] : ["staff"]),
     },
   } as unknown as Prisma.TransactionClient;
-  return { tx, created, updates };
+  return { tx, created, updates, recentQueries };
 }
 
 const recipients = (created: Prisma.AlertCreateManyInput[]) => created.map(({ recipientUserId }) => recipientUserId);
@@ -63,6 +68,16 @@ describe("crisis signal from AI chat", () => {
     assert.equal(await notifyAdvisorsOfWellnessSignals(tx, "student", ["SELF_HARM_CRISIS"], now), null);
     assert.equal(created.length, 0);
   });
+});
+
+it("WTN-07 หลังบันทึกผลหรือเปิดเคสแล้ว นับช่วงไม่แจ้งซ้ำใหม่ ข้อความต่อมาจึงแจ้งทันที", async () => {
+  const { tx, created, recentQueries } = fixture({ finishedAt: hoursAgo(1), specialists: ["specialist"] });
+  assert.ok(await notifyAdvisorsOfWellnessSignals(tx, "student", ["SELF_HARM_CRISIS"], now));
+  assert.deepEqual(recentQueries, [hoursAgo(1)]);
+  assert.deepEqual(recipients(created), ["specialist"]);
+  const old = fixture({ finishedAt: hoursAgo(90), recent: true });
+  await notifyAdvisorsOfWellnessSignals(old.tx, "student", ["SELF_HARM_CRISIS"], now);
+  assert.deepEqual(old.recentQueries, [hoursAgo(24)]);
 });
 
 describe("crisis signal nobody has taken", () => {

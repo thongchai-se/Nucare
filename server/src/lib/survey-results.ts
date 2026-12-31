@@ -1,5 +1,6 @@
 import { RiskLevel, type Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { selectGroupResult, toScreeningEvents } from "./survey-instruments";
 import {
   calculateSurveyMaxScore,
   calculateSurveyResponseScore,
@@ -33,7 +34,8 @@ export type LatestSurveyResult = {
 };
 
 /**
- * ดึงผลคัดกรองล่าสุดของนักศึกษาแต่ละคน ไม่ขึ้นกับว่ารอบไหนเปิดหรือปิดอยู่ ทุกบทบาทใช้ฟังก์ชันนี้จึงเห็นระดับตรงกัน
+ * ดึงผลที่ใช้จัดกลุ่มของนักศึกษาแต่ละคน คือผลล่าสุด โดยผลต่อเนื่อง (ST-5, 2Q, 9Q, 8Q) ยกระดับได้
+ * ดึงผลเดียวต่อคน ไม่ขึ้นกับว่ารอบไหนเปิดหรือปิดอยู่ ทุกบทบาทใช้ฟังก์ชันนี้จึงเห็นระดับตรงกัน
  * ข้ามคำตอบของแบบสอบถามที่ไม่มีคะแนน เพื่อไม่ให้ทับผลคัดกรองจริงหรือขึ้นเป็นปกติ
  * ใช้คะแนนใน response เป็นหลัก — โหลด answers เฉพาะแถวที่ยังไม่มีคะแนน
  */
@@ -46,14 +48,14 @@ export const getLatestSurveyResultsForStudents = async (
     return new Map();
   }
 
-  const responses = await db.surveyResponse.findMany({
+  const latestPerSurvey = await db.surveyResponse.findMany({
     where: {
       studentId: { in: uniqueStudentIds },
       ...riskAssessedResponseWhere,
       NOT: { scoredAt: { not: null }, totalScore: null, riskLevel: RiskLevel.NORMAL },
     },
     orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
-    distinct: ["studentId"],
+    distinct: ["studentId", "surveyId"],
     select: {
       id: true,
       studentId: true,
@@ -70,10 +72,19 @@ export const getLatestSurveyResultsForStudents = async (
       survey: {
         select: {
           title: true,
+          instrumentCode: true,
         },
       },
     },
   });
+  const rowsByStudent = new Map<string, typeof latestPerSurvey>();
+  for (const row of latestPerSurvey) {
+    const list = rowsByStudent.get(row.studentId);
+    if (list) list.push(row);
+    else rowsByStudent.set(row.studentId, [row]);
+  }
+  const responses = [...rowsByStudent.values()].flatMap((rows) =>
+    selectGroupResult(rows.map((row) => ({ ...row, instrumentCode: row.survey.instrumentCode }))) ?? []);
 
   const needsRescoreIds = responses
     .filter(needsLegacySurveyScore)
@@ -156,12 +167,14 @@ export const getLatestSurveyResultsForStudents = async (
   return results;
 };
 
-/** ผลคัดกรองทุกครั้งตั้งแต่วันที่กำหนด คนที่ทำหลายรอบนับครบทุกรอบ กราฟเดือนก่อนจึงไม่ลดลงเมื่อเปิดรอบใหม่ */
-export const listSurveyResultsSince = (since: Date, until?: Date) =>
-  prisma.surveyResponse.findMany({
+/** ผลคัดกรองทุกครั้งตั้งแต่วันที่กำหนด คนที่ทำหลายรอบนับครบทุกรอบ แบบที่ทำต่อกันนับเป็นครั้งเดียว กราฟเดือนก่อนจึงไม่ลดลงเมื่อเปิดรอบใหม่ */
+export const listSurveyResultsSince = async (since: Date, until?: Date) => {
+  const rows = await prisma.surveyResponse.findMany({
     where: {
       submittedAt: { gte: since, ...(until ? { lt: until } : {}) },
       AND: [riskAssessedResponseWhere, { OR: [{ totalScore: { not: null } }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
     },
-    select: { studentId: true, submittedAt: true, riskLevel: true },
+    select: { studentId: true, submittedAt: true, riskLevel: true, surveyId: true, survey: { select: { instrumentCode: true } } },
   });
+  return toScreeningEvents(rows.map(({ survey, ...row }) => ({ ...row, instrumentCode: survey.instrumentCode })));
+};

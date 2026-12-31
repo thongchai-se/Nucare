@@ -112,3 +112,11 @@ describe("referred cases nobody has accepted", () => {
     }
   });
 });
+
+it("reminds only the team when the sender is no longer active", async (t) => {
+  t.mock.method(getEmailProvider(), "send", async () => ({ ok: true as const }));
+  const { tx, created } = fixture({});
+  (tx.user as unknown as { findFirst: () => Promise<null> }).findFirst = async () => null;
+  await claimReferralReminder(tx, "case", now);
+  assert.deepEqual(created.map((row) => row.recipientUserId), ["mh"]);
+});

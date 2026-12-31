@@ -136,7 +136,7 @@ export function SurveyResponseSummary({
                 {checkbox(response, selected)}
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-sm font-semibold text-slate-950">{response.student.name}</h3>
-                  <p className="mt-0.5 truncate text-xs text-slate-500">
+                  <p className="mt-0.5 truncate text-xs text-slate-600">
                     {response.student.studentId || "-"}
                     {response.student.studyYear ? ` · ปี ${response.student.studyYear}` : ""}
                     {response.student.section ? ` · ${response.student.section}` : ""}
@@ -147,7 +147,7 @@ export function SurveyResponseSummary({
                       {formatSurveyScore(response)} · {formatSurveyPercent(response)}{symptomText(response, " · ")}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}</p>
+                  <p className="mt-1 text-xs text-slate-600">ส่งเมื่อ {formatThaiDateTime(response.submittedAt)}</p>
                 </div>
                 <div className="shrink-0">{answerAction(response)}</div>
               </article>
@@ -157,7 +157,7 @@ export function SurveyResponseSummary({
 
         <div role="region" aria-label="ตารางรายชื่อผู้ตอบ" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
           <table className="w-full text-left text-sm [overflow-wrap:anywhere]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
               <tr>
                 <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
                 <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">ส่งเมื่อ</th>
@@ -183,8 +183,8 @@ export function SurveyResponseSummary({
                     <td className="hidden 2xl:table-cell min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
                     <td className="px-4 py-4">
                       <p className="min-w-40 font-bold text-slate-900">{response.student.name}</p>
-                      <p className="mt-1 text-xs text-slate-500">{response.student.studentId || "-"}</p>
-                      <p className="mt-1 text-xs text-slate-500 2xl:hidden">
+                      <p className="mt-1 text-xs text-slate-600">{response.student.studentId || "-"}</p>
+                      <p className="mt-1 text-xs text-slate-600 2xl:hidden">
                         ปี {response.student.studyYear || "-"}{response.student.section ? ` · ${response.student.section}` : ""} · ส่ง {formatThaiDateTime(response.submittedAt)}
                       </p>
                     </td>
@@ -194,7 +194,7 @@ export function SurveyResponseSummary({
                     <td className="hidden 2xl:table-cell px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
                     <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-900">
                       {formatSurveyScore(response)}
-                      <span className="block text-xs font-normal text-slate-500 2xl:hidden">{formatSurveyPercent(response)}</span>
+                      <span className="block text-xs font-normal text-slate-600 2xl:hidden">{formatSurveyPercent(response)}</span>
                       <span className="block text-xs font-normal text-slate-600">{symptomText(response)}</span>
                     </td>
                     <td className="hidden px-4 py-4 text-slate-600 2xl:table-cell">{formatSurveyPercent(response)}</td>

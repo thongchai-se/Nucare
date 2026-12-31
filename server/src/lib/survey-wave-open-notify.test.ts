@@ -61,4 +61,10 @@ describe("survey wave open notify", () => {
     assert.match(copy.message, /GHQ-28/);
     assert.match(copy.message, /เทอม 1\/2569/);
   });
+
+  it("SWON-04 รอบรายบุคคลบอกเพียงว่าถึงเวลาทำแบบใด ไม่แสดงชื่อรอบภายใน", () => {
+    const copy = buildWaveOpenAlertCopy({ surveyTitle: "แบบประเมินความเครียด (ST-5)", waveLabel: "รายบุคคล สัปดาห์ 28 ธ.ค.", isFollowUp: true });
+    assert.match(copy.message, /ST-5/);
+    assert.doesNotMatch(copy.message, /รายบุคคล/);
+  });
 });

@@ -1,6 +1,6 @@
 import { UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { getNameInitials } from "@/lib/name-prefix";
-import type { ActiveStudentSurveyResult, StudentFacingSurvey, Survey } from "@/types/survey";
+import type { ActiveStudentSurveyResult, SelfAssessment, StudentFacingSurvey, Survey } from "@/types/survey";
 
 export type StudentAssessmentSummary = {
   id: string;
@@ -94,6 +94,7 @@ export type ActiveStudentSurveyResponse = {
   surveys?: Array<Survey | StudentFacingSurvey>;
   response: ActiveStudentSurveyResult | null;
   hasSubmitted: boolean;
+  selfAssessments?: SelfAssessment[];
 };
 
 export type AssessmentRiskStatus = StudentAssessmentSummary["riskLevel"] | "UNKNOWN";
@@ -216,7 +217,7 @@ export const assessmentRiskMeta: Record<
   UNKNOWN: {
     dotClassName: "bg-slate-400",
     helperText: "ยังไม่มีผลล่าสุด ระบบจะแสดงข้อมูลเมื่อมีการส่งแบบประเมินที่ผู้ดูแลระบบเปิดไว้",
-    iconClassName: "text-slate-500",
+    iconClassName: "text-slate-600",
     label: "ยังไม่มีข้อมูล",
     pillClassName: "border-slate-200 bg-slate-50 text-slate-700",
     stroke: "#94a3b8",
@@ -225,7 +226,7 @@ export const assessmentRiskMeta: Record<
   NORMAL: {
     dotClassName: "bg-emerald-500",
     helperText: "ผลล่าสุดอยู่ในเกณฑ์ปกติ ควรประเมินต่อเนื่องตามรอบเพื่อดูแนวโน้มของตนเอง",
-    iconClassName: "text-emerald-600",
+    iconClassName: "text-emerald-700",
     label: "ปกติ",
     pillClassName: "border-emerald-200 bg-emerald-50 text-emerald-700",
     stroke: "#10b981",
@@ -234,7 +235,7 @@ export const assessmentRiskMeta: Record<
   MEDIUM: {
     dotClassName: "bg-amber-500",
     helperText: "มีสัญญาณที่ควรติดตาม หากต้องการพูดคุยสามารถส่งคำขอถึงทีมดูแลได้ทันที",
-    iconClassName: "text-amber-600",
+    iconClassName: "text-amber-700",
     label: "เฝ้าระวัง",
     pillClassName: "border-amber-200 bg-amber-50 text-amber-700",
     stroke: "#f59e0b",

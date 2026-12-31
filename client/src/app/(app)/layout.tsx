@@ -6,7 +6,7 @@ import { CredentialGate } from "@/components/credential-gate";
 import { ServiceEvaluationPopup } from "@/components/service-evaluation/evaluation-popup";
 
 export const metadata: Metadata = createPageMetadata({
-  title: "Workspace",
+  title: "นักศึกษา",
   description: "พื้นที่ทำงานภายในระบบ NUCARE สำหรับนักศึกษาและบุคลากร",
   path: "/student",
   noIndex: true,

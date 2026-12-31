@@ -213,7 +213,7 @@ export function ReferralHistoryView({
                     <RosterTd>
                       <p className="truncate text-slate-600">{referralTargetMap[referral.target]}</p>
                     </RosterTd>
-                    <RosterTd className="whitespace-nowrap text-slate-500">
+                    <RosterTd className="whitespace-nowrap text-slate-600">
                       {formatThaiDateTime(referral.createdAt)}
                     </RosterTd>
                     <RosterTd>
@@ -251,7 +251,7 @@ export function ReferralHistoryView({
                           {badge.label}
                         </span>
                       </div>
-                      <p className="mt-3 text-sm text-slate-500">{formatThaiDateTime(referral.createdAt)}</p>
+                      <p className="mt-3 text-sm text-slate-600">{formatThaiDateTime(referral.createdAt)}</p>
                     </RosterMobileCard>
                   </button>
                 );
@@ -281,7 +281,7 @@ export function ReferralHistoryView({
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดการส่งต่อ
               </h3>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
+              <p className="mt-0.5 truncate text-xs text-slate-600">
                 {selected.studentName} ({formatStudentIdDisplay(selected.studentCode) || "-"})
               </p>
             </div>
@@ -327,7 +327,7 @@ export function ReferralHistoryView({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                   <Send size={12} /> ส่งถึง
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
@@ -335,13 +335,13 @@ export function ReferralHistoryView({
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-500">วันที่ส่ง</p>
+                <p className="text-[11px] font-semibold text-slate-600">วันที่ส่ง</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
                   {formatThaiDateTime(selected.createdAt)}
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                   <Users size={12} /> ผู้รับผิดชอบ
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
@@ -349,7 +349,7 @@ export function ReferralHistoryView({
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-500">บันทึกล่าสุด</p>
+                <p className="text-[11px] font-semibold text-slate-600">บันทึกล่าสุด</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
                   {selected.latestCareSessionAt
                     ? formatThaiDate(selected.latestCareSessionAt)
@@ -361,8 +361,8 @@ export function ReferralHistoryView({
             </div>
 
             <div className={UI_PANEL_NEUTRAL}>
-              <p className="text-[11px] font-semibold text-slate-500">เส้นทางติดตาม</p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="text-[11px] font-semibold text-slate-600">เส้นทางติดตาม</p>
+              <p className="mt-1 text-xs text-slate-600">
                 ส่งต่อ → รับเรื่อง → บันทึกดูแล → ปิดเรื่อง — กดแต่ละขั้นเพื่อดูรายละเอียด
               </p>
               <ObservationRoadmap

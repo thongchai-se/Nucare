@@ -36,15 +36,15 @@ export function CoursesListView({ studentGroups, onOpenGroup }: CoursesListViewP
               </div>
             </div>
             <h3 className="mb-1 text-lg font-bold leading-tight text-slate-800 transition-colors group-hover:text-blue-600">{group.name}</h3>
-            <p className="mb-4 text-xs font-bold text-slate-400">{group.code}</p>
+            <p className="mb-4 text-xs font-bold text-slate-600">{group.code}</p>
   
             <div className="space-y-2 border-t border-slate-50 pt-4">
               <div className="flex justify-between text-xs font-medium">
-                <span className="text-slate-500">คำอธิบาย:</span>
+                <span className="text-slate-600">คำอธิบาย:</span>
                 <span className="max-w-[58%] text-right text-slate-700">{group.description}</span>
               </div>
               <div className="flex justify-between text-xs font-medium">
-                <span className="text-slate-500">จำนวนนักศึกษา:</span>
+                <span className="text-slate-600">จำนวนนักศึกษา:</span>
                 <span className="font-bold text-slate-700">{group.students} คน</span>
               </div>
             </div>

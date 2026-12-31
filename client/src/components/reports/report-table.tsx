@@ -28,11 +28,11 @@ export function ReportTable({ table }: { table: ReportTableData }) {
               return (
                 <tr key={String(row[0])} className={isTotal ? "font-semibold text-slate-950" : undefined}>
                   {row.map((cell, index) => index === 0 ? (
-                    <th key={table.columns[index]} scope="row" className={`sticky left-0 bg-white py-2.5 pl-4 pr-3 text-left whitespace-nowrap ${isTotal ? "font-semibold" : "font-medium"}`}>
+                    <th key={table.columns[index]} scope="row" className={`sticky left-0 bg-white min-w-28 max-w-48 py-2.5 pl-4 pr-3 text-left [overflow-wrap:anywhere] sm:max-w-72 ${isTotal ? "font-semibold" : "font-medium"}`}>
                       {cell}
                     </th>
                   ) : (
-                    <td key={table.columns[index]} className={`px-3 py-2.5 text-right tabular-nums ${cell === 0 ? "text-slate-500" : ""}`}>
+                    <td key={table.columns[index]} className={`px-3 py-2.5 text-right tabular-nums ${cell === 0 ? "text-slate-600" : ""}`}>
                       {typeof cell === "number" ? cell.toLocaleString("th-TH") : cell}
                     </td>
                   ))}

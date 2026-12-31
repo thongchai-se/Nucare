@@ -122,13 +122,13 @@ export function HistoryView({
                         {statusLabelMap[record.status]}
                       </span>
                       {hasReferral ? (
-                        <span className="rounded-full bg-[#F15A22] px-2.5 py-1 text-[11px] font-semibold text-white">
+                        <span className="rounded-full bg-[#C24712] px-2.5 py-1 text-[11px] font-semibold text-white">
                           มีการส่งต่อ
                         </span>
                       ) : null}
                     </div>
                     <p className="mb-1 text-sm font-medium text-slate-600">{record.details}</p>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-slate-500">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-bold text-slate-600">
                       <span className="flex items-center gap-1">
                         <BookOpen size={12} /> {record.category}
                       </span>
@@ -145,7 +145,7 @@ export function HistoryView({
               );
             })
           ) : (
-            <div className="p-10 text-center text-sm text-slate-500">ยังไม่มีประวัติการแจ้งเรื่อง</div>
+            <div className="p-10 text-center text-sm text-slate-600">ยังไม่มีประวัติการแจ้งเรื่อง</div>
           )}
         </div>
         {pagination.total > 0 ? (
@@ -169,7 +169,7 @@ export function HistoryView({
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 เส้นทางติดตามข้อสังเกต
               </h3>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
+              <p className="mt-0.5 truncate text-xs text-slate-600">
                 {selectedRecord.student.name} ({selectedRecord.student.studentId || "-"})
               </p>
             </div>
@@ -185,8 +185,8 @@ export function HistoryView({
           <div className="space-y-4 overflow-y-auto p-5">
             <p className="whitespace-pre-wrap text-sm text-slate-800">{selectedRecord.details}</p>
             <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
-              <p className="text-[11px] font-bold text-slate-500">เส้นทางติดตาม</p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="text-[11px] font-bold text-slate-600">เส้นทางติดตาม</p>
+              <p className="mt-1 text-xs text-slate-600">
                 แจ้ง → รับเรื่อง → ปิดเรื่อง (พร้อมรายละเอียด) หรือส่งต่อ
               </p>
               <ObservationRoadmap

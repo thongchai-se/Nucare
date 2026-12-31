@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, CalendarDays, ClipboardList, MapPin, Phone, Users } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, CalendarDays, ClipboardList, MapPin, Mail, Phone, Users } from "lucide-react";
 import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
+import { crisisContactText, crisisCountText } from "@/lib/crisis-contact";
 import { describeFollowUpDue } from "@/lib/care-level";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { stripSeedMarkers } from "@/lib/history-display";
@@ -38,7 +39,7 @@ type DashboardViewProps = {
   emergencyCases: MentalHealthEmergencyCase[];
   alerts: MentalHealthAlert[];
   crisisSignals: CrisisSignal[];
-  onOpenCrisisCase: (student: CrisisSignal["student"]) => void;
+  onRecordCrisisContact: (signal: CrisisSignal) => void;
   today: string;
   busyEmergencyCaseId?: string | null;
   updatingAppointment: boolean;
@@ -63,12 +64,24 @@ const alertPriority: Record<MentalHealthAlert["priority"], { label: string; clas
   LOW: { label: "ทั่วไป", className: UI_STATUS_NEUTRAL },
 };
 
-function ContactLinks({ phone, guardianPhone }: { phone?: string | null; guardianPhone?: string | null }) {
+function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; guardianPhone?: string | null; email?: string }) {
   const phones = [
     { label: "โทรหานักศึกษา", value: phone },
     { label: "โทรหาผู้ปกครอง", value: guardianPhone },
   ].filter((entry) => phoneTelHref(entry.value));
-  if (!phones.length) return <p className="mt-2 text-sm text-slate-600">ไม่มีเบอร์ติดต่อในระบบ</p>;
+  if (!phones.length) {
+    return (
+      <div className="mt-2 text-sm text-slate-600">
+        <p>ไม่มีเบอร์ติดต่อในระบบ</p>
+        {email ? (
+          <a href={`mailto:${email}`} className={`${UI_ACTION_SECONDARY_COMPACT} mt-2 max-w-full`}>
+            <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-all">{email}</span>
+          </a>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="mt-3 flex flex-wrap gap-2">
       {phones.map((entry) => (
@@ -93,7 +106,7 @@ export function DashboardView({
   emergencyCases,
   alerts,
   crisisSignals,
-  onOpenCrisisCase,
+  onRecordCrisisContact,
   today,
   busyEmergencyCaseId = null,
   updatingAppointment,
@@ -127,8 +140,12 @@ export function DashboardView({
                 <div className="min-w-0 flex-[1_1_14rem]">
                   <p className="break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
                   <p className="mt-1 text-xs text-slate-600">
-                    {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year ?? "-"} · {formatThaiDateTime(item.createdAt)}
+                    {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year ?? "-"}
                   </p>
+                  <p className="mt-2 text-sm text-slate-800">{crisisCountText(item, formatThaiDateTime)}</p>
+                  {item.contact?.outcome === "UNREACHABLE" ? (
+                    <p className="mt-1 text-sm text-slate-800">{crisisContactText(item.contact, formatThaiDateTime)}</p>
+                  ) : null}
                   {item.hasOpenCase ? (
                     <p className="mt-2 text-sm text-slate-700">
                       {item.caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${item.caseOwnerName}` : "มีเคสอยู่ในคิวรอรับ"}
@@ -137,18 +154,11 @@ export function DashboardView({
                   {item.acknowledgedBy.length > 0 ? (
                     <p className="mt-2 text-sm text-slate-700">{item.acknowledgedBy.join(", ")} รับทราบแล้ว</p>
                   ) : null}
-                  <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} />
+                  <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} email={item.student.email} />
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {item.hasOpenCase ? null : (
-                    <button type="button" onClick={() => onOpenCrisisCase(item.student)} className={UI_ACTION_PRIMARY_COMPACT}>
-                      เปิดเคส
-                    </button>
-                  )}
-                  <button type="button" onClick={() => void handleAcknowledgeAlert(item.id)} className={UI_ACTION_SECONDARY_COMPACT}>
-                    รับทราบ
-                  </button>
-                </div>
+                <button type="button" onClick={() => onRecordCrisisContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>
+                  บันทึกผลการติดต่อ
+                </button>
               </li>
             ))}
           </ul>

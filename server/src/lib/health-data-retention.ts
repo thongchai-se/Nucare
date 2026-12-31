@@ -43,6 +43,7 @@ export function inactiveHealthRetentionScope(cutoff: Date): Prisma.UserWhereInpu
     studentChatMemories: { none: recent },
     wellnessTrendSummaries: { none: { lastDetectedAt: { gte: cutoff } } },
     wellnessTrendHits: { none: { detectedAt: { gte: cutoff } } },
+    crisisContacts: { none: { createdAt: { gte: cutoff } } },
     OR: [
       { studentConsultationRequests: { some: {} } }, { mentalHealthAppointmentsAsStudent: { some: {} } },
       { studentReferrals: { some: {} } }, { studentEmergencyCases: { some: {} } },
@@ -86,6 +87,7 @@ export async function purgeExpiredStudentHealthData(db: Pick<PrismaClient, "user
         await tx.studentChatMemory.deleteMany({ where: { studentId } });
         await tx.studentWellnessTrendHit.deleteMany({ where: { studentId } });
         await tx.studentWellnessTrendSummary.deleteMany({ where: { studentId } });
+        await tx.crisisContact.deleteMany({ where: { studentId } });
         await writeAuditLog({
           action: "system.health-data-retention.purge", entityType: "HealthDataRetention",
           description: `cutoff=${cutoff.toISOString()} outcome=DELETED`,

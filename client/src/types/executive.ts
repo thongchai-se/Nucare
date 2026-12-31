@@ -1,4 +1,5 @@
 import type { StudyYearOption } from "@/lib/study-year";
+import type { SurveyInstrumentCode } from "@/types/survey";
 
 export type Ghq28DistressLevel = "NORMAL" | "MILD" | "MODERATE" | "SEVERE";
 
@@ -78,7 +79,7 @@ export type ScreeningRoundInfo = {
   id: string;
   surveyId: string;
   title: string;
-  instrumentCode: "GHQ28" | "CUSTOM";
+  instrumentCode: SurveyInstrumentCode;
   instrumentLabel: string;
   startsAt: string | null;
   responseCount: number;

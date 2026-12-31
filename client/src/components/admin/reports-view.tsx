@@ -86,16 +86,16 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
                 <li className="flex justify-between"><span>ปกติ</span><span className="font-bold text-slate-900">{summary.overall.riskCounts.NORMAL}</span></li>
                 <li className="flex justify-between"><span>ปานกลาง</span><span className="font-bold text-amber-700">{summary.overall.riskCounts.MEDIUM}</span></li>
                 <li className="flex justify-between"><span>สูง</span><span className="font-bold text-red-700">{summary.overall.riskCounts.HIGH}</span></li>
-                <li className="flex justify-between"><span>{RISK_LABELS.none}</span><span className="font-bold text-slate-500">{summary.overall.riskCounts.unscreened}</span></li>
+                <li className="flex justify-between"><span>{RISK_LABELS.none}</span><span className="font-bold text-slate-600">{summary.overall.riskCounts.unscreened}</span></li>
               </ul>
-              <p className="mt-4 text-xs text-slate-400">
+              <p className="mt-4 text-xs text-slate-600">
                 แบบประเมินที่ใช้งาน: {summary.activeSurvey?.title ?? "ยังไม่มีแบบประเมินเปิดอยู่"}
               </p>
             </section>
 
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center gap-2">
-                <Shield className="h-5 w-5 text-emerald-600" />
+                <Shield className="h-5 w-5 text-emerald-700" />
                 <h3 className="font-bold text-slate-800">ประสิทธิภาพการดูแล</h3>
               </div>
               <ul className="space-y-2 text-sm text-slate-600">
@@ -114,7 +114,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
                   </span>
                 </li>
               </ul>
-              <p className="mt-4 text-xs text-slate-400">อัปเดตเมื่อ {new Date(summary.generatedAt).toLocaleString("th-TH")}</p>
+              <p className="mt-4 text-xs text-slate-600">อัปเดตเมื่อ {new Date(summary.generatedAt).toLocaleString("th-TH")}</p>
             </section>
           </div>
         </>
@@ -135,14 +135,14 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"
           >
             <p className="text-sm font-bold text-slate-800">บันทึกตรวจสอบ (Audit)</p>
-            <p className="mt-1 text-xs text-slate-500">ดูและส่งออก CSV จากหน้า audit</p>
+            <p className="mt-1 text-xs text-slate-600">ดูและส่งออก CSV จากหน้า audit</p>
           </button>
           <Link
             href="/executive?view=reports"
             className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-left transition-colors hover:bg-slate-100"
           >
             <p className="text-sm font-bold text-slate-800">รายงานผู้บริหาร</p>
-            <p className="mt-1 text-xs text-slate-500">ดูมุมมอง executive พร้อม CSV</p>
+            <p className="mt-1 text-xs text-slate-600">ดูมุมมอง executive พร้อม CSV</p>
           </Link>
         </div>
       </section>
@@ -153,7 +153,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
 function MetricCard({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <p className="text-xs font-semibold text-slate-500">{label}</p>
+      <p className="text-xs font-semibold text-slate-600">{label}</p>
       <p className="mt-3 text-3xl font-bold text-slate-900">{value}</p>
     </div>
   );

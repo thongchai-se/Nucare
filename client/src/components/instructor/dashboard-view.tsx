@@ -81,8 +81,8 @@ export function DashboardView({
                       {statusLabelMap[record.status]}
                     </span>
                   </div>
-                  <p className="line-clamp-1 text-xs text-slate-500">{record.details}</p>
-                  <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-400">
+                  <p className="line-clamp-1 text-xs text-slate-600">{record.details}</p>
+                  <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-600">
                     <Calendar size={11} aria-hidden /> {formatThaiDateTime(record.createdAt)}
                   </p>
                 </li>
@@ -109,10 +109,10 @@ export function DashboardView({
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{group.name}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">{group.students} นักศึกษา</p>
+                        <p className="mt-0.5 text-xs text-slate-600">{group.students} นักศึกษา</p>
                       </div>
                     </div>
-                    <ChevronRight size={18} className="shrink-0 text-slate-400" aria-hidden />
+                    <ChevronRight size={18} className="shrink-0 text-slate-600" aria-hidden />
                   </button>
                 </li>
               ))}

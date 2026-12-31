@@ -6,6 +6,7 @@ export const SEO_PAGES = [
   { path: "/", label: "หน้าแรก", title: defaultTitle, description: defaultDescription },
   { path: "/activities", label: "พื้นที่กิจกรรม", title: "พื้นที่กิจกรรม | NUCARE", description: "ภาพและเรื่องราวกิจกรรมดูแลสุขภาวะนักศึกษา คณะพยาบาลศาสตร์ มหาวิทยาลัยขอนแก่น" },
   { path: "/videos", label: "คลังวิดีโอ", title: "คลังวิดีโอ | NUCARE", description: "วิดีโอความรู้เรื่องสุขภาพใจและการดูแลตัวเองสำหรับนักศึกษาพยาบาล" },
+  { path: "/course", label: "หลักสูตร", title: "หลักสูตร | NUCARE", description: "หลักสูตรของคณะพยาบาลศาสตร์ มหาวิทยาลัยขอนแก่น" },
 ] as const;
 
 export type SeoPath = (typeof SEO_PAGES)[number]["path"];

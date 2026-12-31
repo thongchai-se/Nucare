@@ -168,10 +168,10 @@ export function DashboardView(props: DashboardViewProps) {
                   <li key={log.id} className="flex items-start justify-between gap-3 px-5 py-4 sm:px-6">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-slate-900">{getAuditActionLabel(log)}</p>
-                      <p className="mt-1 truncate text-xs text-slate-500">
+                      <p className="mt-1 truncate text-xs text-slate-600">
                         {getAuditActorName(log)} • {getAuditTargetLabel(log)}
                       </p>
-                      <p className="mt-1 text-xs text-slate-400">{formatThaiDateTime(log.createdAt)}</p>
+                      <p className="mt-1 text-xs text-slate-600">{formatThaiDateTime(log.createdAt)}</p>
                     </div>
                     <span className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-semibold ${badge.className}`}>
                       {badge.label}
@@ -203,7 +203,7 @@ export function DashboardView(props: DashboardViewProps) {
               <li key={item.id} className="flex items-center justify-between gap-3 px-5 py-4 sm:px-6">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
-                  <p className="mt-1 truncate text-xs text-slate-500">{item.employeeId || item.email || "-"}</p>
+                  <p className="mt-1 truncate text-xs text-slate-600">{item.employeeId || item.email || "-"}</p>
                 </div>
                 <span className={`shrink-0 rounded-md px-2.5 py-1 text-[10px] font-semibold ${roleBadgeMap[item.role]}`}>
                   {roleLabelMap[item.role]}
@@ -216,7 +216,7 @@ export function DashboardView(props: DashboardViewProps) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardPanel title="อัปเดตฐานข้อมูลแบบกลุ่ม" icon={UploadCloud}>
-          <p className="max-w-md text-sm leading-6 text-slate-500">
+          <p className="max-w-md text-sm leading-6 text-slate-600">
             นำเข้านักศึกษา บุคลากร หรืออาจารย์ที่ปรึกษาพร้อมนักศึกษาในความดูแลจากไฟล์ Excel หรือ CSV ระบบตรวจชนิดไฟล์และตรวจข้อมูลก่อนบันทึก
           </p>
           <div className="mt-5 flex flex-col gap-3 sm:max-w-sm">
@@ -278,7 +278,7 @@ export function DashboardView(props: DashboardViewProps) {
               warn={maintenanceOn}
             />
           </div>
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-slate-600">
             นักศึกษาใช้งาน {activeStudentsCount.toLocaleString()} · บุคลากร {staffCount.toLocaleString()}
           </p>
         </DashboardPanel>

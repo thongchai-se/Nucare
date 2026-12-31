@@ -14,6 +14,7 @@ import { InlineLoader } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { activeTodayTab, buildAdvisorToday, isContactFirst, isOverdue, nextStep, waitingLabel, type TodayAction, type TodayPerson, type TodayTask } from "@/lib/advisor-today";
 import { getApiErrorMessage } from "@/lib/api-error";
+import { crisisContactText, crisisCountText, openCrisisSignal } from "@/lib/crisis-contact";
 import api from "@/lib/axios";
 import type { ConversationOrigin } from "@/lib/conversation-matters";
 import { stripSeedMarkers } from "@/lib/history-display";
@@ -22,9 +23,10 @@ import { LEARNING_ACTION_LABEL, courseTitle, learningProblem, type LearningIssue
 import { getNameInitials } from "@/lib/name-prefix";
 import { phoneTelHref } from "@/lib/phone-display";
 import { RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
+import { formatThaiDateTime } from "@/lib/student-dashboard";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
-import type { AdvisorAlertItem, AdvisorConsultationRequestItem, AdvisorStudent } from "./types";
+import { isCrisisSignal, type AdvisorAlertItem, type AdvisorConsultationRequestItem, type AdvisorStudent } from "./types";
 
 const REVIEWS_PATH = "/api/advisor/screening-reviews";
 
@@ -47,6 +49,8 @@ type TodayWorkListProps = {
   updatingAlertId: string | null;
   onOpenStudent: (studentId: string) => void;
   onAcknowledgeAlert: (alertId: string) => void;
+  /** บันทึกผลหลังติดต่อนักศึกษาที่แชท AI แจ้งเร่งด่วน */
+  onRecordContact: (studentId: string) => void;
   onRecordConversation: (student: { id: string; name: string }, origin?: ConversationOrigin) => void;
   /** เปลี่ยนเมื่อมีการบันทึกหรือส่งต่อจากฟอร์มอื่น */
   reviewsVersion: number;
@@ -70,7 +74,7 @@ const VISIBLE_ROWS = 5;
 /** งานที่รอที่ปรึกษา เลือกดูทีละกลุ่ม หนึ่งแถวและหนึ่งปุ่มหลักต่อนักศึกษา เรื่องอื่นของคนเดียวกันดูได้ที่หน้านักศึกษา */
 export function TodayWorkList({
   students, alerts, consultations, learningIssues, updatingAlertId,
-  onOpenStudent, onAcknowledgeAlert, onRecordConversation, reviewsVersion, onScheduleConsultation, onOpenLearningIssue, onReviewsChanged,
+  onOpenStudent, onAcknowledgeAlert, onRecordContact, onRecordConversation, reviewsVersion, onScheduleConsultation, onOpenLearningIssue, onReviewsChanged,
 }: TodayWorkListProps) {
   const { pushToast } = useDashboardToast();
   const [reviews, setReviews] = useState<ScreeningReviewItem[] | null>(null);
@@ -102,7 +106,7 @@ export function TodayWorkList({
     () => buildAdvisorToday({ students, reviews: reviews ?? [], alerts, consultations, learningIssues, now: new Date() }),
     [students, reviews, alerts, consultations, learningIssues],
   );
-  const rosterIds = useMemo(() => new Set(students.map(({ id }) => id)), [students]);
+  const roster = useMemo(() => new Map(students.map((student) => [student.id, student])), [students]);
   const now = new Date();
 
   const finishReferral = (message: string) => {
@@ -112,7 +116,14 @@ export function TodayWorkList({
     onReviewsChanged();
   };
 
-  const isAdvisee = (person: Person) => Boolean(person.studentId && rosterIds.has(person.studentId));
+  const isAdvisee = (person: Person) => Boolean(person.studentId && roster.has(person.studentId));
+
+  /** เรื่องเร่งด่วนจากแชทที่ยังไม่มีใครบันทึกผล */
+  const crisisOf = (task: Task) => {
+    const student = task.kind === "alert" && isCrisisSignal(task.alert) ? roster.get(task.alert.studentId ?? "") : undefined;
+    const signal = openCrisisSignal(student?.wellnessSignals);
+    return student && signal ? { student, signal } : null;
+  };
 
   const describeTask = (task: Task): { text: string; meta: string } => {
     if (task.kind === "review") {
@@ -122,6 +133,17 @@ export function TodayWorkList({
       };
     }
     if (task.kind === "alert") {
+      const crisis = crisisOf(task);
+      if (crisis) {
+        const { signal, student: { crisisContact } } = crisis;
+        return {
+          text: stripSeedMarkers(task.alert.message) || task.alert.message,
+          meta: [
+            crisisCountText(signal, formatThaiDateTime),
+            crisisContact?.outcome === "UNREACHABLE" ? crisisContactText(crisisContact, formatThaiDateTime) : "",
+          ].filter(Boolean).join(" · "),
+        };
+      }
       return {
         text: stripSeedMarkers(task.alert.message) || task.alert.message,
         meta: incomingSourceText(task.source, task.alert.reporterName),
@@ -148,6 +170,10 @@ export function TodayWorkList({
     // ไม่ใช่นักศึกษาในที่ปรึกษา ต้องรับเรื่องก่อนจึงปิดได้
     if (main.kind === "alert" && !isAdvisee(person) && main.alert.status === "OPEN") {
       return <button type="button" disabled={updatingAlertId === main.id} onClick={() => onAcknowledgeAlert(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>รับเรื่อง</button>;
+    }
+    const crisis = crisisOf(main);
+    if (crisis) {
+      return <button type="button" onClick={() => onRecordContact(crisis.student.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>บันทึกผลการติดต่อ</button>;
     }
     return (
       <button
@@ -254,7 +280,7 @@ export function TodayWorkList({
                 <Icon className="h-[18px] w-[18px]" aria-hidden />
               </span>
               <span className="min-w-0">
-                <span className={`block text-2xl font-semibold leading-none tabular-nums ${count ? "text-slate-950" : "text-slate-500"}`}>{count.toLocaleString("th-TH")} <span className="text-sm font-medium text-slate-600">คน</span></span>
+                <span className={`block text-2xl font-semibold leading-none tabular-nums ${count ? "text-slate-950" : "text-slate-600"}`}>{count.toLocaleString("th-TH")} <span className="text-sm font-medium text-slate-600">คน</span></span>
                 <span className={`mt-1 block text-xs font-medium sm:text-sm ${selected ? "text-[#0057A8]" : "text-slate-600"}`}>{label}</span>
               </span>
             </button>

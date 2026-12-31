@@ -26,7 +26,7 @@ describe("consultation-close (client)", () => {
     assert.equal(consultationClosedTone(MID_QUEUE_CLOSE_MARKER), "cancelled");
     assert.equal(consultationClosedTone("คุยจบ"), "done");
     assert.match(consultationClosedBadgeClassName(MID_QUEUE_CLOSE_MARKER), /amber-700/);
-    assert.match(consultationClosedBadgeClassName("คุยจบ"), /emerald-600/);
+    assert.match(consultationClosedBadgeClassName("คุยจบ"), /emerald-700/);
     assert.doesNotMatch(consultationClosedBadgeClassName("CANCEL_REQUESTED"), /amber-100/);
     assert.doesNotMatch(consultationClosedBadgeClassName("CANCELLED"), /amber-100/);
     assert.equal(isMidQueueCloseNote(MID_QUEUE_CLOSE_MARKER), true);

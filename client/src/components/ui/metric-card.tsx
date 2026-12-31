@@ -19,9 +19,9 @@ type MetricCardProps = {
 
 const toneIconClass: Record<MetricCardTone, string> = {
   blue: "bg-[#0057A8] text-white",
-  amber: "bg-amber-600 text-white",
+  amber: "bg-amber-700 text-white",
   rose: "bg-rose-600 text-white",
-  emerald: "bg-emerald-600 text-white",
+  emerald: "bg-emerald-700 text-white",
   slate: "bg-slate-600 text-white",
 };
 
@@ -40,9 +40,9 @@ export function MetricCard({
       <div className={`mb-3 flex h-9 w-9 items-center justify-center rounded-full ${toneIconClass[tone]}`}>
         <Icon className="h-4 w-4" aria-hidden />
       </div>
-      <p className="text-xs font-medium text-slate-500">{label}</p>
+      <p className="text-xs font-medium text-slate-600">{label}</p>
       <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-slate-950">{value}</p>
-      {subtitle ? <p className="mt-1 text-xs leading-5 text-slate-500">{subtitle}</p> : null}
+      {subtitle ? <p className="mt-1 text-xs leading-5 text-slate-600">{subtitle}</p> : null}
       {details ? <div className="mt-3">{details}</div> : null}
     </>
   );

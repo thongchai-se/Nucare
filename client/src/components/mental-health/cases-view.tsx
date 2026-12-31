@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CarePlanPanel } from "@/components/care-plan-panel";
 import { CaseFollowUpPanel } from "@/components/case-follow-up-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { AssessmentTimelineList, type AssessmentTimelineEntry } from "@/components/assessment/assessment-timeline-panel";
@@ -368,7 +369,7 @@ export function CasesView({
             ค้นหารายชื่อ
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600" />
             <input
               id={`mh-${mode}-search`}
               type="search"
@@ -590,6 +591,14 @@ export function CasesView({
                   basePath="/api/mental-health"
                   item={{ ...selectedCase, studentName: selectedCase.name }}
                   onSaved={onFollowUpSaved}
+                />
+              ) : null}
+              {!isQueue ? (
+                <CarePlanPanel
+                  key={`plan-${selectedCase.referralId}`}
+                  basePath="/api/mental-health"
+                  referralId={selectedCase.referralId}
+                  studentName={selectedCase.name}
                 />
               ) : null}
 

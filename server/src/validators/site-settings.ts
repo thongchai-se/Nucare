@@ -60,7 +60,7 @@ export const chatHoursSettingsSchema = z
   });
 
 /** หน้าสาธารณะที่แอดมินตั้ง Meta Title และ Description ได้ */
-export const SEO_PAGE_PATHS = ["/", "/activities", "/videos"] as const;
+export const SEO_PAGE_PATHS = ["/", "/activities", "/videos", "/course"] as const;
 
 /** ค่าว่างหมายถึงใช้ข้อความเริ่มต้นของหน้า */
 const seoEntrySchema = z.strictObject({
@@ -72,13 +72,24 @@ export const seoPagesSchema = z.strictObject({
   "/": seoEntrySchema,
   "/activities": seoEntrySchema,
   "/videos": seoEntrySchema,
-} satisfies Record<(typeof SEO_PAGE_PATHS)[number], typeof seoEntrySchema>);
+  // เพิ่มทีหลัง จึงมีค่าว่างให้เพื่อให้ค่าที่บันทึกไว้ก่อนหน้ายังอ่านได้
+  "/course": seoEntrySchema.default({ title: "", description: "" }),
+} satisfies Record<(typeof SEO_PAGE_PATHS)[number], z.ZodType>);
 
 export type SeoPages = z.infer<typeof seoPagesSchema>;
 
 /** ส่วนของหน้าแรกที่ปิดได้ สายด่วนต้องแสดงเสมอจึงไม่อยู่ในรายการ */
 export const HOME_SECTIONS = ["banner", "activities", "videos", "assessment", "support"] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
+
+/** ข้อความบนหน้าแรกที่แอดมินแก้ได้ เว้นว่างคือใช้ข้อความเริ่มต้น */
+export const homeTextsSchema = z.strictObject({
+  heading: z.string().trim().max(80),
+  assessmentTitle: z.string().trim().max(80),
+  assessmentDescription: z.string().trim().max(200),
+  supportHeading: z.string().trim().max(80),
+});
+export type HomeTexts = z.infer<typeof homeTextsSchema>;
 
 /** ลิงก์วิดีโอสอนใช้งาน รับเฉพาะ HTTPS หรือเว้นว่าง */
 const guideUrlSchema = z.string().trim().max(500).refine((value) => {
@@ -128,6 +139,7 @@ export const patchSiteSettingsSchema = z
       .regex(/^$|^G-[A-Z0-9]{4,20}$/, "รหัส Google Analytics ต้องอยู่ในรูปแบบ G-XXXXXXXXXX")
       .optional(),
     seoPages: seoPagesSchema.optional(),
+    homeTexts: homeTextsSchema.optional(),
     advisorGuideUrl: guideUrlSchema.optional(),
     mentalHealthGuideUrl: guideUrlSchema.optional(),
     hiddenHomeSections: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length)

@@ -1,4 +1,4 @@
-import { AlertPriority, AlertStatus, AlertType, ReferralTarget, Role, type Prisma } from "@prisma/client";
+import { AlertStatus, CrisisContactOutcome, ReferralTarget, Role, type Prisma } from "@prisma/client";
 import { ACTIVE_REFERRAL_STATUSES } from "../active-referral";
 import { escalationHours, HOUR_MS, isReminderDue, reminderDueWhere } from "../escalation-config";
 import {
@@ -7,15 +7,12 @@ import {
 import { logger } from "../logger";
 import { prisma } from "../prisma";
 import { formatStudentIdForResponse, inferStudyYear } from "../user-format";
+import { CRISIS_CODE, crisisWhere, loadCrisisContacts } from "./crisis-contact";
 import type { WellnessTrendSignalCode } from "./wellness-signals";
 
-/** ที่มาของแจ้งเตือนเมื่อแชท AI พบข้อความที่บอกถึงอันตรายต่อชีวิต */
-export const CRISIS_SIGNAL_SOURCE = "StudentWellnessTrend";
-const CRISIS_CODE: WellnessTrendSignalCode = "SELF_HARM_CRISIS";
 const CRISIS_ALERT_COOLDOWN_MS = 24 * HOUR_MS;
 const BATCH = 100;
 const selectRecipient = { id: true, email: true } as const;
-const crisisWhere = { sourceType: CRISIS_SIGNAL_SOURCE, type: AlertType.ADVISOR_FOLLOW_UP, priority: AlertPriority.CRITICAL };
 
 const crisisEmail = {
   subject: "[NUCare] มีนักศึกษาที่ต้องติดต่อโดยเร็ว",
@@ -51,10 +48,15 @@ export async function notifyAdvisorsOfWellnessSignals(
   now = new Date(),
 ): Promise<(() => Promise<void>) | null> {
   if (!shouldNotifyCrisisWellness(codes)) return null;
+  const finished = await tx.crisisContact.findFirst({
+    where: { studentId, outcome: { not: CrisisContactOutcome.UNREACHABLE } }, orderBy: { createdAt: "desc" }, select: { createdAt: true },
+  });
+  // รอบที่บันทึกผลหรือเปิดเคสแล้วจบไป ข้อความใหม่หลังจากนั้นต้องแจ้งทันทีแม้ยังไม่ครบ 24 ชม.
+  const since = Math.max(now.getTime() - CRISIS_ALERT_COOLDOWN_MS, finished?.createdAt.getTime() ?? 0);
   const recent = await tx.alert.findFirst({
     where: {
       ...crisisWhere, studentId,
-      createdAt: { gte: new Date(now.getTime() - CRISIS_ALERT_COOLDOWN_MS) },
+      createdAt: { gte: new Date(since) },
       status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
     },
     select: { id: true },
@@ -138,28 +140,26 @@ export async function remindUnansweredCrisisSignals(now = new Date()): Promise<v
   }
 }
 
-/** ปิดเรื่องเร่งด่วนของทุกคนในทีมเมื่อมีผู้เปิดเคสรับดูแลแล้ว */
-export async function closeCrisisSignals(tx: Prisma.TransactionClient, studentId: string, now: Date): Promise<void> {
-  await tx.alert.updateMany({
-    where: { ...crisisWhere, studentId, status: { not: AlertStatus.CLOSED }, recipient: { NOT: { advisorAssignments: { some: { studentId, isActive: true } } } } },
-    data: { status: AlertStatus.CLOSED, acknowledgedAt: now, closedAt: now, resolutionNote: "เปิดเคสติดตามแล้ว" },
-  });
-}
-
-/** รายชื่อที่ผู้เชี่ยวชาญต้องติดต่อโดยเร็ว พร้อมเบอร์โทรและสถานะว่ามีใครดูแลแล้วหรือยัง */
+/** รายชื่อที่ยังไม่มีใครบันทึกว่าปลอดภัย เตือนผิด หรือเปิดเคส พร้อมเบอร์โทร จำนวนครั้ง และผลการติดต่อที่ผ่านมา */
 export async function listCrisisSignals(userId: string) {
   const alerts = await prisma.alert.findMany({
-    where: { ...crisisWhere, recipientUserId: userId, status: AlertStatus.OPEN, studentId: { not: null } },
+    where: { ...crisisWhere, recipientUserId: userId, status: { not: AlertStatus.CLOSED }, studentId: { not: null } },
     orderBy: { createdAt: "desc" }, distinct: ["studentId"], take: 50,
     select: { id: true, createdAt: true, studentId: true },
   });
   const studentIds = alerts.flatMap(({ studentId }) => studentId ?? []);
   if (!studentIds.length) return [];
-  const [students, cases, taken] = await Promise.all([
+  const [students, contacts, cases, taken] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: studentIds }, isActive: true },
-      select: { id: true, name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true },
+      select: {
+        id: true, name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true, email: true,
+        wellnessTrendSummaries: {
+          where: { signalCode: CRISIS_CODE, resolvedAt: null }, select: { occurrenceCount: true, lastDetectedAt: true },
+        },
+      },
     }),
+    loadCrisisContacts(prisma, studentIds),
     prisma.caseReferral.findMany({
       where: { studentId: { in: studentIds }, target: ReferralTarget.COUNSELING_CENTER, status: { in: ACTIVE_REFERRAL_STATUSES } },
       select: { studentId: true, acceptedBy: { select: { name: true } } },
@@ -176,13 +176,18 @@ export async function listCrisisSignals(userId: string) {
   const studentById = new Map(students.map((student) => [student.id, student]));
   return alerts.flatMap(({ id, createdAt, studentId }) => {
     const student = studentById.get(studentId ?? "");
-    if (!student) return [];
+    const signal = student?.wellnessTrendSummaries[0];
+    if (!student || !signal) return [];
     return [{
       id,
       createdAt,
+      occurrenceCount: signal.occurrenceCount,
+      lastDetectedAt: signal.lastDetectedAt,
+      contact: contacts.get(student.id) ?? null,
       student: {
         id: student.id, name: student.name, studentId: formatStudentIdForResponse(student.studentId),
         year: inferStudyYear(student.studentId, student.studyYear), phone: student.phone, guardianPhone: student.guardianPhone,
+        email: student.email,
       },
       hasOpenCase: caseByStudent.has(student.id),
       caseOwnerName: caseByStudent.get(student.id) ?? null,

@@ -34,14 +34,14 @@ function ContactLine({
 }) {
   const inputId = useId();
   const valueHeightClassName = reserveInputHeight ? "min-h-10" : "mt-0.5";
-  const labelClassName = "text-[11px] font-semibold text-slate-500";
+  const labelClassName = "text-[11px] font-semibold text-slate-600";
 
   if (input) {
     return (
       <div className="min-w-0">
         <label htmlFor={inputId} className={`block ${labelClassName}`}>{label}</label>
         <div className={`flex items-center gap-1.5 ${valueHeightClassName}`}>
-          <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-500" />
           <input
             {...input}
             id={inputId}
@@ -67,7 +67,7 @@ function ContactLine({
         </a>
       ) : (
         <p className={`flex items-center gap-1.5 text-sm font-bold text-slate-800 ${valueHeightClassName}`}>
-          <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-500" />
           <span className="[overflow-wrap:anywhere]">{value}</span>
         </p>
       )}

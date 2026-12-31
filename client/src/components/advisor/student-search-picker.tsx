@@ -66,7 +66,7 @@ export function StudentSearchPicker({
         <label htmlFor={inputId} className="block text-xs font-bold text-slate-600">
           {label}
         </label>
-        <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>
+        <p className="mt-0.5 text-[11px] text-slate-600">{hint}</p>
       </div>
 
       {selected ? (
@@ -76,7 +76,7 @@ export function StudentSearchPicker({
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-[#0057A8]">{selected.name}</p>
-            <p className="truncate text-xs text-slate-500">{selected.studentId || "ไม่มีรหัสนักศึกษา"}</p>
+            <p className="truncate text-xs text-slate-600">{selected.studentId || "ไม่มีรหัสนักศึกษา"}</p>
           </div>
           <button
             type="button"
@@ -93,7 +93,7 @@ export function StudentSearchPicker({
       ) : null}
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
         <input
           ref={inputRef}
           id={inputId}
@@ -123,7 +123,7 @@ export function StudentSearchPicker({
           }}
           placeholder="เช่น ภูมิพัฒน์ หรือ 681100001"
           autoComplete="off"
-          className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm font-medium text-slate-800 outline-none transition-shadow placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
+          className="w-full rounded-2xl border border-slate-200 bg-white py-3 pl-10 pr-10 text-sm font-medium text-slate-800 outline-none transition-shadow placeholder:text-slate-500 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
         />
       </div>
 
@@ -156,12 +156,12 @@ export function StudentSearchPicker({
                           : "bg-white hover:bg-slate-50"
                     }`}
                   >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-500">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
                       {getNameInitials(student.name, "นศ")}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-[#0057A8]">{student.name}</p>
-                      <p className="truncate text-xs text-slate-500">
+                      <p className="truncate text-xs text-slate-600">
                         {[student.studentId || "-", student.studyYear ? `ปี ${student.studyYear}` : null, student.section ? `เซค ${student.section}` : null]
                           .filter(Boolean)
                           .join(" · ")}
@@ -173,7 +173,7 @@ export function StudentSearchPicker({
               );
             })}
           </ul>
-        ) : !isLoading ? <div className="px-4 py-6 text-center text-sm text-slate-500">{emptyMessage}</div> : null}
+        ) : !isLoading ? <div className="px-4 py-6 text-center text-sm text-slate-600">{emptyMessage}</div> : null}
       </div>
       {isLoading && <InlineLoader rows={2} label="กำลังค้นหานักศึกษา" />}
     </div>

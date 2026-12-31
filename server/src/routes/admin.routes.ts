@@ -33,6 +33,7 @@ import {
 import { importAdvisorAssignments } from "../controllers/advisor-assignment.controller";
 import { decideAccessRequest, getPendingAccessRequestCount, listAccessRequests } from "../controllers/access-request.controller";
 import { listConsentLogs } from "../controllers/consent-log.controller";
+import { createContentPage, deleteContentPage, listContentPages, updateContentPage } from "../controllers/content-page.controller";
 import { createEmailBlast, listEmailBlasts, previewEmailBlast } from "../controllers/email-blast.controller";
 import {
   decidePrivacyRequest,
@@ -318,5 +319,10 @@ router.post(
   emailBlastRateLimit,
   createEmailBlast
 );
+
+router.get("/content-pages", authenticateToken, authorizeRoles(Role.ADMIN), listContentPages);
+router.post("/content-pages", authenticateToken, authorizeRoles(Role.ADMIN), createContentPage);
+router.put("/content-pages/:pageId", authenticateToken, authorizeRoles(Role.ADMIN), updateContentPage);
+router.delete("/content-pages/:pageId", authenticateToken, authorizeRoles(Role.ADMIN), deleteContentPage);
 
 export default router;

@@ -304,7 +304,7 @@ export const getExecutivePeriodReport = async (req: Request, res: Response): Pro
   }
   try {
     const range = resolveReportRange(parsed.data, await loadTermCalendar());
-    res.json(await loadPeriodReport(range, parsed.data.studyYear));
+    res.json(await loadPeriodReport(range, parsed.data));
   } catch {
     logger.error("executive.period_report_failed");
     res.status(500).json({ message: "โหลดรายงานไม่สำเร็จ กรุณาลองอีกครั้ง" });

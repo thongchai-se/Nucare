@@ -407,7 +407,7 @@ function ScheduledTableRow({
       </RosterTd>
       <RosterTd wideOnly={showActions}>
         <p className="font-medium text-slate-800">{request.topic}</p>
-        <p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
+        <p className="mt-1 text-xs text-slate-600 [overflow-wrap:anywhere]">
           {schedulePlaceLabel(request)}
         </p>
       </RosterTd>
@@ -459,7 +459,7 @@ function ConsultationTableRow({
       </RosterTd>
       <RosterTd wideOnly={showActions}>
         <p className="font-medium text-slate-800">{request.topic}</p>
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-slate-600">
           {channelLabel(request)}
         </p>
         {request.note ? (
@@ -482,7 +482,7 @@ function ConsultationTableRow({
           request.status === "CANCELLED" ||
           request.status === "CANCEL_REQUESTED") &&
         request.advisorNote ? (
-          <p className="mt-2 line-clamp-2 text-xs text-slate-500">{request.advisorNote}</p>
+          <p className="mt-2 line-clamp-2 text-xs text-slate-600">{request.advisorNote}</p>
         ) : null}
       </RosterTd>
       {showActions ? (
@@ -533,7 +533,7 @@ function ConsultationMobileCard({
       {emphasizeSchedule && request.scheduledAt ? (
         <p className="mt-3 text-sm font-bold text-slate-900">นัด: {formatThaiDateTime(request.scheduledAt)}</p>
       ) : (
-        <p className="mt-3 text-sm text-slate-500">
+        <p className="mt-3 text-sm text-slate-600">
           รูปแบบ:{" "}
           {channelLabel(request)}
         </p>
@@ -555,7 +555,7 @@ function ConsultationMobileCard({
         request.status === "CANCELLED" ||
         request.status === "CANCEL_REQUESTED") &&
       request.advisorNote ? (
-        <p className="mt-2 line-clamp-2 text-sm text-slate-500">{request.advisorNote}</p>
+        <p className="mt-2 line-clamp-2 text-sm text-slate-600">{request.advisorNote}</p>
       ) : null}
       {showActions ? (
         <div className="mt-4">

@@ -6,7 +6,7 @@ export type SurveyScheduleUnit = "DAYS" | "WEEKS" | "MONTHS";
 
 export type SurveyAudienceType = "ALL_STUDENTS" | "RULE_BASED";
 
-export type SurveyInstrumentCode = "GHQ28" | "CUSTOM";
+export type SurveyInstrumentCode = "GHQ28" | "CUSTOM" | "ST5" | "Q2" | "Q9" | "Q8";
 
 export type SurveyWaveStatus = "SCHEDULED" | "OPEN" | "CLOSED" | "CANCELLED";
 
@@ -62,6 +62,8 @@ export type SurveyWaveSummary = {
   id: string;
   label: string;
   status: SurveyWaveStatus;
+  /** FOLLOW_UP คือรอบที่ระบบมอบให้ทีละคน เปิดซ้ำเองไม่ได้ */
+  kind?: "ROUND" | "FOLLOW_UP";
   opensAt: string;
   closesAt: string | null;
   termKey: string | null;
@@ -182,8 +184,21 @@ export type StudentFacingSurvey = {
   waveId: string;
   waveLabel: string;
   closesAt: string | null;
+  /** มีค่าเมื่อเพิ่งทำแบบเดิมไป ทำซ้ำได้ตั้งแต่เวลานี้ */
+  availableFrom?: string | null;
   questions: Array<Omit<SurveyQuestion, "options"> & { options: Array<{ label: string; value: string }> }>;
 };
+
+/** แบบที่นักศึกษาเริ่มทำเองได้ */
+export type SelfAssessment = {
+  instrument: SurveyInstrumentCode;
+  title: string;
+  questionCount: number;
+  availableFrom: string | null;
+};
+
+/** แบบที่ควรทำต่อจากผลที่เพิ่งส่ง */
+export type NextAssessment = { id: string; waveId: string; title: string; questionCount: number; remaining: number };
 
 export type SurveyAnswerValue = string | number | string[];
 export type SurveyRetainedAnswer = {

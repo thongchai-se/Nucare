@@ -5,8 +5,9 @@ import { getFieldEncryption } from "./field-encryption";
 export const encryptedFields = {
   CareRecord: ["action", "outcome"],
   SpecializedCareRecord: ["summary", "interventionPlan", "confidentialNotes"],
-  CaseReferral: ["studentRequestNote", "staffNote", "closedReason", "advisorMessage"],
+  CaseReferral: ["studentRequestNote", "staffNote", "closedReason", "advisorMessage", "carePlanGoal"],
   CaseFollowUp: ["note"],
+  CarePlanStep: ["title", "result"],
   EmergencyCase: ["summary"],
   BehaviorRecord: ["details"],
   LearningIssue: ["details", "resolutionNote"],

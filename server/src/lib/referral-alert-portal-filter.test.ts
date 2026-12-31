@@ -94,3 +94,10 @@ it("redacts historic welfare notification text even after its referral was delet
     "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "Counseling alert",
   ]);
 });
+
+it("leaves other alerts untouched without reading referrals", async () => {
+  const db = { caseReferral: { findMany: async () => assert.fail("must not query") } } as unknown as
+    NonNullable<Parameters<typeof redactWelfareReferralAlerts>[1]>;
+  const alerts = [{ type: AlertType.SOS_OPENED, sourceType: "EmergencyCase", sourceId: "sos", message: "คงเดิม" }];
+  assert.deepEqual(await redactWelfareReferralAlerts(alerts, db), alerts);
+});

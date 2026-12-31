@@ -1,4 +1,4 @@
-import { AlertPriority, AlertStatus, AlertType, ConsultationOfferStatus, ConsultationRequestStatus, Role, type Prisma } from "@prisma/client";
+import { AlertPriority, AlertStatus, AlertType, ConsultationOfferStatus, ConsultationRequestStatus, ReferralStatus, Role, type Prisma } from "@prisma/client";
 import { ACTIVE_CONSULTATION_STATUSES } from "./active-consultation";
 import { escalationHours, HOUR_MS, isReminderDue, MAX_REMINDERS, reminderDueWhere } from "./escalation-config";
 import { activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp } from "./follow-up-notification";
@@ -146,10 +146,14 @@ async function closeAnsweredStaffAlerts(now: Date) {
   const alerts = await prisma.alert.findMany({ where, distinct: ["sourceId"], select: { sourceId: true } });
   if (!alerts.length) return;
   const ids = alerts.flatMap(({ sourceId }) => sourceId ?? []);
-  const waiting = await prisma.consultationRequest.findMany({
-    where: { id: { in: ids }, status: ConsultationRequestStatus.PENDING }, select: { id: true },
-  });
-  const stillWaiting = new Set(waiting.map(({ id }) => id));
+  // แจ้งเพื่อทราบมีทั้งคำขอถึงอาจารย์ และคำขอนัดผู้เชี่ยวชาญหรืองานพัฒนานักศึกษาซึ่งเก็บเป็นเคส
+  const [waiting, waitingReferrals] = await Promise.all([
+    prisma.consultationRequest.findMany({
+      where: { id: { in: ids }, status: ConsultationRequestStatus.PENDING }, select: { id: true },
+    }),
+    prisma.caseReferral.findMany({ where: { id: { in: ids }, status: ReferralStatus.PENDING }, select: { id: true } }),
+  ]);
+  const stillWaiting = new Set([...waiting, ...waitingReferrals].map(({ id }) => id));
   const answered = ids.filter((id) => !stillWaiting.has(id));
   if (answered.length) {
     await prisma.alert.updateMany({

@@ -146,10 +146,12 @@ async function lockGroup(tx: Db, source: ScreeningSource) {
     ORDER BY id FOR UPDATE`;
 }
 
-/** นิสิตทำแบบประเมินเดียวกันรอบใหม่แล้ว จึงให้ตามผลใหม่แทน */
+/** นิสิตทำแบบเดียวกันรอบใหม่ หรือทำแบบต่อเนื่องแล้วได้ระดับสูงกว่า จึงให้ตามผลใหม่แทน */
 const replacedSql = (sourceId: Prisma.Sql) => Prisma.sql`
     EXISTS (SELECT 1 FROM "SurveyResponse" o JOIN "SurveyResponse" n
-      ON n."studentId" = o."studentId" AND n."surveyId" = o."surveyId" AND n."submittedAt" > o."submittedAt"
+      ON n."studentId" = o."studentId" AND n."submittedAt" > o."submittedAt"
+      AND (n."surveyId" = o."surveyId" OR (n."riskLevel" > o."riskLevel"
+        AND EXISTS (SELECT 1 FROM "Survey" s WHERE s.id = n."surveyId" AND s."instrumentCode"::text IN ('ST5', 'Q9', 'Q8'))))
       WHERE o.id = ${sourceId})`;
 
 /** หยุดเมื่อมีการติดตามจริง ผลเก่าเกินคิวทบทวนหรือถูกแทนที่ หรือบัญชีนิสิตไม่ใช้งานแล้ว */

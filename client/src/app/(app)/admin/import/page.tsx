@@ -293,25 +293,25 @@ function DropZone({
       />
       {!file ? (
         <>
-          <Upload className="mb-3 h-9 w-9 text-gray-400" aria-hidden="true" />
+          <Upload className="mb-3 h-9 w-9 text-gray-600" aria-hidden="true" />
           <p className="font-medium text-gray-700">
             คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวาง
           </p>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-gray-600">
             Excel · CSV · TSV · ODS ไม่เกิน 5MB
           </p>
         </>
       ) : (
         <div className="flex w-full max-w-md items-center gap-4 rounded-lg border border-gray-200 bg-white p-4 text-left shadow-sm">
           <FileSpreadsheet
-            className="h-8 w-8 shrink-0 text-green-600"
+            className="h-8 w-8 shrink-0 text-green-700"
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-gray-800">
               {file.name}
             </p>
-            <p className="text-xs text-gray-500">{formatFileSize(file.size)}</p>
+            <p className="text-xs text-gray-600">{formatFileSize(file.size)}</p>
           </div>
           <button
             type="button"
@@ -319,7 +319,7 @@ function DropZone({
               event.stopPropagation();
               onClear();
             }}
-            className="rounded-lg p-2 text-gray-400 transition-colors hover:text-red-500"
+            className="rounded-lg p-2 text-gray-600 transition-colors hover:text-red-500"
             aria-label="เลือกไฟล์ใหม่"
           >
             <X className="h-5 w-5" />
@@ -338,7 +338,7 @@ function MetricGrid({ items }: { items: Array<[string, number]> }) {
           key={label}
           className="rounded-xl border border-slate-200 bg-slate-50 p-3"
         >
-          <dt className="text-xs text-slate-500">{label}</dt>
+          <dt className="text-xs text-slate-600">{label}</dt>
           <dd className="mt-1 text-xl font-semibold tabular-nums text-slate-800">
             {value}
           </dd>
@@ -412,7 +412,7 @@ function SimpleTable({
         </table>
       </div>
       {(total ?? rows.length) > MAX_VISIBLE_ROWS && (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-slate-600">
           แสดง {MAX_VISIBLE_ROWS} จาก {total ?? rows.length} รายการ
         </p>
       )}
@@ -745,8 +745,8 @@ type StudentPlan = PlacedStudents & {
 
 const STUDY_YEAR_NOTE: Record<StudyYearSource, ReactNode> = {
   file: null,
-  stored: <span className="ml-1.5 text-xs text-slate-500">ค่าเดิม</span>,
-  id: <span className="ml-1.5 text-xs text-slate-500">เติมให้</span>,
+  stored: <span className="ml-1.5 text-xs text-slate-600">ค่าเดิม</span>,
+  id: <span className="ml-1.5 text-xs text-slate-600">เติมให้</span>,
   check: <span className={`ml-1.5 ${STATUS_BADGE_COMPACT} ${UI_STATUS_PENDING}`}>ตรวจชั้นปี</span>,
 };
 
@@ -936,6 +936,7 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
                 "ชื่อ-นามสกุล",
                 "ชั้นปี",
                 "กลุ่ม/เซค",
+                "หลักสูตร",
                 "อีเมล",
                 "เบอร์โทร",
               ]}
@@ -947,6 +948,7 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
                   {STUDY_YEAR_NOTE[plan.yearFrom.get(row.studentId) ?? "file"]}
                 </span>,
                 row.section,
+                row.program || "—",
                 row.email || "—",
                 row.phone || "—",
               ])}
@@ -1321,7 +1323,7 @@ export default function DataImportPage() {
                     <span
                       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
                         done
-                          ? "bg-emerald-600 text-white"
+                          ? "bg-emerald-700 text-white"
                           : active
                             ? "bg-[#0057A8] text-white"
                             : "bg-slate-200 text-slate-600"
@@ -1334,7 +1336,7 @@ export default function DataImportPage() {
                       <span className="block text-sm font-semibold text-slate-800">
                         ขั้นที่ {index + 1} {item.title}
                       </span>
-                      <span className="block truncate text-xs text-slate-500">
+                      <span className="block truncate text-xs text-slate-600">
                         {completed[item.key] || item.hint}
                       </span>
                     </span>

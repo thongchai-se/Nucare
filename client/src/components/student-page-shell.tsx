@@ -154,7 +154,7 @@ export function StudentPageShell({
                 <span className="block text-lg font-bold leading-none text-blue-900 sm:text-xl">
                   Nucare<span className="text-cyan-500">.</span>
                 </span>
-                <span className="block max-w-[11rem] truncate text-[11px] font-medium leading-4 text-slate-500 sm:max-w-[18rem]">
+                <span className="block max-w-[11rem] truncate text-[11px] font-medium leading-4 text-slate-600 sm:max-w-[18rem]">
                   {facultyFullName}
                 </span>
               </div>
@@ -174,7 +174,7 @@ export function StudentPageShell({
                       className={`relative inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3 text-sm font-bold transition-colors ${
                         active
                           ? "bg-white text-blue-700 shadow-sm"
-                          : "text-slate-500 hover:bg-white/70 hover:text-blue-700"
+                          : "text-slate-600 hover:bg-white/70 hover:text-blue-700"
                       }`}
                     >
                       <Icon className="h-4 w-4" />

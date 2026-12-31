@@ -53,7 +53,7 @@ export type WellnessActivity = RiskInsightCard;
 
 export type WelfareReferralStatus = "PENDING" | "ACCEPTED" | "CLOSED";
 
-export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "DIRECT";
+export type WelfareCaseOrigin = "SCREENING" | "INTAKE" | "CONSULTATION" | "STUDENT" | "DIRECT";
 
 export type WelfareTask = {
   id: string;

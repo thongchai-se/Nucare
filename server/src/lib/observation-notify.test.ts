@@ -72,3 +72,14 @@ it("tells the reporter who really received the observation", () => {
   assert.match(observationSavedMessage({ notifiedAdvisorCount: 0, notifiedStaffCount: 2 }), /งานพัฒนานักศึกษาดูแล/);
   assert.match(observationSavedMessage({ notifiedAdvisorCount: 0, notifiedStaffCount: 0 }), /ยังไม่มีผู้รับเรื่อง/);
 });
+
+it("does not remind about a record that is gone or not severe enough", async () => {
+  const tx = {
+    $queryRaw: async () => [],
+    behaviorRecord: { findFirst: async ({ where }: Prisma.BehaviorRecordFindFirstArgs) => {
+      assert.equal(where?.severity, "HIGH");
+      return null;
+    } },
+  } as unknown as Prisma.TransactionClient;
+  assert.equal(await claimObservationReminder(tx, "record", now), undefined);
+});

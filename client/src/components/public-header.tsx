@@ -35,7 +35,7 @@ const formatUserIdentifier = (studentId?: string | null, employeeId?: string | n
 };
 
 type PublicHeaderProps = {
-  activePath: "/" | "/activities" | "/videos";
+  activePath?: "/" | "/activities" | "/videos";
   onLogin?: () => void;
   mobileMenuButtonRef?: RefObject<HTMLButtonElement>;
 };
@@ -222,7 +222,7 @@ export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: Publi
                 </div>
                 <div className="min-w-0">
                   <p className="truncate text-base font-bold text-slate-900">{user?.name}</p>
-                  <p className="truncate text-xs font-medium text-slate-500">{userMenuSubtitle}</p>
+                  <p className="truncate text-xs font-medium text-slate-600">{userMenuSubtitle}</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3">

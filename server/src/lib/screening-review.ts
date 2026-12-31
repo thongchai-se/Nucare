@@ -461,8 +461,10 @@ export async function listScreeningReviews(input: {
     referralsByStudent.set(referral.studentId, list);
   }
 
+  // แถวของนิสิตอาจเป็นผลต่อเนื่องที่สูงกว่า ข้อความขอความช่วยเหลือจากแบบก่อนหน้าต้องยังเห็นอยู่
   const helpResponseIds = canSeeHelpRequests(scope, input.roles)
-    ? current.filter((row) => hasHelpRequest(row.scoringSnapshot)).map((row) => row.id)
+    ? rows.filter((row) => hasHelpRequest(row.scoringSnapshot)
+      && row.submittedAt.getTime() === latestByStudentSurvey.get(studentSurveyKey(row.studentId, row.surveyId))).map((row) => row.id)
     : [];
   const helpResponseIdSet = new Set(helpResponseIds);
   const [ackRows, followUps, helpRows] = await Promise.all([
@@ -486,9 +488,11 @@ export async function listScreeningReviews(input: {
       select: { responseId: true, value: true },
     }) : [],
   ]);
-  const helpByResponseId = new Map<string, string>();
+  const studentByResponseId = new Map(rows.map((row) => [row.id, row.studentId]));
+  const helpByStudentId = new Map<string, string>();
   for (const { responseId, value } of helpRows) {
-    if (isHelpRequestAnswer({ type: SurveyQuestionType.TEXTAREA }, value)) helpByResponseId.set(responseId, String(value).trim());
+    const studentId = studentByResponseId.get(responseId);
+    if (studentId && isHelpRequestAnswer({ type: SurveyQuestionType.TEXTAREA }, value)) helpByStudentId.set(studentId, String(value).trim());
   }
   const ackByResponseId = new Map<string, Date>();
   for (const ack of ackRows) {
@@ -505,7 +509,7 @@ export async function listScreeningReviews(input: {
         activeReferrals: referralsByStudent.get(row.studentId) ?? [],
         acknowledgedAt: ackByResponseId.get(row.id) ?? null,
         followUp: followUps.get(row.id) ?? "WAITING",
-        helpRequest: helpByResponseId.get(row.id),
+        helpRequest: helpByStudentId.get(row.studentId),
       })
     )
     .filter((item) => matchesScreeningReviewStatus(item.status, statusFilter))

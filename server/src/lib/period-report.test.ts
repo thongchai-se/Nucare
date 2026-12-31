@@ -45,7 +45,7 @@ test("PR-04 เลือกชั้นปีแล้วนับเฉพา�
       { studentId: "b", at: at("2026-06-10"), riskLevel: RiskLevel.HIGH },
     ],
     referrals: [{ studentId: "b", at: at("2026-07-01"), status: ReferralStatus.PENDING, target: ReferralTarget.COUNSELING_CENTER }],
-  }, range, 1);
+  }, range, { studyYear: 1 });
   assert.deepEqual([report.overall.screened, report.overall.opened, report.targets.counselingCenter], [1, 0, 0]);
   assert.equal(report.months[0].screenings, 1);
   assert.deepEqual(report.byStudyYear.map((row) => row.studyYear), [1]);
@@ -65,7 +65,7 @@ test("PR-06 ความก้าวหน้านับคนละครั�
     { studentId: "b", at: at("2026-07-11"), progress: CareProgress.SAME },
   ] };
   assert.deepEqual(buildPeriodReport(source, range).progress, { better: 1, same: 1, worse: 0 });
-  assert.deepEqual(buildPeriodReport(source, range, 1).progress, { better: 1, same: 0, worse: 0 });
+  assert.deepEqual(buildPeriodReport(source, range, { studyYear: 1 }).progress, { better: 1, same: 0, worse: 0 });
 });
 
 test("PR-05 ปัญหาการเรียนนับเป็นคนในยอดรวม แต่นับทุกครั้งในรายเดือน", () => {
@@ -75,4 +75,19 @@ test("PR-05 ปัญหาการเรียนนับเป็นคน�
   assert.equal(report.overall.learningIssues, 2);
   assert.deepEqual(report.byStudyYear.map(({ studyYear, learningIssues }) => [studyYear, learningIssues]), [[1, 1], [2, 1]]);
   assert.deepEqual(report.months.map(({ learningIssues }) => learningIssues), [1, 2, 0, 0, 0]);
+});
+
+test("PR-07 แยกหลักสูตรและกลุ่มได้ ยอดรวมเท่ากัน และเลือกหลักสูตรพร้อมชั้นปีได้", () => {
+  const source = { ...empty, students: [
+    { id: "a", studyYear: 1, section: "1", program: "พยาบาลศาสตรบัณฑิต" },
+    { id: "b", studyYear: 2, section: "1", program: "พยาบาลศาสตรบัณฑิต" },
+    { id: "c", studyYear: 1, section: "10", program: "หลักสูตรเฉพาะทาง" },
+    { id: "d", studyYear: 1, section: "2", program: null },
+  ], screenings: ["a", "b", "c", "d"].map((studentId) => ({ studentId, at: at("2026-06-10"), riskLevel: RiskLevel.HIGH })) };
+  const report = buildPeriodReport(source, range);
+  assert.deepEqual(report.byProgram.map(({ program, high }) => [program, high]), [["พยาบาลศาสตรบัณฑิต", 2], ["หลักสูตรเฉพาะทาง", 1], [null, 1]]);
+  assert.deepEqual(report.byGroup.map(({ studyYear, section }) => [studyYear, section]), [[1, "1"], [1, "2"], [1, "10"], [2, "1"]]);
+  for (const rows of [report.byProgram, report.byGroup]) assert.equal(rows.reduce((sum, row) => sum + row.screened, 0), report.overall.screened);
+  assert.equal(buildPeriodReport(source, range, { program: "พยาบาลศาสตรบัณฑิต" }).overall.screened, 2);
+  assert.equal(buildPeriodReport(source, range, { program: "พยาบาลศาสตรบัณฑิต", studyYear: 2 }).overall.screened, 1);
 });

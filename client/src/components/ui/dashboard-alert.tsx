@@ -20,7 +20,7 @@ const toneClasses: Record<
 > = {
   amber: {
     shell: "border-slate-200 bg-white",
-    icon: "bg-amber-600 text-white",
+    icon: "bg-amber-700 text-white",
     title: "text-slate-900",
     description: "text-slate-600",
   },
@@ -38,7 +38,7 @@ const toneClasses: Record<
   },
   emerald: {
     shell: "border-slate-200 bg-white",
-    icon: "bg-emerald-600 text-white",
+    icon: "bg-emerald-700 text-white",
     title: "text-slate-900",
     description: "text-slate-600",
   },

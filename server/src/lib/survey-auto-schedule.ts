@@ -2,9 +2,11 @@ import {
   SurveyAudienceType,
   SurveyFrequency,
   SurveyStatus,
+  SurveyWaveKind,
   SurveyWaveStatus,
 } from "@prisma/client";
 import { logger } from "./logger";
+import { runGroupProtocol } from "./group-protocol";
 import { prisma } from "./prisma";
 import { toEligibilityRuleInput, syncWaveAssignments } from "./survey-eligibility-service";
 import {
@@ -240,6 +242,7 @@ async function openDueScheduledWaves(now: Date): Promise<number> {
     by: ["surveyId"],
     where: {
       surveyId: { in: [...new Set(scheduled.map(({ surveyId }) => surveyId))] },
+      kind: SurveyWaveKind.ROUND,
       status: { in: [SurveyWaveStatus.OPEN, SurveyWaveStatus.CLOSED] },
     },
     _max: { opensAt: true },
@@ -261,11 +264,12 @@ async function openDueScheduledWaves(now: Date): Promise<number> {
 async function reachOpenWaveStudents(now: Date): Promise<number> {
   const waves = await prisma.surveyWave.findMany({
     where: acceptingWaveWhere(now),
-    select: { id: true, survey: { select: { audienceType: true, eligibilityRule: true } } },
+    select: { id: true, kind: true, survey: { select: { audienceType: true, eligibilityRule: true } } },
   });
   let notified = 0;
   for (const wave of waves) {
-    try {
+    // รอบรายบุคคลมีเฉพาะคนที่ระบบมอบให้ ไม่เติมคนอื่นตามกลุ่มเป้าหมาย
+    if (wave.kind === SurveyWaveKind.ROUND) try {
       await syncWaveAssignments({
         waveId: wave.id,
         audienceType: wave.survey.audienceType,
@@ -289,6 +293,7 @@ export async function materializeDueWaves(now: Date = new Date()): Promise<AutoS
   result.closed = await closeExpiredOpenWaves(now);
   result.opened = await openDueScheduledWaves(now);
   await createRecurringWaves(now, result);
+  await runGroupProtocol(now);
   result.notified = await reachOpenWaveStudents(now);
   return result;
 }
@@ -319,7 +324,7 @@ async function createRecurringWaves(now: Date, result: AutoScheduleTickResult): 
   const [latestRows, scheduledWaves] = await Promise.all([
     prisma.surveyWave.groupBy({
       by: ["surveyId"],
-      where: { surveyId: { in: surveyIds } },
+      where: { surveyId: { in: surveyIds }, kind: SurveyWaveKind.ROUND },
       _max: { opensAt: true },
     }),
     prisma.surveyWave.findMany({
@@ -403,7 +408,7 @@ async function openScheduledWave(
     }
 
     await tx.surveyWave.updateMany({
-      where: { surveyId: wave.surveyId, status: SurveyWaveStatus.OPEN, id: { not: wave.id } },
+      where: { surveyId: wave.surveyId, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN, id: { not: wave.id } },
       data: { status: SurveyWaveStatus.CLOSED, closesAt: now },
     });
     const version = await ensureVersionForWave(wave.surveyId, null, tx);
@@ -445,6 +450,7 @@ async function createWaveIfAbsent(
     const duplicate = await tx.surveyWave.findFirst({
       where: {
         surveyId: survey.id,
+        kind: SurveyWaveKind.ROUND,
         OR: [
           { opensAt: draft.opensAt },
           ...(draft.termKey ? [{ termKey: draft.termKey }] : []),
@@ -460,7 +466,7 @@ async function createWaveIfAbsent(
     const isOpen = plan.status === "OPEN";
     if (isOpen) {
       await tx.surveyWave.updateMany({
-        where: { surveyId: survey.id, status: SurveyWaveStatus.OPEN },
+        where: { surveyId: survey.id, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN },
         data: { status: SurveyWaveStatus.CLOSED, closesAt: now },
       });
     }

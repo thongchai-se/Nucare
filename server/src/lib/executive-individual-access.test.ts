@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { useFakePrisma } from "../test-support/fake-prisma";
 import {
+  auditExecutiveIndividualRequest,
   executiveRouteOf,
   omitGuardianPhone,
   writeExecutiveIndividualAudit,
@@ -113,5 +115,19 @@ describe("executive individual access", () => {
       "/api/executive/students/:studentUserId"
     );
     assert.equal(executiveRouteOf({ baseUrl: "/api/executive", route: undefined } as never), "/api/executive");
+  });
+});
+
+describe("auditExecutiveIndividualRequest", () => {
+  it("EXA-06 ดึง route และ IP จากคำขอไปบันทึก", async (t) => {
+    const rows: any[] = [];
+    useFakePrisma(t, { auditLog: { create: async (args) => { rows.push(args.data); return args.data; } } });
+    await auditExecutiveIndividualRequest(
+      { baseUrl: "/api/executive", route: { path: "/students/:studentUserId" }, ip: "10.0.0.2", socket: {} } as never,
+      { actorUserId: "exec-1", studentId: "stu-1", action: "executive.student-detail.view", op: "view_dossier" }
+    );
+    assert.equal(rows[0]?.ipAddress, "10.0.0.2");
+    assert.equal(rows[0]?.entityId, "stu-1");
+    assert.match(rows[0]?.description ?? "", /route=\/api\/executive\/students\/:studentUserId/);
   });
 });

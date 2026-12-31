@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: [...SEO_PAGES.map(({ path }) => `${path}$`), "/_next/", "/brand/", "/home-gallery/", "/home-media/", "/api/uploads/site-media/", "/sitemap.xml"],
+      allow: [...SEO_PAGES.map(({ path }) => `${path}$`), "/course/", "/pages/", "/_next/", "/brand/", "/home-gallery/", "/home-media/", "/api/uploads/site-media/", "/sitemap.xml"],
       disallow: "/",
     },
     sitemap: new URL("/sitemap.xml", metadataBase).toString(),

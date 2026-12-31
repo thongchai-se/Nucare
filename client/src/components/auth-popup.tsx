@@ -208,7 +208,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
 
           <div className="mb-8 text-center md:text-left">
             <h3 id={`${id}-title`} className="mb-2 text-3xl font-bold text-slate-800">เข้าสู่ระบบ</h3>
-            <p className="text-sm text-slate-500">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
+            <p className="text-sm text-slate-600">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
           </div>
 
           {errorMessage ? <InlineAlert tone={!loginError && ssoStatus === "requested" ? "info" : "error"} className="mb-5 p-3">{errorMessage}</InlineAlert> : null}
@@ -220,7 +220,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
             <div>
               <label htmlFor={`${id}-identifier`} className="mb-1.5 block text-sm font-medium text-slate-700">รหัสประจำตัว หรือ อีเมล</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-600">
                   <User size={18} />
                 </div>
                 <input
@@ -241,7 +241,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
             <div>
               <label htmlFor={`${id}-password`} className="mb-1.5 block text-sm font-medium text-slate-700">รหัสผ่าน</label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-600">
                   <Lock size={18} />
                 </div>
                 <input
@@ -257,7 +257,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-600 hover:text-slate-600"
                   aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                 >
                   {showPassword ? <Eye size={18} /> : <EyeOff size={18} />}

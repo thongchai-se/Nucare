@@ -15,11 +15,12 @@ import {
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { incomingSource, incomingSourceText } from "@/lib/incoming-alerts";
+import { crisisContactText, crisisCountText, openCrisisSignal, type CrisisContactSummary } from "@/lib/crisis-contact";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DONE, UI_STATUS_PENDING } from "@/lib/ui-classes";
 import { SOURCE_ICON } from "./incoming-source-icon";
-import { isCrisisSignal, type AdvisorAlertItem, type StudentRiskLevel } from "./types";
+import { isCrisisSignal, type AdvisorAlertItem, type StudentRiskLevel, type WellnessSignalItem } from "./types";
 import { RISK_BADGE_CLASS, RISK_LABELS, type RiskLevelKey } from "@/lib/risk-labels";
 
 /** แปลงระดับความเสี่ยงของนักศึกษาเป็นคีย์ชุดกลาง ค่าอื่นถือเป็นปกติ */
@@ -33,6 +34,8 @@ export type AcademicAdviseeSignal = {
   year: string;
   behaviorRecordCount: number;
   riskLevel: StudentRiskLevel;
+  wellnessSignals?: WellnessSignalItem[];
+  crisisContact?: CrisisContactSummary | null;
 };
 
 type AcademicSignalsViewProps = {
@@ -43,6 +46,7 @@ type AcademicSignalsViewProps = {
   formatThaiDateTime: (value: string | null) => string;
   onOpenAdvisee: (studentId: string) => void;
   onAcknowledgeAlert: (alertId: string) => void;
+  onRecordContact: (studentId: string) => void;
   onRecordConversation: (student: { id: string; name: string }, alertId: string) => void;
   onReferStudent: (studentId: string, alertId: string) => void;
 };
@@ -56,6 +60,7 @@ export function AcademicSignalsView({
   formatThaiDateTime,
   onOpenAdvisee,
   onAcknowledgeAlert,
+  onRecordContact,
   onRecordConversation,
   onReferStudent,
 }: AcademicSignalsViewProps) {
@@ -70,7 +75,7 @@ export function AcademicSignalsView({
   const closedAlerts = incomingAlerts.filter((alert) => alert.status === "CLOSED")
     .sort((left, right) => closedTime(right) - closedTime(left));
   const shownAlerts = tab === "active" ? activeAlerts : closedAlerts;
-  const studentNameById = new Map(students.map((student) => [student.id, student.name]));
+  const studentById = new Map(students.map((student) => [student.id, student]));
 
   return (
     <div className="space-y-6">
@@ -89,12 +94,12 @@ export function AcademicSignalsView({
       <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-100 px-6 py-5">
           <h3 className="text-lg font-bold text-slate-800">{tab === "active" ? "เรื่องที่ต้องติดตาม" : "เรื่องที่ปิดแล้ว"}</h3>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-600">
             {tab === "active" ? "คุยแล้วกดบันทึกการพูดคุย ถ้ายังไม่ได้คุย กดรับเรื่องให้ผู้แจ้งรู้ว่าเห็นแล้ว" : "สรุปการพูดคุยฉบับเต็มอยู่ในประวัตินักศึกษา"}
           </p>
         </div>
         {shownAlerts.length === 0 ? (
-          <div className="px-6 py-8 text-center text-sm text-slate-500">
+          <div className="px-6 py-8 text-center text-sm text-slate-600">
             {tab === "active" ? "ไม่มีเรื่องที่ต้องติดตาม" : "ยังไม่มีเรื่องที่ปิดแล้ว"}
           </div>
         ) : (
@@ -102,11 +107,13 @@ export function AcademicSignalsView({
             {shownAlerts.map((alert) => {
               const busy = updatingAlertId === alert.id;
               const linkedStudentId = alert.studentId;
-              const studentName = linkedStudentId ? studentNameById.get(linkedStudentId) : null;
+              const student = linkedStudentId ? studentById.get(linkedStudentId) : undefined;
+              const studentName = student?.name;
               const source = incomingSource(alert) ?? "teacher";
               const SourceIcon = SOURCE_ICON[source];
               const closed = alert.status === "CLOSED";
-              const crisis = isCrisisSignal(alert);
+              const crisisSignal = isCrisisSignal(alert) && !closed ? openCrisisSignal(student?.wellnessSignals) : null;
+              const missedContact = student?.crisisContact?.outcome === "UNREACHABLE" ? student.crisisContact : null;
               const hasOpenReferral = Boolean(
                 linkedStudentId && studentsWithActiveReferral.has(linkedStudentId)
               );
@@ -126,7 +133,7 @@ export function AcademicSignalsView({
                         >
                           {closed ? "ปิดเรื่องแล้ว" : alert.status === "OPEN" ? "รอรับเรื่อง" : "รับเรื่องแล้ว"}
                         </span>
-                        {crisis && !closed ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}
+                        {crisisSignal ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                           <SourceIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                           {incomingSourceText(source, alert.reporterName)}
@@ -138,6 +145,12 @@ export function AcademicSignalsView({
                       <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600 [overflow-wrap:anywhere]">
                         {stripSeedMarkers(alert.message) || alert.message}
                       </p>
+                      {crisisSignal ? (
+                        <p className="mt-1 text-sm text-slate-800">
+                          {crisisCountText(crisisSignal, formatThaiDateTime)}
+                          {missedContact ? ` · ${crisisContactText(missedContact, formatThaiDateTime)}` : ""}
+                        </p>
+                      ) : null}
                       {closed ? (
                         <div className="mt-3 rounded-xl bg-slate-50 px-3.5 py-3">
                           <p className="text-xs font-semibold text-slate-600">ข้อความตอนปิดเรื่อง</p>
@@ -146,7 +159,7 @@ export function AcademicSignalsView({
                           </p>
                         </div>
                       ) : null}
-                      <p className="mt-2 text-xs text-slate-500">
+                      <p className="mt-2 text-xs text-slate-600">
                         แจ้งเมื่อ {formatThaiDateTime(alert.createdAt)}
                         {closed && alert.closedAt ? ` · ปิดเมื่อ ${formatThaiDateTime(alert.closedAt)}` : ""}
                       </p>
@@ -183,7 +196,11 @@ export function AcademicSignalsView({
                           ส่งต่อ
                         </button>
                       ) : null}
-                      {alert.status === "ACKNOWLEDGED" || (alert.status === "OPEN" && studentName) ? (
+                      {crisisSignal && student ? (
+                        <button type="button" onClick={() => onRecordContact(student.id)} className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11`}>
+                          บันทึกผลการติดต่อ
+                        </button>
+                      ) : alert.status === "ACKNOWLEDGED" || (alert.status === "OPEN" && studentName) ? (
                         <button
                           type="button"
                           disabled={busy}

@@ -1,3 +1,4 @@
+import { makeCarePlanHandlers } from "../controllers/care-plan.controller";
 import { ReferralTarget, Role } from "@prisma/client";
 import { Router } from "express";
 import { createStaffIntake } from "../controllers/case-intake.controller";
@@ -50,6 +51,7 @@ import {
 import { getAdminAnnouncements, patchAdminAnnouncement } from "../controllers/site-announcements.controller";
 import { activityPhotosRouter } from "./activity-photos.routes";
 import { getOverdueWork, getStudentDevelopmentCareOverview } from "../controllers/care-overview.controller";
+import { getGroupProtocol, updateGroupProtocol } from "../controllers/group-protocol.controller";
 import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import {
@@ -63,6 +65,8 @@ router.use(authenticateToken, authorizeRoles(Role.STUDENT_DEVELOPMENT));
 router.get("/dashboard", getStudentDevelopmentDashboard);
 router.get("/care-overview", getStudentDevelopmentCareOverview);
 router.get("/overdue-work", getOverdueWork);
+router.get("/group-protocol", getGroupProtocol);
+router.put("/group-protocol", updateGroupProtocol);
 router.get("/care-students", listCareStudents);
 router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
 router.post("/case-intakes", createStaffIntake);
@@ -74,6 +78,10 @@ router.patch("/service-evaluations/:id/status", changeEvaluationStatus);
 router.get("/service-evaluations/:id/results", getEvaluationResults);
 router.get("/referrals/:referralId/follow-ups", makeListCaseFollowUps(ReferralTarget.STUDENT_DEVELOPMENT));
 router.post("/referrals/:referralId/follow-ups", makeCreateCaseFollowUp(ReferralTarget.STUDENT_DEVELOPMENT));
+const carePlan = makeCarePlanHandlers(ReferralTarget.STUDENT_DEVELOPMENT);
+router.get("/referrals/:referralId/care-plan", carePlan.read);
+router.put("/referrals/:referralId/care-plan", carePlan.save);
+router.patch("/referrals/:referralId/care-plan/steps/:stepId", carePlan.updateStep);
 router.patch("/referrals/:referralId/status", updateStudentDevelopmentReferralStatus);
 router.post("/referrals/:referralId/claim", claimStudentDevelopmentReferral);
 

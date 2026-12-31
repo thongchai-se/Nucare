@@ -30,13 +30,14 @@ const count = (value: number) => value.toLocaleString("th-TH");
 export function PeriodReportPanel({ endpoint, studyYear }: PeriodReportPanelProps) {
   const [kind, setKind] = useState<PeriodKind>("term");
   const [selected, setSelected] = useState("");
+  const [program, setProgram] = useState("");
   const [periods, setPeriods] = useState<PeriodOptions>();
   const [revision, setRevision] = useState(0);
-  const [report, setReport] = useState<{ key: string; studyYear: number | null; data: PeriodReport }>();
+  const [report, setReport] = useState<{ key: string; studyYear: number | null; program: string; data: PeriodReport }>();
   const [failure, setFailure] = useState<{ key: string; message: string }>();
   const options = periods?.[kind] ?? [];
   const value = options.some((option) => option.value === selected) ? selected : options[0]?.value ?? "";
-  const key = `${kind}:${value}:${studyYear ?? "ALL"}:${revision}`;
+  const key = `${kind}:${value}:${studyYear ?? "ALL"}:${program}:${revision}`;
 
   // วันเริ่มภาคตั้งได้รายปี ตัวเลือกจึงมาจากเซิร์ฟเวอร์
   useEffect(() => {
@@ -53,20 +54,20 @@ export function PeriodReportPanel({ endpoint, studyYear }: PeriodReportPanelProp
   useEffect(() => {
     if (!value) return;
     const controller = new AbortController();
-    api.get<PeriodReport>(endpoint, { params: { kind, value, studyYear: studyYear ?? undefined }, signal: controller.signal })
-      .then(({ data }) => setReport({ key, studyYear, data }))
+    api.get<PeriodReport>(endpoint, { params: { kind, value, studyYear: studyYear ?? undefined, program: program || undefined }, signal: controller.signal })
+      .then(({ data }) => setReport({ key, studyYear, program, data }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setFailure({ key, message: getApiErrorMessage(error, "โหลดรายงานไม่สำเร็จ กรุณาลองอีกครั้ง") });
       });
     return () => controller.abort();
-  }, [endpoint, key, kind, studyYear, value]);
+  }, [endpoint, key, kind, program, studyYear, value]);
 
   const error = failure?.key === key ? failure.message : "";
   // ระหว่างเปลี่ยนช่วงยังแสดงชุดเดิม แต่ปิดการดาวน์โหลดไว้ ไฟล์จึงตรงกับช่วงที่เลือกเสมอ
   const current = report?.key === key;
   const shown = error ? undefined : report;
   const file = useMemo(
-    () => shown && periodReportDocument(shown.data, shown.studyYear === null ? "ทุกชั้นปี" : studyYearLabel(shown.studyYear)),
+    () => shown && periodReportDocument(shown.data, [shown.studyYear === null ? "ทุกชั้นปี" : studyYearLabel(shown.studyYear), shown.program].filter(Boolean).join(" · ")),
     [shown],
   );
   const overall = shown?.data.overall;
@@ -84,6 +85,12 @@ export function PeriodReportPanel({ endpoint, studyYear }: PeriodReportPanelProp
         {periods ? (
           <RosterSelectFilter value={value} onChange={setSelected} aria-label="ช่วงเวลา" selectClassName="sm:!max-w-none">
             {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </RosterSelectFilter>
+        ) : null}
+        {program || report?.data.programs?.length ? (
+          <RosterSelectFilter value={program} onChange={setProgram} aria-label="หลักสูตร" selectClassName="sm:!max-w-none">
+            <option value="">ทุกหลักสูตร</option>
+            {(report?.data.programs ?? [program]).map((option) => <option key={option} value={option}>{option}</option>)}
           </RosterSelectFilter>
         ) : null}
       </div>
@@ -118,7 +125,7 @@ export function PeriodReportPanel({ endpoint, studyYear }: PeriodReportPanelProp
             />
           </div>
           {file.tables.slice(1).filter(({ rows }) => rows.length > 0).map((table) => <ReportTable key={table.title} table={table} />)}
-          <p className="text-xs text-slate-500">สถานะเคสและชั้นปีเป็นข้อมูลปัจจุบัน ไม่ใช่ ณ เวลานั้น</p>
+          <p className="text-xs text-slate-600">สถานะเคส ชั้นปี หลักสูตร และกลุ่มเป็นข้อมูลปัจจุบัน ไม่ใช่ ณ เวลานั้น</p>
         </div>
       ) : null}
     </ExecutiveSectionShell>

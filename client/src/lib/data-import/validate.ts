@@ -10,6 +10,7 @@ export type StudentImportRow = {
   email: string;
   studyYear: number;
   section: string;
+  program?: string;
   phone?: string;
   guardianPhone?: string;
 };
@@ -28,6 +29,9 @@ export type StaffImportRow = {
 
 /** ความยาวสูงสุดของห้องพักอาจารย์ (ตรงกับฝั่งเซิร์ฟเวอร์) */
 const OFFICE_ROOM_MAX = 120;
+
+/** ความยาวสูงสุดของชื่อหลักสูตร (ตรงกับฝั่งเซิร์ฟเวอร์) */
+const PROGRAM_MAX = 120;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const THAI_PHONE = /^0\d{8,9}$/;
@@ -67,6 +71,8 @@ export const validateStudentRows = (
     ) {
       problems.push(`ชั้นปีต้องอยู่ระหว่าง ${MIN_STUDY_YEAR}–${MAX_STUDY_YEAR}`);
     }
+    const program = student.program?.trim() ?? "";
+    if (program.length > PROGRAM_MAX) problems.push(`ชื่อหลักสูตรยาวเกิน ${PROGRAM_MAX} ตัวอักษร`);
     const phone = phoneDigits(student.phone);
     const guardianPhone = phoneDigits(student.guardianPhone);
     if (phone && !THAI_PHONE.test(phone))
@@ -91,6 +97,7 @@ export const validateStudentRows = (
       email,
       studyYear: student.studyYear,
       section: student.section.trim(),
+      ...(program ? { program } : {}),
       ...(phone ? { phone } : {}),
       ...(guardianPhone ? { guardianPhone } : {}),
     });

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { CrisisContacts } from "@/components/crisis-contacts";
 import { StudentFeatureHero } from "@/components/student/student-feature-hero";
+import { SelfAssessmentList } from "@/components/student/self-assessment-list";
 import { SurveyResultHistory } from "@/components/student/survey-result-history";
 import { StudentPageShell } from "@/components/student-page-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -18,6 +19,7 @@ import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
 import {
   type ActiveStudentSurveyResponse,
+  formatThaiDate,
   getApiErrorMessage,
 } from "@/lib/student-dashboard";
 import { getPendingStudentSurveys, getStudentSurveyHref, getStudentSurveyKey, getSurveyClosesAtLabel, SURVEY_AUDIENCE_NOTICE, type StudentSurveyItem } from "@/lib/student-survey";
@@ -35,7 +37,7 @@ const getSurveyQuestionCount = (survey: StudentSurveyItem): number => {
 const RESULT_ADVICE: Record<StudentSurveyAdvice, { text: string; action: string }> = {
   SPECIALIST: { text: "ช่วงนี้คุณอาจรับมือกับหลายอย่างอยู่ แนะนำให้คุยกับผู้เชี่ยวชาญ จะได้มีคนช่วยดูแลไปด้วยกัน", action: "ขอคำปรึกษา" },
   ADVISOR: { text: "ลองคุยกับอาจารย์ที่ปรึกษาหรืออาจารย์ที่คุณไว้ใจ และสังเกตความรู้สึกของตัวเองต่อไป", action: "ปรึกษาอาจารย์" },
-  SELF_CARE: { text: "ดูแลการนอน การพักผ่อน และคุยกับคนที่ไว้ใจต่อไป หากเริ่มไม่ไหว ขอคำปรึกษาได้เสมอ", action: "ดูช่องทางปรึกษา" },
+  SELF_CARE: { text: "ดูแลการนอน การพักผ่อน และคุยกับคนที่ไว้ใจต่อไป หากเริ่มไม่ไหว ขอคำปรึกษาได้เสมอ", action: "ขอคำปรึกษา" },
 };
 
 /** บอกสิ่งที่ทำต่อได้หลังรู้ผล ผลที่ควรขอคำปรึกษามีเบอร์โทรทันที */
@@ -45,7 +47,10 @@ function ResultAdvice({ advice }: { advice: StudentSurveyAdvice }) {
     <div className="mt-4 space-y-3">
       <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <p className="max-w-prose text-sm leading-6 text-slate-800">{text}</p>
-        <Link href="/student/advisor" className={`${advice === "SELF_CARE" ? UI_BUTTON_SECONDARY : UI_BUTTON_PRIMARY} min-h-11 shrink-0`}>{action}</Link>
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          {advice === "SELF_CARE" ? <Link href="/activities" className={`${UI_BUTTON_PRIMARY} min-h-11`}>ดูกิจกรรมดูแลใจ</Link> : null}
+          <Link href="/student/advisor" className={`${advice === "SELF_CARE" ? UI_BUTTON_SECONDARY : UI_BUTTON_PRIMARY} min-h-11`}>{action}</Link>
+        </div>
       </div>
       {advice === "SPECIALIST" ? <CrisisContacts compact /> : null}
     </div>
@@ -137,12 +142,14 @@ function StudentAssessmentContent() {
                     </div>
                   </div>
 
-                  <Link
+                  {"availableFrom" in survey && survey.availableFrom ? (
+                    <p className="shrink-0 text-sm font-medium text-slate-700">ทำได้อีกครั้ง {formatThaiDate(survey.availableFrom)}</p>
+                  ) : <Link
                     href={getStudentSurveyHref(survey)}
                     className="inline-flex min-h-11 w-full shrink-0 items-center justify-between gap-3 rounded-xl bg-[#0057a8] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[#00468a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0057a8] sm:w-auto"
                   >
                     ทำแบบประเมิน <ArrowRight className="size-4" aria-hidden="true" />
-                  </Link>
+                  </Link>}
                 </article>
               );
             })}
@@ -159,18 +166,16 @@ function StudentAssessmentContent() {
               ส่งเมื่อ {primarySubmittedAt ? new Date(primarySubmittedAt).toLocaleString("th-TH") : "-"}
             </p>
 
-            <dl className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-[minmax(8rem,1fr)_3fr]">
-              <div>
-                <dt className="text-sm font-medium text-slate-600">คะแนนรวม</dt>
-                <dd className="mt-1 text-2xl font-bold tabular-nums text-slate-950">
-                  {surveyResult.totalScore != null ? surveyResult.totalScore : "—"}
-                  {surveyResult.totalScore != null &&
-                  surveyResult.maxScore != null &&
-                  surveyResult.maxScore > 0 ? (
-                    <span className="text-base font-semibold text-slate-600"> / {surveyResult.maxScore}</span>
-                  ) : null}
-                </dd>
-              </div>
+            <dl className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
+              {surveyResult.totalScore != null ? (
+                <div>
+                  <dt className="text-sm font-medium text-slate-600">คะแนนรวม</dt>
+                  <dd className="mt-1 text-2xl font-bold tabular-nums text-slate-950">
+                    {surveyResult.totalScore}
+                    {surveyResult.maxScore ? <span className="text-base font-semibold text-slate-600"> / {surveyResult.maxScore}</span> : null}
+                  </dd>
+                </div>
+              ) : null}
               {surveyResult.distressLabel || surveyResult.totalScore == null ? (
                 <div className="min-w-0">
                   <dt className="text-sm font-medium text-slate-600">ผลตามเกณฑ์</dt>
@@ -189,6 +194,8 @@ function StudentAssessmentContent() {
           </div>
         ) : null}
       </section>
+
+      {surveyData?.selfAssessments?.length ? <SelfAssessmentList items={surveyData.selfAssessments} /> : null}
 
       {surveyData ? <SurveyResultHistory shownId={showCompletedCard ? surveyResult?.id : undefined} /> : null}
     </>

@@ -8,6 +8,7 @@ import { StudentAppointmentsCalendar, StudentAppointmentsSkeleton } from "@/comp
 import { StudentDevCarousel } from "@/components/student/student-dev-carousel";
 import { StudentUpdatesSection } from "@/components/student/student-updates";
 import { StudentHomeHero } from "@/components/student/student-home-hero";
+import { StudentCarePlan } from "@/components/student/student-care-plan";
 import { StudentLearningPlan } from "@/components/student/student-learning-plan";
 import { StudentWaitingSection } from "@/components/student/student-waiting-section";
 import { SiteAnnouncementDialog } from "@/components/site-announcement-dialog";
@@ -17,6 +18,7 @@ import { useAnnouncementVisibility } from "@/hooks/use-announcement-visibility";
 import { useAppointmentDay } from "@/hooks/use-appointment-day";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import type { StudentCarePlanStep } from "@/lib/care-plan";
 import type { StudentLearningPlan as LearningPlan } from "@/lib/learning-issues";
 import { getStudentPopupSnoozeDays, type StudentAnnouncementView } from "@/lib/site-announcements";
 import {
@@ -42,6 +44,7 @@ type StudentDashboardResponse = {
   mentalHealthAppointments?: StudentMentalHealthAppointmentPreview[];
   alerts?: StudentHomeAlertDto[];
   learningPlans?: LearningPlan[];
+  carePlanSteps?: StudentCarePlanStep[];
 };
 
 type StudentHomeSurveyResponse = ActiveStudentSurveyResponse & {
@@ -174,6 +177,7 @@ function StudentHome({ studentId, needsPhone }: { studentId: string; needsPhone:
               <p className="mt-4 text-sm leading-6 text-slate-700">ยังโหลดสถานะคำขอปรึกษาไม่ได้</p>
             ) : null}
           />
+          <StudentCarePlan steps={appointmentState?.data?.carePlanSteps ?? []} className={sectionClass} />
           <StudentLearningPlan plans={appointmentState?.data?.learningPlans ?? []} className={sectionClass} />
           <StudentUpdatesSection className={sectionClass} />
         </div>

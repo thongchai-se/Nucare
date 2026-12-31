@@ -28,7 +28,7 @@ function CareBranch({ label, badgeClass, count, steps }: { label: string; badgeC
         <span className="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-700 sm:col-span-1">
           {steps.map((step, index) => (
             <Fragment key={step}>
-              {index ? <ArrowRight className="size-4 shrink-0 text-slate-500" aria-hidden="true" /> : null}
+              {index ? <ArrowRight className="size-4 shrink-0 text-slate-600" aria-hidden="true" /> : null}
               <span>{step}</span>
             </Fragment>
           ))}

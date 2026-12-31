@@ -10,6 +10,7 @@ const sample = (
   occurrenceCount: 1,
   firstDetectedAt: new Date().toISOString(),
   lastDetectedAt: new Date().toISOString(),
+  resolvedAt: null,
   ...overrides,
 });
 
@@ -27,4 +28,9 @@ describe("hasCrisisWellnessSignal", () => {
       true
     );
   });
+});
+
+it("ไม่มีสัญญาณเลยถือว่าไม่วิกฤต", () => {
+  assert.equal(hasCrisisWellnessSignal([]), false);
+  assert.equal(hasCrisisWellnessSignal([sample({ code: "SELF_HARM_CRISIS", resolvedAt: new Date().toISOString() })]), false);
 });

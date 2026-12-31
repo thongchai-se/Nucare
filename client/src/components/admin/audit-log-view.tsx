@@ -14,6 +14,7 @@ import {
   RosterRow,
   RosterSearchInput,
   RosterSelectFilter,
+  TableEmptyRow,
 } from "@/components/ui/roster-table";
 import {
   AUDIT_DISPLAY_STATUS_FILTER_OPTIONS,
@@ -115,7 +116,7 @@ export function AuditLogView(props: AuditLogViewProps) {
         <TableDownloadActions download={download} subject="บันทึกระบบ" disabled={auditLoading || Boolean(auditError)} />
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4">
           <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
             <div className="flex min-w-0 flex-1 basis-[20rem] flex-wrap items-end gap-2">
@@ -171,7 +172,7 @@ export function AuditLogView(props: AuditLogViewProps) {
             </div>
           </div>
           <p id={rangeHintId} className="flex items-start gap-1.5 text-xs leading-5 text-slate-600">
-            <CircleHelp className="mt-0.5 size-4 shrink-0 text-slate-500" aria-hidden="true" />
+            <CircleHelp className="mt-0.5 size-4 shrink-0 text-slate-600" aria-hidden="true" />
             ดึงได้สูงสุด 500 รายการล่าสุดในช่วงที่เลือก
           </p>
         </div>
@@ -243,27 +244,27 @@ export function AuditLogView(props: AuditLogViewProps) {
                     </td>
                     <td className="p-4 align-top text-slate-700">
                       <p className="font-medium">{formatThaiDate(log.createdAt)}</p>
-                      <p className="mt-1 text-xs text-slate-500">{formatThaiTime(log.createdAt)}</p>
+                      <p className="mt-1 text-xs text-slate-600">{formatThaiTime(log.createdAt)}</p>
                     </td>
                     <td className="p-4 align-top text-slate-800">
                       <p className="font-bold break-words">{getAuditActorName(log)}</p>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-slate-600">
                         {log.actor?.role ? roleLabelMap[log.actor.role] : "ระบบ"}
                       </p>
                     </td>
                     <td className="p-4 align-top text-slate-700">
                       <p className="font-semibold text-slate-800">{getAuditActionLabel(log)}</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-500">
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
                         {getResolvedAuditActionDetail(log)}
                       </p>
-                      <p className="mt-1 text-xs leading-5 text-slate-500 [overflow-wrap:anywhere] 2xl:hidden">
+                      <p className="mt-1 text-xs leading-5 text-slate-600 [overflow-wrap:anywhere] 2xl:hidden">
                         {getAuditTargetLabel(log)} · IP {getAuditIpLabel(log)} · {getAuditLogRef(log)}
                       </p>
                     </td>
                     <td className="hidden p-4 align-top text-slate-600 2xl:table-cell">
                       <p className="font-medium text-slate-700">{getAuditTargetLabel(log)}</p>
                       {log.entityId ? (
-                        <p className="mt-1 font-mono text-[11px] leading-5 tracking-wide text-slate-500">
+                        <p className="mt-1 font-mono text-[11px] leading-5 tracking-wide text-slate-600">
                           {getAuditTargetReference(log)}
                         </p>
                       ) : null}
@@ -284,11 +285,9 @@ export function AuditLogView(props: AuditLogViewProps) {
                 );
               })}
               {filteredAuditLogs.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-sm text-slate-500">
-                    ไม่พบบันทึกที่ตรงกับเงื่อนไข
-                  </td>
-                </tr>
+                <TableEmptyRow columnCount={8} narrowColumnCount={5} wideFrom="2xl">
+                  ไม่พบบันทึกที่ตรงกับเงื่อนไข
+                </TableEmptyRow>
               )}
             </tbody>
           </table>

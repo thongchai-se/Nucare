@@ -9,12 +9,13 @@ const MONTH_OPTIONS = 24;
 const YEAR_OPTIONS = 4;
 
 const studyYear = z.string().regex(/^\d$/).transform(Number).pipe(z.number().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR)).optional();
+const scope = { studyYear, program: z.string().trim().min(1).max(120).optional() };
 
 /** ช่วงเวลาของรายงาน เช่น month 2026-12, term 2569-1 และ year 2569 (ปีการศึกษา พ.ศ.) */
 export const reportPeriodSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("month"), value: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/), studyYear }).strict(),
-  z.object({ kind: z.literal("term"), value: z.string().regex(/^25[5-9]\d-[123]$/), studyYear }).strict(),
-  z.object({ kind: z.literal("year"), value: z.string().regex(/^25[5-9]\d$/), studyYear }).strict(),
+  z.object({ kind: z.literal("month"), value: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/), ...scope }).strict(),
+  z.object({ kind: z.literal("term"), value: z.string().regex(/^25[5-9]\d-[123]$/), ...scope }).strict(),
+  z.object({ kind: z.literal("year"), value: z.string().regex(/^25[5-9]\d$/), ...scope }).strict(),
 ]);
 
 export type ReportPeriod = z.infer<typeof reportPeriodSchema>;

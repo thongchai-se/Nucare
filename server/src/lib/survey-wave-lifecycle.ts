@@ -1,4 +1,4 @@
-import { Prisma, SurveyStatus, SurveyWaveStatus } from "@prisma/client";
+import { Prisma, SurveyStatus, SurveyWaveKind, SurveyWaveStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 
 export type AssignmentStatus = "completed" | "pending" | "overdue";
@@ -35,7 +35,7 @@ export async function syncSurveyActiveFromWaves(
   surveyId: string
 ): Promise<void> {
   const openWave = await tx.surveyWave.findFirst({
-    where: { surveyId, status: SurveyWaveStatus.OPEN },
+    where: { surveyId, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN },
     orderBy: { opensAt: "desc" },
   });
 

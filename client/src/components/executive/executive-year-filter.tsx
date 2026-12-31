@@ -20,12 +20,12 @@ export function ExecutiveYearFilter({
   return (
     <div className={`w-full min-w-0 ${className}`}>
       {showIcon ? (
-        <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-400">
+        <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-600">
           <Filter className="h-3.5 w-3.5" />
           ชั้นปี
         </div>
       ) : null}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] sm:flex-wrap">
         {YEAR_FILTER_OPTIONS.map((option) => {
           const isActive = value === option.value;
 

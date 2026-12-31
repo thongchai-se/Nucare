@@ -1,9 +1,9 @@
-import { AlertPriority, AlertStatus, AlertType, type Prisma } from "@prisma/client";
+import { AlertStatus, AlertType, type Prisma } from "@prisma/client";
 import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
 import { OBSERVATION_SOURCE } from "./observation-notify";
 import { STUDENT_CARE_ALERT_SOURCE } from "./student-care";
-import { CRISIS_SIGNAL_SOURCE } from "./student-chat/notify-advisors-of-wellness";
+import { crisisWhere } from "./student-chat/crisis-contact";
 
 export const INCOMING_FOLLOW_UP_TYPE = "ผลติดตามเรื่องที่แจ้ง";
 
@@ -22,7 +22,7 @@ export const incomingAlertWhere = {
   OR: [
     { type: AlertType.BEHAVIOR_REPORTED },
     { sourceType: { in: [OBSERVATION_SOURCE, STUDENT_CARE_ALERT_SOURCE] } },
-    { type: AlertType.ADVISOR_FOLLOW_UP, sourceType: CRISIS_SIGNAL_SOURCE, priority: AlertPriority.CRITICAL },
+    crisisWhere,
   ],
 } satisfies Prisma.AlertWhereInput;
 

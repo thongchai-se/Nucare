@@ -236,9 +236,25 @@ describe("site-settings", () => {
     assert.equal(publicDto.seoPages["/"].title, "หน้าแรก");
     assert.equal(toAdminSiteSettingsDto(row).counselorPhone, "043202407");
     assert.equal(toPublicSiteSettingsDto(sampleRow({ seoPages: { "/": "broken" } })).seoPages["/"].title, "");
-    assert.deepEqual(buildSiteSettingsUpdateData(row, { seoPages, gaMeasurementId: "G-ABC1234" }), {});
-    assert.deepEqual(buildSiteSettingsUpdateData(row, { gaMeasurementId: "", seoPages: { ...seoPages, "/": { title: "ใหม่", description: "" } } }),
-      { gaMeasurementId: "", seoPages: { ...seoPages, "/": { title: "ใหม่", description: "" } } });
+    // ค่าที่บันทึกก่อนมีหน้าหลักสูตร ต้องอ่านได้และไม่นับว่าเปลี่ยน
+    const complete = parsed.seoPages!;
+    assert.deepEqual(complete["/course"], { title: "", description: "" });
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { seoPages: complete, gaMeasurementId: "G-ABC1234" }), {});
+    const renamed = { ...complete, "/": { title: "ใหม่", description: "" } };
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { gaMeasurementId: "", seoPages: renamed }), { gaMeasurementId: "", seoPages: renamed });
+  });
+
+  it("SS-11 ข้อความหน้าแรกรับเฉพาะช่องที่กำหนด ค่าเสียหายใช้ข้อความเริ่มต้น และบันทึกเฉพาะเมื่อเปลี่ยน", () => {
+    const homeTexts = { heading: "วันนี้เป็นอย่างไร", assessmentTitle: "", assessmentDescription: "", supportHeading: "" };
+    const empty = { ...homeTexts, heading: "" };
+    for (const invalid of [{ ...homeTexts, html: "x" }, { ...homeTexts, heading: "x".repeat(81) }, { heading: "ขาดช่องอื่น" }]) {
+      assert.equal(patchSiteSettingsSchema.safeParse({ homeTexts: invalid }).success, false);
+    }
+    const row = sampleRow({ homeTexts });
+    assert.deepEqual(toPublicSiteSettingsDto(row).homeTexts, homeTexts);
+    assert.deepEqual(toPublicSiteSettingsDto(sampleRow({ homeTexts: "broken" })).homeTexts, empty);
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { homeTexts }), {});
+    assert.deepEqual(buildSiteSettingsUpdateData(row, { homeTexts: empty }), { homeTexts: empty });
   });
 
   it("SS-10 วิดีโอสอนใช้งานรับเฉพาะ HTTPS และปิดได้เฉพาะส่วนของหน้าแรกที่กำหนด", () => {

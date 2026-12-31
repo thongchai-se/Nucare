@@ -15,6 +15,7 @@ export interface User {
   email: string | null;
   studyYear: number | null;
   section: string | null;
+  program?: string | null;
   phone: string | null;
   guardianPhone: string | null;
   mustChangePassword?: boolean;

@@ -156,7 +156,7 @@ export function MultiSeriesLineChart({
   if (chartModel.pointCount === 0 || chartModel.visibleSeries.length === 0) {
     return (
       <div className="flex min-h-[280px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-4 py-12 text-center">
-        <p className="text-sm font-medium text-slate-500">{emptyMessage}</p>
+        <p className="text-sm font-medium text-slate-600">{emptyMessage}</p>
       </div>
     );
   }

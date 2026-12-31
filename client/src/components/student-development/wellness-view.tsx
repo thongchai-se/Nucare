@@ -40,7 +40,7 @@ export function WellnessView({ wellnessActivities, unscreenedCount, onSelectGrou
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white via-white to-slate-50 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)]">
             <div className="border-b border-slate-100 bg-white/80 px-5 py-4 sm:px-6">
               <h2 className="text-base font-semibold text-slate-900">สัดส่วนกลุ่มเสี่ยง</h2>
-              <p className="mt-1 text-sm text-slate-500">กดชื่อกลุ่มเพื่อดูรายชื่อ</p>
+              <p className="mt-1 text-sm text-slate-600">กดชื่อกลุ่มเพื่อดูรายชื่อ</p>
             </div>
             <div className="p-5 sm:p-6">
               <RiskDonutChart items={wellnessActivities} onSelect={onSelectGroup} />

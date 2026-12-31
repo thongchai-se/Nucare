@@ -284,7 +284,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
                 : "ยังไม่มีรอบประเมินของแบบนี้ เมื่อเปิดรอบและมีคำตอบ กราฟจะแสดงที่นี่"
             }
           />
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-slate-600">
             รอบทั้งหมด {data?.rounds.length.toLocaleString() ?? 0} รอบ · ไม่แสดงชื่อนักศึกษา
             {overlayMode === "metrics"
               ? " · ดูทิศทางขึ้นลงร่วมกัน ไม่ใช่ค่าจริงของแต่ละตัว"

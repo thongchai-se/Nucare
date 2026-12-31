@@ -24,7 +24,7 @@ export function ExecutiveCommonIssues({ issues, bucketLabel }: ExecutiveCommonIs
         <div className="flex flex-1 flex-col items-center justify-center rounded-xl bg-slate-50 px-6 py-10 text-center">
           <MessageCircle className="mb-3 h-9 w-9 text-slate-300" aria-hidden />
           <p className="text-sm font-semibold text-slate-800">ยังไม่มีข้อมูลคำขอปรึกษา</p>
-          <p className="mt-1 text-sm text-slate-500">เมื่อมีการขอปรึกษา ระบบจะสรุปหัวข้อที่พบบ่อยให้ที่นี่</p>
+          <p className="mt-1 text-sm text-slate-600">เมื่อมีการขอปรึกษา ระบบจะสรุปหัวข้อที่พบบ่อยให้ที่นี่</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -36,7 +36,7 @@ export function ExecutiveCommonIssues({ issues, bucketLabel }: ExecutiveCommonIs
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
                   <div className="min-w-0 sm:w-40 sm:shrink-0 lg:w-48">
                     <p className="text-sm font-semibold text-slate-900">{issue.label}</p>
-                    <p className="mt-0.5 text-xs text-slate-500 sm:hidden">
+                    <p className="mt-0.5 text-xs text-slate-600 sm:hidden">
                       {issue.count.toLocaleString()} ครั้ง · {issue.percent}%
                     </p>
                   </div>
@@ -50,7 +50,7 @@ export function ExecutiveCommonIssues({ issues, bucketLabel }: ExecutiveCommonIs
 
                   <div className="hidden shrink-0 text-right sm:block sm:w-24">
                     <p className="text-sm font-semibold tabular-nums text-slate-900">{issue.percent}%</p>
-                    <p className="text-[11px] text-slate-500">{issue.count.toLocaleString()} ครั้ง</p>
+                    <p className="text-[11px] text-slate-600">{issue.count.toLocaleString()} ครั้ง</p>
                   </div>
                 </div>
               </div>

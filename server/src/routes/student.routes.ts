@@ -1,3 +1,4 @@
+import { getDevelopmentRequest, submitDevelopmentRequest, withdrawDevelopmentRequest } from "../controllers/student-development-request.controller";
 import { Role } from "@prisma/client";
 import { Router } from "express";
 import {
@@ -20,6 +21,7 @@ import {
 import {
   getActiveStudentSurvey,
   getMySurveyResults,
+  startSelfAssessment,
   submitStudentSurveyResponse,
 } from "../controllers/survey.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
@@ -58,6 +60,7 @@ router.get("/chat/personas", listStudentChatPersonas);
 router.get("/chat/memory", getStudentChatMemoryGreeting);
 router.post("/chat", studentChatRateLimit, postStudentChatMessage);
 router.post("/assessments", requireHealthDataConsent, assessmentSubmitRateLimit, submitAssessment);
+router.post("/surveys/self-start", requireHealthDataConsent, surveySubmitRateLimit, startSelfAssessment);
 router.post("/surveys/:id/responses", requireHealthDataConsent, surveySubmitRateLimit, submitStudentSurveyResponse);
 router.post("/consultation-requests", requireHealthDataConsent, consultationRequestRateLimit, createConsultationRequest);
 router.post(
@@ -66,6 +69,9 @@ router.post(
   consultationRequestRateLimit,
   createStudentCounselingRequest
 );
+router.get("/development-request", getDevelopmentRequest);
+router.post("/development-requests", requireHealthDataConsent, consultationRequestRateLimit, submitDevelopmentRequest);
+router.post("/development-requests/:id/cancel", consultationRequestRateLimit, withdrawDevelopmentRequest);
 router.post("/counseling-requests/:referralId/cancel", consultationRequestRateLimit, cancelStudentCounselingRequest);
 router.post(
   "/consultation-requests/:requestId/cancel",

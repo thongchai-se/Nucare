@@ -203,7 +203,7 @@ export function RiskDonutChart({ items, onSelect }: RiskDonutChartProps) {
                   </span>
                   <span className="shrink-0 text-right tabular-nums">
                     <span className="block text-base font-bold text-slate-900">{arc.value}</span>
-                    <span className="text-xs font-medium text-slate-500">{arc.percent.toFixed(0)}%</span>
+                    <span className="text-xs font-medium text-slate-600">{arc.percent.toFixed(0)}%</span>
                   </span>
                 </button>
               </li>

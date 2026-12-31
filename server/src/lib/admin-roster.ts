@@ -59,6 +59,7 @@ export function buildAdminRosterWhere(
       searchable.push(
         { studentId: text },
         { section: text },
+        { program: text },
         { studentAssignments: { some: { isActive: true, advisor: { name: text } } } },
         { studentInstructorAssignments: { some: { isActive: true, instructor: { name: text } } } },
       );

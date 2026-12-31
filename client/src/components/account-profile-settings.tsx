@@ -342,7 +342,7 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
                 </div>
               </dl>
               <p className="flex items-start gap-2 text-sm leading-6 text-slate-600">
-                <LockKeyhole className="mt-1 size-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                <LockKeyhole className="mt-1 size-3.5 shrink-0 text-slate-600" aria-hidden="true" />
                 ติดต่อผู้ดูแลระบบเพื่อแก้ชื่อหรือห้องพัก
               </p>
             </section>

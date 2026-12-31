@@ -11,6 +11,8 @@ export type StudentWellnessSignalDto = {
   occurrenceCount: number;
   firstDetectedAt: string;
   lastDetectedAt: string;
+  /** มีผู้บันทึกผลการติดต่อรอบล่าสุดแล้ว ใช้กับสัญญาณวิกฤตเท่านั้น */
+  resolvedAt: string | null;
 };
 
 /** โหลดสรุปสัญญาณ wellness ของนิสิตหลายคนแบบ batch (O(n) ผ่าน Map) */
@@ -33,6 +35,7 @@ export const loadWellnessSignalsByStudentId = async (
       occurrenceCount: true,
       firstDetectedAt: true,
       lastDetectedAt: true,
+      resolvedAt: true,
     },
     orderBy: [{ lastDetectedAt: "desc" }, { signalCode: "asc" }],
   });
@@ -46,6 +49,7 @@ export const loadWellnessSignalsByStudentId = async (
       occurrenceCount: row.occurrenceCount,
       firstDetectedAt: row.firstDetectedAt.toISOString(),
       lastDetectedAt: row.lastDetectedAt.toISOString(),
+      resolvedAt: row.resolvedAt?.toISOString() ?? null,
     };
     const list = result.get(row.studentId);
     if (list) {
@@ -58,6 +62,6 @@ export const loadWellnessSignalsByStudentId = async (
   return result;
 };
 
-/** มีสัญญาณวิกฤตหรือไม่ */
+/** มีสัญญาณวิกฤตที่ยังไม่มีใครบันทึกว่าปลอดภัย เตือนผิด หรือเปิดเคสแล้ว */
 export const hasCrisisWellnessSignal = (signals: StudentWellnessSignalDto[]): boolean =>
-  signals.some((signal) => signal.code === "SELF_HARM_CRISIS");
+  signals.some((signal) => signal.code === "SELF_HARM_CRISIS" && signal.resolvedAt === null);

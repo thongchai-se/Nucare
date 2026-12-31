@@ -176,7 +176,7 @@ export function NuCareToastCard({
             <button
               type="button"
               onClick={() => setExpanded((value) => !value)}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
               aria-expanded={expanded}
               aria-label={expanded ? "ยุบรายละเอียด" : "ขยายรายละเอียด"}
             >
@@ -191,7 +191,7 @@ export function NuCareToastCard({
             <button
               type="button"
               onClick={onDismiss}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
               aria-label="ปิดการแจ้งเตือน"
             >
               <X className="h-4 w-4" strokeWidth={2} />
@@ -207,7 +207,7 @@ export function NuCareToastCard({
         >
           <div className="overflow-hidden">
             <div className="space-y-2.5 px-3.5 pb-3 pt-0 sm:px-4 sm:pb-3.5">
-              <p className="text-sm leading-5 text-slate-500">{resolved.description}</p>
+              <p className="text-sm leading-5 text-slate-600">{resolved.description}</p>
               {onDismiss ? (
                 <button
                   type="button"
@@ -225,7 +225,7 @@ export function NuCareToastCard({
       {showTimerFooter ? (
         <div>
           <div className="px-3.5 py-2 sm:px-4">
-            <p className="text-xs leading-4 text-slate-500">
+            <p className="text-xs leading-4 text-slate-600">
               {seconds > 0 ? (
                 <>
                   ข้อความนี้จะปิดใน{" "}

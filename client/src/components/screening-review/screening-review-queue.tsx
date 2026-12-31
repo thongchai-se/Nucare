@@ -23,7 +23,6 @@ import {
   UI_ACTION_SECONDARY_COMPACT,
   UI_BUTTON_GHOST,
   UI_BUTTON_PRIMARY,
-  UI_CALLOUT_INFO,
   UI_DIALOG_CLOSE,
   UI_STATUS_DANGER,
   UI_STATUS_DONE,
@@ -321,7 +320,7 @@ export function ScreeningReviewQueue({
                       </span>
                     ))}
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-slate-600">
                     {item.studentCode || "-"} • ชั้นปี {item.year} • {item.surveyTitle} ({item.waveLabel}) •{" "}
                     {formatThaiDate(item.submittedAt)}
                     {showAdvisorName ? ` • ที่ปรึกษา: ${item.advisorName ?? "ยังไม่มอบหมาย"}` : ""}
@@ -474,7 +473,7 @@ export function ScreeningReferralModal({
       <div className="relative shrink-0 border-b border-slate-100 bg-[#F4F7FB] p-5 pr-16">
         <div>
           <h3 id="screening-referral-title" className="text-lg font-bold text-slate-800">ส่งต่อนักศึกษา</h3>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-600">
             {item.studentName} • {item.studentCode || "-"}
           </p>
         </div>
@@ -500,7 +499,7 @@ export function ScreeningReferralModal({
                   key={option}
                   className={`flex items-start gap-3 rounded-xl border p-4 ${
                     blocked
-                      ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-400"
+                      ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-600"
                       : "cursor-pointer border-slate-200 hover:bg-slate-50"
                   }`}
                 >
@@ -537,8 +536,8 @@ export function ScreeningReferralModal({
               placeholder="สิ่งที่สังเกตหรือพูดคุยแล้ว ความช่วยเหลือที่ต้องการ และข้อควรระวัง"
               className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm outline-none transition focus:ring-2 focus:ring-blue-500"
             />
-            <p className="text-[11px] text-slate-500">
-              สั้น ๆ ก็ได้ — ไม่ต้องใส่คะแนนหรือคำตอบรายข้อ
+            <p className="text-xs text-slate-600">
+              ไม่ต้องใส่คะแนนหรือคำตอบรายข้อ ทีมปลายทางเห็นผลประเมินอยู่แล้ว
             </p>
           </div>
 
@@ -549,10 +548,6 @@ export function ScreeningReferralModal({
             />
             ต้องการให้ติดต่อเร็ว
           </label>
-
-          <p className={UI_CALLOUT_INFO}>
-            ส่งต่อนี้ผูกกับผลคัดกรองรอบนี้ เพื่อให้ตรวจย้อนได้ว่าใครตัดสินใจและเมื่อใด
-          </p>
 
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </div>

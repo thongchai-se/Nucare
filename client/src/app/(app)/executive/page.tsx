@@ -66,7 +66,7 @@ const RISK_SUMMARY_LEVELS = [
   { key: "NORMAL", label: RISK_LABELS.normal, textClassName: "text-emerald-700" },
   { key: "MEDIUM", label: RISK_LABELS.medium, textClassName: "text-amber-700" },
   { key: "HIGH", label: RISK_LABELS.high, textClassName: "text-red-700" },
-  { key: "unscreened", label: RISK_LABELS.none, textClassName: "text-slate-500" },
+  { key: "unscreened", label: RISK_LABELS.none, textClassName: "text-slate-600" },
 ] as const;
 
 const EMPTY_OPERATIONS: ExecutiveOperationsStats = {
@@ -531,7 +531,7 @@ function ExecutiveDashboardContent() {
                   className={`rounded-md px-2.5 py-1 text-[10px] font-semibold ${
                     activeBucket.screenedPercent > 0
                       ? "bg-emerald-50 text-emerald-800"
-                      : "bg-slate-100 text-slate-500"
+                      : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   ประเมินแล้ว {activeBucket.screenedPercent}%
@@ -632,7 +632,7 @@ function ExecutiveDashboardContent() {
             <div className="ui-split-row mt-5 flex flex-col gap-3 rounded-2xl border border-slate-100 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div>
                 <h4 className="mb-1 flex items-center gap-2 text-sm font-bold text-slate-800">
-                  <AlertTriangle size={16} className="text-amber-500" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
+                  <AlertTriangle size={16} className="text-amber-700" /> ข้อมูลเชิงปฏิบัติการ ({activeBucket.label})
                 </h4>
                 <p className="text-sm leading-relaxed text-slate-600">
                   เคสส่งต่อที่ยังไม่ปิด {activeOperations.openReferrals.toLocaleString()} รายการ
@@ -684,7 +684,7 @@ function ExecutiveDashboardContent() {
                     <h3 className="text-base font-semibold leading-tight text-slate-800">
                       เซค {section.section}
                     </h3>
-                    <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
+                    <p className="mt-2 flex items-center gap-2 text-sm text-slate-600">
                       <Users size={16} /> {section.totalStudents.toLocaleString()} นักศึกษา
                     </p>
                     <div className="mt-4 grid grid-cols-2 gap-3">
@@ -699,9 +699,9 @@ function ExecutiveDashboardContent() {
                             section.highRiskPercent > 20
                               ? "text-red-600"
                               : section.highRiskPercent > 10
-                                ? "text-amber-600"
+                                ? "text-amber-700"
                                 : section.highRiskPercent > 0
-                                  ? "text-emerald-600"
+                                  ? "text-emerald-700"
                                   : "text-slate-800"
                           }`}
                         >

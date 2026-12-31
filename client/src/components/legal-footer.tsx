@@ -1,13 +1,33 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { AppBrand } from "@/components/app-brand";
 import { useSiteSettings } from "@/context/site-settings.context";
+import api from "@/lib/axios";
+import { contentPageHref, type PublicPageLink } from "@/lib/content-pages";
 import { KKU_PDPA_POLICY_URL, OPEN_COOKIE_SETTINGS_EVENT } from "@/lib/legal-links";
+
+/** ลิงก์ไปหน้าที่แอดมินเผยแพร่ โหลดไม่ได้ให้ท้ายเว็บแสดงส่วนอื่นตามปกติ */
+function useContentPageLinks() {
+  const [links, setLinks] = useState<{ href: string; label: string }[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get<{ pages: PublicPageLink[] }>("/api/site-settings/pages", { signal: controller.signal })
+      .then(({ data }) => setLinks([
+        ...(data.pages.some(({ kind }) => kind === "COURSE") ? [{ href: "/course", label: "หลักสูตร" }] : []),
+        ...data.pages.filter(({ kind }) => kind === "PAGE").map((page) => ({ href: contentPageHref(page), label: page.title })),
+      ]))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+  return links;
+}
 
 export default function LegalFooter({ compact = false }: { compact?: boolean }) {
   const { settings } = useSiteSettings();
+  const pageLinks = useContentPageLinks();
 
   return (
     <footer className={`mt-auto border-t-4 border-[#278ACA] bg-blue-900 pb-8 text-white ${compact ? "pt-8 sm:pt-10 lg:pt-12" : "pt-16"}`}>
@@ -18,6 +38,17 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
               <AppBrand size="compact" tone="onDark" />
             </div>
             <p className="text-sm leading-relaxed text-blue-100">{settings.contactAddress}</p>
+            {pageLinks.length ? (
+              <ul className="mt-5 space-y-3 text-sm">
+                {pageLinks.map(({ href, label }) => (
+                  <li key={href}>
+                    <Link href={href} className="flex items-center gap-2 text-blue-100 transition-colors [overflow-wrap:anywhere] hover:text-white">
+                      <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" /> {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
 
           <div>
@@ -61,7 +92,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-between gap-4 border-t border-blue-800 pt-6 text-xs text-blue-300 md:flex-row">
+        <div className="flex flex-col items-center justify-between gap-4 border-t border-blue-800 pt-6 text-xs text-blue-200 md:flex-row">
           <p>© 2026 {settings.facultyEnglishFullName}. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <a

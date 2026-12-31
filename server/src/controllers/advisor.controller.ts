@@ -70,6 +70,7 @@ import {
   pickLatestPendingOffer,
 } from "../lib/consultation-schedule-offers";
 import { getLatestSurveyResultsForStudents } from "../lib/survey-results";
+import { loadCrisisContacts, splitResolutionNote } from "../lib/student-chat/crisis-contact";
 import {
   hasCrisisWellnessSignal,
   loadWellnessSignalsByStudentId,
@@ -412,9 +413,10 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
       take: ADVISOR_STUDENT_LIST_MAX_RESULTS,
     });
     const studentIds = students.map((student) => student.id);
-    const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId] = await Promise.all([
       getLatestSurveyResultsForStudents(studentIds),
       loadWellnessSignalsByStudentId(prisma, studentIds),
+      loadCrisisContacts(prisma, studentIds),
       loadOtherActiveReferrals(studentIds, userId),
     ]);
 
@@ -443,6 +445,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
           wellnessSignals,
           hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
+          crisisContact: crisisContacts.get(student.id) ?? null,
           otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
         };
       }),
@@ -1206,19 +1209,20 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
 
     const history = [
       // ข้อความอัตโนมัติไม่ต้องแสดงซ้ำ เพราะมีบันทึกการพูดคุยอยู่ในประวัติแล้ว
-      ...closedAlerts.filter(({ resolutionNote }) => resolutionNote !== CONVERSATION_CLOSE_NOTE).map((alert) =>
-        mapHistoryEntry({
+      ...closedAlerts.filter(({ resolutionNote }) => resolutionNote !== CONVERSATION_CLOSE_NOTE).map((alert) => {
+        const { text, by } = splitResolutionNote(alert.resolutionNote ?? "", alert.recipient.name);
+        return mapHistoryEntry({
           id: alert.id,
           kind: "CARE",
           date: alert.closedAt ?? alert.updatedAt,
           type: INCOMING_FOLLOW_UP_TYPE,
           topic: stripSeedMarkers(alert.title) || alert.title,
-          action: stripSeedMarkers(alert.resolutionNote ?? "") || "",
+          action: stripSeedMarkers(text) || "",
           outcome: null,
-          actorName: alert.recipient.name,
+          actorName: by,
           isUrgent: false,
-        })
-      ),
+        });
+      }),
       ...careRecords.map((record) =>
         mapHistoryEntry({
           id: record.id,
@@ -1311,9 +1315,10 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       .sort((left, right) => right.date.getTime() - left.date.getTime())
       .slice(0, 20);
 
-    const [latestSurveyByStudentId, wellnessByStudentId, otherReferralsByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId] = await Promise.all([
       getLatestSurveyResultsForStudents([student.id]),
       loadWellnessSignalsByStudentId(prisma, [student.id]),
+      loadCrisisContacts(prisma, [student.id]),
       loadOtherActiveReferrals([student.id], userId),
     ]);
     const latestSurvey = latestSurveyByStudentId.get(student.id);
@@ -1348,6 +1353,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
         latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
         wellnessSignals,
         hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
+        crisisContact: crisisContacts.get(student.id) ?? null,
           otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
       },
       history,

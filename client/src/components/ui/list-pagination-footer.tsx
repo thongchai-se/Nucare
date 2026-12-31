@@ -96,7 +96,7 @@ export function ListPaginationFooter({
       } ${className}`}
     >
       {showSummary ? (
-        <p className="whitespace-nowrap text-sm tabular-nums text-slate-500">
+        <p className="whitespace-nowrap text-sm tabular-nums text-slate-600">
           แสดง{" "}
           <span className="font-medium text-slate-700">
             {rangeStart}-{rangeEnd}

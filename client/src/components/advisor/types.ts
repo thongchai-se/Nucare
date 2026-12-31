@@ -1,3 +1,4 @@
+import type { CrisisContactSummary } from "@/lib/crisis-contact";
 import type { CareLevel } from "@/lib/care-level";
 export type StudentRiskLevel = "high" | "medium" | "normal" | "none";
 export type ReferralTarget = "STUDENT_DEVELOPMENT" | "COUNSELING_CENTER";
@@ -24,6 +25,7 @@ export type WellnessSignalItem = {
   occurrenceCount: number;
   firstDetectedAt: string;
   lastDetectedAt: string;
+  resolvedAt?: string | null;
 };
 
 /** เคสที่ยังไม่ปิดซึ่งเจ้าหน้าที่คนอื่นเป็นผู้ส่ง */
@@ -52,6 +54,7 @@ export type AdvisorStudent = {
   latestInstrument: string | null;
   wellnessSignals?: WellnessSignalItem[];
   hasCrisisWellnessSignal?: boolean;
+  crisisContact?: CrisisContactSummary | null;
   otherActiveReferrals?: OtherActiveReferral[];
   openLearningIssueCount?: number;
 };

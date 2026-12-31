@@ -11,6 +11,7 @@ import {
 } from "./executive-screening-comparison";
 import { hasSurveyRiskResult, isGhq28SurveyTitle, isRiskAssessed } from "./survey-scoring";
 import { prisma } from "./prisma";
+import { comparableWaveWhere } from "./survey-instruments";
 import { MAX_STUDY_YEAR, MIN_STUDY_YEAR } from "./study-year";
 
 export type StudyYearKey = "1" | "2" | "3" | "4" | "5" | "6" | "7";
@@ -280,6 +281,7 @@ export async function buildExecutiveScreeningOverview(input?: {
       survey: {
         status: SurveyStatus.PUBLISHED,
       },
+      ...comparableWaveWhere,
     },
     orderBy: [{ opensAt: "asc" }, { createdAt: "asc" }],
     include: {

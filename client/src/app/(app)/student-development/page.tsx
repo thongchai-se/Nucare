@@ -788,7 +788,7 @@ function StudentDevelopmentDashboardContent() {
 
           <div className="relative min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 sm:px-8">
             <div>
-              <p className="text-xs font-semibold text-slate-500">ช่องทาง</p>
+              <p className="text-xs font-semibold text-slate-600">ช่องทาง</p>
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700">
                   <AnimatedCheckbox
@@ -808,7 +808,7 @@ function StudentDevelopmentDashboardContent() {
             </div>
 
             <div>
-              <p className="text-xs font-semibold text-slate-500">ข้อความ</p>
+              <p className="text-xs font-semibold text-slate-600">ข้อความ</p>
               <textarea
                 rows={5}
                 value={reminderMessage}

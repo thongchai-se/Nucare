@@ -16,6 +16,7 @@ export type StudentColumnKey =
   | "name"
   | "studyYear"
   | "section"
+  | "program"
   | "email"
   | "phone"
   | "guardianPhone"
@@ -128,6 +129,15 @@ export const STUDENT_COLUMNS: readonly RosterColumn<StudentColumnKey>[] = [
     aliases: ["กลุ่ม", "เซค", "section", "sec", "group"],
     width: 12,
     example: "1",
+    inTemplate: true,
+  },
+  {
+    key: "program",
+    label: "หลักสูตร",
+    required: false,
+    aliases: ["ชื่อหลักสูตร", "สาขา", "สาขาวิชา", "program", "programme", "curriculum", "major"],
+    width: 28,
+    example: "พยาบาลศาสตรบัณฑิต",
     inTemplate: true,
   },
   {

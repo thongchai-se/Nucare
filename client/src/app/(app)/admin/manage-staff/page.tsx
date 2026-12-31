@@ -572,7 +572,7 @@ export default function ManageStaffPage() {
           </InlineAlert>
         ) : null}
 
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
             <RosterSearchInput
               value={searchKeyword}
@@ -610,14 +610,14 @@ export default function ManageStaffPage() {
             {showRosterPreview ? (
               <InlineLoader variant="table" label="กำลังโหลดข้อมูลบุคลากร" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
             ) : !rosterError && paginatedUsers.length === 0 ? (
-              <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบบุคลากร</p>
+              <p role="status" className="px-5 py-10 text-center text-sm text-slate-600">ไม่พบบุคลากร</p>
             ) : null}
             {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
               {paginatedUsers.map((managedUser) => (
                 <div key={managedUser.id} className="flex items-start gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                    <p className="mt-0.5 truncate text-xs text-slate-600">
                       <span className="font-mono">{managedUser.employeeId || "-"}</span>
                       {managedUser.email ? ` · ${managedUser.email}` : ""}
                     </p>
@@ -658,10 +658,10 @@ export default function ManageStaffPage() {
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
                         <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
-                          <p className="mt-1 truncate text-xs font-normal text-slate-500 xl:hidden">
+                          <p className="mt-1 truncate text-xs font-normal text-slate-600 xl:hidden">
                             <span className="font-mono">{managedUser.employeeId || "-"}</span>
                             {managedUser.email ? ` · ${managedUser.email}` : ""}
                           </p>
@@ -676,7 +676,7 @@ export default function ManageStaffPage() {
                           </div>
                         </td>
                         <td className="hidden xl:table-cell px-4 py-4 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
-                        <td className="hidden xl:table-cell px-4 py-4 text-slate-500">
+                        <td className="hidden xl:table-cell px-4 py-4 text-slate-600">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
                         <td className="px-4 py-4 text-center">
@@ -728,7 +728,7 @@ export default function ManageStaffPage() {
             <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-5 sm:p-6 lg:grid-cols-2">
             <div className="lg:col-span-2">
               <label htmlFor="staff-account-primary-role" className="mb-1 block text-sm font-medium text-gray-700">
-                บทบาท (Role) <span className="text-red-500">*</span>
+                บทบาท (Role) <span className="text-red-600">*</span>
               </label>
               <select
                 id="staff-account-primary-role"
@@ -743,7 +743,7 @@ export default function ManageStaffPage() {
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-slate-500">หลังเข้าสู่ระบบ ระบบจะเปิดหน้าของบทบาทที่สูงที่สุดก่อน สลับบทบาทได้จากเมนู</p>
+              <p className="mt-1 text-xs text-slate-600">หลังเข้าสู่ระบบ ระบบจะเปิดหน้าของบทบาทที่สูงที่สุดก่อน สลับบทบาทได้จากเมนู</p>
               <div role="group" aria-label="เลือกบทบาท" aria-describedby={formErrors.roles ? "staff-account-roles-error" : undefined} className="mt-3 grid gap-2 sm:grid-cols-2">
                 {roleOptions.map((option) => {
                   const checked = formRoles.includes(option.value);
@@ -774,12 +774,12 @@ export default function ManageStaffPage() {
                 })}
               </div>
               {formErrors.roles && <p id="staff-account-roles-error" className="mt-1 text-xs text-red-600">{formErrors.roles}</p>}
-              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-500">แก้บทบาทหลักไม่ได้ เพื่อไม่ให้กระทบสิทธิ์และข้อมูลเดิม</p>}
+              {modalMode === "edit" && <p className="mt-1 text-xs text-slate-600">แก้บทบาทหลักไม่ได้ เพื่อไม่ให้กระทบสิทธิ์และข้อมูลเดิม</p>}
             </div>
 
             <div>
               <label htmlFor="staff-account-employee-id" className="mb-1 block text-sm font-medium text-gray-700">
-                รหัสพนักงาน / บุคลากร <span className="text-red-500">*</span>
+                รหัสพนักงาน / บุคลากร <span className="text-red-600">*</span>
               </label>
               <input
                 id="staff-account-employee-id"
@@ -798,11 +798,11 @@ export default function ManageStaffPage() {
                   formErrors.employeeId
                     ? "border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500"
                     : "border-gray-300 focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
-                } ${modalMode === "add" ? "cursor-not-allowed bg-slate-100 text-slate-500" : ""}`}
+                } ${modalMode === "add" ? "cursor-not-allowed bg-slate-100 text-slate-600" : ""}`}
                 placeholder="ระบบจะสร้างให้อัตโนมัติ"
               />
               {modalMode === "add" ? (
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-600">
                   ระบบจะสร้างรหัสตามบทบาทเมื่อบันทึก
                 </p>
               ) : null}
@@ -811,7 +811,7 @@ export default function ManageStaffPage() {
 
             <div>
               <label htmlFor="staff-account-name" className="mb-1 block text-sm font-medium text-gray-700">
-                ชื่อ-นามสกุล <span className="text-red-500">*</span>
+                ชื่อ-นามสกุล <span className="text-red-600">*</span>
               </label>
               <input
                 id="staff-account-name"
@@ -874,7 +874,7 @@ export default function ManageStaffPage() {
               <section aria-labelledby="delete-account-heading" className="ui-split-row flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
                 <div className="min-w-0">
                   <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
-                  <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-600">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
                 </div>
                 <button
                   type="button"

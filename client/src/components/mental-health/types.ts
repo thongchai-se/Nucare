@@ -1,3 +1,4 @@
+import type { CrisisContactSummary } from "@/lib/crisis-contact";
 import type { CareLevel } from "@/lib/care-level";
 import type { StudentRequestChannel } from "@/lib/student-dashboard";
 
@@ -53,7 +54,10 @@ export type MentalHealthAlert = {
 export type CrisisSignal = {
   id: string;
   createdAt: string;
-  student: { id: string; name: string; studentId: string | null; year: number | string | null; phone: string | null; guardianPhone: string | null };
+  student: { id: string; name: string; studentId: string | null; year: number | string | null; phone: string | null; guardianPhone: string | null; email: string };
+  occurrenceCount: number;
+  lastDetectedAt: string;
+  contact: CrisisContactSummary | null;
   hasOpenCase: boolean;
   caseOwnerName: string | null;
   acknowledgedBy: string[];

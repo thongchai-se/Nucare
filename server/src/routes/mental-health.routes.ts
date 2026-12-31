@@ -1,3 +1,4 @@
+import { makeCarePlanHandlers } from "../controllers/care-plan.controller";
 import { ReferralTarget, Role } from "@prisma/client";
 import { Router } from "express";
 import {
@@ -32,6 +33,10 @@ router.get("/students/:studentUserId/assessment-history", getMentalHealthAssessm
 router.get("/referrals/:referralId/history", getMentalHealthReferralHistoryDetail);
 router.get("/referrals/:referralId/follow-ups", makeListCaseFollowUps(ReferralTarget.COUNSELING_CENTER));
 router.post("/referrals/:referralId/follow-ups", makeCreateCaseFollowUp(ReferralTarget.COUNSELING_CENTER));
+const carePlan = makeCarePlanHandlers(ReferralTarget.COUNSELING_CENTER);
+router.get("/referrals/:referralId/care-plan", carePlan.read);
+router.put("/referrals/:referralId/care-plan", carePlan.save);
+router.patch("/referrals/:referralId/care-plan/steps/:stepId", carePlan.updateStep);
 router.patch("/referrals/:referralId/status", updateReferralStatus);
 router.post("/referrals/:referralId/hospital-referral", referCounselingCaseToHospital);
 router.patch("/referrals/:referralId/hospital-outcome", recordHospitalOutcome);

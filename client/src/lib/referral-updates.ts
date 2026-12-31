@@ -1,3 +1,5 @@
+import type { CrisisContactSummary } from "./crisis-contact";
+
 export type ReferralUpdateAlert = {
   id: string;
   type: string;
@@ -7,6 +9,8 @@ export type ReferralUpdateAlert = {
   title: string;
   message: string;
   createdAt: string;
+  /** มีเมื่อแชท AI แจ้งเร่งด่วนและยังไม่มีใครบันทึกผล */
+  crisisSignal?: { occurrenceCount: number; lastDetectedAt: string; contact: CrisisContactSummary | null } | null;
 };
 
 /** ข้อสังเกตที่ส่งถึงเจ้าหน้าที่เพราะไม่มีที่ปรึกษารับเรื่อง */

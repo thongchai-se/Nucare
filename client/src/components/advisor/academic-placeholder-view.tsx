@@ -14,7 +14,7 @@ export function AcademicPlaceholderView({ onOpenAdvisees }: AcademicPlaceholderV
         <Flag className="h-6 w-6" />
       </div>
       <h2 className="mt-4 text-xl font-bold text-slate-800">สัญญาณจากผู้สอนอยู่ที่รายชื่อนักศึกษา</h2>
-      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-500">
+      <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-600">
         บันทึกพฤติกรรมและการเรียนจากผู้สอนถูกสรุปในประวัตินักศึกษาแต่ละคนแล้ว
         หน้าจัดการแยกสำหรับประเด็นการเรียน/การฝึกปฏิบัติยังอยู่ระหว่างพัฒนา
       </p>

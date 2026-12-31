@@ -18,7 +18,7 @@ export default function TermsPage() {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[18rem_1fr] lg:gap-8">
           <aside className="lg:sticky lg:top-24 lg:self-start">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">เมนูเอกสาร</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-slate-600">เมนูเอกสาร</p>
               <nav className="mt-3 space-y-1.5">
                 <Link
                   href="/terms"
@@ -31,14 +31,14 @@ export default function TermsPage() {
                   href="/privacy"
                   className="group flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-800"
                 >
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-blue-700" />
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 transition-colors group-hover:text-blue-700" />
                   <span>นโยบายความเป็นส่วนตัว</span>
                 </Link>
                 <Link
                   href="/privacy#cookies"
                   className="group flex items-start gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-50 hover:text-blue-800"
                 >
-                  <Cookie className="mt-0.5 h-4 w-4 shrink-0 text-slate-400 transition-colors group-hover:text-blue-700" />
+                  <Cookie className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 transition-colors group-hover:text-blue-700" />
                   <span>นโยบายคุกกี้</span>
                 </Link>
               </nav>

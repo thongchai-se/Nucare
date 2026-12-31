@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ConsultationTeacherCardRow } from "@/components/consultation-teacher-card";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConsultationImageChoice } from "@/components/student/consultation-image-choice";
+import { StudentDevelopmentRequest } from "@/components/student/student-development-request";
 import { StudentTaskHeader } from "@/components/student/student-task-header";
 import { STUDENT_CHAT_PORTRAITS } from "@/components/student-chat/types";
 import { useSearchParams } from "next/navigation";
@@ -408,6 +409,8 @@ function StudentAdvisorContent() {
   });
   const visibleHistory = historyPagination.pageItems;
 
+  const showRequestToast = (title: string, description = "") => setToast({ open: true, tone: "success", title, description });
+
   const handleSubmitConsultationRequest = async () => {
     if (isSubmittingConsultation || !consultationDialog || consultationDialog.directoryOnly || !selectedProvider) return;
     if (consultationBlocked) {
@@ -444,7 +447,7 @@ function StudentAdvisorContent() {
       setConsultationDialog(null);
       setToast({ open: true, tone: "success", title: "ส่งคำขอปรึกษาแล้ว", description: selectedProvider.name });
     } catch (error) {
-      if (promptForHealthConsent(error)) return;
+      if (promptForHealthConsent(error, () => void handleSubmitConsultationRequest())) return;
       setConsultationError(getApiErrorMessage(error, "ส่งคำขอปรึกษาไม่สำเร็จ"));
       if (isAxiosError(error) && error.response?.status === 409) void loadAdvisorPage(false);
     } finally {
@@ -599,6 +602,7 @@ function StudentAdvisorContent() {
           <section aria-labelledby="advisor-heading" className="grid gap-3 md:grid-cols-3 md:gap-4">
             {overviewChoices.map((item) => <ConsultationImageChoice key={item.href} {...item} overview />)}
           </section>
+          <StudentDevelopmentRequest statusOnly onDone={showRequestToast} />
         </>
       ) : showingAiOptions ? (
         <>
@@ -639,6 +643,7 @@ function StudentAdvisorContent() {
               </div>
             )}
           </section>
+          <StudentDevelopmentRequest onDone={showRequestToast} />
         </>
       )}
 

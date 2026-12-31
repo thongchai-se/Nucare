@@ -206,6 +206,16 @@ enum SurveyWaveStatus {
 enum SurveyInstrumentCode {
   GHQ28
   CUSTOM
+  ST5
+  Q2
+  Q9
+  Q8
+}
+
+/// ROUND คือรอบที่เจ้าหน้าที่เปิดให้ทั้งกลุ่ม FOLLOW_UP คือรอบรายสัปดาห์ที่ระบบมอบให้ทีละคน
+enum SurveyWaveKind {
+  ROUND
+  FOLLOW_UP
 }
 
 /// สถานะเวอร์ชันของแบบประเมิน (snapshot เนื้อหา)
@@ -234,6 +244,8 @@ model User {
   email                             String?                       @unique
   studyYear                         Int?
   section                           String?
+  /// หลักสูตรของนักศึกษา ใช้แยกรายงาน ว่างได้เมื่อไฟล์นำเข้าไม่มี
+  program                           String?
   /// เบอร์โทรศัพท์มือถือของนิสิต (นิสิตแก้เองได้)
   phone                             String?
   /// เบอร์ผู้ปกครอง / ผู้ติดต่อฉุกเฉิน (นิสิตแก้เองได้)
@@ -303,6 +315,8 @@ model User {
   serviceEvaluationResponses        ServiceEvaluationResponse[]
   wellnessTrendSummaries            StudentWellnessTrendSummary[] @relation("WellnessTrendSummaryStudent")
   wellnessTrendHits                 StudentWellnessTrendHit[]     @relation("WellnessTrendHitStudent")
+  crisisContacts                    CrisisContact[]               @relation("CrisisContactStudent")
+  recordedCrisisContacts            CrisisContact[]               @relation("CrisisContactActor")
   studentChatMemories               StudentChatMemory[]           @relation("StudentChatMemoryStudent")
   ephemeralChatSessionsAsStudent    EphemeralChatSession[]        @relation("EphemeralChatSessionStudent")
   ephemeralChatSessionsAsStaff      EphemeralChatSession[]        @relation("EphemeralChatSessionStaff")
@@ -812,6 +826,8 @@ model CaseReferral {
   /// รอบติดตามที่เลือกเป็นวัน สีเขียวไม่มีรอบ
   followUpDays          Int?
   followUpDueAt         DateTime?
+  /// เป้าหมายของแผนการดูแลรายบุคคล เห็นเฉพาะผู้ดูแลเคส
+  carePlanGoal          String?
   createdAt             DateTime                      @default(now())
   updatedAt             DateTime                      @updatedAt
 
@@ -824,6 +840,7 @@ model CaseReferral {
   mentalHealthAppointments   MentalHealthAppointment[]
   mentalHealthScheduleOffers MentalHealthScheduleOffer[]
   followUps                  CaseFollowUp[]
+  carePlanSteps              CarePlanStep[]
 
   @@index([status, followUpDueAt])
   @@index([studentId, createdAt])
@@ -835,6 +852,29 @@ model CaseReferral {
   @@index([sourceType, sourceId])
   @@index([createdAt])
   @@index([hospitalReferredAt])
+}
+
+enum CarePlanOwner {
+  CARER
+  STUDENT
+}
+
+/// ขั้นตอนในแผนการดูแลรายบุคคลของเคส นักศึกษาเห็นเฉพาะขั้นที่ตนเองรับผิดชอบ
+model CarePlanStep {
+  id         String        @id @default(cuid())
+  referralId String
+  position   Int
+  title      String
+  owner      CarePlanOwner
+  dueAt      DateTime?
+  doneAt     DateTime?
+  result     String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  referral CaseReferral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+
+  @@index([referralId, position])
 }
 
 /// ผลการติดตามแต่ละรอบของเคส พร้อมสีและกำหนดถัดไป ณ เวลานั้น
@@ -1134,6 +1174,7 @@ model SurveyWave {
   opensAt   DateTime
   closesAt  DateTime?
   status    SurveyWaveStatus @default(SCHEDULED)
+  kind      SurveyWaveKind   @default(ROUND)
   versionId String?
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
@@ -1145,6 +1186,7 @@ model SurveyWave {
 
   @@index([versionId])
   @@index([surveyId, status])
+  @@index([surveyId, kind, weekStart])
   @@index([opensAt, closesAt])
   @@index([status, opensAt])
 }
@@ -1289,6 +1331,8 @@ model StudentWellnessTrendSummary {
   occurrenceCount Int                     @default(0)
   firstDetectedAt DateTime
   lastDetectedAt  DateTime
+  /// เวลาที่มีผู้บันทึกว่าปลอดภัย เตือนผิด หรือเปิดเคสแล้ว ล้างเป็น null เมื่อพบใหม่
+  resolvedAt      DateTime?
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
 
@@ -1314,6 +1358,28 @@ model StudentWellnessTrendHit {
   @@index([source, detectedAt])
 }
 
+enum CrisisContactOutcome {
+  SAFE
+  FALSE_ALARM
+  UNREACHABLE
+  CASE_OPENED
+}
+
+/// ผลการติดต่อนักศึกษาหลังแชท AI พบข้อความวิกฤต ไม่เก็บข้อความแชทหรือรายละเอียดการคุย
+model CrisisContact {
+  id          String               @id @default(cuid())
+  studentId   String
+  actorUserId String?
+  outcome     CrisisContactOutcome
+  createdAt   DateTime             @default(now())
+
+  student User  @relation("CrisisContactStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  actor   User? @relation("CrisisContactActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([actorUserId])
+}
+
 /// สื่อประชาสัมพันธ์ที่แอดมินเพิ่ม/ลบได้ — แสดงหน้าแรกและหน้านิสิต
 model SiteMediaItem {
   id              String        @id @default(cuid())
@@ -1337,6 +1403,33 @@ model SiteMediaItem {
 
   @@index([slot, isActive, sortOrder])
   @@index([createdByUserId])
+}
+
+enum ContentPageKind {
+  /// หน้าหลักสูตร อยู่ใต้ /course
+  COURSE
+  /// หน้าข้อมูลทั่วไป อยู่ใต้ /pages
+  PAGE
+}
+
+/// หน้าเว็บที่แอดมินเขียนเอง มีที่อยู่ลิงก์และ Meta ของตัวเอง
+model ContentPage {
+  id              String          @id @default(cuid())
+  kind            ContentPageKind
+  slug            String
+  title           String
+  summary         String          @default("")
+  body            String
+  metaTitle       String          @default("")
+  metaDescription String          @default("")
+  isPublished     Boolean         @default(false)
+  sortOrder       Int             @default(0)
+  updatedByUserId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([kind, slug])
+  @@index([isPublished, kind, sortOrder])
 }
 
 /// ภาพประกอบกิจกรรม โหลดไฟล์เฉพาะเมื่อเปิดรายละเอียด
@@ -1395,6 +1488,13 @@ model SiteSettings {
   mentalHealthGuideUrl    String   @default("")
   /// ส่วนของหน้าแรกที่ปิดไว้
   hiddenHomeSections      String[] @default([])
+  /// ข้อความบนหน้าแรกที่แก้ได้ ช่องว่างใช้ข้อความเริ่มต้น
+  homeTexts               Json?
+  /// ให้ระบบส่ง GHQ-28 ซ้ำตามกลุ่ม (TOR 6.4) เจ้าหน้าที่เปิดเองเมื่อพร้อม
+  groupRoundsEnabled      Boolean  @default(false)
+  groupRoundNormalDays    Int      @default(180)
+  groupRoundMediumDays    Int      @default(30)
+  groupRoundHighDays      Int      @default(30)
   updatedByUserId         String?
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt

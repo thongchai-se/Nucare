@@ -42,7 +42,7 @@ export function AppBrand({
   const logoSize = compact ? 40 : 52;
 
   const facultyColor = onDark ? "#E8F4FC" : facultyBrandNavy;
-  const universityColor = onDark ? "#FF8A5B" : facultyBrandOrange;
+  const universityColor = onDark ? "#FF9A70" : facultyBrandOrange;
   const englishClass = onDark ? "text-blue-100/80" : "text-[#6B7280]";
   const dividerClass = onDark ? "bg-white/35" : "bg-[#C9CED6]";
 

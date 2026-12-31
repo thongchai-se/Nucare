@@ -25,7 +25,7 @@ export function UiChipGroup<T extends string>({
   return (
     <div className={`w-full min-w-0 ${className}`}>
       {label ? <p className={`mb-2 ${UI_SECTION_LABEL}`}>{label}</p> : null}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] sm:flex-wrap">
         {options.map((option) => {
           const isActive = value === option.value;
 

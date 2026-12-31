@@ -8,6 +8,7 @@ import {
   SurveyQuestionType,
   SurveyScheduleUnit,
   SurveyStatus,
+  SurveyWaveKind,
   SurveyWaveStatus,
   WellnessTrendSignalCode,
 } from "@prisma/client";
@@ -29,6 +30,8 @@ import {
   toEligibilityRuleInput,
 } from "../lib/survey-eligibility-service";
 import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
+import { assignInstruments, findNextAssessment, listSelfAssessments, repeatAvailableFrom, shouldAlertFollowUp } from "../lib/survey-follow-up";
+import { FOLLOW_UP_INSTRUMENTS, isFollowUpInstrument, nextInstruments, selectGroupResult, SELF_START_INSTRUMENTS } from "../lib/survey-instruments";
 import { validateCustomSchedule } from "../lib/survey-schedule";
 import {
   buildStudentFacingSurveyResult,
@@ -922,8 +925,6 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
     return;
   }
 
-  const status = normalizeSurveyStatus(parsed.data);
-  const isActive = normalizeSurveyIsActive(parsed.data);
   const instrumentCode = resolveInstrumentCode(parsed.data.title, parsed.data.instrumentCode);
 
   try {
@@ -948,6 +949,11 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
       res.status(404).json({ message: "ไม่พบแบบสอบถามนี้ กรุณากลับไปเลือกรายการอีกครั้ง" });
       return;
     }
+
+    // แบบติดตามผลส่งตามคะแนนเท่านั้น เปิดให้ทุกคนไม่ได้และคงสถานะเดิมไว้
+    const followUpOnly = isFollowUpInstrument(existingSurvey.instrumentCode);
+    const status = followUpOnly ? existingSurvey.status : normalizeSurveyStatus(parsed.data);
+    const isActive = !followUpOnly && normalizeSurveyIsActive(parsed.data);
 
     const hasResponses = existingSurvey._count.responses > 0;
     const existingQuestionTypeById = new Map(existingSurvey.questions.map((question) => [question.id, question.type]));
@@ -996,7 +1002,8 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
           scheduleEvery: scheduleFields.scheduleEvery,
           scheduleUnit: scheduleFields.scheduleUnit,
           audienceType: parsed.data.audienceType,
-          instrumentCode,
+          // แบบที่ระบบใช้ทำต่อจากผลต้องคงรหัสเดิม ไม่เช่นนั้นการทำต่อจะหยุดเงียบ ๆ
+          instrumentCode: isFollowUpInstrument(existingSurvey.instrumentCode) ? existingSurvey.instrumentCode : instrumentCode,
         },
       });
 
@@ -1023,7 +1030,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
 
       if (isActive) {
         let openWave = await tx.surveyWave.findFirst({
-          where: { surveyId: existingSurvey.id, status: SurveyWaveStatus.OPEN },
+          where: { surveyId: existingSurvey.id, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN },
           orderBy: { opensAt: "desc" },
         });
 
@@ -1076,7 +1083,7 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
         await syncSurveyActiveFromWaves(tx, existingSurvey.id);
       } else {
         await tx.surveyWave.updateMany({
-          where: { surveyId: existingSurvey.id, status: SurveyWaveStatus.OPEN },
+          where: { surveyId: existingSurvey.id, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN },
           data: { status: SurveyWaveStatus.CLOSED, closesAt: new Date() },
         });
       }
@@ -1276,6 +1283,12 @@ export const publishAdminSurveyVersion = async (req: Request, res: Response): Pr
       survey.instrumentCode === SurveyInstrumentCode.GHQ28 || isGhq28SurveyTitle(survey.title);
     if (isGhq28 && parsed.data.scoringRules?.riskCutoffs) {
       res.status(400).json({ message: "GHQ-28 ตั้งเกณฑ์เองได้ด้วยช่วงคะแนนรวม" });
+      return;
+    }
+
+    if (isFollowUpInstrument(survey.instrumentCode) && parsed.data.scoringRules !== undefined
+      && !parsed.data.scoringRules?.scoreBands?.length) {
+      res.status(400).json({ message: "แบบประเมินนี้ต้องมีช่วงคะแนนเพื่อแปลผล" });
       return;
     }
 
@@ -1626,7 +1639,7 @@ export const getMySurveyResults = async (req: Request, res: Response): Promise<v
       take: STUDENT_RESULT_HISTORY_LIMIT,
       select: {
         id: true, submittedAt: true, totalScore: true, maxScore: true, riskLevel: true, instrument: true, scoringSnapshot: true,
-        survey: { select: { title: true } }, version: { select: { title: true } }, wave: { select: { label: true } },
+        survey: { select: { title: true, instrumentCode: true } }, version: { select: { title: true } }, wave: { select: { label: true, kind: true } },
       },
     });
     res.set("Cache-Control", "private, no-store").status(200).json({
@@ -1634,11 +1647,12 @@ export const getMySurveyResults = async (req: Request, res: Response): Promise<v
         const surveyTitle = row.version?.title ?? row.survey.title;
         return {
           surveyTitle,
-          waveLabel: row.wave.label,
+          waveLabel: row.wave.kind === SurveyWaveKind.FOLLOW_UP ? "" : row.wave.label,
           ...buildStudentFacingSurveyResult({
             id: row.id, submittedAt: row.submittedAt, totalScore: row.totalScore, maxScore: row.maxScore, surveyTitle,
             riskLevel: isRiskAssessed({ ...row, surveyTitle }) ? row.riskLevel : null,
             resultLabel: readSurveyResultLabel(row.scoringSnapshot),
+            instrumentCode: row.survey.instrumentCode,
           }),
         };
       }),
@@ -1666,6 +1680,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
           status: SurveyWaveStatus.OPEN,
           opensAt: { lte: now },
           OR: [{ closesAt: null }, { closesAt: { gte: now } }],
+          AND: [{ OR: [{ kind: SurveyWaveKind.ROUND }, { assignments: { some: { studentId: userId } } }] }],
           survey: {
             status: SurveyStatus.PUBLISHED,
           },
@@ -1684,7 +1699,17 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       latestHealthConsent(prisma, userId),
     ]);
 
+    // แบบต่อเนื่องขึ้นก่อน เรียงตามลำดับที่ควรทำ
+    const followUpOrder = (code: SurveyInstrumentCode) => (FOLLOW_UP_INSTRUMENTS as readonly SurveyInstrumentCode[]).indexOf(code);
+    openWaves.sort((left, right) => {
+      const first = followUpOrder(left.survey.instrumentCode);
+      const second = followUpOrder(right.survey.instrumentCode);
+      return first === second ? 0 : first < 0 ? 1 : second < 0 ? -1 : first - second;
+    });
+
     const surveysPayload: Array<ReturnType<typeof serializeStudentFacingSurvey>> = [];
+    const instrumentSurveyIds = new Set<string>();
+    const completedWaves: { facing: ReturnType<typeof serializeStudentFacingSurvey>; instrumentCode: SurveyInstrumentCode }[] = [];
     let primaryResponse: ReturnType<typeof buildStudentFacingSurveyResult> | null = null;
     let primaryHasSubmitted = false;
     let primarySurvey: ReturnType<typeof serializeStudentFacingSurvey> | null = null;
@@ -1729,58 +1754,61 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
         description: wave.version ? wave.version.description : wave.survey.description,
         questions: questionsForSurveyWave(wave.survey.questions, wave.version?.questions),
         waveId: wave.id,
-        waveLabel: wave.label,
+        waveLabel: wave.kind === SurveyWaveKind.FOLLOW_UP ? "" : wave.label,
         closesAt: wave.closesAt,
       });
+      if (wave.survey.instrumentCode !== SurveyInstrumentCode.CUSTOM) instrumentSurveyIds.add(wave.survey.id);
 
       if (assignment.completedAt) {
-        if (!primarySurvey) {
-          primarySurvey = facing;
-          primaryHasSubmitted = true;
-          const existing = await prisma.surveyResponse.findUnique({
-            where: {
-              waveId_studentId: {
-                waveId: wave.id,
-                studentId: userId,
-              },
-            },
-            select: {
-              id: true,
-              submittedAt: true,
-              totalScore: true,
-              maxScore: true,
-              riskLevel: true,
-              instrument: true,
-              scoringSnapshot: true,
-            },
-          });
-          primaryResponse = existing
-            ? buildStudentFacingSurveyResult({
-                id: existing.id,
-                submittedAt: existing.submittedAt,
-                totalScore: existing.totalScore,
-                maxScore: existing.maxScore,
-                surveyTitle: facing.title,
-                riskLevel: isRiskAssessed({ ...existing, surveyTitle: facing.title }) ? existing.riskLevel : null,
-                resultLabel: readSurveyResultLabel(existing.scoringSnapshot),
-              })
-            : null;
-        }
+        completedWaves.push({ facing, instrumentCode: wave.survey.instrumentCode });
         continue;
       }
 
       surveysPayload.push(facing);
-      if (!primarySurvey) {
-        primarySurvey = facing;
-        primaryHasSubmitted = false;
-        primaryResponse = null;
-      }
+    }
+    primarySurvey = surveysPayload[0] ?? null;
+
+    if (!primarySurvey && completedWaves.length) {
+      const responses = await prisma.surveyResponse.findMany({
+        where: { studentId: userId, waveId: { in: completedWaves.map(({ facing }) => facing.waveId) } },
+        select: {
+          id: true, waveId: true, submittedAt: true, totalScore: true, maxScore: true, riskLevel: true, instrument: true, scoringSnapshot: true,
+        },
+      });
+      const waveById = new Map(completedWaves.map((wave) => [wave.facing.waveId, wave]));
+      const results = responses.flatMap((response) => {
+        const wave = waveById.get(response.waveId);
+        return wave ? [{
+          ...response, ...wave, assessed: isRiskAssessed({ ...response, surveyTitle: wave.facing.title }),
+        }] : [];
+      });
+      // แสดงผลที่ใช้จัดกลุ่ม คำแนะนำจึงตรงกับกลุ่มแม้แบบสุดท้ายได้คะแนนต่ำ
+      const assessed = results.filter((result) => result.assessed);
+      const shown = selectGroupResult(assessed.length ? assessed : results);
+      primarySurvey = shown?.facing ?? completedWaves[0].facing;
+      primaryHasSubmitted = true;
+      primaryResponse = shown ? buildStudentFacingSurveyResult({
+        id: shown.id, submittedAt: shown.submittedAt, totalScore: shown.totalScore, maxScore: shown.maxScore,
+        surveyTitle: shown.facing.title, riskLevel: shown.assessed ? shown.riskLevel : null,
+        resultLabel: readSurveyResultLabel(shown.scoringSnapshot), instrumentCode: shown.instrumentCode,
+      }) : null;
     }
 
     // ยังดูรายการและผลเดิมได้หลังถอน โดยซ่อนตัวคำถามจนกว่าจะยินยอมอีกครั้ง
     const canTakeSurvey = describeHealthConsent(consent).granted;
+    const pendingIds = new Set(surveysPayload.map(({ id }) => id));
+    const [selfAssessments, lastSubmissions] = await Promise.all([
+      listSelfAssessments(userId, pendingIds, now),
+      prisma.surveyResponse.groupBy({
+        by: ["surveyId"],
+        where: { studentId: userId, surveyId: { in: [...pendingIds].filter((id) => instrumentSurveyIds.has(id)) } },
+        _max: { submittedAt: true },
+      }),
+    ]);
+    const lastBySurvey = new Map(lastSubmissions.map((row) => [row.surveyId, row._max.submittedAt]));
     const toPayload = ({ questions, ...survey }: NonNullable<typeof primarySurvey>) => ({
       ...survey, questions: canTakeSurvey ? questions : [], questionCount: questions.length,
+      availableFrom: repeatAvailableFrom(lastBySurvey.get(survey.id), now)?.toISOString() ?? null,
     });
     // รองรับ client เดิม: survey เดี่ยว + hasSubmitted และเพิ่ม surveys[] สำหรับหลายคลื่น
     res.status(200).json({
@@ -1788,6 +1816,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       surveys: (surveysPayload.length > 0 ? surveysPayload : primarySurvey ? [primarySurvey] : []).map(toPayload),
       response: primaryResponse,
       hasSubmitted: primaryHasSubmitted && surveysPayload.length === 0,
+      selfAssessments,
       ...(siteSettings ? {
         studentAnnouncement: toStudentAnnouncementDto(readStudentAnnouncement(siteSettings.studentAnnouncement), surveysPayload),
       } : {}),
@@ -1795,6 +1824,34 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
   } catch (error) {
     logger.error("Get active student survey error:", error);
     res.status(500).json({ message: "โหลดแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง" });
+  }
+};
+
+const selfStartSchema = z.object({ instrument: z.enum(SELF_START_INSTRUMENTS) }).strict();
+
+/** นักศึกษาเริ่มแบบประเมินเอง ถ้ามีรอบที่รออยู่แล้วจะพาไปรอบนั้น */
+export const startSelfAssessment = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId || !hasAssignedRole(req.user, Role.STUDENT)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const parsed = selfStartSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "กรุณาเลือกแบบประเมินอีกครั้ง" });
+    return;
+  }
+  try {
+    const [waveId] = await prisma.$transaction((tx) =>
+      assignInstruments(tx, { studentId: userId, instruments: [parsed.data.instrument], now: new Date() }));
+    if (!waveId) {
+      res.status(409).json({ message: "ยังเริ่มแบบนี้ไม่ได้ ทำแบบเดิมซ้ำได้เมื่อครบ 1 สัปดาห์" });
+      return;
+    }
+    res.status(201).json({ waveId });
+  } catch (error) {
+    logger.error("survey.self_start_failed", { err: error });
+    res.status(500).json({ message: "เปิดแบบประเมินไม่สำเร็จ กรุณาลองอีกครั้ง" });
   }
 };
 
@@ -1859,7 +1916,8 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     });
 
     if (!assignment) {
-      const granted = await ensureStudentAssignmentIfEligible({
+      // รอบรายบุคคลทำได้เฉพาะคนที่ระบบมอบให้
+      const granted = openWave.kind === SurveyWaveKind.ROUND && await ensureStudentAssignmentIfEligible({
         studentId: userId,
         waveId: openWave.id,
         audienceType: openWave.survey.audienceType,
@@ -1885,6 +1943,16 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
     }
 
     const survey = openWave.survey;
+    if (survey.instrumentCode !== SurveyInstrumentCode.CUSTOM) {
+      const last = await prisma.surveyResponse.findFirst({
+        where: { studentId: userId, surveyId: survey.id }, orderBy: { submittedAt: "desc" }, select: { submittedAt: true },
+      });
+      const availableFrom = repeatAvailableFrom(last?.submittedAt, now);
+      if (availableFrom) {
+        res.status(409).json({ message: "ทำแบบเดิมซ้ำได้เมื่อครบ 1 สัปดาห์", availableFrom: availableFrom.toISOString() });
+        return;
+      }
+    }
     const pinnedVersion = openWave.version;
     const questions = questionsForSurveyWave(survey.questions, pinnedVersion?.questions);
 
@@ -1968,10 +2036,11 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       symptomCount,
       helpRequested,
     });
-    const instrument = getSurveyInstrumentLabel(scoringTitle);
+    const instrument = getSurveyInstrumentLabel(scoringTitle, scoringInstrumentCode);
     const scoredAt = new Date();
+    const effectiveInstrument = isGhq28SurveyTitle(scoringTitle) ? SurveyInstrumentCode.GHQ28 : scoringInstrumentCode;
 
-    const { surveyResponse, sendEmail } = await prisma.$transaction(async (tx) => {
+    const { surveyResponse, sendEmail, nextAssessment } = await prisma.$transaction(async (tx) => {
       await requireHealthDataConsentForWrite(tx, userId);
       const created = await tx.surveyResponse.create({
         data: {
@@ -1997,13 +2066,22 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         data: { completedAt: scoredAt },
       });
 
+      const shouldAlert = await shouldAlertFollowUp(tx, {
+        studentId: userId, instrumentCode: effectiveInstrument, riskLevel, urgent, now: created.submittedAt,
+      });
       const sendEmail = await createSurveyScreeningAlerts(tx, {
         studentId: userId,
         responseId: created.id,
-        riskLevel,
+        riskLevel: shouldAlert ? riskLevel : RiskLevel.NORMAL,
         urgent,
         helpRequested,
       });
+      await assignInstruments(tx, {
+        studentId: userId,
+        instruments: nextInstruments({ instrumentCode: effectiveInstrument, totalScore, symptomCount, urgent }),
+        now: scoredAt,
+      });
+      const nextAssessment = await findNextAssessment(tx, userId, scoredAt);
       await writeAuditLog({
         actorUserId: userId,
         action: "student.survey.submit",
@@ -2012,7 +2090,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         description: formatAuditMetadata({ op: "submit", surveyId: survey.id }),
         ipAddress: getRequestIpAddress(req),
       }, tx);
-      return { surveyResponse: created, sendEmail };
+      return { surveyResponse: created, sendEmail, nextAssessment };
     });
 
     // ส่งสรุปผลให้นิสิตดูหลังทำแบบ (ตามเกณฑ์ในคำอธิบายแบบประเมิน)
@@ -2022,6 +2100,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
       // บอกเพียงว่าจะมีคนติดต่อ ไม่บอกระดับ
       followUpExpected: helpRequested || surveyResponse.riskLevel !== RiskLevel.NORMAL,
       helpRequested,
+      nextAssessment,
       response: buildStudentFacingSurveyResult({
         id: surveyResponse.id,
         submittedAt: surveyResponse.submittedAt,
@@ -2030,6 +2109,7 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         surveyTitle: scoringTitle,
         riskLevel: riskAssessed ? surveyResponse.riskLevel : null,
         resultLabel,
+        instrumentCode: effectiveInstrument,
       }),
     });
     // อีเมลเสริมเริ่มหลัง commit และไม่เปลี่ยนผลการส่งแบบประเมิน

@@ -5,6 +5,7 @@ import { BarChart3, FileText } from "lucide-react";
 import { SurveyEditorView } from "@/components/admin/survey-editor-view";
 import { SurveyResponseSummary } from "@/components/admin/survey-response-summary";
 import { SurveyResultsOverview } from "@/components/admin/survey-results-overview";
+import { GroupRoundsCard } from "@/components/student-development/group-rounds-card";
 import { SurveyListView } from "@/components/admin/survey-list-view";
 import { SurveyPreviewModal } from "@/components/admin/survey-preview-modal";
 import { SurveyPublishVersionModal } from "@/components/admin/survey-publish-version-modal";
@@ -1551,6 +1552,8 @@ export function SurveyManagementView() {
           togglingSurveyId={togglingSurveyId}
           viewMode={viewMode}
         />
+
+        {!editorOpen && viewMode === "active" ? <GroupRoundsCard /> : null}
 
         {!editorOpen && (
           <section aria-labelledby="survey-response-summary-heading" className="space-y-4">

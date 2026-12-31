@@ -141,6 +141,7 @@ const sanitizeUser = (user: {
   email: string | null;
   studyYear: number | null;
   section: string | null;
+  program?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
   mustChangePassword: boolean;
@@ -157,6 +158,7 @@ const sanitizeUser = (user: {
   email: user.email,
   studyYear: user.studyYear ?? null,
   section: user.section ?? null,
+  program: user.program ?? null,
   phone: user.phone ?? null,
   guardianPhone: user.guardianPhone ?? null,
   mustChangePassword: user.mustChangePassword && !sso,
@@ -181,6 +183,7 @@ const findActiveUserForSession = async (userId: string, db: Pick<Prisma.Transact
       email: true,
       studyYear: true,
       section: true,
+      program: true,
       phone: true,
       guardianPhone: true,
       role: true,

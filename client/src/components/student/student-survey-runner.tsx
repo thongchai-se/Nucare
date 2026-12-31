@@ -22,6 +22,7 @@ import {
   FOLLOW_UP_NOTICE,
   SURVEY_AUDIENCE_NOTICE,
   hasStudentSurveyAnswer,
+  getStudentSurveyHref,
   prepareStudentSurveySubmission,
   STUDENT_ASSESSMENT_PATH,
   type StudentSurveyAnswers,
@@ -35,7 +36,7 @@ import {
   UI_DIALOG_PRIMARY,
   UI_STATUS_ACTIVE,
 } from "@/lib/ui-classes";
-import type { SurveyAnswerValue, SurveyQuestion } from "@/types/survey";
+import type { NextAssessment, SurveyAnswerValue, SurveyQuestion } from "@/types/survey";
 
 const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
 const inputClass = `min-h-12 w-full rounded-lg border border-slate-400 bg-white px-3 py-2.5 text-base text-slate-950 focus:border-[#0057a8] max-sm:scroll-mb-24 ${focusRing}`;
@@ -142,6 +143,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
   const [submitting, setSubmitting] = useState(false);
   const [supportRecommended, setSupportRecommended] = useState(false);
   const [helpRequestSent, setHelpRequestSent] = useState(false);
+  const [nextAssessment, setNextAssessment] = useState<NextAssessment | null>(null);
   const [pendingExit, setPendingExit] = useState<PageExitAction | null>(null);
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const supportHeading = useRef<HTMLHeadingElement>(null);
@@ -197,8 +199,8 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
 
   const returnToList = () => router.replace(STUDENT_ASSESSMENT_PATH);
 
-  const handleContinue = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleContinue = async (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
     if (submitting) return;
     if (!isLast) {
       goToQuestion(index + 1);
@@ -217,8 +219,9 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     let showSupportOptions = false;
     let helpRequested = false;
     let followUpExpected = false;
+    let next: NextAssessment | null = null;
     try {
-      const response = await api.post<{ supportRecommended?: boolean; followUpExpected?: boolean; helpRequested?: boolean }>(
+      const response = await api.post<{ supportRecommended?: boolean; followUpExpected?: boolean; helpRequested?: boolean; nextAssessment?: NextAssessment | null }>(
         `/api/student/surveys/${encodeURIComponent(survey.id)}/responses`,
         {
           ...submission.payload,
@@ -227,10 +230,11 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
       );
       helpRequested = response.data?.helpRequested === true;
       followUpExpected = response.data?.followUpExpected === true;
+      next = response.data?.nextAssessment ?? null;
       // คนที่เขียนขอความช่วยเหลือต้องเห็นช่องทางที่ติดต่อได้ทันทีด้วย ไม่ใช่แค่รอการติดต่อกลับ
       showSupportOptions = response.data?.supportRecommended === true || helpRequested;
     } catch (error) {
-      if (!promptForHealthConsent(error)) {
+      if (!promptForHealthConsent(error, () => void handleContinue())) {
         setIssue({ index: null, message: getApiErrorMessage(error, "ส่งแบบสอบถามไม่สำเร็จ กรุณาลองอีกครั้ง") });
       }
       setSubmitting(false);
@@ -239,9 +243,10 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
 
     setAnswers({});
     setSubmitting(false);
-    if (showSupportOptions) {
+    if (showSupportOptions || next) {
+      setNextAssessment(next);
       setHelpRequestSent(helpRequested);
-      setSupportRecommended(true);
+      setSupportRecommended(showSupportOptions);
       return;
     }
     pushToast({
@@ -253,9 +258,10 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
   };
 
   useEffect(() => {
-    if (!supportRecommended) return;
+    if (!supportRecommended && !nextAssessment) return;
+    window.scrollTo({ top: 0 });
     supportHeading.current?.focus({ preventScroll: true });
-  }, [supportRecommended]);
+  }, [nextAssessment, supportRecommended]);
 
   const handleStepKeys = (event: KeyboardEvent<HTMLButtonElement>, step: number) => {
     const destinations: Record<string, number | undefined> = { ArrowLeft: step - 1, ArrowRight: step + 1, Home: 0, End: total - 1 };
@@ -264,6 +270,35 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
     event.preventDefault();
     questionRail.current?.children[target]?.querySelector("button")?.focus();
   };
+
+  const nextStep = nextAssessment ? (
+    <div className="mt-5 rounded-xl bg-[#e9f3ff] p-4 sm:p-5">
+      <p className="font-semibold leading-snug text-[#112f55]">ขอถามต่ออีกนิด เพื่อแนะนำได้ตรงกับคุณ</p>
+      <p className="mt-1 text-sm leading-6 text-slate-800">{nextAssessment.title} · {nextAssessment.questionCount} ข้อ</p>
+      <button type="button" className={`${UI_BUTTON_PRIMARY} mt-3 min-h-11 max-sm:w-full`}
+        onClick={() => router.replace(getStudentSurveyHref(nextAssessment))}>
+        ทำต่อ <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      </button>
+    </div>
+  ) : null;
+
+  if (nextAssessment && !supportRecommended) {
+    return (
+      <div className="space-y-4 lg:space-y-6">
+        <StudentTaskHeader backLabel={backLabel} onBack={returnToList} title={survey.title} />
+        <section aria-labelledby={supportHeadingId} className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 sm:p-8">
+          <h2 id={supportHeadingId} ref={supportHeading} tabIndex={-1}
+            className="font-display text-xl font-medium leading-snug text-slate-950 focus:!outline-none sm:text-2xl">
+            ส่งคำตอบเรียบร้อยแล้ว
+          </h2>
+          {nextStep}
+          <div className="mt-4 flex justify-center">
+            <button type="button" onClick={returnToList} className={`${UI_BUTTON_GHOST} min-h-11`}>ไว้ทำทีหลัง</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (supportRecommended) {
     return (
@@ -292,8 +327,10 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
 
           <CrisisContacts className="mt-5" />
 
+          {nextStep}
+
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
-            <Link href={studentConsultationPath} className={`${UI_BUTTON_PRIMARY} min-h-11`}>
+            <Link href={studentConsultationPath} className={`${nextAssessment ? UI_BUTTON_SECONDARY : UI_BUTTON_PRIMARY} min-h-11`}>
               <MessageCircle className="size-4 shrink-0" aria-hidden="true" />
               แชทกับผู้เชี่ยวชาญ
             </Link>

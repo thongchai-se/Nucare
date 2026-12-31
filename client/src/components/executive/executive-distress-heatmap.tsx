@@ -26,7 +26,7 @@ export function ExecutiveDistressHeatmap({
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-6 py-10 text-center">
           <BarChart3 className="mb-3 h-10 w-10 text-slate-300" />
           <p className="text-sm font-bold text-slate-600">ยังไม่มีข้อมูลในช่วงที่เลือก</p>
-          <p className="mt-1 text-xs text-slate-500">ลองเปลี่ยนตัวกรองชั้นปีหรือรอให้มีการประเมินเพิ่มเติม</p>
+          <p className="mt-1 text-xs text-slate-600">ลองเปลี่ยนตัวกรองชั้นปีหรือรอให้มีการประเมินเพิ่มเติม</p>
         </div>
       ) : (
         <div className="space-y-6">
@@ -48,7 +48,7 @@ export function ExecutiveDistressHeatmap({
                 <div className="ui-split-row mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-black text-slate-800">{row.label}</p>
-                    <p className="text-xs font-medium text-slate-500">{row.totalStudents.toLocaleString()} คน</p>
+                    <p className="text-xs font-medium text-slate-600">{row.totalStudents.toLocaleString()} คน</p>
                   </div>
                   {index === highestWatchIndex && yearFilter === "ALL" ? (
                     <span className="inline-flex w-fit items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-600">
@@ -92,7 +92,7 @@ export function ExecutiveDistressHeatmap({
                     </span>
                   ) : null}
                   {row.distressCounts.unscreened > 0 ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
                       <span className="h-2 w-2 rounded-full bg-slate-300" />
                       {Math.round((row.distressCounts.unscreened / denominator) * 100)}% ยังไม่ประเมิน
                     </span>

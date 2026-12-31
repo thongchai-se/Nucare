@@ -47,6 +47,7 @@ type ApiUser = {
   employeeId: string | null;
   studyYear: number | null;
   section: string | null;
+  program: string | null;
   role: string;
   roles?: string[];
   advisorId: string | null;
@@ -86,6 +87,7 @@ type UserFormSnapshot = {
   email: string;
   studyYear: number;
   section: string;
+  program: string;
   advisorId: string;
   instructorIds: string[];
   status: UserStatus;
@@ -153,6 +155,7 @@ export default function ManageStudentsPage() {
   const [formEmail, setFormEmail] = useState("");
   const [formStudyYear, setFormStudyYear] = useState("1");
   const [formSection, setFormSection] = useState("");
+  const [formProgram, setFormProgram] = useState("");
   const [formAdvisorId, setFormAdvisorId] = useState("");
   const [formInstructorIds, setFormInstructorIds] = useState<string[]>([]);
   const [formStatus, setFormStatus] = useState<UserStatus>("active");
@@ -241,11 +244,12 @@ export default function ManageStudentsPage() {
       initialFormSnapshot.email !== trimmedEmail.toLowerCase() ||
       initialFormSnapshot.studyYear !== normalizedStudyYear ||
       initialFormSnapshot.section !== trimmedSection ||
+      initialFormSnapshot.program !== formProgram.trim() ||
       initialFormSnapshot.advisorId !== formAdvisorId ||
       initialFormSnapshot.instructorIds.join(",") !== formInstructorIds.join(",") ||
       initialFormSnapshot.status !== formStatus
     );
-  }, [formAdvisorId, formEmail, formInstructorIds, formName, formSection, formStatus, formStudentId, formStudyYear, initialFormSnapshot, modalMode]);
+  }, [formAdvisorId, formEmail, formInstructorIds, formName, formProgram, formSection, formStatus, formStudentId, formStudyYear, initialFormSnapshot, modalMode]);
 
   useEffect(() => {
     if (loading || !isAdmin) return;
@@ -270,6 +274,7 @@ export default function ManageStudentsPage() {
     setFormEmail("");
     setFormStudyYear("1");
     setFormSection("");
+    setFormProgram("");
     setFormAdvisorId("");
     setFormInstructorIds([]);
     setFormStatus("active");
@@ -292,6 +297,7 @@ export default function ManageStudentsPage() {
     setFormEmail(managedUser.email || "");
     setFormStudyYear(String(managedUser.studyYear || 1));
     setFormSection(managedUser.section || "");
+    setFormProgram(managedUser.program || "");
     setFormAdvisorId(managedUser.advisorId || "");
     setFormInstructorIds(managedUser.instructorIds || []);
     setFormStatus(managedUser.status);
@@ -302,6 +308,7 @@ export default function ManageStudentsPage() {
       email: (managedUser.email || "").trim().toLowerCase(),
       studyYear: managedUser.studyYear || 1,
       section: (managedUser.section || "").trim(),
+      program: (managedUser.program || "").trim(),
       advisorId: managedUser.advisorId || "",
       instructorIds: managedUser.instructorIds || [],
       status: managedUser.status,
@@ -396,6 +403,7 @@ export default function ManageStudentsPage() {
       email: validated.email || undefined,
       studyYear: validated.studyYear,
       section: validated.section,
+      program: formProgram.trim() || null,
       advisorId: formAdvisorId || null,
       instructorIds: [],
       status: formStatus,
@@ -556,7 +564,7 @@ export default function ManageStudentsPage() {
           </InlineAlert>
         ) : null}
 
-        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50 p-4 md:flex-row md:items-center">
             <RosterSearchInput
               value={searchKeyword}
@@ -596,19 +604,19 @@ export default function ManageStudentsPage() {
             {showRosterPreview ? (
               <InlineLoader variant="table" label="กำลังโหลดข้อมูลนักศึกษา" className={paginatedUsers.length > 0 ? "absolute inset-x-0 top-0" : ""} />
             ) : !rosterError && paginatedUsers.length === 0 ? (
-              <p role="status" className="px-5 py-10 text-center text-sm text-slate-500">ไม่พบนักศึกษา</p>
+              <p role="status" className="px-5 py-10 text-center text-sm text-slate-600">ไม่พบนักศึกษา</p>
             ) : null}
             {paginatedUsers.length > 0 && <div className={`divide-y divide-slate-100 md:hidden ${showRosterPreview ? "invisible" : ""}`}>
               {paginatedUsers.map((managedUser) => (
                 <div key={managedUser.id} className="flex items-start gap-3 px-4 py-3.5">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                    <p className="mt-0.5 truncate text-xs text-slate-600">
                       <span className="font-mono">{managedUser.studentId || "-"}</span>
                       {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
                       {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
                     </p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-600">ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
                         <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
@@ -643,25 +651,25 @@ export default function ManageStudentsPage() {
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">{startItemIndex + index + 1}</td>
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
                         <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
-                          <p className="mt-1 truncate text-xs font-normal text-slate-500 xl:hidden">
+                          <p className="mt-1 truncate text-xs font-normal text-slate-600 xl:hidden">
                             <span className="font-mono">{managedUser.studentId || "-"}</span>
                             {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
                             {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
                           </p>
-                          <p className="mt-1 truncate text-xs font-normal text-slate-500">
+                          <p className="mt-1 truncate text-xs font-normal text-slate-600">
                             ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}
                             {managedUser.instructorNames?.length ? ` · ผู้สอน: ${managedUser.instructorNames.join(", ")}` : ""}
                           </p>
                         </td>
                         <td className="hidden xl:table-cell px-3 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.studentId || "-"}</td>
                         <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-700">{managedUser.studyYear || "-"}</td>
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-500">
+                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">
                           <p className="truncate">{managedUser.section || "-"}</p>
                         </td>
-                        <td className="hidden xl:table-cell px-4 py-4 text-slate-500">
+                        <td className="hidden xl:table-cell px-4 py-4 text-slate-600">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
                         <td className="px-3 py-4 text-center">
@@ -733,7 +741,7 @@ export default function ManageStudentsPage() {
 
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
-                รหัสนักศึกษา <span className="text-red-500">*</span>
+                รหัสนักศึกษา <span className="text-red-600">*</span>
               </label>
               <input
                 type="text"
@@ -750,12 +758,12 @@ export default function ManageStudentsPage() {
                 }`}
                 placeholder="เช่น 663380595-6"
               />
-              {formErrors.studentId && <p className="mt-1 text-xs text-red-500">{formErrors.studentId}</p>}
+              {formErrors.studentId && <p className="mt-1 text-xs text-red-600">{formErrors.studentId}</p>}
             </div>
 
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
-                ชื่อ-นามสกุล <span className="text-red-500">*</span>
+                ชื่อ-นามสกุล <span className="text-red-600">*</span>
               </label>
               <input
                 type="text"
@@ -772,7 +780,7 @@ export default function ManageStudentsPage() {
                 }`}
                 placeholder="เช่น สมศรี มั่นคง"
               />
-              {formErrors.name && <p className="mt-1 text-xs text-red-500">{formErrors.name}</p>}
+              {formErrors.name && <p className="mt-1 text-xs text-red-600">{formErrors.name}</p>}
             </div>
 
             <div>
@@ -791,13 +799,13 @@ export default function ManageStudentsPage() {
                 }`}
                 placeholder="example@nucare.local"
               />
-              {formErrors.email && <p className="mt-1 text-xs text-red-500">{formErrors.email}</p>}
+              {formErrors.email && <p className="mt-1 text-xs text-red-600">{formErrors.email}</p>}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:col-span-2">
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700">
-                  ชั้นปี <span className="text-red-500">*</span>
+                  ชั้นปี <span className="text-red-600">*</span>
                 </label>
                 <select
                   value={formStudyYear}
@@ -817,12 +825,12 @@ export default function ManageStudentsPage() {
                     </option>
                   ))}
                 </select>
-                {formErrors.studyYear && <p className="mt-1 text-xs text-red-500">{formErrors.studyYear}</p>}
+                {formErrors.studyYear && <p className="mt-1 text-xs text-red-600">{formErrors.studyYear}</p>}
               </div>
 
               <div>
                 <label className="mb-1 block text-sm font-medium text-gray-700">
-                  เซค (section) <span className="text-red-500">*</span>
+                  เซค (section) <span className="text-red-600">*</span>
                 </label>
                 <input
                   type="text"
@@ -839,8 +847,21 @@ export default function ManageStudentsPage() {
                   }`}
                   placeholder="เช่น A หรือ 01"
                 />
-                {formErrors.section && <p className="mt-1 text-xs text-red-500">{formErrors.section}</p>}
+                {formErrors.section && <p className="mt-1 text-xs text-red-600">{formErrors.section}</p>}
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="student-program" className="mb-1 block text-sm font-medium text-gray-700">หลักสูตร</label>
+              <input
+                id="student-program"
+                type="text"
+                value={formProgram}
+                maxLength={120}
+                onChange={(event) => setFormProgram(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
+                placeholder="เช่น พยาบาลศาสตรบัณฑิต"
+              />
             </div>
 
             <div>
@@ -858,7 +879,7 @@ export default function ManageStudentsPage() {
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-slate-500">เปลี่ยนหรือถอดอาจารย์ที่ปรึกษาได้จากฟอร์มนี้</p>
+              <p className="mt-1 text-xs text-slate-600">เปลี่ยนหรือถอดอาจารย์ที่ปรึกษาได้จากฟอร์มนี้</p>
             </div>
 
             <div>
@@ -872,7 +893,7 @@ export default function ManageStudentsPage() {
                 <option value="inactive">ระงับ</option>
               </select>
               {formStatus === "inactive" ? (
-                <p className="mt-1 text-xs leading-5 text-slate-500">บัญชีที่ระงับครบ 2 ปีจะถูกลบถาวรพร้อมประวัติทั้งหมด</p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">บัญชีที่ระงับครบ 2 ปีจะถูกลบถาวรพร้อมประวัติทั้งหมด</p>
               ) : null}
             </div>
 
@@ -880,7 +901,7 @@ export default function ManageStudentsPage() {
               <section aria-labelledby="delete-account-heading" className="ui-split-row flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">
                 <div className="min-w-0">
                   <h3 id="delete-account-heading" className="text-sm font-semibold text-slate-900">ลบบัญชี</h3>
-                  <p className="mt-0.5 text-xs leading-5 text-slate-500">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-600">ลบถาวรและกู้คืนไม่ได้ บัญชีที่มีประวัติในระบบให้เปลี่ยนสถานะเป็นระงับแทน</p>
                 </div>
                 <button
                   type="button"

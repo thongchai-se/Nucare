@@ -88,7 +88,7 @@ export function StudentOpenMatters({
       {rows.map(({ key, icon: Icon, text, meta, action }) => (
         <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3 sm:flex-nowrap">
           <div className="flex min-w-0 flex-[1_1_100%] items-start gap-2.5 sm:flex-1">
-            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" aria-hidden />
             <div className="min-w-0">
               <p className="text-sm text-slate-900 [overflow-wrap:anywhere]">{text}</p>
               <p className="mt-0.5 text-xs text-slate-600">{meta}</p>

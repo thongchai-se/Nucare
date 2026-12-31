@@ -101,6 +101,7 @@ const runWithConcurrency = async <T>(
   await Promise.all(runners);
 };
 
+const PROGRAM_MAX_LENGTH = 120;
 const importStudentRowSchema = z.object({
   studentId: z.string().trim().min(1),
   name: z.string().trim().min(2).max(120),
@@ -109,6 +110,7 @@ const importStudentRowSchema = z.object({
   section: z.string().trim().min(1).max(50),
   phone: z.string().trim().max(32).optional(),
   guardianPhone: z.string().trim().max(32).optional(),
+  program: z.string().trim().max(PROGRAM_MAX_LENGTH).optional(),
 });
 
 const importStudentsSchema = z.object({
@@ -156,6 +158,7 @@ const managedUserSchema = z
     instructorIds: instructorIdsSchema.optional(),
     studyYear: z.coerce.number().int().min(MIN_STUDY_YEAR).max(MAX_STUDY_YEAR).nullable().optional(),
     section: z.union([z.string().trim().max(50), z.literal(""), z.null(), z.undefined()]).optional(),
+    program: z.string().trim().max(PROGRAM_MAX_LENGTH).nullable().optional(),
     name: z.string().trim().min(2).max(120),
     email: z.union([z.string().trim().email(), z.literal(""), z.undefined()]).optional(),
     status: studentStatusSchema,
@@ -246,6 +249,7 @@ type ImportStudentRow = {
   /** undefined = ไม่ได้ส่งมา (ไม่แก้ค่าเดิม) */
   phone?: string;
   guardianPhone?: string;
+  program?: string;
 };
 
 type ImportStaffRow = {
@@ -494,15 +498,20 @@ const syncStudentInstructorAssignments = async (
   }));
 };
 
+/** ชื่อหลักสูตรที่เว้นวรรคต่างกันถือเป็นหลักสูตรเดียวกัน ค่าว่างเป็น null */
+const normalizeProgram = (value?: string | null): string | null => value?.replace(/\s+/g, " ").trim() || null;
+
 const hasStudentProfileChanges = (
   student: Pick<StudentRecord, "name" | "email" | "studyYear" | "section" | "isActive"> & {
     phone?: string | null;
     guardianPhone?: string | null;
+    program?: string | null;
   },
   row: ImportStudentRow
 ): boolean =>
   (row.phone !== undefined && row.phone !== student.phone) ||
   (row.guardianPhone !== undefined && row.guardianPhone !== student.guardianPhone) ||
+  (row.program !== undefined && row.program !== student.program) ||
   normalizePersonNameForRole(student.name, Role.STUDENT) !==
   normalizePersonNameForRole(row.name, Role.STUDENT) ||
   (row.email !== null && normalizeEmail(student.email) !== row.email) ||
@@ -586,6 +595,7 @@ const mapManagedUser = (user: {
   employeeId: string | null;
   studyYear: number | null;
   section: string | null;
+  program: string | null;
   role: Role;
   additionalRoles?: Role[];
   isActive: boolean;
@@ -612,6 +622,7 @@ const mapManagedUser = (user: {
   employeeId: user.employeeId,
   studyYear: user.studyYear ?? null,
   section: user.section ?? null,
+  program: user.program,
   role: user.role,
   roles: getAssignedRoles({
     role: user.role,
@@ -689,6 +700,8 @@ const parseManagedUserPayload = (
     instructorIds: role === Role.STUDENT ? instructorIds : [],
     studyYear: role === Role.STUDENT ? studyYear : null,
     section: role === Role.STUDENT ? section : null,
+    // undefined = ไม่ได้ส่งมา จึงคงหลักสูตรเดิม
+    program: role === Role.STUDENT ? input.program === undefined ? undefined : normalizeProgram(input.program) : null,
     name: normalizePersonNameForRole(input.name, role),
     email,
     isActive: input.status === "active",
@@ -756,6 +769,7 @@ const managedUserSelect = {
   employeeId: true,
   studyYear: true,
   section: true,
+  program: true,
   role: true,
   additionalRoles: true,
   isActive: true,
@@ -1116,6 +1130,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               employeeId: resolvedEmployeeId,
               studyYear: payload.studyYear,
               section: payload.section,
+              program: payload.program,
               ...accountStatusData(payload.isActive),
               password: passwordHash,
               mustChangePassword: true,
@@ -1144,6 +1159,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               employeeId: true,
               studyYear: true,
               section: true,
+              program: true,
               isActive: true,
               createdAt: true,
               updatedAt: true,
@@ -1434,6 +1450,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           employeeId: payload.employeeId,
           studyYear: payload.studyYear,
           section: payload.section,
+          program: payload.program,
           ...(identityChanged ? { ssoIssuer: null, ssoSubject: null } : {}),
           ...accountStatusData(payload.isActive, existing.isActive),
         },
@@ -1461,6 +1478,7 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           employeeId: true,
           studyYear: true,
           section: true,
+          program: true,
           isActive: true,
           createdAt: true,
           updatedAt: true,
@@ -1726,6 +1744,8 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         phone: (row.phone && normalizeStudentPhoneInput(row.phone, "เบอร์โทรศัพท์")) || undefined,
         guardianPhone:
           (row.guardianPhone && normalizeStudentPhoneInput(row.guardianPhone, "เบอร์ผู้ปกครอง")) || undefined,
+        // ไฟล์ที่ไม่มีหลักสูตรไม่ลบค่าเดิม
+        program: normalizeProgram(row.program) ?? undefined,
       });
     } catch (error) {
       res.status(400).json({
@@ -1793,6 +1813,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
         email: true,
         studyYear: true,
         section: true,
+        program: true,
         phone: true,
         guardianPhone: true,
         isActive: true,
@@ -1851,6 +1872,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
               ...(row.email ? { email: row.email } : {}),
               studyYear: row.studyYear,
               section: row.section,
+              ...(row.program ? { program: row.program } : {}),
               ...(row.phone ? { phone: row.phone } : {}),
               ...(row.guardianPhone ? { guardianPhone: row.guardianPhone } : {}),
               ...accountStatusData(true),
@@ -1875,6 +1897,7 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
             email: row.email,
             studyYear: row.studyYear,
             section: row.section,
+            program: row.program ?? null,
             phone: row.phone ?? null,
             guardianPhone: row.guardianPhone ?? null,
             role: Role.STUDENT,

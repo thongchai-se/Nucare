@@ -80,10 +80,10 @@ export function StaffRoleSwitcher({ onRoleSelect }: StaffRoleSwitcherProps) {
       >
         <ShieldCheck size={18} strokeWidth={1.75} className="shrink-0 text-[#0057A8]" aria-hidden="true" />
         <span className={`${STAFF_SIDEBAR_NAV_LABEL} leading-tight`}>
-          <span className="block text-[11px] font-normal text-slate-500">ใช้งานในฐานะ</span>
+          <span className="block text-[11px] font-normal text-slate-600">ใช้งานในฐานะ</span>
           <span className="block truncate font-semibold text-slate-900">{roleLabelMap[currentRole]}</span>
         </span>
-        <ChevronsUpDown size={16} className="shrink-0 text-slate-500 group-data-[collapsed]/sidebar:hidden" aria-hidden="true" />
+        <ChevronsUpDown size={16} className="shrink-0 text-slate-600 group-data-[collapsed]/sidebar:hidden" aria-hidden="true" />
       </button>
 
       {open && (

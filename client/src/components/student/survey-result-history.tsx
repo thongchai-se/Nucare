@@ -46,7 +46,7 @@ export function SurveyResultHistory({ shownId }: { shownId?: string }) {
           <li key={result.id} className="grid gap-x-6 gap-y-1 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center sm:px-5">
             <div className="min-w-0">
               <h3 className="font-semibold leading-snug text-slate-950 [overflow-wrap:anywhere]">{result.surveyTitle}</h3>
-              <p className="mt-0.5 text-sm text-slate-600">{formatThaiDate(result.submittedAt)} · {result.waveLabel}</p>
+              <p className="mt-0.5 text-sm text-slate-600">{[formatThaiDate(result.submittedAt), result.waveLabel].filter(Boolean).join(" · ")}</p>
             </div>
             <p className="min-w-0 text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{result.distressLabel ?? "บันทึกคำตอบแล้ว"}</p>
             {result.totalScore != null ? (

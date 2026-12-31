@@ -25,6 +25,10 @@ export type PeriodReport = {
   /** จำนวนคนตามอาการที่ผู้เชี่ยวชาญบันทึกครั้งล่าสุดของช่วง ไม่มีในเซิร์ฟเวอร์รุ่นเดิม */
   progress?: { better: number; same: number; worse: number };
   byStudyYear: Array<PeriodCounts & { studyYear: number | null }>;
+  byProgram?: Array<PeriodCounts & { program: string | null }>;
+  byGroup?: Array<PeriodCounts & { studyYear: number | null; section: string | null }>;
+  /** หลักสูตรที่เลือกดูได้ */
+  programs?: string[];
   months: Array<{ month: string; label: string; screenings: number; highRisk: number; referrals: number; consultations: number; learningIssues: number }>;
 };
 
@@ -64,6 +68,15 @@ export function periodReportDocument(report: PeriodReport, scope: string): Repor
     title: "ความก้าวหน้าของผู้รับการดูแล", columns: ["อาการเทียบกับครั้งก่อน", "จำนวน (คน)"],
     rows: better + same + worse === 0 ? [] : [[CARE_PROGRESS_LABELS.BETTER, better], [CARE_PROGRESS_LABELS.SAME, same], [CARE_PROGRESS_LABELS.WORSE, worse]],
   };
+  const breakdown = (title: string, column: string, rows: Array<PeriodCounts & { label: string }>) => ({
+    title, columns: [column, ...PERIOD_FIELDS.map(({ label }) => label)],
+    rows: [
+      ...rows.map((row) => [row.label, ...PERIOD_FIELDS.map(({ key }) => row[key])]),
+      ...(rows.length > 1 ? [["รวม", ...PERIOD_FIELDS.map(({ key }) => report.overall[key])]] : []),
+    ],
+  });
+  const programs = report.byProgram ?? [];
+  const groups = report.byGroup ?? [];
   const tables = [
     {
       title: "สรุป", columns: ["รายการ", "จำนวน", "หน่วย"],
@@ -73,25 +86,23 @@ export function periodReportDocument(report: PeriodReport, scope: string): Repor
         [`เคสที่ส่งถึง${REFERRAL_TARGET_LABEL.STUDENT_DEVELOPMENT}`, report.targets.studentDevelopment, "เคส"],
       ],
     },
-    {
-      title: "แยกชั้นปี", columns: ["ชั้นปี", ...PERIOD_FIELDS.map(({ label }) => label)],
-      rows: [
-        ...report.byStudyYear.map((row) => [studyYearLabel(row.studyYear), ...PERIOD_FIELDS.map(({ key }) => row[key])]),
-        ...(report.byStudyYear.length > 1 ? [["รวม", ...PERIOD_FIELDS.map(({ key }) => report.overall[key])]] : []),
-      ],
-    },
-    {
+    breakdown("แยกชั้นปี", "ชั้นปี", report.byStudyYear.map((row) => ({ ...row, label: studyYearLabel(row.studyYear) }))),
+    ...(programs.some(({ program }) => program)
+      ? [breakdown("แยกหลักสูตร", "หลักสูตร", programs.map((row) => ({ ...row, label: row.program ?? "ไม่ระบุหลักสูตร" })))] : []),
+    ...(groups.some(({ section }) => section)
+      ? [breakdown("แยกกลุ่ม", "กลุ่ม", groups.map((row) => ({ ...row, label: `${studyYearLabel(row.studyYear)} · ${row.section ? `เซค ${row.section}` : "ไม่ระบุเซค"}` })))] : []),
+    ...(report.months.length > 1 ? [{
       title: "แยกเดือน", columns: ["เดือน", "ประเมิน (ครั้ง)", "ผลเสี่ยงสูง (ครั้ง)", "เคสที่เปิด", "ขอปรึกษาอาจารย์", "ปัญหาการเรียน/ฝึก (ครั้ง)"],
       rows: report.months.map((row) => [row.label, row.screenings, row.highRisk, row.referrals, row.consultations, row.learningIssues]),
-    },
+    }] : []),
   ];
   return {
     title: `รายงาน NU CARE ${report.label}`,
     notes: [
       `${scope} · ${periodDates(report)} · ออกรายงาน ${formatDate(report.generatedAt)}`,
-      "สถานะเคสและชั้นปีเป็นข้อมูล ณ วันที่ออกรายงาน",
+      "สถานะเคส ชั้นปี หลักสูตร และกลุ่มเป็นข้อมูล ณ วันที่ออกรายงาน",
     ],
     filename: `nucare-report-${bangkokDate(new Date(report.from).getTime())}-${bangkokDate(new Date(report.to).getTime() - 1)}`,
-    tables: [...(report.months.length > 1 ? tables : tables.slice(0, 2)), ...(progress.rows.length ? [progress] : [])],
+    tables: [...tables, ...(progress.rows.length ? [progress] : [])],
   };
 }

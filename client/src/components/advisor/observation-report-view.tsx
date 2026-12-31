@@ -212,7 +212,7 @@ export function ObservationReportView({
                   <p className="line-clamp-2 text-slate-700">
                     {stripSeedMarkers(record.details) || record.details}
                   </p>
-                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-500">
+                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <BookOpen size={12} /> {record.category}
                     </span>
@@ -235,7 +235,7 @@ export function ObservationReportView({
                     ) : null}
                   </div>
                 </RosterTd>
-                <RosterTd className="text-slate-500">{formatThaiDateTime(record.createdAt)}</RosterTd>
+                <RosterTd className="text-slate-600">{formatThaiDateTime(record.createdAt)}</RosterTd>
               </RosterRow>
             );
           })}
@@ -263,7 +263,7 @@ export function ObservationReportView({
                   <p className="mt-3 line-clamp-2 text-sm text-slate-700">
                     {stripSeedMarkers(record.details) || record.details}
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-500">
+                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <BookOpen size={12} /> {record.category}
                     </span>
@@ -299,7 +299,7 @@ export function ObservationReportView({
               <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
                 รายละเอียดข้อสังเกต
               </h3>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
+              <p className="mt-0.5 truncate text-xs text-slate-600">
                 {selectedRecord.student.name} ({selectedRecord.student.studentId || "-"})
               </p>
             </div>
@@ -335,23 +335,23 @@ export function ObservationReportView({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-500">ประเภท</p>
+                <p className="text-[11px] font-semibold text-slate-600">ประเภท</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">{selectedRecord.category}</p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-500">วันที่สังเกต</p>
+                <p className="text-[11px] font-semibold text-slate-600">วันที่สังเกต</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
                   {formatThaiDateTime(selectedRecord.observedAt)}
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-500">วันเวลาที่แจ้ง</p>
+                <p className="text-[11px] font-semibold text-slate-600">วันเวลาที่แจ้ง</p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
                   {formatThaiDateTime(selectedRecord.createdAt)}
                 </p>
               </div>
               <div className={UI_PANEL_NEUTRAL}>
-                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
                   <Users size={12} /> ผู้ที่รับแจ้ง
                 </p>
                 <p className="mt-1 text-sm font-semibold text-slate-800">
@@ -361,8 +361,8 @@ export function ObservationReportView({
             </div>
 
             <div className={UI_PANEL_NEUTRAL}>
-              <p className="text-[11px] font-semibold text-slate-500">เส้นทางติดตาม</p>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="text-[11px] font-semibold text-slate-600">เส้นทางติดตาม</p>
+              <p className="mt-1 text-xs text-slate-600">
                 แจ้ง → รับเรื่อง → ปิดเรื่อง (พร้อมรายละเอียด) หรือส่งต่อ — กดแต่ละขั้นเพื่อดูรายละเอียด
               </p>
               <ObservationRoadmap

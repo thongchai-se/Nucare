@@ -73,7 +73,7 @@ const rosterSelect = {
   studyYear: true,
   studentAssessments: studentCardSelect.studentAssessments,
   wellnessTrendSummaries: {
-    where: { signalCode: "SELF_HARM_CRISIS" },
+    where: { signalCode: "SELF_HARM_CRISIS", resolvedAt: null },
     take: 1,
     select: { id: true },
   },

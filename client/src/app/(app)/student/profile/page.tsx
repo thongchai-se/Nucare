@@ -32,6 +32,7 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
     { label: "รหัสนักศึกษา", value: user.studentId ? identifier : "—" },
     { label: "ชั้นปี", value: user.studyYear ? `ปีที่ ${user.studyYear}` : "—" },
     { label: "เซค", value: user.section?.trim() || "—" },
+    ...(user.program ? [{ label: "หลักสูตร", value: user.program }] : []),
   ];
   const updatedAtLabel = formatThaiDate(user.updatedAt);
   const [phone, setPhone] = useState(user.phone || "");

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PrismaClient } from "@prisma/client";
 import { deleteAccountProfileFiles } from "./account-profile-storage";
-import { purgeExpiredStudentAccounts } from "./student-erasure";
+import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./student-erasure";
 import { uploadOwnerKey } from "./upload-storage";
 
 const cutoff = new Date("2024-12-18T00:00:00.000Z");
@@ -119,3 +119,21 @@ function mockPurge({ ids = [id], eligible = () => true }: { ids?: string[]; elig
   } as unknown as Pick<PrismaClient, "user" | "$transaction">;
   return { db, events };
 }
+
+test("finishErasureProfileCleanup ล้างคิวพร้อม audit และคงคิวไว้เมื่อ key ผิดรูป", async () => {
+  const writes: string[] = [];
+  let transactions = 0;
+  const db = {
+    $transaction: async (work: (tx: unknown) => Promise<unknown>) => {
+      transactions += 1;
+      return work({
+        erasureRequest: { updateMany: async () => ({ count: 1 }) },
+        auditLog: { create: async ({ data }: { data: { action: string } }) => { writes.push(data.action); } },
+      });
+    },
+  } as unknown as PrismaClient;
+  assert.equal(await finishErasureProfileCleanup(db, "request-1", uploadOwnerKey("erased-fixture")), true);
+  assert.deepEqual(writes, ["system.erasure.profile-cleanup"]);
+  assert.equal(await finishErasureProfileCleanup(db, "request-1", "../outside"), false);
+  assert.equal(transactions, 1);
+});

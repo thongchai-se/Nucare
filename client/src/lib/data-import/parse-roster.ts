@@ -31,6 +31,7 @@ export type ParsedStudent = {
   /** null = ไฟล์ไม่ได้กรอกชั้นปี */
   studyYear: number | null;
   section: string;
+  program?: string;
   email?: string;
   phone?: string;
   guardianPhone?: string;
@@ -162,6 +163,7 @@ const readStudentSheet = (
       name,
       studyYear: text(row, "studyYear") ? parseStudyYear(cell(row, "studyYear")) : null,
       section: text(row, "section"),
+      program: text(row, "program") || undefined,
       email: text(row, "email") || undefined,
       phone: parsePhone(cell(row, "phone")) || undefined,
       guardianPhone: parsePhone(cell(row, "guardianPhone")) || undefined,

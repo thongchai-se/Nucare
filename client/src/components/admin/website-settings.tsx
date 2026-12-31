@@ -7,7 +7,7 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { HOME_SECTIONS, type HomeSection } from "@/lib/site-settings";
+import { HOME_SECTIONS, HOME_TEXTS, type HomeSection, type HomeTexts } from "@/lib/site-settings";
 import { SEO_PAGES, type SeoPages } from "@/lib/seo-pages";
 import { UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 
@@ -19,6 +19,7 @@ export type WebsiteSettingsValue = {
   advisorGuideUrl?: string;
   mentalHealthGuideUrl?: string;
   hiddenHomeSections?: HomeSection[];
+  homeTexts?: HomeTexts;
 };
 
 const SETTINGS_URL = "/api/admin/system/settings";
@@ -75,6 +76,7 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
   const contactSave = useSettingsSave("บันทึกเบอร์อาจารย์แล้ว");
   const [guides, setGuides] = useState({ advisorGuideUrl: settings.advisorGuideUrl ?? "", mentalHealthGuideUrl: settings.mentalHealthGuideUrl ?? "" });
   const [hiddenSections, setHiddenSections] = useState<HomeSection[]>(settings.hiddenHomeSections ?? []);
+  const [homeTexts, setHomeTexts] = useState<HomeTexts>(() => ({ heading: "", assessmentTitle: "", assessmentDescription: "", supportHeading: "", ...settings.homeTexts }));
   const guideSave = useSettingsSave("บันทึกลิงก์วิดีโอแล้ว");
   const homeSave = useSettingsSave("บันทึกหน้าแรกแล้ว");
   const webSave = useSettingsSave("บันทึกการตั้งค่าเว็บไซต์แล้ว");
@@ -116,8 +118,11 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
 
   const saveHome = async (event: FormEvent) => {
     event.preventDefault();
-    const data = await homeSave.save({ hiddenHomeSections: hiddenSections });
-    if (data) setHiddenSections(data.hiddenHomeSections ?? []);
+    const data = await homeSave.save({ hiddenHomeSections: hiddenSections, homeTexts });
+    if (data) {
+      setHiddenSections(data.hiddenHomeSections ?? []);
+      if (data.homeTexts) setHomeTexts(data.homeTexts);
+    }
   };
 
   return (
@@ -125,7 +130,7 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
       <form id="settings-home" noValidate className={card} onSubmit={saveHome}>
         <div className="mb-1 flex items-center gap-2">
           <LayoutTemplate className="h-5 w-5 text-[#0057A8]" aria-hidden />
-          <h3 className="font-bold text-slate-800">ส่วนที่แสดงบนหน้าแรก</h3>
+          <h3 className="font-bold text-slate-800">หน้าแรก</h3>
         </div>
         <p className="mb-3 text-sm leading-6 text-slate-600">แถบสายด่วนสุขภาพจิตแสดงเสมอ</p>
         <fieldset disabled={homeSave.saving} className="relative grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,6 +144,13 @@ export function WebsiteSettings({ settings }: { settings: WebsiteSettingsValue }
                 }} />
               {label}
             </label>
+          ))}
+        </fieldset>
+        <fieldset disabled={homeSave.saving} className="mt-4 grid gap-4 border-t border-slate-200 pt-4 md:grid-cols-2">
+          <legend className="sr-only">ข้อความบนหน้าแรก</legend>
+          {HOME_TEXTS.map(({ key, label, text, maxLength }) => (
+            <TextField key={key} id={`home-text-${key}`} label={label} value={homeTexts[key]} maxLength={maxLength} placeholder={text}
+              onChange={(value) => { homeSave.setError(""); setHomeTexts({ ...homeTexts, [key]: value }); }} />
           ))}
         </fieldset>
         {homeSave.error ? <InlineAlert className="mt-3">{homeSave.error}</InlineAlert> : null}

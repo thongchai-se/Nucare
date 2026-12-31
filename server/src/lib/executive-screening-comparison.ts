@@ -17,6 +17,7 @@ import {
 import { normalizeStudyYearKey } from "./executive-analytics";
 import { formatStudentIdForResponse } from "./user-format";
 import { prisma } from "./prisma";
+import { comparableWaveWhere } from "./survey-instruments";
 import { deriveAssignmentStatus } from "./survey-wave-lifecycle";
 
 export type ScreeningRoundAssignmentSummary = {
@@ -361,6 +362,7 @@ export const buildScreeningRoundComparison = async (input?: {
       survey: {
         status: SurveyStatus.PUBLISHED,
       },
+      ...comparableWaveWhere,
     },
     orderBy: [{ opensAt: "asc" }, { createdAt: "asc" }],
     include: {
@@ -409,7 +411,7 @@ export const buildScreeningRoundComparison = async (input?: {
     serializeRoundInfo({
       id: wave.id,
       surveyId: wave.surveyId,
-      title: `${wave.survey.title} — ${wave.label}`,
+      title: `${wave.label} — ${wave.survey.title}`,
       instrumentCode: resolveEffectiveInstrumentCode(wave.survey),
       instrumentLabel:
         wave.survey.instrumentCode === SurveyInstrumentCode.GHQ28

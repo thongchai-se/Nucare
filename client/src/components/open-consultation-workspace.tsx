@@ -301,7 +301,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
                 {chatClosed ? "นอกเวลาทำการ" : "เปิดทำการ"}
               </span>
               <p className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-slate-800">
-                <Clock className="size-4 shrink-0 text-slate-500" aria-hidden="true" />
+                <Clock className="size-4 shrink-0 text-slate-600" aria-hidden="true" />
                 <span className="break-words">เวลาทำการแชท: {formatChatServiceHours(chatHours)}</span>
               </p>
             </div>
@@ -434,7 +434,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
             <details className="group border-b border-slate-200 bg-slate-50/80 px-3 py-2 sm:px-6">
               <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-1 text-sm font-semibold text-slate-800 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800 [&::-webkit-details-marker]:hidden">
                 <span>แนวทางเมื่อนักศึกษาอาจอยู่ในอันตราย</span>
-                <ChevronDown className="size-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true" />
+                <ChevronDown className="size-4 shrink-0 text-slate-600 transition-transform group-open:rotate-180" aria-hidden="true" />
               </summary>
               <ul className="mt-2 list-disc space-y-1.5 pb-1 pl-5 text-sm leading-6 text-slate-700">
                 <li>ถามตรงไปตรงมาเรื่องความปลอดภัยและสถานที่ที่นักศึกษาอยู่ตอนนี้</li>
@@ -569,7 +569,7 @@ function ConsultationThread({ snapshot, audience, peer, busy, waiting, closingSe
           {loadingEarlier && <InlineLoader variant="text" label="กำลังโหลดข้อความก่อนหน้า" />}
           {messages.length === 0 ? (
             <div className="grid h-full place-content-center gap-2 px-2 text-center">
-              <MessageSquare className="mx-auto size-6 text-slate-500" aria-hidden />
+              <MessageSquare className="mx-auto size-6 text-slate-600" aria-hidden />
               <p id={waiting ? `${fieldId}-waiting` : undefined} className="text-sm leading-6 text-slate-600">
                 {waiting ? "ส่งข้อความได้เมื่อผู้เชี่ยวชาญเข้าห้อง" : "ยังไม่มีข้อความ"}
               </p>

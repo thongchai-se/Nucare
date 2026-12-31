@@ -274,7 +274,7 @@ export default function CookieConsentPopup() {
               <div className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div>
                   <h4 className="mb-1 text-sm font-semibold text-slate-800">คุกกี้ที่จำเป็น</h4>
-                  <p className="text-xs leading-relaxed text-slate-500">
+                  <p className="text-xs leading-relaxed text-slate-600">
                     ใช้สำหรับเข้าสู่ระบบ session และความปลอดภัยพื้นฐาน
                   </p>
                 </div>
@@ -288,7 +288,7 @@ export default function CookieConsentPopup() {
                   <h4 id="cookie-analytics-title" className="mb-1 text-sm font-semibold text-slate-800">
                     คุกกี้เพื่อการวิเคราะห์
                   </h4>
-                  <p id="cookie-analytics-description" className="text-xs leading-relaxed text-slate-500">
+                  <p id="cookie-analytics-description" className="text-xs leading-relaxed text-slate-600">
                     ใช้ Google Analytics นับผู้เข้าชมหน้าเว็บสาธารณะ ไม่เก็บหน้าหลังเข้าสู่ระบบ
                   </p>
                 </div>

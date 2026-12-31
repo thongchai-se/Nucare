@@ -134,7 +134,7 @@ export function LearningIssueDetail({ issue, onBack, onChanged, onOpenStudent }:
               {issue.steps.map((step) => (
                 <li key={step.id} className="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex min-w-0 gap-3">
-                    <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${step.doneAt ? "bg-emerald-600 text-white" : "border-2 border-slate-300"}`}>
+                    <span className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full ${step.doneAt ? "bg-emerald-700 text-white" : "border-2 border-slate-300"}`}>
                       {step.doneAt ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : null}
                       <span className="sr-only">{step.doneAt ? "เสร็จแล้ว" : "ยังไม่เสร็จ"}</span>
                     </span>

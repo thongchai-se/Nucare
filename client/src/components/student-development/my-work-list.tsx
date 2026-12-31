@@ -152,7 +152,7 @@ export function MyWorkList({ reviews, reviewsFailed, cases, currentUserId, onRev
                 <Icon className="h-[18px] w-[18px]" aria-hidden />
               </span>
               <span className="min-w-0">
-                <span className={`block text-2xl font-semibold leading-none tabular-nums ${count ? "text-slate-950" : "text-slate-500"}`}>
+                <span className={`block text-2xl font-semibold leading-none tabular-nums ${count ? "text-slate-950" : "text-slate-600"}`}>
                   {count.toLocaleString("th-TH")} <span className="text-sm font-medium text-slate-600">คน</span>
                 </span>
                 <span className={`mt-1 block text-xs font-medium 2xl:text-sm ${selected ? "text-[#0057A8]" : "text-slate-600"}`}>{label}</span>

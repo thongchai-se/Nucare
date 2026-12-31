@@ -57,6 +57,8 @@ export const recordWellnessTrendsFromChatMessage = async (
           update: {
             occurrenceCount: { increment: 1 },
             lastDetectedAt: now,
+            // พบใหม่หลังบันทึกผลแล้ว ต้องขึ้นป้ายอีกครั้ง
+            resolvedAt: null,
           },
         }),
       ];

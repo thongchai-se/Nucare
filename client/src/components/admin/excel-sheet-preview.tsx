@@ -211,7 +211,7 @@ export function ExcelSheetPreview({ initialSheet }: { initialSheet: string }) {
             {columnLetter(selected.col)}
             {selected.row + 1}
           </span>
-          <span className="shrink-0 italic text-slate-500" aria-hidden="true">
+          <span className="shrink-0 italic text-slate-600" aria-hidden="true">
             fx
           </span>
           <span
@@ -223,7 +223,7 @@ export function ExcelSheetPreview({ initialSheet }: { initialSheet: string }) {
           </span>
         </div>
 
-        <div className="max-h-[360px] overflow-auto bg-white">
+        <div role="region" aria-label="ตารางตัวอย่างไฟล์" tabIndex={0} className="max-h-[360px] overflow-auto bg-white focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
           <SheetGrid sheet={sheet} selected={selected} onSelect={setSelected} />
         </div>
 

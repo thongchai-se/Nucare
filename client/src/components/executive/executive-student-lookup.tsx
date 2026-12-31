@@ -50,6 +50,7 @@ type WellnessSignalItem = {
   shortLabelTh: string;
   occurrenceCount: number;
   lastDetectedAt: string;
+  resolvedAt?: string | null;
 };
 
 type ExecutiveStudentCard = {
@@ -379,13 +380,13 @@ export function ExecutiveStudentLookup({
                       ) : null}
                     </div>
                     <RosterWideFallback>
-                      <p className="truncate text-slate-500">
+                      <p className="truncate text-slate-600">
                         {formatLastAssessed(student.lastAssessment)}
                       </p>
                     </RosterWideFallback>
                   </RosterTd>
                   <RosterTd wideOnly>
-                    <p className="truncate text-slate-500">
+                    <p className="truncate text-slate-600">
                       {formatLastAssessed(student.lastAssessment)}
                     </p>
                   </RosterTd>
@@ -433,7 +434,7 @@ export function ExecutiveStudentLookup({
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-3 text-sm text-slate-500">
+                  <p className="mt-3 text-sm text-slate-600">
                     {formatLastAssessed(student.lastAssessment)}
                   </p>
                   <div className="mt-4">
@@ -498,7 +499,7 @@ function ExecutiveStudentDetail({
       {loading && !dossier ? (
         <InlineLoader variant="form" label="กำลังโหลดรายละเอียดนักศึกษา" />
       ) : !detail || !dossier ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500 shadow-sm">
+        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-600 shadow-sm">
           ไม่พบรายละเอียดนักศึกษา
         </div>
       ) : (
@@ -510,7 +511,7 @@ function ExecutiveStudentDetail({
               </div>
               <div className="min-w-0">
                 <h2 className="break-words text-lg font-bold text-slate-800 sm:text-xl">{detail.name}</h2>
-                <p className="mt-0.5 text-sm text-slate-500">
+                <p className="mt-0.5 text-sm text-slate-600">
                   รหัส {formatStudentIdDisplay(detail.studentId)} • ชั้นปีที่ {detail.year || "-"}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -570,7 +571,7 @@ function ExecutiveStudentDetail({
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="ปรึกษาอาจารย์ (จำนวนครั้ง)" icon={<Users size={16} className="text-blue-600" />}>
                 {dossier.consultationByTeacher.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีคำขอปรึกษา</p>
+                  <p className="text-sm text-slate-600">ยังไม่มีคำขอปรึกษา</p>
                 ) : (
                   <ul className="space-y-2">
                     {dossier.consultationByTeacher.map((row) => (
@@ -580,7 +581,7 @@ function ExecutiveStudentDetail({
                       >
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-slate-800">{row.teacherName}</p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-600">
                             ล่าสุด {formatShortDate(row.lastRequestedAt)} · เปิด {row.openCount} · ปิด{" "}
                             {row.closedCount}
                           </p>
@@ -599,7 +600,7 @@ function ExecutiveStudentDetail({
                 icon={<ClipboardList size={16} className="text-indigo-600" />}
               >
                 {dossier.assessments.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีผลประเมิน</p>
+                  <p className="text-sm text-slate-600">ยังไม่มีผลประเมิน</p>
                 ) : (
                   <ul className="space-y-2">
                     {dossier.assessments.map((row) => (
@@ -609,7 +610,7 @@ function ExecutiveStudentDetail({
                       >
                         <div>
                           <p className="text-sm font-semibold text-slate-800">{row.instrument}</p>
-                          <p className="text-[11px] text-slate-500">{formatShortDate(row.assessedAt)}</p>
+                          <p className="text-[11px] text-slate-600">{formatShortDate(row.assessedAt)}</p>
                           {row.urgent ? (
                             <p className="mt-0.5 text-[11px] font-semibold text-red-700">มีคำตอบที่ต้องติดต่อโดยเร็ว</p>
                           ) : null}
@@ -618,7 +619,7 @@ function ExecutiveStudentDetail({
                           <p className="text-sm font-bold tabular-nums text-slate-900">
                             {row.score === null ? "—" : row.score}
                           </p>
-                          <p className="text-[11px] font-semibold text-slate-500">{row.riskLevel === "none" ? "ไม่มีคะแนน" : riskLabel[row.riskLevel]}</p>
+                          <p className="text-[11px] font-semibold text-slate-600">{row.riskLevel === "none" ? "ไม่มีคะแนน" : riskLabel[row.riskLevel]}</p>
                         </div>
                       </li>
                     ))}
@@ -636,7 +637,7 @@ function ExecutiveStudentDetail({
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel title="ส่งต่อล่าสุด">
                 {dossier.referrals.recent.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีรายการส่งต่อ</p>
+                  <p className="text-sm text-slate-600">ยังไม่มีรายการส่งต่อ</p>
                 ) : (
                   <ul className="space-y-2">
                     {dossier.referrals.recent.map((row) => (
@@ -647,7 +648,7 @@ function ExecutiveStudentDetail({
                             <span className="ml-2 text-[11px] font-bold text-red-600">เร่งด่วน</span>
                           ) : null}
                         </p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-600">
                           {row.advisorName} ·{" "}
                           {presentActivityStatus("REFERRAL", row.status)?.label ?? row.status} ·{" "}
                           {formatShortDate(row.createdAt)}
@@ -660,14 +661,14 @@ function ExecutiveStudentDetail({
 
               <Panel title="สัญญาณจากแชท">
                 {detail.wellnessSignals.length === 0 ? (
-                  <p className="text-sm text-slate-500">ยังไม่มีสัญญาณ</p>
+                  <p className="text-sm text-slate-600">ยังไม่มีสัญญาณ</p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {detail.wellnessSignals.map((signal) => (
                       <span
                         key={signal.code}
                         className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                          signal.code === "SELF_HARM_CRISIS"
+                          signal.code === "SELF_HARM_CRISIS" && !signal.resolvedAt
                             ? "border-red-200 bg-red-50 text-red-800"
                             : "border-slate-200 bg-white text-slate-700"
                         }`}
@@ -682,13 +683,13 @@ function ExecutiveStudentDetail({
               {dossier.emergencies.recent.length > 0 ? (
                 <Panel
                   title="ขอความช่วยเหลือด่วน"
-                  icon={<MessageSquareWarning size={16} className="text-amber-600" />}
+                  icon={<MessageSquareWarning size={16} className="text-amber-700" />}
                 >
                   <ul className="space-y-2">
                     {dossier.emergencies.recent.map((row) => (
                       <li key={row.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2">
                         <p className="text-sm font-semibold text-slate-800">{row.summary}</p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-600">
                           {presentActivityStatus("EMERGENCY", row.status)?.label ?? row.status} · เปิด{" "}
                           {formatShortDate(row.openedAt)}
                           {row.resolvedAt ? ` · ปิด ${formatShortDate(row.resolvedAt)}` : ""}
@@ -705,12 +706,12 @@ function ExecutiveStudentDetail({
               icon={<ClipboardList size={16} className="text-emerald-700" />}
             >
               {(dossier.specializedCareNotes ?? []).length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีบันทึกจากทีมสุขภาพจิต</p>
+                <p className="text-sm text-slate-600">ยังไม่มีบันทึกจากทีมสุขภาพจิต</p>
               ) : (
                 <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
                   {dossier.specializedCareNotes.map((note) => (
                     <li key={note.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2">
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-600">
                         {formatShortDate(note.sessionDate)} · {note.providerName}
                       </p>
                       <p className="mt-1 text-sm leading-6 text-slate-800">{note.summary}</p>
@@ -725,7 +726,7 @@ function ExecutiveStudentDetail({
 
             <Panel title="ไทม์ไลน์กิจกรรม" icon={<Activity size={16} className="text-slate-600" />}>
               {dossier.activity.length === 0 ? (
-                <p className="text-sm text-slate-500">ยังไม่มีกิจกรรม</p>
+                <p className="text-sm text-slate-600">ยังไม่มีกิจกรรม</p>
               ) : (
                 <ol className="max-h-72 space-y-2 overflow-y-auto pr-1">
                   {dossier.activity.map((item) => {
@@ -737,10 +738,10 @@ function ExecutiveStudentDetail({
                       >
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
                           <p className="text-sm font-semibold text-slate-800">{item.type}</p>
-                          <p className="text-[11px] tabular-nums text-slate-500">{formatShortDate(item.date)}</p>
+                          <p className="text-[11px] tabular-nums text-slate-600">{formatShortDate(item.date)}</p>
                         </div>
                         <p className="mt-0.5 text-sm text-slate-700">{item.topic}</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
                           <span>{item.actorName}</span>
                           {item.isUrgent ? (
                             <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>เร่งด่วน</span>
@@ -760,7 +761,7 @@ function ExecutiveStudentDetail({
               )}
             </Panel>
 
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-600">
               บันทึกของอาจารย์ {detail.careRecordCount} · ข้อสังเกตพฤติกรรม {detail.behaviorRecordCount}
               {detail.lastAssessment ? ` · ประเมินล่าสุด ${formatShortDate(detail.lastAssessment)}` : ""}
               {loading ? " · กำลังอัปเดต..." : ""}
@@ -805,12 +806,12 @@ function StatChip({
 }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5">
-      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
         {icon}
         {label}
       </p>
       <p className="mt-1 text-lg font-bold tabular-nums text-slate-900">{value}</p>
-      <p className="truncate text-[10px] text-slate-400">{hint}</p>
+      <p className="truncate text-[10px] text-slate-600">{hint}</p>
     </div>
   );
 }

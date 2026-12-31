@@ -24,6 +24,18 @@ test("รายงานมีหัวข้อครบทุกตารา�
   for (const { columns, rows } of tables) for (const row of rows) assert.equal(row.length, columns.length);
 });
 
+test("แยกหลักสูตรและกลุ่มเมื่อมีข้อมูล และไม่แสดงตารางที่ไม่มีใครระบุ", () => {
+  const { tables } = periodReportDocument({
+    ...report,
+    byProgram: [{ program: "พยาบาลศาสตรบัณฑิต", ...counts }, { program: null, ...counts }],
+    byGroup: [{ studyYear: 1, section: "1", ...counts }, { studyYear: 2, section: "1", ...counts }],
+  }, "ทุกชั้นปี");
+  assert.deepEqual(tables.map(({ title }) => title), ["สรุป", "แยกชั้นปี", "แยกหลักสูตร", "แยกกลุ่ม", "แยกเดือน"]);
+  assert.deepEqual(tables[2].rows.map((row) => row[0]), ["พยาบาลศาสตรบัณฑิต", "ไม่ระบุหลักสูตร", "รวม"]);
+  assert.deepEqual(tables[3].rows.map((row) => row[0]), ["ปี 1 · เซค 1", "ปี 2 · เซค 1", "รวม"]);
+  assert.equal(periodReportDocument({ ...report, byProgram: [{ program: null, ...counts }], byGroup: [] }, "ทุกชั้นปี").tables.length, 3);
+});
+
 test("รายงานเดือนเดียวไม่มีตารางแยกเดือน", () => {
   assert.equal(periodReportDocument({ ...report, months: report.months.slice(0, 1) }, "ปี 1").tables.length, 2);
 });

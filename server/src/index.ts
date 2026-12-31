@@ -16,6 +16,7 @@ import { purgeDecidedAccessRequests } from "./lib/access-request";
 import { finishErasureProfileCleanup, purgeExpiredStudentAccounts } from "./lib/student-erasure";
 import { purgeStaleStudentChatMemories } from "./lib/student-chat/memory";
 import { materializeDueWaves } from "./lib/survey-auto-schedule";
+import { ensureFollowUpSurveys } from "./seed/follow-up-surveys";
 import { escalationHours } from "./lib/escalation-config";
 import { scheduleEscalations } from "./lib/escalation-scheduler";
 import { scheduleAppointmentRollover } from "./lib/appointment-lifecycle";
@@ -382,6 +383,16 @@ const runSurveyScheduleTick = async (): Promise<void> => {
   }
 };
 
+/** เพิ่ม ST-5, 2Q, 9Q, 8Q ให้ระบบที่ติดตั้งไว้ก่อนมีแบบเหล่านี้ ถ้าไม่สำเร็จระบบอื่นยังใช้ได้ */
+const installFollowUpSurveys = async (): Promise<void> => {
+  try {
+    const added = await ensureFollowUpSurveys(prisma);
+    if (added.length) logger.info("survey-follow-up.installed", { instruments: added.join(",") });
+  } catch (error) {
+    logger.error("survey-follow-up.install_failed", { err: error });
+  }
+};
+
 const startServer = async (): Promise<void> => {
   const healthRetentionDays = resolveHealthDataRetentionDays(readEnv("HEALTH_DATA_RETENTION_DAYS"));
   if (healthRetentionDays === null && process.env.NODE_ENV === "production") {
@@ -390,6 +401,7 @@ const startServer = async (): Promise<void> => {
   await ensureAppReady(5);
   await runChatMemoryMaintenance();
   await runDatabaseRetentionMaintenance();
+  await installFollowUpSurveys();
   await runSurveyScheduleTick();
   scheduleAppointmentRollover();
   scheduleEscalations();

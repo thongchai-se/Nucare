@@ -28,6 +28,7 @@ type DashboardViewProps = {
   onScheduleConsultation: (requestId: string) => void;
   onOpenStudent: (studentId: string) => void;
   onAcknowledgeAlert: (alertId: string) => void;
+  onRecordContact: (studentId: string) => void;
   onRecordConversation: (student: { id: string; name: string }, origin?: ConversationOrigin) => void;
   reviewsVersion: number;
   onReviewsChanged: () => void;
@@ -36,7 +37,7 @@ type DashboardViewProps = {
 /** หน้าหลักที่ปรึกษา งานที่ต้องทำอยู่ในรายการเดียว นัดและความคืบหน้าส่งต่อเป็นข้อมูลประกอบ */
 export function DashboardView({
   students, incomingAlerts, consultationRequests, learningIssues, upcomingAppointments, updatingAlertId, referralNews,
-  onNavigate, onScheduleConsultation, onOpenLearningIssue, onOpenStudent, onAcknowledgeAlert, onRecordConversation, reviewsVersion, onReviewsChanged,
+  onNavigate, onScheduleConsultation, onOpenLearningIssue, onOpenStudent, onAcknowledgeAlert, onRecordContact, onRecordConversation, reviewsVersion, onReviewsChanged,
 }: DashboardViewProps) {
   const now = new Date();
   const today = groupAgendaByDay(upcomingAppointments, now).find(({ isToday }) => isToday);
@@ -57,6 +58,7 @@ export function DashboardView({
             updatingAlertId={updatingAlertId}
             onOpenStudent={onOpenStudent}
             onAcknowledgeAlert={onAcknowledgeAlert}
+            onRecordContact={onRecordContact}
             onRecordConversation={onRecordConversation}
             reviewsVersion={reviewsVersion}
             onScheduleConsultation={onScheduleConsultation}

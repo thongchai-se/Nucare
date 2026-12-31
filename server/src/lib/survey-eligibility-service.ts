@@ -7,7 +7,7 @@ import {
   WellnessTrendSignalCode,
 } from "@prisma/client";
 import { prisma } from "./prisma";
-import { riskAssessedResponseWhere } from "./survey-scoring";
+import { getLatestSurveyResultsForStudents, type LatestSurveyResult } from "./survey-results";
 import {
   buildEligibilityProfiles,
   countEligibleStudents,
@@ -79,17 +79,8 @@ export async function loadAllStudentEligibilityProfiles(
 
   const [surveyRisks, assessmentRisks, wellness] = await Promise.all([
     needPriorRisk
-      ? db.surveyResponse.findMany({
-          where: { studentId: { in: studentIds }, ...riskAssessedResponseWhere },
-          select: {
-            studentId: true,
-            riskLevel: true,
-            submittedAt: true,
-          },
-          orderBy: [{ studentId: "asc" }, { submittedAt: "desc" }],
-          distinct: ["studentId"],
-        })
-      : Promise.resolve([]),
+      ? getLatestSurveyResultsForStudents(studentIds, db)
+      : Promise.resolve(new Map<string, LatestSurveyResult>()),
     needPriorRisk
       ? db.studentAssessment.findMany({
           where: { studentId: { in: studentIds } },
@@ -115,10 +106,8 @@ export async function loadAllStudentEligibilityProfiles(
 
   return buildEligibilityProfiles({
     students,
-    surveyRisks: surveyRisks.map((row) => ({
-      studentId: row.studentId,
-      riskLevel: row.riskLevel,
-      at: row.submittedAt,
+    surveyRisks: [...surveyRisks].map(([studentId, result]) => ({
+      studentId, riskLevel: result.riskLevel, at: result.assessedAt,
     })),
     assessmentRisks: assessmentRisks.map((row) => ({
       studentId: row.studentId,
@@ -269,11 +258,7 @@ export async function ensureStudentAssignmentIfEligible(input: {
   }
 
   const [latestSurvey, latestAssessment, wellness] = await Promise.all([
-    prisma.surveyResponse.findFirst({
-      where: { studentId: student.id },
-      orderBy: { submittedAt: "desc" },
-      select: { riskLevel: true, submittedAt: true },
-    }),
+    getLatestSurveyResultsForStudents([student.id]).then((results) => results.get(student.id)),
     prisma.studentAssessment.findFirst({
       where: { studentId: student.id },
       orderBy: { assessedAt: "desc" },
@@ -288,7 +273,7 @@ export async function ensureStudentAssignmentIfEligible(input: {
   const profiles = buildEligibilityProfiles({
     students: [student],
     surveyRisks: latestSurvey
-      ? [{ studentId: student.id, riskLevel: latestSurvey.riskLevel, at: latestSurvey.submittedAt }]
+      ? [{ studentId: student.id, riskLevel: latestSurvey.riskLevel, at: latestSurvey.assessedAt }]
       : [],
     assessmentRisks: latestAssessment
       ? [

@@ -33,7 +33,7 @@ export function ExecutiveStatCard({
         {value}
       </p>
       <p className="mt-1 text-sm text-slate-600">{description}</p>
-      {footnote ? <p className="mt-1 text-[11px] leading-5 text-slate-500">{footnote}</p> : null}
+      {footnote ? <p className="mt-1 text-[11px] leading-5 text-slate-600">{footnote}</p> : null}
     </div>
   );
 }

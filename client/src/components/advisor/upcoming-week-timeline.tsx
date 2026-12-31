@@ -55,7 +55,7 @@ export function UpcomingWeekTimeline({
       <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-3">
           <div className="flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-600">
               {model.days[0]?.monthShort ?? ""}
             </span>
             <span className="text-lg font-bold tabular-nums text-slate-900">
@@ -64,7 +64,7 @@ export function UpcomingWeekTimeline({
           </div>
           <div>
             <p className="text-base font-bold text-slate-900">{model.monthTitle || "นัดใกล้ถึง"}</p>
-            <p className="mt-0.5 text-sm text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-600">
               มุมมองสัปดาห์ · {model.rangeLabel || "7 วันข้างหน้า"}
             </p>
           </div>
@@ -87,7 +87,7 @@ export function UpcomingWeekTimeline({
               <div />
               {model.days.map((day) => (
                 <div key={day.dateKey} className="px-1 text-center">
-                  <p className="text-[11px] font-semibold text-slate-500">{day.weekdayShort}</p>
+                  <p className="text-[11px] font-semibold text-slate-600">{day.weekdayShort}</p>
                   <div
                     className={`mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold tabular-nums ${
                       day.isToday ? "bg-[#0057A8] text-white" : "text-slate-800"
@@ -105,7 +105,7 @@ export function UpcomingWeekTimeline({
                   {hours.map((hour) => (
                     <div
                       key={`label-${hour}`}
-                      className="absolute right-1 -translate-y-1/2 text-[10px] font-semibold tabular-nums text-slate-400"
+                      className="absolute right-1 -translate-y-1/2 text-[10px] font-semibold tabular-nums text-slate-600"
                       style={{ top: (hour - model.startHour) * model.hourHeightPx }}
                     >
                       {formatHourMinuteLabel(hour * 60)}

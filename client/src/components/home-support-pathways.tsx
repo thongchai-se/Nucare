@@ -4,6 +4,7 @@ import { ArrowRight, MessageCircle, Users, type LucideIcon } from "lucide-react"
 import { InlineLoader } from "@/components/ui/page-loader";
 
 type HomeSupportPathwaysProps = {
+  heading: string;
   onOpenAdvisor: () => void;
   onOpenChat?: () => void;
   accountLoading: boolean;
@@ -42,7 +43,7 @@ function SupportPathway({ icon: Icon, label, description, onOpen }: SupportPathw
   );
 }
 
-export function HomeSupportPathways({ onOpenAdvisor, onOpenChat, accountLoading, chatSettingLoading }: HomeSupportPathwaysProps) {
+export function HomeSupportPathways({ heading, onOpenAdvisor, onOpenChat, accountLoading, chatSettingLoading }: HomeSupportPathwaysProps) {
   return (
     <section
       id="pathways"
@@ -60,7 +61,7 @@ export function HomeSupportPathways({ onOpenAdvisor, onOpenChat, accountLoading,
 
       <div className="w-full min-w-0 md:max-w-lg lg:max-w-[26rem]">
         <h3 id="pathways-heading" className="text-pretty text-xl font-semibold leading-snug text-slate-900 sm:text-2xl lg:text-3xl">
-          อยากคุยเรื่องที่กังวล?
+          {heading}
         </h3>
         <ul className="mt-3 divide-y divide-slate-200 border-y border-slate-200 sm:mt-4">
           {accountLoading ? (

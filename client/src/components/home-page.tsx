@@ -25,7 +25,7 @@ import { SkeletonBlock, SkeletonRegion } from "@/components/ui/page-loader";
 import { getPostLoginPath, getSafeNextPath } from "@/lib/auth-routes";
 import { MENTAL_HEALTH_HOTLINE } from "@/lib/phone-display";
 import { getDefaultRole, getRoleHomePath, hasRole } from "@/lib/roles";
-import type { HomeSection } from "@/lib/site-settings";
+import { resolveHomeTexts, type HomeSection } from "@/lib/site-settings";
 import { takeSsoNextPath } from "@/lib/sso-login";
 import { UI_BUTTON_PRIMARY } from "@/lib/ui-classes";
 
@@ -52,7 +52,8 @@ function syncLoginQuery(request: LoginRequest | null) {
 export function HomePage() {
   const router = useRouter();
   const { user, isAuthenticated, loading } = useAuth();
-  const { settings: { studentAiChatEnabled, announcement, hiddenHomeSections = [] }, loading: settingsLoading } = useSiteSettings();
+  const { settings: { studentAiChatEnabled, announcement, hiddenHomeSections = [], homeTexts }, loading: settingsLoading } = useSiteSettings();
+  const texts = resolveHomeTexts(homeTexts);
   const shows = (section: HomeSection) => !hiddenHomeSections.includes(section);
   const showGuestActions = !isAuthenticated;
   const roleHomePath = useMemo(() => {
@@ -135,13 +136,13 @@ export function HomePage() {
             {shows("assessment") ? <div className="grid grid-cols-2 items-center gap-x-3 gap-y-4 md:grid-cols-[minmax(0,0.88fr)_minmax(0,1fr)] md:gap-x-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-x-10">
               <div className="contents md:block lg:w-full lg:max-w-[22rem] lg:justify-self-end">
                 <h2 id="support-heading" className="col-span-2 text-pretty text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">
-                  ช่วงนี้ใจเป็นยังไงบ้าง?
+                  {texts.heading}
                 </h2>
 
                 <div className="min-w-0 md:mt-4">
-                  <h3 className="text-pretty text-base font-semibold leading-snug text-slate-900 sm:text-xl">แบบประเมินสุขภาพใจ</h3>
+                  <h3 className="text-pretty text-base font-semibold leading-snug text-slate-900 sm:text-xl">{texts.assessmentTitle}</h3>
                   <p className="mb-3 mt-1 text-balance text-sm leading-relaxed text-slate-600 sm:text-base">
-                    เลือกแบบประเมินที่เปิดให้ทำ
+                    {texts.assessmentDescription}
                   </p>
                   {loading ? (
                     <SkeletonRegion label="กำลังตรวจสอบบัญชี">
@@ -171,9 +172,10 @@ export function HomePage() {
                 sizes="(min-width: 1152px) 640px, (min-width: 1024px) calc(60vw - 4rem), (min-width: 768px) 49vw, min(320px, calc(50vw - 0.75rem))"
                 className="pointer-events-none col-start-2 row-start-2 aspect-[5/3] w-[calc(100%_+_1.25rem)] max-w-xs justify-self-center object-cover md:col-auto md:row-auto md:w-full md:max-w-[40rem] lg:justify-self-start"
               />
-            </div> : <h2 id="support-heading" className="text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">ช่วงนี้ใจเป็นยังไงบ้าง?</h2>}
+            </div> : <h2 id="support-heading" className="text-2xl font-bold leading-tight text-slate-900 sm:text-3xl">{texts.heading}</h2>}
 
             {shows("support") ? <HomeSupportPathways
+              heading={texts.supportHeading}
               onOpenAdvisor={() => goToStudentFeature(ADVISOR_PATH)}
               onOpenChat={studentAiChatEnabled ? () => goToStudentFeature("/student/chat") : undefined}
               accountLoading={loading}

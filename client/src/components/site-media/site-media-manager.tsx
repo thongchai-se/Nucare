@@ -466,7 +466,7 @@ export function SiteMediaManager({
           <p className="text-sm font-bold text-slate-700">
             {(lockedSlot ?? slotFilter) === "HOME_VIDEO" ? "ยังไม่มีคลิปในช่องนี้" : "ยังไม่มีภาพในช่องนี้"}
           </p>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-600">
             {(lockedSlot ?? slotFilter) === "HOME_VIDEO"
               ? "กดเพิ่มคลิปแล้วแปะลิงก์ YouTube เพื่อแสดงบนหน้าแรก"
               : "กดเพิ่มภาพเพื่อแสดงบนหน้าเว็บ — ถ้ายังว่าง ระบบจะใช้ช่องว่างเดิม"}
@@ -527,12 +527,12 @@ export function SiteMediaManager({
                     draggable={false}
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-slate-400">
+                  <div className="flex h-full items-center justify-center text-slate-600">
                     <Video className="h-10 w-10" />
                   </div>
                 )}
                 {reorderMode ? (
-                  <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white">
+                  <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-amber-700 px-2.5 py-1 text-[11px] font-bold text-white">
                     <GripVertical className="h-3.5 w-3.5" />
                     ลากได้
                   </span>
@@ -563,7 +563,7 @@ export function SiteMediaManager({
                     </h3>
                   ) : null}
                   {item.slot === "HOME_VIDEO" && item.tag ? <p className="mt-1 text-xs text-slate-600">{item.tag}</p> : null}
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-slate-600">
                     {item.slot === "HOME_GALLERY" && !reorderMode
                       ? `เพิ่มเมื่อ ${new Date(item.createdAt).toLocaleDateString("th-TH")}`
                       : `ลำดับแสดง ${index + 1}`}
@@ -713,7 +713,7 @@ export function SiteMediaManager({
                     autoComplete="url"
                     required
                   />
-                  <span className="mt-1 block text-xs text-slate-500">
+                  <span className="mt-1 block text-xs text-slate-600">
                     คลิปที่เปิดแสดงจะอยู่ในคลังวิดีโอสาธารณะ
                   </span>
                 </label>
@@ -814,7 +814,7 @@ export function SiteMediaManager({
                     inputMode="url"
                     autoComplete="url"
                   />
-                  <span className="mt-1 block text-xs text-slate-500">
+                  <span className="mt-1 block text-xs text-slate-600">
                     นักศึกษากดภาพแล้วจะเปิดลิงก์นี้ — ว่างไว้ได้ถ้าไม่ต้องการให้กดได้
                   </span>
                 </label>
@@ -822,7 +822,7 @@ export function SiteMediaManager({
 
               <div className="space-y-3">
                 {!editingId ? (
-                  <p className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-500">
+                  <p className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
                     {isGallerySlot
                       ? "บันทึกกิจกรรมก่อน แล้วเปิดแก้ไขเพื่อแทรกรูปสลับกับข้อความในเนื้อหา"
                       : "รายการใหม่จะอยู่ท้ายช่องสื่อนี้"}

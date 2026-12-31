@@ -23,6 +23,18 @@ export const HOME_SECTIONS = [
 ] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number]["value"];
 
+/** ข้อความหน้าแรกที่แอดมินแก้ได้ พร้อมข้อความเริ่มต้นเมื่อเว้นว่าง */
+export const HOME_TEXTS = [
+  { key: "heading", label: "หัวข้อใหญ่", text: "ช่วงนี้ใจเป็นยังไงบ้าง?", maxLength: 80 },
+  { key: "assessmentTitle", label: "หัวข้อแบบประเมิน", text: "แบบประเมินสุขภาพใจ", maxLength: 80 },
+  { key: "assessmentDescription", label: "คำอธิบายแบบประเมิน", text: "เลือกแบบประเมินที่เปิดให้ทำ", maxLength: 200 },
+  { key: "supportHeading", label: "หัวข้อช่องทางขอคำปรึกษา", text: "อยากคุยเรื่องที่กังวล?", maxLength: 80 },
+] as const;
+export type HomeTexts = Record<(typeof HOME_TEXTS)[number]["key"], string>;
+
+export const resolveHomeTexts = (saved?: Partial<HomeTexts>): HomeTexts =>
+  Object.fromEntries(HOME_TEXTS.map(({ key, text }) => [key, saved?.[key]?.trim() || text])) as HomeTexts;
+
 export type PublicSiteSettings = {
   announcement: PublicAnnouncement | null;
   executiveDetailsEnabled: boolean;
@@ -48,6 +60,7 @@ export type PublicSiteSettings = {
   advisorGuideUrl?: string;
   mentalHealthGuideUrl?: string;
   hiddenHomeSections?: HomeSection[];
+  homeTexts?: HomeTexts;
   updatedAt?: string;
 };
 

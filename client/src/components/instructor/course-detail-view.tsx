@@ -37,13 +37,13 @@ export function CourseDetailView({
         <button
           type="button"
           onClick={() => onBack()}
-          className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 shadow-sm transition-colors hover:text-slate-800"
+          className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm transition-colors hover:text-slate-800"
         >
           <X size={20} />
         </button>
         <div>
           <h2 className="text-xl font-bold text-slate-800">{selectedGroup?.name}</h2>
-          <p className="text-xs font-medium text-slate-500">
+          <p className="text-xs font-medium text-slate-600">
             {selectedGroup?.code} • {studentsInSelectedGroup.length} นักศึกษา
           </p>
         </div>
@@ -52,7 +52,7 @@ export function CourseDetailView({
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap justify-between gap-4 border-b border-slate-100 bg-slate-50/50 p-4">
           <div className="relative min-w-[220px] flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600" size={16} />
             <input
               type="text"
               value={detailSearch}
@@ -93,12 +93,12 @@ export function CourseDetailView({
                   <tr key={student.id} className="transition-colors hover:bg-blue-50/20">
                     <td className="p-4">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-500">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600">
                           {(student.studentId || "--").slice(-2)}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate leading-none font-bold text-slate-800">{student.name}</p>
-                          <p className="mt-1 text-[10px] text-slate-500">{student.studentId || "-"}</p>
+                          <p className="mt-1 text-[10px] text-slate-600">{student.studentId || "-"}</p>
                         </div>
                       </div>
                     </td>
@@ -109,7 +109,7 @@ export function CourseDetailView({
                           {severityLabelMap[highestSeverity]}
                         </span>
                       ) : (
-                        <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-500">Normal</span>
+                        <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase text-slate-600">Normal</span>
                       )}
                     </td>
                     <td className="p-4">
@@ -118,10 +118,10 @@ export function CourseDetailView({
                           latestStatus === "PENDING"
                             ? "text-blue-600"
                             : latestStatus === "ACKNOWLEDGED"
-                              ? "text-emerald-600"
+                              ? "text-emerald-700"
                               : latestStatus === "COMPLETED"
                                 ? "text-indigo-600"
-                                : "text-slate-400"
+                                : "text-slate-600"
                         }`}
                       >
                         <div
@@ -158,7 +158,7 @@ export function CourseDetailView({
               })}
               {studentsInSelectedGroup.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-sm text-slate-500">
+                  <td colSpan={5} className="p-8 text-center text-sm text-slate-600">
                     ไม่พบนักศึกษาตามเงื่อนไขที่เลือก
                   </td>
                 </tr>

@@ -99,7 +99,7 @@ export function DashboardView({
           className={`${UI_CARD} flex min-h-12 w-full items-center justify-between gap-3 px-5 py-3.5 text-left text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 sm:px-6`}
         >
           รายงานภาพรวมการดูแล
-          <ChevronDown className={`size-4 shrink-0 text-slate-500 transition-transform ${reportOpen ? "rotate-180" : ""}`} aria-hidden />
+          <ChevronDown className={`size-4 shrink-0 text-slate-600 transition-transform ${reportOpen ? "rotate-180" : ""}`} aria-hidden />
         </button>
         <div id="care-report" hidden={!reportOpen}>{reportOpen ? <CareOverviewPanel /> : null}</div>
       </div>

@@ -269,7 +269,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
                 <option value="">เลือกรอบประเมิน</option>
                 {roundOptions.map((round) => (
                   <option key={round.id} value={round.id}>
-                    {formatRoundLabel(round)} — {round.instrumentLabel} · ตอบ {round.responseCount.toLocaleString()} คน
+                    {formatRoundLabel(round)} · ตอบ {round.responseCount.toLocaleString()} คน
                   </option>
                 ))}
               </select>
@@ -286,7 +286,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
                 <option value="">เลือกรอบประเมิน</option>
                 {roundOptions.map((round) => (
                   <option key={round.id} value={round.id}>
-                    {formatRoundLabel(round)} — {round.instrumentLabel} · ตอบ {round.responseCount.toLocaleString()} คน
+                    {formatRoundLabel(round)} · ตอบ {round.responseCount.toLocaleString()} คน
                   </option>
                 ))}
               </select>
@@ -322,7 +322,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
       ) : !data?.round1 || !data.round2 ? (
         <div className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-8 text-center">
           <p className="text-sm font-bold text-slate-600">ต้องมีอย่างน้อย 2 รอบที่นักศึกษาทำครบทั้งคู่</p>
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-slate-600">
             เมื่อเปิดแบบสอบถามรอบใหม่ของเครื่องมือเดียวกันและมีนักศึกษาทำครบทั้งสองรอบ ข้อมูลจะแสดงที่นี่
           </p>
         </div>
@@ -330,7 +330,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
         <>
           <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-500">เทียบได้</p>
+              <p className="text-xs font-bold text-slate-600">เทียบได้</p>
               <p className="mt-2 text-2xl font-black text-slate-800">{data.summary.comparedCount.toLocaleString()}</p>
             </div>
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4">
@@ -346,13 +346,13 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
               <p className="mt-2 text-2xl font-black text-rose-800">{data.summary.worsenedCount.toLocaleString()}</p>
             </div>
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-500">เฉลี่ยรอบ 1</p>
+              <p className="text-xs font-bold text-slate-600">เฉลี่ยรอบ 1</p>
               <p className="mt-2 text-2xl font-black text-slate-800">
                 {data.summary.avgRound1Score === null ? "—" : data.summary.avgRound1Score}
               </p>
             </div>
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-500">เฉลี่ยรอบ 2</p>
+              <p className="text-xs font-bold text-slate-600">เฉลี่ยรอบ 2</p>
               <p className="mt-2 text-2xl font-black text-slate-800">
                 {data.summary.avgRound2Score === null ? "—" : data.summary.avgRound2Score}
               </p>
@@ -375,7 +375,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
                 yLabel="คะแนนรายคน"
                 emptyMessage="ยังไม่มีคู่คะแนนสำหรับกราฟเทียบ"
               />
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-slate-600">
                 แสดงรหัสท้าย 4 หลักสูงสุด 40 คน · สีน้ำเงิน = รอบ 1 · สีแดง = รอบ 2
               </p>
             </div>
@@ -384,10 +384,10 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
           {data.rows.length === 0 ? (
             <div className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-8 text-center">
               <p className="text-sm font-bold text-slate-600">ไม่พบนักศึกษาที่ทำครบทั้งสองรอบในช่วงที่เลือก</p>
-              <p className="mt-2 text-sm text-slate-500">ลองเปลี่ยนรอบประเมินหรือตัวกรองชั้นปี</p>
+              <p className="mt-2 text-sm text-slate-600">ลองเปลี่ยนรอบประเมินหรือตัวกรองชั้นปี</p>
             </div>
           ) : (
-            <div className="rounded-2xl border border-slate-100">
+            <div className="overflow-clip rounded-2xl border border-slate-100">
               <RosterMobileList>
                 {pagination.pageItems.map((row) => (
                   <RosterMobileCard key={row.studentCode}>
@@ -408,7 +408,7 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
               </RosterMobileList>
               <div role="region" aria-label="ตารางเปรียบเทียบผลคัดกรอง" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
               <table className="min-w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
+                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
                   <tr>
                     <th className="px-4 py-3">รหัสนักศึกษา</th>
                     <th className="px-4 py-3">ชั้นปี</th>

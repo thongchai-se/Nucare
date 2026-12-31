@@ -9,6 +9,7 @@ import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter
 import { hasAssignedRole } from "../lib/roles";
 import { activeCareStudentWhere, careAlertScope, pendingCareReminder, STUDENT_CARE_ALERT_SOURCE } from "../lib/student-care";
 import { logger } from "../lib/logger";
+import { withOpenCrisisSignal } from "../lib/student-chat/crisis-contact";
 import { acknowledgeStudentUpdates, listUnreadStudentUpdates } from "../lib/student-notification";
 
 const alertParamSchema = z.object({
@@ -61,7 +62,7 @@ export const listMyAlerts = async (req: Request, res: Response): Promise<void> =
     const alerts = [...new Map([...recent, ...pendingCare, ...closedIncoming].map((alert) => [alert.id, alert])).values()]
       .map(withReporterName);
 
-    res.status(200).json({ alerts: await redactWelfareReferralAlerts(alerts) });
+    res.status(200).json({ alerts: await withOpenCrisisSignal(await redactWelfareReferralAlerts(alerts)) });
   } catch (error) {
     logger.error("List alerts error:", error);
     res.status(500).json({ message: "Failed to list alerts" });

@@ -6,6 +6,7 @@ import {
   BriefcaseBusiness,
   Database,
   FileText,
+  Globe,
   LayoutDashboard,
   Mail,
   Settings,
@@ -33,6 +34,7 @@ export type AdminNavKey =
   | "privacy-requests"
   | "consent-logs"
   | "email-blasts"
+  | "content-pages"
   | "reports"
   | "audit"
   | "settings"
@@ -131,6 +133,12 @@ const secondaryNavItems: NavItem[] = [
 ];
 
 const settingsNavItems: NavItem[] = [
+  {
+    key: "content-pages",
+    label: "หน้าเว็บไซต์",
+    href: "/admin/content-pages",
+    icon: <Globe size={20} />,
+  },
   {
     key: "settings",
     label: "ตั้งค่าระบบ",

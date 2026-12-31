@@ -75,7 +75,7 @@ const roadmapStepMeta = (
   kind: TimelineDisplayKind
 ): { badge: string; rail: string; shortLabel: string } => {
   if (kind === "sent") {
-    return { badge: "bg-amber-600 text-white", rail: "bg-amber-300", shortLabel: "ส่ง" };
+    return { badge: "bg-amber-700 text-white", rail: "bg-amber-300", shortLabel: "ส่ง" };
   }
   if (kind === "accepted") {
     return { badge: "bg-sky-700 text-white", rail: "bg-sky-300", shortLabel: "รับ" };
@@ -110,7 +110,7 @@ function ReferralCaseTimeline({ steps }: { steps: TimelineDisplayStep[] }) {
             <div className="min-w-0 flex-1 pt-0.5">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="text-sm font-semibold text-slate-900">{step.label}</p>
-                <p className="shrink-0 text-[11px] tabular-nums text-slate-500">{formatDateTime(step.at)}</p>
+                <p className="shrink-0 text-[11px] tabular-nums text-slate-600">{formatDateTime(step.at)}</p>
               </div>
               {step.actorName ? (
                 <p className="mt-1 text-xs font-medium text-slate-700">{step.actorName}</p>
@@ -318,7 +318,7 @@ export function ExecutiveReferralCases({
                   <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200">
                     <div className="h-full rounded-full bg-slate-700" style={{ width: `${pct}%` }} />
                   </div>
-                  <p className="mt-2 text-xs text-slate-500">{pct}% ของรายการที่กรอง</p>
+                  <p className="mt-2 text-xs text-slate-600">{pct}% ของรายการที่กรอง</p>
                 </div>
               );
             })}
@@ -331,7 +331,7 @@ export function ExecutiveReferralCases({
           <label className="min-w-0 flex-1 text-sm">
             <span className="mb-1.5 block font-semibold text-slate-700">ค้นหา</span>
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input
                 value={searchInput}
                 maxLength={120}
@@ -498,13 +498,13 @@ export function ExecutiveReferralCases({
                         <RosterTd>
                           <p className="truncate text-slate-700">
                             {item.advisorName}
-                            <span className="mx-1 text-slate-400">→</span>
+                            <span className="mx-1 text-slate-600">→</span>
                             {item.targetLabel}
-                            <span className="mx-1 text-slate-400">→</span>
+                            <span className="mx-1 text-slate-600">→</span>
                             {ownerLabel}
                           </p>
                         </RosterTd>
-                        <RosterTd className="text-slate-500">{formatDateTime(item.createdAt)}</RosterTd>
+                        <RosterTd className="text-slate-600">{formatDateTime(item.createdAt)}</RosterTd>
                       </RosterRow>
                     );
                   })}
@@ -549,7 +549,7 @@ export function ExecutiveReferralCases({
                           <p className="text-xs text-slate-600">
                             {item.advisorName} → {item.targetLabel} → {ownerLabel}
                           </p>
-                          <p className="text-xs text-slate-400">{formatDateTime(item.createdAt)}</p>
+                          <p className="text-xs text-slate-600">{formatDateTime(item.createdAt)}</p>
                         </RosterMobileCard>
                       </button>
                     );
@@ -577,7 +577,7 @@ export function ExecutiveReferralCases({
             <div className="flex min-h-[280px] flex-col items-center justify-center px-4 text-center">
               <ClipboardList className="mb-3 h-10 w-10 text-slate-300" />
               <p className="text-sm font-bold text-slate-600">เลือกเคสจากรายการเพื่อดูรายละเอียด</p>
-              <p className="mt-1 text-sm text-slate-500">จะเห็นเส้นทางส่งต่อ ผู้รับเคส และบันทึกที่เกี่ยวข้อง</p>
+              <p className="mt-1 text-sm text-slate-600">จะเห็นเส้นทางส่งต่อ ผู้รับเคส และบันทึกที่เกี่ยวข้อง</p>
             </div>
           ) : detailLoading && !detail ? (
             <InlineLoader variant="list" label="กำลังโหลดรายละเอียดเคสส่งต่อ" />
@@ -611,14 +611,14 @@ export function ExecutiveReferralCases({
                           {caseItem.statusLabel}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-slate-600">
                         {formatStudentIdDisplay(caseItem.studentCode)} · ชั้นปี {caseItem.studyYear}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => onSelectCase(null)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                      className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-600"
                       aria-label="ปิดรายละเอียด"
                     >
                       <X size={18} />
@@ -627,7 +627,7 @@ export function ExecutiveReferralCases({
 
                   <div>
                     <h4 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-800">
-                      <MapPin size={16} className="text-slate-500" />
+                      <MapPin size={16} className="text-slate-600" />
                       เส้นทางเคส
                     </h4>
                     <ReferralCaseTimeline steps={timelineSteps} />
@@ -639,19 +639,19 @@ export function ExecutiveReferralCases({
                       <dl className="mt-2 space-y-2 text-sm">
                         {caseItem.reason ? (
                           <div>
-                            <dt className="text-xs font-semibold text-slate-500">เหตุผลส่งต่อ</dt>
+                            <dt className="text-xs font-semibold text-slate-600">เหตุผลส่งต่อ</dt>
                             <dd className="mt-0.5 break-words leading-6 text-slate-700">{caseItem.reason}</dd>
                           </div>
                         ) : null}
                         {caseItem.staffNote ? (
                           <div>
-                            <dt className="text-xs font-semibold text-slate-500">บันทึกผู้รับเคส</dt>
+                            <dt className="text-xs font-semibold text-slate-600">บันทึกผู้รับเคส</dt>
                             <dd className="mt-0.5 break-words leading-6 text-slate-700">{caseItem.staffNote}</dd>
                           </div>
                         ) : null}
                         {caseItem.closedReason ? (
                           <div>
-                            <dt className="text-xs font-semibold text-slate-500">เหตุผลปิด</dt>
+                            <dt className="text-xs font-semibold text-slate-600">เหตุผลปิด</dt>
                             <dd className="mt-0.5 break-words leading-6 text-slate-700">{caseItem.closedReason}</dd>
                           </div>
                         ) : null}
@@ -665,7 +665,7 @@ export function ExecutiveReferralCases({
                       <ul className="space-y-3">
                         {detail.careNotes.map((note) => (
                           <li key={note.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-slate-600">
                               {formatDateTime(note.sessionDate)} · {note.providerName}
                             </p>
                             <p className="mt-2 text-sm leading-6 text-slate-700">{note.summary}</p>

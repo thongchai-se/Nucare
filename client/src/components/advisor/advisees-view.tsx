@@ -69,7 +69,7 @@ function StatusPills({
       ) : null}
       {student.hasCrisisWellnessSignal ? (
         <span className="inline-flex rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
-          สัญญาณวิกฤต
+          ติดต่อโดยเร็ว
         </span>
       ) : null}
     </div>
@@ -228,7 +228,7 @@ export function AdviseesView(props: AdviseesViewProps) {
                     referralStatus={shownReferral?.status}
                   />
                   {student.latestInstrument ? (
-                    <p className="mt-1.5 truncate text-xs text-slate-500">{formatAssessmentSummary(student)}</p>
+                    <p className="mt-1.5 truncate text-xs text-slate-600">{formatAssessmentSummary(student)}</p>
                   ) : null}
                 </RosterTd>
                 <RosterTd align="right" className="max-w-none">

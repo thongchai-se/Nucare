@@ -1,3 +1,5 @@
+import { notifyStudent } from "../lib/student-notification";
+import { STUDENT_DEVELOPMENT_REQUEST_SOURCE } from "../lib/student-development-request";
 import {
   AlertPriority,
   AlertStatus,
@@ -6,6 +8,7 @@ import {
   ReferralStatus,
   ReferralTarget,
   Role,
+  SurveyWaveKind,
   SurveyWaveStatus,
 } from "@prisma/client";
 import { Request, Response } from "express";
@@ -86,7 +89,8 @@ const mapPendingStatus = (reminderAt: Date | null): string =>
 
 /** เงื่อนไขนิสิตของหน้าหลัก ทุกตัวเลขใช้รอบที่เปิดรับคำตอบอยู่ ณ เวลาเดียวกัน */
 const screeningStudentWhere = (now: Date) => {
-  const wave = acceptingWaveWhere(now);
+  // รอบรายบุคคลเตือนนักศึกษาเอง จึงไม่ปนกับความคืบหน้าของรอบทั้งกลุ่ม
+  const wave = { ...acceptingWaveWhere(now), kind: SurveyWaveKind.ROUND };
   const student = { role: Role.STUDENT, isActive: true } satisfies Prisma.UserWhereInput;
   const unfinished = { completedAt: null, wave } satisfies Prisma.SurveyAssignmentWhereInput;
   return {
@@ -418,10 +422,12 @@ export const updateStudentDevelopmentReferralStatus = async (
         status: true,
         acceptedByUserId: true,
         staffNote: true,
+        sourceType: true,
         student: {
           select: {
             id: true,
             name: true,
+            email: true,
             studentId: true,
           },
         },
@@ -558,6 +564,13 @@ export const updateStudentDevelopmentReferralStatus = async (
     });
 
     await closeReferralReceivedAlerts(referral.id);
+
+    if (existingReferral.sourceType === STUDENT_DEVELOPMENT_REQUEST_SOURCE) await notifyStudent(existingReferral.student, {
+      actorUserId: userId, sourceType: "CaseReferral", sourceId: referral.id,
+      ...(nextStatus === ReferralStatus.ACCEPTED
+        ? { title: "งานพัฒนานักศึกษารับเรื่องแล้ว", message: "เจ้าหน้าที่จะติดต่อคุณทางโทรศัพท์หรืออีเมล" }
+        : { title: "คำขอถึงงานพัฒนานักศึกษาจบแล้ว", message: "หากยังต้องการความช่วยเหลือ ส่งคำขอใหม่ได้ทันที" }),
+    });
 
     await writeAuditLog({
       actorUserId: userId,

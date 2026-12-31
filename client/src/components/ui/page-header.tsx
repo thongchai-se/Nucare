@@ -56,7 +56,7 @@ export function PageHeader({
                   key={stat.label}
                   className="rounded-xl border border-slate-200/70 bg-white/90 px-3.5 py-3 shadow-[0_8px_20px_-18px_rgba(15,23,42,0.45)]"
                 >
-                  <dt className="text-xs font-medium text-slate-500">{stat.label}</dt>
+                  <dt className="text-xs font-medium text-slate-600">{stat.label}</dt>
                   <dd className="mt-1 truncate text-lg font-semibold tabular-nums text-slate-950">{stat.value}</dd>
                 </div>
               ))}

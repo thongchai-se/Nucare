@@ -15,6 +15,8 @@ import {
   Users,
 } from "lucide-react";
 import { CaseIntakeDialog } from "@/components/case-intake-dialog";
+import { CrisisContactDialog } from "@/components/crisis-contact-dialog";
+import { crisisCountText } from "@/lib/crisis-contact";
 import { CloseCaseDialog } from "@/components/mental-health/close-case-dialog";
 import { useAuth } from "@/context/auth.context";
 import { formatAppointmentWhen, getAppointmentsByReferral } from "@/components/mental-health/case-appointments";
@@ -267,6 +269,7 @@ function MentalHealthDashboardContent() {
   const [closingReferralId, setClosingReferralId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const [intakeStudent, setIntakeStudent] = useState<CrisisSignal["student"] | null>(null);
+  const [crisisContact, setCrisisContact] = useState<CrisisSignal | null>(null);
   const [crisisSignals, setCrisisSignals] = useState<CrisisSignal[]>([]);
   const exitGuard = useRef<PageExitRequest | null>(null);
 
@@ -802,6 +805,11 @@ function MentalHealthDashboardContent() {
     });
   };
 
+  const finishCrisisContact = (tone: "success" | "error", message: string) => {
+    setCrisisContact(null);
+    void loadDashboard().then(() => setNotice({ tone, message }));
+  };
+
   const closeIntake = () => {
     setIntakeOpen(false);
     setIntakeStudent(null);
@@ -1125,7 +1133,7 @@ function MentalHealthDashboardContent() {
                   hospitalFollowUpCount={hospitalFollowUps.length}
                   alerts={alerts}
                   crisisSignals={crisisSignals}
-                  onOpenCrisisCase={setIntakeStudent}
+                  onRecordCrisisContact={setCrisisContact}
                   busyEmergencyCaseId={busyEmergencyCaseId}
                   emergencyCases={emergencyCases}
                   formatThaiDateTime={formatThaiDateTime}
@@ -1262,6 +1270,26 @@ function MentalHealthDashboardContent() {
           onConfirm={(closedReason, advisorMessage) => void executeReferralStatusUpdate(
             closingReferralId, "CLOSED", false, { closedReason, ...(advisorMessage ? { advisorMessage } : {}) },
           )}
+        />
+      ) : null}
+
+      {crisisContact ? (
+        <CrisisContactDialog
+          studentId={crisisContact.student.id}
+          studentName={crisisContact.student.name}
+          detail={crisisCountText(crisisContact, formatThaiDateTime)}
+          lastDetectedAt={crisisContact.lastDetectedAt}
+          escalate={crisisContact.hasOpenCase ? undefined : {
+            label: "เปิดเคส",
+            hint: "รับดูแลต่อเอง ปิดเรื่องนี้แล้วติดตามในเคส",
+            onSelect: () => {
+              setIntakeStudent(crisisContact.student);
+              setCrisisContact(null);
+            },
+          }}
+          onClose={() => setCrisisContact(null)}
+          onSaved={(message) => finishCrisisContact("success", message)}
+          onStale={(message) => finishCrisisContact("error", message)}
         />
       ) : null}
 

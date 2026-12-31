@@ -9,7 +9,7 @@ export const UI_BUTTON_DANGER =
   "inline-flex items-center justify-center gap-2 rounded-full border border-red-200 bg-white px-5 py-2.5 text-sm font-semibold text-red-600 ui-press hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const UI_BUTTON_SUCCESS =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm ui-press hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm ui-press hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const UI_BUTTON_GHOST =
   "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ui-press hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
@@ -43,15 +43,15 @@ export const UI_CARD =
 
 export const UI_CANVAS = "bg-slate-50";
 
-export const UI_SELECTED_RECORD = "bg-blue-200 [&_.text-slate-500]:text-blue-900";
+export const UI_SELECTED_RECORD = "bg-blue-200 [&_.text-slate-600]:text-blue-900";
 
 /** ชื่อหน้าทำงาน ใช้ทุกบทบาทเพื่อให้หน้าตาและตำแหน่งชื่อหน้าตรงกัน */
 export const UI_PAGE_TITLE = "font-display text-xl font-semibold tracking-tight text-slate-950 sm:text-2xl";
 
 /** คำอธิบายสั้นใต้ชื่อหน้า */
-export const UI_PAGE_DESCRIPTION = "mt-1 text-sm leading-6 text-slate-500";
+export const UI_PAGE_DESCRIPTION = "mt-1 text-sm leading-6 text-slate-600";
 
-export const UI_SECTION_LABEL = "text-xs font-medium text-slate-500";
+export const UI_SECTION_LABEL = "text-xs font-medium text-slate-600";
 
 export const UI_TEXT_LINK =
   "text-sm font-semibold text-[#0057A8] transition-colors hover:text-[#003f7a]";
@@ -72,13 +72,13 @@ export const UI_CALLOUT_INFO =
   "rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-700";
 
 /** สถานะรอ / ค้าง — แคปซูลทึบอ่านชัดบนพื้นขาว */
-export const UI_STATUS_PENDING = "bg-amber-600 text-white";
+export const UI_STATUS_PENDING = "bg-amber-700 text-white";
 /** สถานะกำลังทำ / รับเรื่องแล้ว — ฟ้าแบรนด์ FON-KKU ทึบ */
 export const UI_STATUS_ACTIVE = "bg-[#0057A8] text-white";
 /** สถานะนัดหมาย / ขั้นกลาง — ส้มแบรนด์ทึบ */
 export const UI_STATUS_SCHEDULED = "bg-[#AD3710] text-white";
 /** สถานะเสร็จ / ปิดเรื่อง */
-export const UI_STATUS_DONE = "bg-emerald-600 text-white";
+export const UI_STATUS_DONE = "bg-emerald-700 text-white";
 /** สถานะเสี่ยง / เร่งด่วน / ขอยกเลิก */
 export const UI_STATUS_DANGER = "bg-red-600 text-white";
 /** สถานะกลางทาง / ยังไม่เสนอ — เทาทึบ (ห้าม pastel + text-white) */
@@ -87,7 +87,7 @@ export const UI_STATUS_NEUTRAL = "bg-slate-600 text-white";
 export const UI_STATUS_CANCEL = "bg-amber-700 text-white";
 
 /** ความเร่งด่วนต่ำ */
-export const UI_SEVERITY_LOW = "bg-emerald-600 text-white";
+export const UI_SEVERITY_LOW = "bg-emerald-700 text-white";
 /** ความเร่งด่วนปานกลาง */
 export const UI_SEVERITY_MEDIUM = "bg-[#0057A8] text-white";
 /** ความเร่งด่วนสูง */
@@ -149,7 +149,7 @@ export const UI_DIALOG_PANEL =
 
 /** ปุ่มปิดมุมบนขวา */
 export const UI_DIALOG_CLOSE =
-  "absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-slate-400 ui-press hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 disabled:cursor-not-allowed disabled:opacity-60";
+  "absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-slate-600 ui-press hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 disabled:cursor-not-allowed disabled:opacity-60";
 
 /** ปุ่มหลักในป๊อปอัป */
 export const UI_DIALOG_PRIMARY =
@@ -157,7 +157,7 @@ export const UI_DIALOG_PRIMARY =
 
 /** ปุ่มรองในป๊อปอัป */
 export const UI_DIALOG_SECONDARY =
-  "inline-flex min-h-10 w-full items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-500 ui-press hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto";
+  "inline-flex min-h-10 w-full items-center justify-center rounded-xl px-3 text-sm font-medium text-slate-600 ui-press hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto";
 
 /** ปุ่มอันตรายในป๊อปอัป */
 export const UI_DIALOG_DANGER =

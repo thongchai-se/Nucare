@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { countSurveysWithOpenWave, formatOpenWaveClosesAt, getOpenSurveyWave } from "@/lib/survey-open-wave";
 import { UI_ACTION_SECONDARY_COMPACT, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
@@ -95,7 +96,7 @@ export function SurveyListView({
         <ClipboardList className="mt-0.5 h-6 w-6 shrink-0 text-blue-600" />
         แบบสอบถามและแบบประเมินสุขภาพใจ
       </h1>
-      <p className="mt-1 text-sm text-slate-500">
+      <p className="mt-1 text-sm text-slate-600">
         สร้างแบบสอบถาม เปิดรอบให้นักศึกษา และดูผลสรุปโดยไม่เปิดเผยคำตอบเกินจำเป็น
       </p>
     </div>
@@ -107,7 +108,7 @@ export function SurveyListView({
           <button
             type="button"
             onClick={() => setServerError("")}
-            className="rounded-lg p-1 text-red-400 transition-colors hover:bg-red-100 hover:text-red-600"
+            className="rounded-lg p-1 text-red-600 transition-colors hover:bg-red-100 hover:text-red-600"
             aria-label="ปิด"
           >
             <X className="h-4 w-4" />
@@ -119,9 +120,9 @@ export function SurveyListView({
     <div className="space-y-5">
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <p className="text-xs font-bold text-slate-500">แบบสอบถามทั้งหมด</p>
+          <p className="text-xs font-bold text-slate-600">แบบสอบถามทั้งหมด</p>
           <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">{surveys.length.toLocaleString()}</p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-600">
             <span className="font-semibold text-slate-600">{activeSurveys.length}</span> ใช้งาน
             {archivedSurveys.length > 0 ? (
               <>
@@ -129,7 +130,7 @@ export function SurveyListView({
                 <button
                   type="button"
                   onClick={() => setViewMode("archived")}
-                  className="font-semibold text-slate-500 underline decoration-dotted hover:text-slate-700"
+                  className="font-semibold text-slate-600 underline decoration-dotted hover:text-slate-700"
                 >
                   {archivedSurveys.length} เก็บถาวร
                 </button>
@@ -144,7 +145,7 @@ export function SurveyListView({
           </p>
         </div>
         <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:col-span-1">
-          <p className="text-xs font-bold text-slate-500">ส่งคำตอบรวม</p>
+          <p className="text-xs font-bold text-slate-600">ส่งคำตอบรวม</p>
           <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-950">
             {surveys.reduce((total, survey) => total + survey.responseCount, 0).toLocaleString()}
           </p>
@@ -156,7 +157,7 @@ export function SurveyListView({
           <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h2 className="text-base font-black text-slate-900">รายการแบบสอบถาม</h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-slate-600">
                 {viewMode === "active"
                   ? "กดชื่อแบบสอบถามเพื่อเข้าไปแก้ไข เปิดหรือปิดได้จากสวิตช์ในรายการ"
                   : "แบบสอบถามที่เก็บถาวรแล้ว กด ดึงกลับ เพื่อนำกลับมาใช้งาน"}
@@ -182,13 +183,13 @@ export function SurveyListView({
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors ${
                 viewMode === "active"
                   ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
+                  : "text-slate-600 hover:text-slate-700"
               }`}
             >
               <ClipboardList className="h-3.5 w-3.5" />
               ใช้งาน
               <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${
-                viewMode === "active" ? "bg-slate-100 text-slate-600" : "bg-slate-200 text-slate-500"
+                viewMode === "active" ? "bg-slate-100 text-slate-600" : "bg-slate-200 text-slate-600"
               }`}>
                 {activeSurveys.length}
               </span>
@@ -200,13 +201,13 @@ export function SurveyListView({
               className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors ${
                 viewMode === "archived"
                   ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
+                  : "text-slate-600 hover:text-slate-700"
               }`}
             >
               <Archive className="h-3.5 w-3.5" />
               เก็บถาวร
               <span className={`rounded-full px-1.5 py-0.5 text-xs font-black ${
-                viewMode === "archived" ? "bg-slate-100 text-slate-600" : "bg-slate-200 text-slate-500"
+                viewMode === "archived" ? "bg-slate-100 text-slate-600" : "bg-slate-200 text-slate-600"
               }`}>
                 {archivedSurveys.length}
               </span>
@@ -237,7 +238,7 @@ export function SurveyListView({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="line-clamp-2 text-base font-black text-slate-950 [overflow-wrap:anywhere]">{survey.title}</h3>
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500 [overflow-wrap:anywhere]">
+                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">
                       {survey.description || "ไม่มีคำอธิบาย"}
                     </p>
                   </div>
@@ -249,7 +250,7 @@ export function SurveyListView({
                         event.stopPropagation();
                         setOpenMenuSurveyId((current) => (current === survey.id ? null : survey.id));
                       }}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-800"
                       aria-label="เมนูแบบสอบถาม"
                     >
                       <MoreVertical className="h-4 w-4" />
@@ -301,6 +302,7 @@ export function SurveyListView({
                           </button>
                         ) : (
                           <>
+                            {getFollowUpInstrumentLabel(survey.instrumentCode) ? null : (
                             <button
                               type="button"
                               onClick={() => {
@@ -311,6 +313,7 @@ export function SurveyListView({
                               <Power className="h-4 w-4" />
                               {survey.isActive ? "ปิดแบบสอบถาม" : "เปิดแบบสอบถาม"}
                             </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -342,7 +345,7 @@ export function SurveyListView({
                       ) : null}
                     </>
                   ) : (
-                    <span className="text-slate-500">ยังไม่มีรอบที่เปิด</span>
+                    <span className="text-slate-600">ยังไม่มีรอบที่เปิด</span>
                   )}
                 </div>
 
@@ -363,7 +366,7 @@ export function SurveyListView({
                 </div>
 
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                  <div className="min-w-0 text-xs font-medium text-slate-500">
+                  <div className="min-w-0 text-xs font-medium text-slate-600">
                     แก้ไขล่าสุด {formatThaiDateTime(survey.updatedAt)}
                   </div>
                   {isArchived ? (
@@ -410,6 +413,9 @@ export function SurveyListView({
                         เปิดรอบ
                       </button>
                     ) : null}
+                    {getFollowUpInstrumentLabel(survey.instrumentCode) ? (
+                      <span className="text-xs font-semibold text-slate-600">ส่งตามผลประเมิน</span>
+                    ) : (
                     <button
                       type="button"
                       disabled={isToggling}
@@ -429,6 +435,7 @@ export function SurveyListView({
                         }`}
                       />
                     </button>
+                    )}
                     </div>
                   )}
                 </div>
@@ -439,7 +446,7 @@ export function SurveyListView({
           {displaySurveys.length === 0 && loadingData ? (
             <InlineLoader label="กำลังโหลดแบบสอบถาม" />
           ) : displaySurveys.length === 0 ? (
-            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-500">
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-600">
               {viewMode === "archived" ? (
                 "ยังไม่มีแบบสอบถามที่เก็บถาวร"
               ) : (
@@ -460,7 +467,7 @@ export function SurveyListView({
               <col className="w-32 xl:w-36" />
               <col className={viewMode === "archived" ? "w-32" : "w-44"} />
             </colgroup>
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
               <tr>
                 <th className="whitespace-nowrap px-4 py-3">แบบสอบถาม</th>
                 <th className="whitespace-nowrap px-4 py-3">รอบเปิด</th>
@@ -493,7 +500,7 @@ export function SurveyListView({
                   >
                     <td className="px-4 py-4 align-middle">
                       <p className="line-clamp-2 font-black text-slate-950 [overflow-wrap:anywhere]">{survey.title}</p>
-                      <p className="mt-1 line-clamp-1 text-xs text-slate-500 [overflow-wrap:anywhere]">{survey.description || "ไม่มีคำอธิบาย"}</p>
+                      <p className="mt-1 line-clamp-1 text-xs text-slate-600 [overflow-wrap:anywhere]">{survey.description || "ไม่มีคำอธิบาย"}</p>
                     </td>
                     <td className="px-4 py-4 align-middle">
                       {openWave ? (
@@ -507,11 +514,11 @@ export function SurveyListView({
                             </span>
                           </div>
                           {openWaveClosesAt ? (
-                            <p className="text-xs text-slate-500">{openWaveClosesAt}</p>
+                            <p className="text-xs text-slate-600">{openWaveClosesAt}</p>
                           ) : null}
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-500">ยังไม่มีรอบที่เปิด</span>
+                        <span className="text-xs text-slate-600">ยังไม่มีรอบที่เปิด</span>
                       )}
                     </td>
                     <td className="px-4 py-4 align-middle">
@@ -521,6 +528,9 @@ export function SurveyListView({
                             เก็บถาวร
                           </span>
                         ) : (
+                          getFollowUpInstrumentLabel(survey.instrumentCode) ? (
+                            <span className="text-xs font-semibold text-slate-600">ส่งตามผลประเมิน</span>
+                          ) : (
                           <button
                             type="button"
                             disabled={isToggling}
@@ -540,12 +550,13 @@ export function SurveyListView({
                               }`}
                             />
                           </button>
+                          )
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-4 text-center text-slate-600 align-middle">{survey.questionCount.toLocaleString()}</td>
                     <td className="px-4 py-4 text-center text-slate-600 align-middle">{survey.responseCount.toLocaleString()}</td>
-                    <td className="px-4 py-4 text-slate-500 align-middle">{formatThaiDateTime(survey.updatedAt)}</td>
+                    <td className="px-4 py-4 text-slate-600 align-middle">{formatThaiDateTime(survey.updatedAt)}</td>
                     <td className="px-4 py-4 text-right align-middle">
                       {isArchived ? (
                         <button
@@ -597,7 +608,7 @@ export function SurveyListView({
                               event.stopPropagation();
                               setOpenMenuSurveyId((current) => (current === survey.id ? null : survey.id));
                             }}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-800"
                             aria-label="เมนูแบบสอบถาม"
                           >
                             <MoreVertical className="h-4 w-4" />
@@ -633,6 +644,7 @@ export function SurveyListView({
                                 )}
                                 ทำสำเนา
                               </button>
+                              {getFollowUpInstrumentLabel(survey.instrumentCode) ? null : (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -643,6 +655,7 @@ export function SurveyListView({
                                 <Power className="h-4 w-4" />
                                 {survey.isActive ? "ปิดแบบสอบถาม" : "เปิดแบบสอบถาม"}
                               </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -663,7 +676,7 @@ export function SurveyListView({
               })}
               {displaySurveys.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-600">
                     {loadingData ? (
                       <InlineLoader variant="table" label="กำลังโหลดแบบสอบถาม" />
                     ) : viewMode === "archived" ? (

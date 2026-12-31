@@ -457,7 +457,7 @@ export function SettingsView() {
         </div>
         )}
         {health?.timestamp ? (
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-slate-600">
             ตรวจล่าสุด {new Date(health.timestamp).toLocaleString("th-TH")}
           </p>
         ) : null}
@@ -468,7 +468,7 @@ export function SettingsView() {
 
       <section id="settings-maintenance" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2">
-          <ShieldAlert className="h-5 w-5 text-amber-600" />
+          <ShieldAlert className="h-5 w-5 text-amber-700" />
           <h3 className="font-bold text-slate-800">โหมดปิดปรับปรุง</h3>
         </div>
         <p className="text-sm text-slate-600">
@@ -591,7 +591,7 @@ export function SettingsView() {
               </div>
             </div>
 
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               ห้องสนทนาที่เปิดอยู่แล้วจะคุยต่อได้จนจบแม้เลยเวลาปิดทำการ
             </p>
           </div>
@@ -620,7 +620,7 @@ export function SettingsView() {
 
       <section id="settings-contact" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex items-center gap-2">
-          <Building2 className="h-5 w-5 text-emerald-600" />
+          <Building2 className="h-5 w-5 text-emerald-700" />
           <h3 className="font-bold text-slate-800">ข้อมูลคณะ / ติดต่อ</h3>
         </div>
         {brandForm ? (
@@ -689,7 +689,7 @@ export function SettingsView() {
             บันทึกข้อมูลคณะ
           </button>
           {settings?.updatedAt ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               อัปเดตล่าสุด {new Date(settings.updatedAt).toLocaleString("th-TH")}
             </p>
           ) : null}
@@ -715,7 +715,7 @@ function StatusCard({
 }) {
   return (
     <div className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3">
-      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+      <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
         {icon}
         {label}
       </div>

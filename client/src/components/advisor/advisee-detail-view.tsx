@@ -6,6 +6,7 @@ import { ArrowLeft, ClipboardList, Send } from "lucide-react";
 import { AssessmentTimelinePanel } from "@/components/assessment/assessment-timeline-panel";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { presentClinicalNote } from "@/lib/clinical-note-display";
+import { crisisContactText, crisisCountText, openCrisisSignal } from "@/lib/crisis-contact";
 import { presentHistoryText, stripSeedMarkers } from "@/lib/history-display";
 import type { LearningIssue } from "@/lib/learning-issues";
 import { formatStudentIdDisplay } from "@/lib/student-id";
@@ -47,6 +48,7 @@ type AdviseeDetailViewProps = {
   formatThaiDate: (value: string | null) => string;
   formatThaiDateTime: (value: string | null) => string;
   onBack: () => void;
+  onRecordContact: () => void;
   onRecordConversation: () => void;
   onOpenReferral: () => void;
   onAcknowledgeAlert: (alertId: string) => void;
@@ -91,6 +93,7 @@ export function AdviseeDetailView({
   formatThaiDate,
   formatThaiDateTime,
   onBack,
+  onRecordContact,
   onRecordConversation,
   onOpenReferral,
   onAcknowledgeAlert,
@@ -101,6 +104,7 @@ export function AdviseeDetailView({
   const studentRiskMeta = riskMeta[student.riskLevel];
   const referralDisabled = hasActiveReferral(latestReferral?.status);
   const wellnessSignals: WellnessSignalItem[] = student.wellnessSignals ?? [];
+  const crisisSignal = openCrisisSignal(wellnessSignals);
   const [showAllFor, setShowAllFor] = useState<string | null>(null);
   const visibleHistory = showAllFor === student.id ? historyItems : historyItems.slice(0, HISTORY_VISIBLE_LIMIT);
   const hiddenCount = Math.max(0, historyItems.length - visibleHistory.length);
@@ -125,7 +129,7 @@ export function AdviseeDetailView({
             </div>
             <div className="min-w-0">
               <h2 className="break-words text-lg font-bold text-slate-800 sm:text-xl">{student.name}</h2>
-              <p className="mt-0.5 flex flex-wrap gap-x-1 text-sm text-slate-500">
+              <p className="mt-0.5 flex flex-wrap gap-x-1 text-sm text-slate-600">
                 <span className="whitespace-nowrap">รหัส {formatStudentIdDisplay(student.studentId)}</span>
                 <span className="whitespace-nowrap">• ชั้นปีที่ {student.year || "-"}</span>
               </p>
@@ -196,19 +200,19 @@ export function AdviseeDetailView({
 
         <div className="grid gap-3 border-b border-slate-100 p-4 sm:p-6 md:grid-cols-3">
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">ผลประเมินล่าสุด</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">ผลประเมินล่าสุด</p>
             <p className="mt-2 text-sm font-bold text-slate-800">{formatAssessmentSummary(student)}</p>
-            <p className="mt-1 text-xs text-slate-500">{formatThaiDate(student.lastAssessment)}</p>
+            <p className="mt-1 text-xs text-slate-600">{formatThaiDate(student.lastAssessment)}</p>
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">บันทึกการดูแล</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">บันทึกการดูแล</p>
             <p className="mt-2 text-sm font-bold text-slate-800">{student.careRecordCount} รายการ</p>
-            <p className="mt-1 text-xs text-slate-500">ติดตามต่อเนื่องโดยอาจารย์ที่ปรึกษา</p>
+            <p className="mt-1 text-xs text-slate-600">ติดตามต่อเนื่องโดยอาจารย์ที่ปรึกษา</p>
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">สัญญาณจากผู้สอน</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-600">สัญญาณจากผู้สอน</p>
             <p className="mt-2 text-sm font-bold text-slate-800">{student.behaviorRecordCount} รายการ</p>
-            <p className="mt-1 text-xs text-slate-500">ใช้ประกอบการติดตามและประเมินความเสี่ยง</p>
+            <p className="mt-1 text-xs text-slate-600">ใช้ประกอบการติดตามและประเมินความเสี่ยง</p>
           </div>
         </div>
 
@@ -222,19 +226,32 @@ export function AdviseeDetailView({
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-4 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-800">สัญญาณจากแชท AI</h3>
-              {student.hasCrisisWellnessSignal ? (
+              {crisisSignal ? (
                 <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${UI_STATUS_DANGER}`}>
-                  มีสัญญาณวิกฤต
+                  ติดต่อโดยเร็ว
                 </span>
               ) : null}
             </div>
+            {crisisSignal || student.crisisContact ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1 text-sm text-slate-800">
+                  {crisisSignal ? <p>ข้อความที่อาจหมายถึงการทำร้ายตนเอง {crisisCountText(crisisSignal, formatThaiDateTime)}</p> : null}
+                  {student.crisisContact ? <p>ผลการติดต่อล่าสุด {crisisContactText(student.crisisContact, formatThaiDateTime)}</p> : null}
+                </div>
+                {crisisSignal ? (
+                  <button type="button" onClick={onRecordContact} className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11 sm:min-h-10`}>
+                    บันทึกผลการติดต่อ
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {wellnessSignals.length > 0 ? (
               <div className="mt-3 flex flex-wrap gap-2">
                 {wellnessSignals.map((signal) => (
                   <span
                     key={signal.code}
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                      signal.code === "SELF_HARM_CRISIS" ? UI_STATUS_DANGER : UI_STATUS_ACTIVE
+                      signal === crisisSignal ? UI_STATUS_DANGER : UI_STATUS_ACTIVE
                     }`}
                     title={`พบ ${signal.occurrenceCount} ครั้ง · ล่าสุด ${formatThaiDateTime(signal.lastDetectedAt)}`}
                   >
@@ -243,7 +260,7 @@ export function AdviseeDetailView({
                 ))}
               </div>
             ) : (
-              <p className="mt-2 text-sm text-slate-500">ยังไม่พบสัญญาณจากแชท</p>
+              <p className="mt-2 text-sm text-slate-600">ยังไม่พบสัญญาณจากแชท</p>
             )}
           </div>
 
@@ -291,18 +308,18 @@ export function AdviseeDetailView({
                             เร่งด่วน
                           </span>
                         ) : null}
-                        <span className="ml-auto text-[11px] text-slate-400">{formatThaiDateTime(item.date)}</span>
+                        <span className="ml-auto text-[11px] text-slate-600">{formatThaiDateTime(item.date)}</span>
                       </div>
                       <p className="mt-1.5 text-sm font-semibold [overflow-wrap:anywhere] text-slate-800">{topic}</p>
                       {action ? (
                         <p className="mt-0.5 whitespace-pre-line [overflow-wrap:anywhere] text-sm text-slate-600">{action}</p>
                       ) : null}
                       {outcome ? (
-                        <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere] text-xs font-medium text-slate-500">
+                        <p className="mt-1 whitespace-pre-line [overflow-wrap:anywhere] text-xs font-medium text-slate-600">
                           {outcome}
                         </p>
                       ) : null}
-                      <p className="mt-1 text-[11px] text-slate-400">โดย {item.actorName}</p>
+                      <p className="mt-1 text-[11px] text-slate-600">โดย {item.actorName}</p>
                     </div>
                   );
                 })}
@@ -317,7 +334,7 @@ export function AdviseeDetailView({
                 ) : null}
               </div>
             ) : (
-              <div className="p-6 text-center text-sm text-slate-500">
+              <div className="p-6 text-center text-sm text-slate-600">
                 ยังไม่มีประวัติการติดตามสำหรับนักศึกษาคนนี้
               </div>
             )}

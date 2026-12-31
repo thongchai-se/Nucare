@@ -124,7 +124,7 @@ export function DeleteSurveyDialog({
           </div>
         ) : hasResponses && hasDownloaded ? (
           <div className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-700" />
             <span className="text-sm font-semibold text-emerald-700">ดาวน์โหลดเรียบร้อยแล้ว</span>
           </div>
         ) : null}
@@ -159,7 +159,7 @@ export function DeleteSurveyDialog({
           className={
             canDelete
               ? UI_DIALOG_DANGER
-              : "inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-200 px-4 text-sm font-semibold text-slate-400 sm:w-auto"
+              : "inline-flex min-h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-200 px-4 text-sm font-semibold text-slate-600 sm:w-auto"
           }
         >
           {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}

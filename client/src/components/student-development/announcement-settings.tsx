@@ -359,8 +359,8 @@ function SurveyReminderEditor({ initial, surveys, saving, onSave }: StudentEdito
                     />
                     <span className="min-w-0 break-words">
                       {survey.title}
-                      {survey.status === "DRAFT" ? <span className="ml-2 text-slate-500">ฉบับร่าง</span> : null}
-                      {survey.status === "ARCHIVED" ? <span className="ml-2 text-slate-500">เก็บถาวร</span> : null}
+                      {survey.status === "DRAFT" ? <span className="ml-2 text-slate-600">ฉบับร่าง</span> : null}
+                      {survey.status === "ARCHIVED" ? <span className="ml-2 text-slate-600">เก็บถาวร</span> : null}
                     </span>
                   </label>
                 ))}

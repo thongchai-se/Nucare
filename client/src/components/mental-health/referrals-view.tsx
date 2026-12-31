@@ -187,11 +187,11 @@ export function ReferralsView({
                 <RosterTd className="text-slate-600">
                   <p className="truncate">{item.advisorName}</p>
                   {item.currentOwnerName ? (
-                    <p className="mt-1 truncate text-xs text-slate-500">ผู้รับเคส: {item.currentOwnerName}</p>
+                    <p className="mt-1 truncate text-xs text-slate-600">ผู้รับเคส: {item.currentOwnerName}</p>
                   ) : null}
                   <RosterWideFallback>{formatThaiDateTime(item.createdAt)}</RosterWideFallback>
                 </RosterTd>
-                <RosterTd wideOnly className="whitespace-nowrap text-slate-500">
+                <RosterTd wideOnly className="whitespace-nowrap text-slate-600">
                   {formatThaiDateTime(item.createdAt)}
                 </RosterTd>
                 <RosterTd align="center">
@@ -229,7 +229,7 @@ export function ReferralsView({
                   {stripSeedMarkers(item.reason) || item.reason}
                 </p>
                 {item.currentOwnerName ? (
-                  <p className="mt-2 text-xs text-slate-500">ผู้รับเคส: {item.currentOwnerName}</p>
+                  <p className="mt-2 text-xs text-slate-600">ผู้รับเคส: {item.currentOwnerName}</p>
                 ) : null}
                 <div className="mt-4">
                   <ReferralActions

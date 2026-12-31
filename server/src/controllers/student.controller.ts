@@ -23,6 +23,7 @@ import { displayAccountImage, readAccountProfileMetadata } from "../lib/account-
 import { writeAuditLog, getRequestIpAddress } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { consultationTeacherWhere } from "../lib/care-teacher";
+import { listStudentCarePlanSteps } from "../lib/care-plan";
 import { listStudentLearningPlans } from "../lib/learning-issues";
 import {
   canStudentCancelConsultation,
@@ -47,7 +48,8 @@ import {
 } from "../lib/mental-health-schedule-offers";
 import { notifyManyUsers } from "../lib/notify-batch";
 import { notifyUser } from "../lib/notify-user";
-import { notifyStaffOfConsultation, sendConsultationRequestEmail } from "../lib/consultation-reminder";
+import { CONSULTATION_NOTICE_SOURCE, notifyStaffOfConsultation, sendConsultationRequestEmail } from "../lib/consultation-reminder";
+import { notifyCareTeamOfRequest } from "../lib/student-development-request";
 import { prisma } from "../lib/prisma";
 import { requireHealthDataConsentForWrite, sendHealthDataConsentError } from "../lib/health-data-consent";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -328,6 +330,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       mentalHealthAppointmentHistory,
       openCounselingReferral,
       learningPlans,
+      carePlanSteps,
     ] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
@@ -476,6 +479,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         orderBy: { updatedAt: "desc" },
       }),
       listStudentLearningPlans(userId),
+      listStudentCarePlanSteps(prisma, userId),
     ]);
 
     // รายการข้างบนเรียงแบบเดียวกันอยู่แล้ว ค้นเพิ่มเฉพาะเมื่อยังมีคำขอเก่ากว่าที่ไม่ได้โหลดมา
@@ -530,6 +534,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
       mentalHealthScheduleOffers,
       openAdvisorConsultation,
       learningPlans,
+      carePlanSteps,
       openCounselingReferral: openCounselingReferral
         ? {
             id: openCounselingReferral.id,
@@ -1238,9 +1243,8 @@ export const cancelStudentCounselingRequest = async (req: Request, res: Response
       });
       await tx.alert.updateMany({
         where: {
-          sourceType: "CaseReferral",
           sourceId: referralId,
-          type: AlertType.REFERRAL_RECEIVED,
+          OR: [{ sourceType: "CaseReferral", type: AlertType.REFERRAL_RECEIVED }, { sourceType: CONSULTATION_NOTICE_SOURCE }],
           status: { in: [AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED] },
         },
         data: { status: AlertStatus.CLOSED, closedAt: now },
@@ -1296,7 +1300,7 @@ async function requestSelectedSpecialist(
     await requireHealthDataConsentForWrite(tx, studentId);
     const student = await tx.user.findUnique({
       where: { id: studentId, isActive: true },
-      select: { id: true },
+      select: { id: true, name: true },
     });
     if (!student) return { kind: "missing" } as const;
 
@@ -1332,6 +1336,9 @@ async function requestSelectedSpecialist(
       sourceType: "CaseReferral",
       sourceId: referral.id,
     });
+    const sendNotice = await notifyCareTeamOfRequest(tx, {
+      requestId: referral.id, student, requested: "ผู้เชี่ยวชาญ", exceptIds: [specialist.id], includeStaff: true,
+    });
     await writeAuditLog({
       actorUserId: student.id,
       action: "student.counseling-request.create",
@@ -1342,7 +1349,7 @@ async function requestSelectedSpecialist(
     }, tx);
     const provider = { id: specialist.id, name: specialist.name };
     return {
-      kind: "created", sendEmail,
+      kind: "created", sendEmail, sendNotice,
       referral: { ...referral, preferredChannel: preferredChannel ?? null, provider, canCancel: true },
     } as const;
   }, { timeout: 15000 });
@@ -1358,7 +1365,7 @@ async function requestSelectedSpecialist(
     return;
   }
 
-  void result.sendEmail().catch(() => logger.error("specialist_request.email_failed"));
+  for (const send of [result.sendEmail, result.sendNotice]) void send().catch(() => logger.error("specialist_request.email_failed"));
   res.status(201).json({ message: "ส่งคำขอปรึกษาแล้ว", referral: result.referral });
 }
 

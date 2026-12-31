@@ -5,6 +5,7 @@ import {
   SurveyAudienceType,
   SurveyFrequency,
   SurveyInstrumentCode,
+  SurveyWaveKind,
   SurveyWaveStatus,
   WellnessTrendSignalCode,
 } from "@prisma/client";
@@ -94,6 +95,7 @@ const serializeWave = (wave: {
   opensAt: Date;
   closesAt: Date | null;
   status: SurveyWaveStatus;
+  kind: SurveyWaveKind;
   versionId?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -107,6 +109,7 @@ const serializeWave = (wave: {
   weekStart: wave.weekStart,
   opensAt: wave.opensAt,
   closesAt: wave.closesAt,
+  kind: wave.kind,
   status: wave.status,
   createdAt: wave.createdAt,
   updatedAt: wave.updatedAt,
@@ -202,7 +205,7 @@ export const createAdminSurveyWave = async (req: Request, res: Response): Promis
     const wave = await prisma.$transaction(async (tx) => {
       if (parsed.data.openNow) {
         await tx.surveyWave.updateMany({
-          where: { surveyId: survey.id, status: SurveyWaveStatus.OPEN },
+          where: { surveyId: survey.id, kind: SurveyWaveKind.ROUND, status: SurveyWaveStatus.OPEN },
           data: { status: SurveyWaveStatus.CLOSED, closesAt: new Date() },
         });
       }
@@ -281,8 +284,9 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       return;
     }
 
+    // รอบรายบุคคลเปิดซ้ำไม่ได้ เพราะจะกลายเป็นส่งให้นักศึกษาทั้งกลุ่ม
     const wave = await prisma.surveyWave.findFirst({
-      where: { id: req.params.waveId, surveyId: survey.id },
+      where: { id: req.params.waveId, surveyId: survey.id, kind: SurveyWaveKind.ROUND },
     });
     if (!wave) {
       res.status(404).json({ message: "ไม่พบรอบแบบสอบถามนี้ กรุณาตรวจรายการรอบอีกครั้ง" });
@@ -298,6 +302,7 @@ export const openAdminSurveyWave = async (req: Request, res: Response): Promise<
       await tx.surveyWave.updateMany({
         where: {
           surveyId: survey.id,
+          kind: SurveyWaveKind.ROUND,
           status: SurveyWaveStatus.OPEN,
           id: { not: wave.id },
         },

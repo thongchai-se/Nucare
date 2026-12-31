@@ -57,6 +57,7 @@ import type {
   WellnessTrendSignalCode,
 } from "@/types/survey";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
+import { FOLLOW_UP_RULES, getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
 import { pickLatestVersion } from "@/lib/survey-scoring-rules-input";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
@@ -338,6 +339,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     setRosterWaveId((current) => (current === waveId ? null : current));
   };
 
+  const followUpInstrument = getFollowUpInstrumentLabel(form.instrumentCode);
   const usesGhqScoring = form.instrumentCode === "GHQ28" || isCurrentSurveyGhq28;
   const latestVersion = useMemo(() => pickLatestVersion(versions), [versions]);
   const titleId = useId();
@@ -353,12 +355,12 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
             subtitle={form.title.trim()} onClose={closeEditor} closeLabel="ปิดหน้าต่างแก้ไขแบบสอบถาม" busy={saving} />
           {serverError ? (
             <div className="flex shrink-0 items-start gap-3 border-b border-red-200 bg-red-50 px-4 py-3 sm:px-5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               <p className="min-w-0 flex-1 text-sm font-semibold text-red-700 [overflow-wrap:anywhere]">{serverError}</p>
               <button
                 type="button"
                 onClick={() => setServerError("")}
-                className="rounded-md p-0.5 text-red-400 transition-colors hover:bg-red-100 hover:text-red-600"
+                className="rounded-md p-0.5 text-red-600 transition-colors hover:bg-red-100 hover:text-red-600"
                 aria-label="ปิด"
               >
                 <X className="h-4 w-4" />
@@ -374,7 +376,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
                   {form.id ? "แก้ไขแบบสอบถาม" : "แบบสอบถามใหม่"}
                 </p>
                 <p className="truncate text-sm font-black text-slate-900">
@@ -382,7 +384,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   {activeQuestion ? ` · กำลังแก้ข้อ ${form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) + 1}` : ""}
                 </p>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                  <p className="truncate text-xs font-medium text-slate-500">
+                  <p className="truncate text-xs font-medium text-slate-600">
                     {form.id
                       ? `เลขอ้างอิง ${formatOfficialRecordCode({ id: form.id, entityType: "Survey" })}`
                       : "ยังไม่ได้บันทึก"}
@@ -585,7 +587,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                     </option>
                   ))}
                 </select>
-                <p className="mt-1.5 text-xs text-slate-500">
+                <p className="mt-1.5 text-xs text-slate-600">
                   ใช้ช่วยคำนวณรอบถัดไป — เปิด–ปิดจริงยังกดยืนยันเองได้ เพราะวันเปิดเทอมไม่ตายตัว
                 </p>
               </div>
@@ -643,6 +645,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 <select
                   id="survey-instrument"
                   value={form.instrumentCode}
+                  disabled={Boolean(followUpInstrument)}
                   onChange={(event) =>
                     setForm((current) => ({
                       ...current,
@@ -651,9 +654,14 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   }
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-900 outline-none transition focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
                 >
-                  <option value="GHQ28">GHQ-28</option>
-                  <option value="CUSTOM">กำหนดเอง</option>
+                  {followUpInstrument ? <option value={form.instrumentCode}>{followUpInstrument}</option> : (
+                    <>
+                      <option value="GHQ28">GHQ-28</option>
+                      <option value="CUSTOM">กำหนดเอง</option>
+                    </>
+                  )}
                 </select>
+                {followUpInstrument ? <p className="mt-2 text-sm text-slate-600">{FOLLOW_UP_RULES[followUpInstrument]}</p> : null}
               </div>
 
               <div className="lg:col-span-2">
@@ -677,7 +685,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                     </option>
                   ))}
                 </select>
-                <p className="mt-2 text-xs text-slate-500">
+                <p className="mt-2 text-xs text-slate-600">
                   นักศึกษาจะไม่เห็นว่าถูกคัดเลือกเพราะเงื่อนไขใด — ระบบแสดงแค่แบบที่เปิดให้ทำ
                 </p>
               </div>
@@ -764,7 +772,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         placeholder="1,2,3,4"
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
-                      <p className="mt-1.5 text-xs text-slate-500">ตรงกับชั้นปีในโปรไฟล์นักศึกษา</p>
+                      <p className="mt-1.5 text-xs text-slate-600">ตรงกับชั้นปีในโปรไฟล์นักศึกษา</p>
                     </div>
                     <div>
                       <label className="mb-2 block text-sm font-bold text-slate-700" htmlFor="rule-sections">
@@ -789,7 +797,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         placeholder="A,B"
                         className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
                       />
-                      <p className="mt-1.5 text-xs text-slate-500">
+                      <p className="mt-1.5 text-xs text-slate-600">
                         คือเซค (section) ของนักศึกษาในระบบ เช่น A, B — ไม่ใช่ช่วงเวลาเรียน
                       </p>
                     </div>
@@ -823,7 +831,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
               </button>
 
               {waves.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
+                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-600">
                   ยังไม่มีรอบ
                 </p>
               ) : (
@@ -831,7 +839,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   className="max-w-full overflow-x-auto rounded-xl border border-slate-200 [container-type:inline-size] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
                   <p className="sticky start-0 border-b border-slate-200 px-3 py-2 text-xs text-slate-600 lg:hidden">เลื่อนตารางเพื่อดูวันเวลาและปุ่มจัดการ</p>
                   <table className="w-full min-w-[41rem] divide-y divide-slate-100 text-sm [overflow-wrap:anywhere]">
-                    <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                    <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-600">
                       <tr>
                         <th className="px-3 py-2">ชื่อรอบ</th>
                         <th className="whitespace-nowrap px-3 py-2">สถานะ</th>
@@ -870,7 +878,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                                 >
                                   ปิดรอบ
                                 </button>
-                              ) : wave.status !== "CANCELLED" ? (
+                              ) : wave.status !== "CANCELLED" && wave.kind !== "FOLLOW_UP" ? (
                                 <button
                                   type="button"
                                   disabled={waveActionLoading}
@@ -979,7 +987,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                               {assignmentRosterLoading ? <InlineLoader variant="table" label="กำลังโหลดรายชื่อ" /> : currentRoster && !assignmentRosterError ? (
                                 <div role="region" aria-label="ตารางรายชื่อมอบหมาย" tabIndex={0} className="mt-3 max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700">
                                   <table className="min-w-full divide-y divide-slate-100 text-xs [overflow-wrap:anywhere]">
-                                    <thead className="sticky top-0 bg-slate-50 text-left font-bold text-slate-500">
+                                    <thead className="sticky top-0 bg-slate-50 text-left font-bold text-slate-600">
                                       <tr>
                                         <th className="px-3 py-2">ชื่อ</th>
                                         <th className="px-3 py-2">รหัสนักศึกษา</th>
@@ -990,7 +998,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                                     <tbody className="divide-y divide-slate-100">
                                       {currentRoster.rows.length === 0 ? (
                                         <tr>
-                                          <td colSpan={4} className="px-3 py-6 text-center text-slate-500">
+                                          <td colSpan={4} className="px-3 py-6 text-center text-slate-600">
                                             ไม่มีรายชื่อในสถานะนี้
                                           </td>
                                         </tr>
@@ -1056,7 +1064,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-black text-slate-900">โครงสร้างคำถาม</h2>
-                    <p className="mt-0.5 text-xs font-medium text-slate-500">
+                    <p className="mt-0.5 text-xs font-medium text-slate-600">
                       {form.questions.length.toLocaleString()} ข้อ
                     </p>
                   </div>
@@ -1076,7 +1084,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                       key={`panel-add-${type}`}
                       type="button"
                       onClick={() => addQuestion(type, activeQuestionClientId || undefined)}
-                      className="flex min-h-[3.25rem] flex-col items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 py-2 text-[10px] font-bold text-slate-500 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                      className="flex min-h-[3.25rem] flex-col items-center justify-center rounded-lg border border-slate-200 bg-white px-1.5 py-2 text-[10px] font-bold text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
                       title={label}
                     >
                       <Icon className="mb-1 h-4 w-4" />
@@ -1109,16 +1117,16 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                             className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
                               isActiveQuestion
                                 ? "bg-blue-100 text-blue-700"
-                                : "bg-slate-100 text-slate-500"
+                                : "bg-slate-100 text-slate-600"
                             }`}
                           >
                             ข้อ {questionIndex + 1}
                           </span>
-                          <span className="truncate text-[10px] font-bold text-slate-400">
+                          <span className="truncate text-[10px] font-bold text-slate-600">
                             {questionTypeLabels[question.type]}
                           </span>
                           {question.isRequired ? (
-                            <span className="ml-auto text-xs font-black text-red-500">*</span>
+                            <span className="ml-auto text-xs font-black text-red-600">*</span>
                           ) : null}
                         </span>
                         <span
@@ -1137,7 +1145,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                           type="button"
                           onClick={() => moveQuestion(question.clientId, -1)}
                           disabled={questionIndex === 0}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
                           title="เลื่อนขึ้น"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
@@ -1146,7 +1154,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                           type="button"
                           onClick={() => moveQuestion(question.clientId, 1)}
                           disabled={questionIndex === form.questions.length - 1}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
                           title="เลื่อนลง"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
@@ -1185,7 +1193,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         type="button"
                         onClick={() => moveQuestion(activeQuestion.clientId, -1)}
                         disabled={form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) === 0}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         title="เลื่อนขึ้น"
                       >
                         <ArrowUp className="h-4 w-4" />
@@ -1194,7 +1202,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         type="button"
                         onClick={() => moveQuestion(activeQuestion.clientId, 1)}
                         disabled={form.questions.findIndex((question) => question.clientId === activeQuestion.clientId) === form.questions.length - 1}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                         title="เลื่อนลง"
                       >
                         <ArrowDown className="h-4 w-4" />
@@ -1203,7 +1211,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                         type="button"
                         onClick={() => removeQuestion(activeQuestion.clientId)}
                         disabled={form.questions.length <= 1}
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-500 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                         title="ลบคำถาม"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1304,7 +1312,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                       <div className="ui-split-row flex flex-col gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <h4 className="text-sm font-black text-slate-900">ตัวเลือกคำตอบ</h4>
-                          <p className="mt-0.5 text-xs font-medium text-slate-500">
+                          <p className="mt-0.5 text-xs font-medium text-slate-600">
                             {activeQuestion.options.length.toLocaleString()} ตัวเลือก
                           </p>
                         </div>
@@ -1394,7 +1402,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                   </button>
                 </div>
               ) : (
-                <div className="flex min-h-[24rem] items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm font-medium text-slate-500">
+                <div className="flex min-h-[24rem] items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-sm font-medium text-slate-600">
                   เลือกคำถามจากด้านซ้ายเพื่อแก้ไข
                 </div>
               )}

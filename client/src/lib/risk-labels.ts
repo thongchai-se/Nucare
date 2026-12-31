@@ -11,8 +11,8 @@ export const RISK_LABELS = {
 
 /** สีป้ายระดับความเสี่ยง ใช้ชุดเดียวทั้งระบบ (สีทึบ ตัวอักษรขาว อ่านง่าย) */
 export const RISK_BADGE_CLASS = {
-  normal: "bg-emerald-600 text-white",
-  medium: "bg-amber-600 text-white",
+  normal: "bg-emerald-700 text-white",
+  medium: "bg-amber-700 text-white",
   high: "bg-red-600 text-white",
   none: "bg-slate-600 text-white",
 } as const;

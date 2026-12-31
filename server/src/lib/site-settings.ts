@@ -2,7 +2,7 @@ import type { Prisma, SiteSettings } from "@prisma/client";
 import { prisma } from "./prisma";
 import { readPilotFeatures } from "./pilot-features";
 import { readPublicAnnouncement, toPublicAnnouncementDto } from "./site-announcements";
-import { HOME_SECTIONS, parseChatTimeMinutes, seoPagesSchema, type HomeSection, type SeoPages } from "../validators/site-settings";
+import { HOME_SECTIONS, homeTextsSchema, parseChatTimeMinutes, seoPagesSchema, type HomeSection, type HomeTexts, type SeoPages } from "../validators/site-settings";
 
 export const SITE_SETTINGS_ID = "default";
 const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -43,12 +43,19 @@ const EMPTY_SEO_PAGES: SeoPages = {
   "/": { title: "", description: "" },
   "/activities": { title: "", description: "" },
   "/videos": { title: "", description: "" },
+  "/course": { title: "", description: "" },
 };
 
 /** อ่านข้อความ SEO ที่บันทึกไว้ ข้อมูลที่ไม่ครบหรือผิดรูปแบบจะใช้ค่าว่าง */
 export function readSeoPages(value: Prisma.JsonValue | undefined): SeoPages {
   const parsed = seoPagesSchema.safeParse(value);
   return parsed.success ? parsed.data : EMPTY_SEO_PAGES;
+}
+
+/** อ่านข้อความหน้าแรกที่บันทึกไว้ ข้อมูลผิดรูปแบบจะใช้ข้อความเริ่มต้นของเว็บ */
+export function readHomeTexts(value: Prisma.JsonValue | undefined): HomeTexts {
+  const parsed = homeTextsSchema.safeParse(value);
+  return parsed.success ? parsed.data : { heading: "", assessmentTitle: "", assessmentDescription: "", supportHeading: "" };
 }
 
 export type SiteSettingsPublicDto = {
@@ -73,6 +80,7 @@ export type SiteSettingsPublicDto = {
   chatEnd: string;
   gaMeasurementId: string;
   seoPages: SeoPages;
+  homeTexts: HomeTexts;
   advisorGuideUrl: string;
   mentalHealthGuideUrl: string;
   hiddenHomeSections: HomeSection[];
@@ -105,6 +113,7 @@ export type SiteSettingsPatchInput = {
   counselorPhone?: string;
   gaMeasurementId?: string;
   seoPages?: SeoPages;
+  homeTexts?: HomeTexts;
   advisorGuideUrl?: string;
   mentalHealthGuideUrl?: string;
   hiddenHomeSections?: HomeSection[];
@@ -219,6 +228,7 @@ export function toPublicSiteSettingsDto(row: SiteSettings): SiteSettingsPublicDt
     chatEnd: row.chatEnd ?? SITE_SETTINGS_DEFAULTS.chatEnd,
     gaMeasurementId: row.gaMeasurementId ?? "",
     seoPages: readSeoPages(row.seoPages),
+    homeTexts: readHomeTexts(row.homeTexts),
     advisorGuideUrl: row.advisorGuideUrl ?? "",
     mentalHealthGuideUrl: row.mentalHealthGuideUrl ?? "",
     hiddenHomeSections: HOME_SECTIONS.filter((section) => row.hiddenHomeSections?.includes(section)),
@@ -312,6 +322,9 @@ export function buildSiteSettingsUpdateData(
   }
   if (patch.seoPages && JSON.stringify(patch.seoPages) !== JSON.stringify(readSeoPages(current.seoPages))) {
     next.seoPages = patch.seoPages;
+  }
+  if (patch.homeTexts && JSON.stringify(patch.homeTexts) !== JSON.stringify(readHomeTexts(current.homeTexts))) {
+    next.homeTexts = patch.homeTexts;
   }
   if (patch.hiddenHomeSections && patch.hiddenHomeSections.join() !== (current.hiddenHomeSections ?? []).join()) {
     next.hiddenHomeSections = patch.hiddenHomeSections;

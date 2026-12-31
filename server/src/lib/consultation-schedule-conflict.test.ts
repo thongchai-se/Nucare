@@ -87,3 +87,15 @@ describe("consultation schedule conflict", () => {
     assert.match(hit.conflictingSlot?.label ?? "", /รอตอบ/);
   });
 });
+
+describe("consultation schedule overlap boundaries", () => {
+  const at = Date.parse("2026-11-10T06:00:00.000Z");
+  const busy = [{ requestId: "a", atMs: at, label: "นัดตัวอย่าง", source: "SCHEDULED" as const }];
+
+  it("CSC-04 ช่วงก่อนและหลังชนกันเฉพาะเมื่อห่างไม่ถึงหนึ่งชั่วโมง", () => {
+    for (const [offset, conflict] of [[-CONSULTATION_SLOT_BUFFER_MS, false], [-CONSULTATION_SLOT_BUFFER_MS + 1, true], [0, true],
+      [CONSULTATION_SLOT_BUFFER_MS - 1, true], [CONSULTATION_SLOT_BUFFER_MS, false]] as const) {
+      assert.equal(findConsultationScheduleConflict(at + offset, busy).conflict, conflict, String(offset));
+    }
+  });
+});

@@ -7,8 +7,11 @@ type Screening = { studentId: string; at: Date; riskLevel: RiskLevel };
 type Referral = { studentId: string; at: Date; status: ReferralStatus; target: ReferralTarget };
 type Contact = { studentId: string; at: Date };
 
+/** ขอบเขตของรายงาน ไม่ระบุคือทุกชั้นปีและทุกหลักสูตร */
+type ReportScope = { studyYear?: number; program?: string };
+
 type PeriodSource = {
-  students: Array<{ id: string; studyYear: number | null }>;
+  students: Array<{ id: string; studyYear: number | null; section?: string | null; program?: string | null }>;
   screenings: Screening[];
   referrals: Referral[];
   followUps: Contact[];
@@ -37,29 +40,52 @@ const RISK_FIELD = { NORMAL: "normal", MEDIUM: "medium", HIGH: "high" } as const
 const PROGRESS_FIELD = { BETTER: "better", SAME: "same", WORSE: "worse" } as const;
 const STATUS_FIELD = { PENDING: "waiting", ACCEPTED: "inCare", CLOSED: "closed" } as const;
 
-/** รวมตัวเลขของช่วงที่เลือกแบบไม่ระบุตัวตน ทุกแถวเป็นจำนวน จึงรวมกันได้เท่ากับยอดรวม ระบุชั้นปีเพื่อนับเฉพาะชั้นปีนั้น */
-export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "from" | "to">, studyYear?: number) {
-  const yearOf = new Map(all.students.map((student) => [student.id, student.studyYear]));
+/** ค่าที่ไม่ระบุอยู่ท้ายสุด */
+const yearOrder = ({ studyYear }: { studyYear: number | null }): number => studyYear ?? Number.MAX_SAFE_INTEGER;
+const compareYear = (left: { studyYear: number | null }, right: { studyYear: number | null }): number => yearOrder(left) - yearOrder(right);
+const compareText = (left: string | null, right: string | null): number =>
+  left === right ? 0 : left === null ? 1 : right === null ? -1 : left.localeCompare(right, "th", { numeric: true });
+
+/** รวมตัวเลขของช่วงที่เลือกแบบไม่ระบุตัวตน ทุกแถวเป็นจำนวน จึงรวมกันได้เท่ากับยอดรวม ระบุขอบเขตเพื่อนับเฉพาะชั้นปีหรือหลักสูตรนั้น */
+export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "from" | "to">, scope: ReportScope = {}) {
+  const studentOf = new Map(all.students.map((student) => [student.id, student]));
   const inScope = <Item extends { studentId: string }>(items: Item[]) =>
-    studyYear === undefined ? items : items.filter(({ studentId }) => yearOf.get(studentId) === studyYear);
+    items.filter(({ studentId }) => {
+      const student = studentOf.get(studentId);
+      return (scope.studyYear === undefined || student?.studyYear === scope.studyYear)
+        && (scope.program === undefined || student?.program === scope.program);
+    });
   const source = {
     screenings: inScope(all.screenings), referrals: inScope(all.referrals), followUps: inScope(all.followUps),
     hospitalReferrals: inScope(all.hospitalReferrals), consultations: inScope(all.consultations),
     learningIssues: inScope(all.learningIssues), progress: inScope(all.progress),
   };
   const overall = emptyCounts();
-  const years = new Map<number | null, PeriodCounts>();
+  const years = new Map<number | null, { studyYear: number | null } & PeriodCounts>();
+  const programs = new Map<string | null, { program: string | null } & PeriodCounts>();
+  const groups = new Map<string, { studyYear: number | null; section: string | null } & PeriodCounts>();
   const months = new Map(monthsInRange(range).map(({ key, label }) =>
     [key, { month: key, label, screenings: 0, highRisk: 0, referrals: 0, consultations: 0, learningIssues: 0 }]));
   const progress = { better: 0, same: 0, worse: 0 };
   const targets = { counselingCenter: 0, studentDevelopment: 0 };
 
   const count = (studentId: string, fields: Array<keyof PeriodCounts>) => {
-    const year = yearOf.get(studentId) ?? null;
-    const row = years.get(year) ?? emptyCounts();
-    years.set(year, row);
+    const student = studentOf.get(studentId);
+    const studyYear = student?.studyYear ?? null;
+    const program = student?.program?.trim() || null;
+    const section = student?.section?.trim() || null;
+    // กลุ่ม 1 ของแต่ละชั้นปีเป็นคนละกลุ่มกัน
+    const groupKey = `${studyYear ?? ""}|${section ?? ""}`;
+    const rows = [
+      years.get(studyYear) ?? { studyYear, ...emptyCounts() },
+      programs.get(program) ?? { program, ...emptyCounts() },
+      groups.get(groupKey) ?? { studyYear, section, ...emptyCounts() },
+    ] as const;
+    years.set(studyYear, rows[0]);
+    programs.set(program, rows[1]);
+    groups.set(groupKey, rows[2]);
     for (const field of fields) {
-      row[field] += 1;
+      for (const row of rows) row[field] += 1;
       overall[field] += 1;
     }
   };
@@ -107,18 +133,18 @@ export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "f
     overall,
     targets,
     progress,
-    byStudyYear: [...years]
-      .map(([year, counts]) => ({ studyYear: year, ...counts }))
-      .sort((left, right) => (left.studyYear ?? Infinity) - (right.studyYear ?? Infinity)),
+    byStudyYear: [...years.values()].sort(compareYear),
+    byProgram: [...programs.values()].sort((left, right) => compareText(left.program, right.program)),
+    byGroup: [...groups.values()].sort((left, right) => compareYear(left, right) || compareText(left.section, right.section)),
     months: [...months.values()],
   };
 }
 
 /** โหลดเหตุการณ์ในช่วงที่เลือก ช่วงที่ยังไม่จบแสดงถึงเดือนปัจจุบัน รวมนักศึกษาที่จบหรือปิดบัญชีแล้ว รายงานย้อนหลังจึงไม่ลดลง */
-export async function loadPeriodReport(range: ReportRange, studyYear?: number, now = new Date()) {
+export async function loadPeriodReport(range: ReportRange, { studyYear, program }: ReportScope = {}, now = new Date()) {
   const within = { gte: range.from, lt: range.to };
   const [students, surveys, assessments, referrals, followUps, hospitalReferrals, consultations, learningIssues, progress] = await Promise.all([
-    prisma.user.findMany({ where: { role: Role.STUDENT }, select: { id: true, studyYear: true } }),
+    prisma.user.findMany({ where: { role: Role.STUDENT }, select: { id: true, studyYear: true, section: true, program: true } }),
     listSurveyResultsSince(range.from, range.to),
     prisma.studentAssessment.findMany({ where: { assessedAt: within }, select: { studentId: true, assessedAt: true, riskLevel: true } }),
     prisma.caseReferral.findMany({ where: { createdAt: within }, select: { studentId: true, createdAt: true, status: true, target: true } }),
@@ -136,6 +162,8 @@ export async function loadPeriodReport(range: ReportRange, studyYear?: number, n
     label: range.label,
     from: range.from.toISOString(),
     to: range.to.toISOString(),
+    /** หลักสูตรทั้งหมดในระบบ ใช้เป็นตัวเลือกของรายงาน */
+    programs: [...new Set(students.flatMap((student) => student.program ?? []))].sort(compareText),
     ...buildPeriodReport({
       students,
       screenings: [
@@ -148,6 +176,6 @@ export async function loadPeriodReport(range: ReportRange, studyYear?: number, n
       consultations: consultations.map(({ studentId, createdAt }) => ({ studentId, at: createdAt })),
       learningIssues: learningIssues.map(({ studentId, occurredAt }) => ({ studentId, at: occurredAt })),
       progress: progress.map((record) => ({ studentId: record.studentId, at: record.sessionDate, progress: record.progress! })),
-    }, { from: range.from, to: now < range.to ? now : range.to }, studyYear),
+    }, { from: range.from, to: now < range.to ? now : range.to }, { studyYear, program }),
   };
 }

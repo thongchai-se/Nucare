@@ -34,7 +34,7 @@ function stepTone(step: ObservationRoadmapStep, index: number, total: number) {
   const isFinished = !isLatest || step.kind === "closed";
   if (isFinished) {
     return {
-      badge: "bg-emerald-600 text-white",
+      badge: "bg-emerald-700 text-white",
       label: "text-slate-800",
       link: "text-emerald-700",
       selected: "bg-slate-50 ring-1 ring-slate-200",
@@ -115,7 +115,7 @@ export function ObservationRoadmap({ steps, formatThaiDateTime }: ObservationRoa
                   {step.actorName ? (
                     <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600">{step.actorName}</p>
                   ) : null}
-                  <p className="mt-0.5 text-[10px] font-medium text-slate-400">
+                  <p className="mt-0.5 text-[10px] font-medium text-slate-600">
                     {formatThaiDateTime(step.at)}
                   </p>
                   <p className={`mt-1 text-[10px] font-semibold ${tone.link}`}>ดูรายละเอียด</p>
@@ -128,7 +128,7 @@ export function ObservationRoadmap({ steps, formatThaiDateTime }: ObservationRoa
 
       {selected && selectedTone ? (
         <div className={`rounded-xl border bg-white px-4 py-3 text-sm text-slate-700 ${selectedTone.panel}`}>
-          <p className="whitespace-pre-line text-xs font-bold text-slate-500">รายละเอียดขั้น: {selected.label}</p>
+          <p className="whitespace-pre-line text-xs font-bold text-slate-600">รายละเอียดขั้น: {selected.label}</p>
           {selected.actorName ? (
             <p className="mt-1 text-xs text-slate-600">โดย {selected.actorName}</p>
           ) : null}
@@ -137,7 +137,7 @@ export function ObservationRoadmap({ steps, formatThaiDateTime }: ObservationRoa
           </p>
         </div>
       ) : (
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-slate-600">
           เขียว = ขั้นที่จบแล้ว · น้ำเงิน = ขั้นที่กำลังอยู่ — กดขั้นเพื่อดูรายละเอียด
         </p>
       )}
