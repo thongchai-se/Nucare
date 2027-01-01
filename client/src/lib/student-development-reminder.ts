@@ -25,14 +25,12 @@ export function buildReminderMessage(rounds: string[]): string {
 /** แสดงผลแยกตามช่องทางและนับอีเมลเฉพาะที่ผู้ให้บริการรับเข้าส่งต่อ */
 export function getReminderDeliveryFeedback({ inAppSentCount, emailSentCount, emailUnsentCount }: ReminderDelivery): {
   message: string;
-  tone: "success" | "info" | "error";
+  tone: "success" | "warning" | "error";
 } {
-  const messages = [];
-  if (inAppSentCount > 0) messages.push(`แจ้งในแอป ${inAppSentCount} ราย`);
-  if (emailSentCount > 0) messages.push(`ผู้ให้บริการรับอีเมล ${emailSentCount} ฉบับ`);
-  if (emailUnsentCount > 0) messages.push(`อีเมลไม่ได้ส่ง ${emailUnsentCount} ราย`);
-  if (inAppSentCount === 0 && emailSentCount === 0) {
-    return { message: messages.length ? messages.join(" · ") : "ไม่มีรายการที่ส่งได้", tone: "error" };
-  }
-  return { message: messages.join(" · "), tone: emailUnsentCount > 0 ? "info" : "success" };
+  const unsent = emailUnsentCount > 0 ? `อีเมลส่งไม่ได้ ${emailUnsentCount} คน` : "";
+  const sent = [
+    inAppSentCount > 0 ? `ในแอป ${inAppSentCount} คน` : "", emailSentCount > 0 ? `อีเมล ${emailSentCount} คน` : "",
+  ].filter(Boolean).join(" และ ");
+  if (!sent) return { message: `ส่งแจ้งเตือนไม่สำเร็จ ${unsent || "ไม่มีรายชื่อที่ส่งได้"}`, tone: "error" };
+  return { message: `ส่งแจ้งเตือนแล้ว ${sent}${unsent ? ` แต่${unsent}` : ""}`, tone: unsent ? "warning" : "success" };
 }

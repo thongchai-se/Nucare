@@ -1,0 +1,47 @@
+% รูปแบบตารางและแผนภาพที่ใช้เฉพาะเอกสารระบบ
+\usetikzlibrary{fit,backgrounds}
+
+
+% ตารางคอลัมน์ของฐานข้อมูล ไม่มีชื่อตารางเพราะหัวข้อคือชื่อตารางอยู่แล้ว
+\newenvironment{datadict}{%
+  \par\addtocounter{table}{-1}%
+  \begingroup\footnotesize
+  \setlength\tabcolsep{4pt}\setlength\LTleft{0pt}\setlength\LTright{0pt}%
+  \begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.21\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\centering\arraybackslash}p{0.06\linewidth}>{\raggedright\arraybackslash}p{0.17\linewidth}>{\raggedright\arraybackslash}p{\dimexpr0.39\linewidth-8\tabcolsep\relax}@{}}
+  \toprule
+  \textbf{คอลัมน์} & \textbf{ชนิด} & \textbf{ว่าง} & \textbf{คีย์} & \textbf{ความหมาย}\\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot}
+ {\end{longtable}\endgroup}
+
+\newenvironment{indexlist}{\par\begingroup\footnotesize\raggedright\setlength\parindent{0pt}}{\par\endgroup\medskip}
+
+\newenvironment{enumdict}{%
+  \par\addtocounter{table}{-1}%
+  \begingroup\footnotesize
+  \setlength\tabcolsep{4pt}\setlength\LTleft{0pt}\setlength\LTright{0pt}%
+  \begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.25\linewidth}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{\dimexpr0.35\linewidth-4\tabcolsep\relax}@{}}
+  \toprule
+  \textbf{ชนิด} & \textbf{ค่าที่ใช้ได้} & \textbf{ความหมาย}\\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot}
+ {\end{longtable}\endgroup}
+
+\newcommand\encmark{\textbf{[เข้ารหัส]}}
+\newcommand\encpart{\textbf{[เข้ารหัสบางส่วน]}}
+
+% แผนภาพ
+\tikzset{
+  sysbox/.style={draw=cskkuStep, fill=cskkuNoteBg, rounded corners=3pt, align=center, inner sep=6pt, font=\small, text width=3.1cm},
+  sysext/.style={draw=cskkuFrame, fill=white, dashed, rounded corners=3pt, align=center, inner sep=5pt, font=\small, text width=3.1cm},
+  sysline/.style={-{Stealth[length=5pt]}, draw=cskkuStep, line width=0.7pt},
+  syslabel/.style={font=\footnotesize, fill=white, inner sep=1.5pt, align=center},
+  sysgroup/.style={draw=cskkuFrame, rounded corners=5pt, inner sep=10pt},
+  ent/.style={draw=cskkuStep, fill=cskkuNoteBg, rounded corners=2pt, font=\ttfamily\footnotesize, inner sep=5pt, align=center},
+  entmain/.style={ent, fill=cskkuStep, text=white},
+  rel/.style={draw=cskkuStep, line width=0.6pt},
+  card/.style={font=\footnotesize, fill=white, inner sep=1pt}}

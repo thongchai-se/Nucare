@@ -1,8 +1,9 @@
-import { AlertStatus, AlertType, Role, type Prisma } from "@prisma/client";
+import { AlertPriority, AlertStatus, AlertType, Role, type Prisma } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { resolveAlertCloseData } from "../lib/alert-close-policy";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { formatAuditMetadata } from "../lib/audit-metadata";
 import { incomingAlertWhere, withReporterName } from "../lib/incoming-alerts";
 import { prisma } from "../lib/prisma";
 import { redactWelfareReferralAlerts } from "../lib/referral-alert-portal-filter";
@@ -207,6 +208,42 @@ export const acknowledgeAlert = async (req: Request, res: Response): Promise<voi
   } catch (error) {
     logger.error("Acknowledge alert error:", error);
     res.status(500).json({ message: "Failed to acknowledge alert" });
+  }
+};
+
+const readNoticesSchema = z.strictObject({ alertIds: z.array(z.string().trim().min(1).max(64)).min(1).max(200) });
+
+/** อ่านเรื่องที่แจ้งเพื่อทราบพร้อมกันหลายรายการ เรื่องวิกฤตและเรื่องที่ขอให้ติดตามต้องรับทีละเรื่อง */
+export const acknowledgeNotices = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const parsed = readNoticesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "ข้อมูลไม่ถูกต้อง" });
+    return;
+  }
+  try {
+    const { count } = await prisma.alert.updateMany({
+      where: {
+        AND: [await ownAlertWhere(req, userId)],
+        id: { in: parsed.data.alertIds }, status: AlertStatus.OPEN,
+        type: { in: [AlertType.ADVISOR_FOLLOW_UP, AlertType.REFERRAL_RECEIVED] }, priority: { not: AlertPriority.CRITICAL },
+        OR: [{ sourceType: null }, { sourceType: { not: STUDENT_CARE_ALERT_SOURCE } }],
+      },
+      data: { status: AlertStatus.ACKNOWLEDGED, acknowledgedAt: new Date() },
+    });
+    if (count) {
+      await writeAuditLog({
+        actorUserId: userId, action: "alerts.acknowledge", entityType: "Alert", description: formatAuditMetadata({ count }), ipAddress: getRequestIpAddress(req),
+      });
+    }
+    res.json({ acknowledged: count });
+  } catch {
+    logger.error("alerts.acknowledge_notices_failed");
+    res.status(500).json({ message: "บันทึกว่าอ่านแล้วไม่สำเร็จ" });
   }
 };
 

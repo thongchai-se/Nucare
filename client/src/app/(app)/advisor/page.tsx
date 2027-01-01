@@ -77,8 +77,6 @@ import {
 } from "@/lib/consultation-schedule-conflict";
 import {
   consultationStatusToastMessage,
-  consultationStatusToastTone,
-  resolveActionToastPresentation,
 } from "@/lib/expandable-toast";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import {
@@ -113,7 +111,7 @@ import {
   UI_STATUS_PENDING,
   UI_STATUS_SCHEDULED,
 } from "@/lib/ui-classes";
-import { referralNews, stalledReferralIds } from "@/lib/referral-updates";
+import { isConsultationNotice, newsByStudent, referralNews, stalledReferralIds } from "@/lib/referral-updates";
 import { compareRiskPriority, formatLastAssessed, RISK_LABELS } from "@/lib/risk-labels";
 
 type StudentRiskLevel = "high" | "medium" | "normal" | "none";
@@ -444,9 +442,6 @@ const formatThaiDateTime = (value: string | null): string => {
   }).format(date);
 };
 
-const getErrorMessage = (error: unknown): string =>
-  getApiErrorMessage(error, "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง");
-
 const formatAssessmentSummary = (student: AdvisorStudent): string => formatLastAssessed(student.lastAssessment);
 
 
@@ -698,7 +693,7 @@ function AdvisorDashboardContent() {
         return nextStudents.some((student) => student.id === current) ? current : null;
       });
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดรายชื่อนักศึกษาไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingStudents(false);
     }
@@ -723,7 +718,7 @@ function AdvisorDashboardContent() {
     } catch (error) {
       if (request.signal.aborted) return;
       setHistoryItems([]);
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดประวัตินักศึกษาไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       if (!request.signal.aborted) {
         setHistoryFor(studentId);
@@ -739,7 +734,7 @@ function AdvisorDashboardContent() {
       const response = await api.get<AdvisorReferralsResponse>("/api/advisor/referrals");
       setReferrals(response.data.referrals);
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดเรื่องที่ส่งต่อไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingReferrals(false);
     }
@@ -753,7 +748,7 @@ function AdvisorDashboardContent() {
       setConsultationRequests(response.data.requests);
       return response.data.requests;
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดคำขอปรึกษาไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingConsultationRequests(false);
     }
@@ -766,7 +761,7 @@ function AdvisorDashboardContent() {
       const response = await api.get<AdvisorAlertsResponse>("/api/alerts/me");
       setAdvisorAlerts(response.data.alerts);
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดเรื่องที่แจ้งเข้ามาไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingAlerts(false);
     }
@@ -788,7 +783,7 @@ function AdvisorDashboardContent() {
       const response = await api.get<{ records: ObservationRecord[] }>("/api/advisor/observation-records");
       setObservationRecords(response.data.records);
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "โหลดเรื่องที่แจ้งที่ปรึกษาท่านอื่นไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setLoadingObservationRecords(false);
     }
@@ -892,7 +887,7 @@ function AdvisorDashboardContent() {
           if (controller.signal.aborted) {
             return;
           }
-          setObservationError(getErrorMessage(error));
+          setObservationError(getApiErrorMessage(error, "ค้นหานักศึกษาไม่สำเร็จ กรุณาลองใหม่"));
         } finally {
           if (!controller.signal.aborted) {
             setLoadingObservationStudents(false);
@@ -976,18 +971,14 @@ function AdvisorDashboardContent() {
     message: string,
     type: "success" | "info" | "error" | "warning" = "success"
   ) => {
-    const presentation = resolveActionToastPresentation({
-      message,
-      tone: type,
-    });
-    pushToast(presentation);
+    pushToast({ title: message, tone: type });
   };
 
   useEffect(() => {
     if (!serverError) {
       return;
     }
-    pushToast(resolveActionToastPresentation({ message: serverError, tone: "error" }));
+    pushToast({ title: serverError, tone: "error" });
     setServerError("");
   }, [pushToast, serverError]);
 
@@ -995,10 +986,18 @@ function AdvisorDashboardContent() {
   const unreadReferralNews = useMemo(
     () => referralNews(advisorAlerts, new Set(referrals.flatMap(({ id, status }) => status === "PENDING" ? [] : [id]))), [advisorAlerts, referrals],
   );
+  const studentNews = useMemo(() => {
+    const names = new Map([...referrals.map(({ studentId, studentName }) => [studentId, studentName] as const), ...students.map(({ id, name }) => [id, name] as const)]);
+    const advisees = new Set(students.map(({ id }) => id));
+    return newsByStudent([
+      ...[...unreadReferralNews.values()].flat(),
+      ...advisorAlerts.filter((alert) => alert.status === "OPEN" && isConsultationNotice(alert) && advisees.has(alert.studentId ?? "")),
+    ], (id) => names.get(id));
+  }, [advisorAlerts, referrals, students, unreadReferralNews]);
   const stalledReferrals = useMemo(() => stalledReferralIds(advisorAlerts), [advisorAlerts]);
   /** เปิดดูเรื่องแล้วถือว่าอ่านข่าว ถ้าบันทึกไม่สำเร็จป้ายจะยังอยู่ */
   const readReferralNews = async (alertIds: string[]) => {
-    await Promise.allSettled(alertIds.map((id) => api.patch(`/api/alerts/${encodeURIComponent(id)}/acknowledge`)));
+    await api.patch("/api/alerts/acknowledge", { alertIds }).catch(() => undefined);
     await fetchAdvisorAlerts();
   };
 
@@ -1010,7 +1009,7 @@ function AdvisorDashboardContent() {
       await Promise.all([fetchAdvisorAlerts(), fetchObservationRecords()]);
       showToast("รับเรื่องแล้ว");
     } catch (error) {
-      setServerError(getErrorMessage(error));
+      setServerError(getApiErrorMessage(error, "รับเรื่องไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setUpdatingAlertId(null);
     }
@@ -1059,7 +1058,7 @@ function AdvisorDashboardContent() {
       navigateTo("observations");
       showToast("ส่งข้อสังเกตให้อาจารย์ที่ปรึกษาแล้ว", "success");
     } catch (error) {
-      setObservationError(getErrorMessage(error));
+      setObservationError(getApiErrorMessage(error, "ส่งข้อสังเกตไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setSubmittingObservation(false);
     }
@@ -1106,7 +1105,7 @@ function AdvisorDashboardContent() {
     ? recordedAppointment(consultationRequests.find(({ id }) => id === conversationOrigin.id), new Date(), formatThaiDateTime) : undefined;
   const contactStudent = students.find(({ id }) => id === contactStudentId);
   const contactSignal = openCrisisSignal(contactStudent?.wellnessSignals);
-  const finishContact = (message: string, tone: "success" | "error") => {
+  const finishContact = (message: string, tone: "success" | "warning") => {
     if (contactStudentId) void fetchStudentHistory(contactStudentId);
     setContactStudentId(null);
     showToast(message, tone);
@@ -1124,7 +1123,7 @@ function AdvisorDashboardContent() {
 
   const openReferralModal = (student: AdvisorStudent, alertId?: string) => {
     if (isReferralBlocked(student)) {
-      showToast("ยังส่งเพิ่มไม่ได้ ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว", "error");
+      showToast("ยังส่งเพิ่มไม่ได้ ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว", "warning");
       return;
     }
 
@@ -1153,7 +1152,7 @@ function AdvisorDashboardContent() {
     } catch (error) {
       // มีคนส่งไว้ก่อน หรือเรื่องที่เลือกเปลี่ยนไปแล้ว ต้องแสดงปลายทางล่าสุด
       if ((error as { response?: { status?: number } }).response?.status === 409) void Promise.all([fetchReferrals(), fetchStudents(), fetchAdvisorAlerts()]);
-      return getErrorMessage(error);
+      return getApiErrorMessage(error, "ส่งต่อไม่สำเร็จ กรุณาลองใหม่");
     }
     setShowReferralModal(false);
     setReviewsVersion((version) => version + 1);
@@ -1214,13 +1213,10 @@ function AdvisorDashboardContent() {
       setCancelDetail("");
       // นัดจากหน้างานวันนี้แล้วอยู่หน้าเดิม ทำคนถัดไปต่อได้
       if (status === "SCHEDULED" && activeView === "consultations") setConsultationTab("scheduled");
-      showToast(
-        payload?.reschedule ? "เลื่อนนัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว" : consultationStatusToastMessage(status),
-        consultationStatusToastTone(status)
-      );
+      showToast(payload?.reschedule ? "เลื่อนนัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว" : consultationStatusToastMessage(status));
     } catch (error) {
-      if (status === "SCHEDULED") setAppointmentError(getErrorMessage(error));
-      else setServerError(getErrorMessage(error));
+      if (status === "SCHEDULED") setAppointmentError(getApiErrorMessage(error, "นัดหมายไม่สำเร็จ กรุณาลองใหม่"));
+      else setServerError(getApiErrorMessage(error, "บันทึกคำขอปรึกษาไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setIsUpdatingConsultation(false);
     }
@@ -1279,7 +1275,7 @@ function AdvisorDashboardContent() {
       showToast(data.message, "success");
       void Promise.all([fetchConsultationRequests(), ...(selectedStudentId === studentId ? [fetchStudentHistory(studentId)] : [])]);
     } catch (error) {
-      setAppointmentError(getErrorMessage(error));
+      setAppointmentError(getApiErrorMessage(error, "นัดหมายไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setIsUpdatingConsultation(false);
     }
@@ -1294,7 +1290,7 @@ function AdvisorDashboardContent() {
   const handleConsultationDirectCancelOpen = (requestId: string) => {
     const request = consultationRequests.find((item) => item.id === requestId);
     if (request?.status !== "PENDING" && request?.status !== "ACCEPTED" && request?.status !== "SCHEDULED" && request?.status !== "AWAITING_OUTCOME") {
-      setServerError("คำขอนี้ไม่สามารถยกเลิกได้แล้ว");
+      showToast("คำขอนี้ยกเลิกไม่ได้แล้ว", "warning");
       return;
     }
     setConsultationAction({
@@ -1367,14 +1363,14 @@ function AdvisorDashboardContent() {
 
     if (consultationAction.status === "CANCELLED" && consultationAction.requestId) {
       if (!cancelReason.trim()) {
-        setServerError("กรุณาเลือกเหตุผลการยกเลิก");
+        showToast("กรุณาเลือกเหตุผลการยกเลิก", "warning");
         return;
       }
       if (
         cancelReason === ADVISOR_CANCEL_REASON_OTHER &&
         cancelDetail.trim().length < 3
       ) {
-        setServerError("กรุณาระบุรายละเอียดเพิ่มเติมเมื่อเลือกอื่นๆ");
+        showToast("กรุณาระบุรายละเอียดเมื่อเลือกอื่น ๆ", "warning");
         return;
       }
       await applyConsultationStatusUpdate(consultationAction.requestId, "CANCELLED", {
@@ -1496,7 +1492,7 @@ function AdvisorDashboardContent() {
           escalate={{ label: "ต้องดูแลต่อ", hint: "เปิดฟอร์มส่งต่อให้ผู้เชี่ยวชาญ", onSelect: () => referAfterContact(contactStudent) }}
           onClose={() => setContactStudentId(null)}
           onSaved={(message) => finishContact(message, "success")}
-          onStale={(message) => finishContact(message, "error")}
+          onStale={(message) => finishContact(message, "warning")}
         />
       ) : null}
 
@@ -1571,7 +1567,8 @@ function AdvisorDashboardContent() {
                     onOpenLearningIssue={openLearningIssue}
                     upcomingAppointments={upcomingAppointments}
                     updatingAlertId={updatingAlertId}
-                    referralNews={[...unreadReferralNews.values()].flat()}
+                    news={studentNews}
+                    onReadNews={(alertIds) => void readReferralNews(alertIds)}
                     onNavigate={navigateTo}
                     onReport={openReportChoice}
                     onScheduleConsultation={openScheduleAppointment}

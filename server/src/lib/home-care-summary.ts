@@ -10,6 +10,7 @@ import {
 } from "./executive-analytics";
 import { academicYearOf, loadTermCalendar } from "./academic-calendar";
 import { loadPeriodReport } from "./period-report";
+import { loadHospitalCareIds, shownReferralStatus } from "./hospital-outcome";
 import { prisma } from "./prisma";
 import { resolveReportRange } from "./report-period";
 
@@ -72,14 +73,18 @@ export function buildHomeCareSummary(
 export async function loadHomeCareSummary(now = new Date()) {
   const calendar = await loadTermCalendar();
   const year = resolveReportRange({ kind: "year", value: String(academicYearOf(calendar, now)) }, calendar);
+  const hospitalCare = await loadHospitalCareIds();
   const [{ profiles }, referrals, { careCoverage }] = await Promise.all([
     loadStudentScreeningProfiles(),
     prisma.caseReferral.findMany({
-      where: { status: { in: ACTIVE_REFERRAL_STATUSES }, student: { role: Role.STUDENT, isActive: true } },
-      select: { studentId: true, status: true },
+      where: {
+        OR: [{ status: { in: ACTIVE_REFERRAL_STATUSES } }, { id: { in: [...hospitalCare] } }],
+        student: { role: Role.STUDENT, isActive: true },
+      },
+      select: { id: true, studentId: true, status: true },
     }),
     // ตัวชี้วัดปีการศึกษานี้ใช้การคำนวณเดียวกับรายงานตามช่วงเวลา
     loadPeriodReport(year, {}, now),
   ]);
-  return { ...buildHomeCareSummary(profiles, referrals), careCoverage: { ...careCoverage, label: year.label } };
+  return { ...buildHomeCareSummary(profiles, referrals.map((row) => ({ studentId: row.studentId, status: shownReferralStatus(row, hospitalCare) }))), careCoverage: { ...careCoverage, label: year.label } };
 }

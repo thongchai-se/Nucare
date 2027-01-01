@@ -4,6 +4,7 @@ export type ReferralUpdateAlert = {
   id: string;
   type: string;
   status: string;
+  priority?: string;
   sourceType: string | null;
   studentId?: string | null;
   title: string;
@@ -18,7 +19,11 @@ export const isObservation = (item: ReferralUpdateAlert) =>
   item.type === "BEHAVIOR_REPORTED" && item.sourceType === "BehaviorRecord";
 
 /** แจ้งเพื่อทราบว่ามีคำขอปรึกษาใหม่ อาจารย์เป็นผู้ตอบ จึงยังไม่ต้องเปิดเคส */
-export const isConsultationNotice = (item: ReferralUpdateAlert) => item.sourceType === "ConsultationNotice";
+export const isConsultationNotice = (item: Pick<ReferralUpdateAlert, "sourceType">) => item.sourceType === "ConsultationNotice";
+
+/** แจ้งเพื่อทราบ ไม่มีสิ่งที่ต้องทำ: ความคืบหน้าของเรื่องที่ส่งต่อ และคำขอที่ทีมอื่นเป็นผู้ตอบ */
+export const isNotice = (item: Pick<ReferralUpdateAlert, "sourceType" | "priority">) =>
+  isConsultationNotice(item) || (item.sourceType === "CaseReferral" && item.priority !== "HIGH" && item.priority !== "CRITICAL");
 
 /** เรื่องที่เจ้าหน้าที่ยังไม่รับทราบ รวมคำขอปรึกษาและข้อสังเกตที่ไม่มีอาจารย์ดูแล ส่วนเรื่องค้างมีรายการแยกต่างหาก */
 export function selectReferralUpdates(alerts: readonly ReferralUpdateAlert[]): ReferralUpdateAlert[] {
@@ -38,6 +43,34 @@ export function referralNews<T extends NewsAlert>(alerts: readonly T[], referral
     if (alert.sourceId && referralIds.has(alert.sourceId)) news.set(alert.sourceId, [...(news.get(alert.sourceId) ?? []), alert]);
   }
   return news;
+}
+
+export type StudentNews = { key: string; studentId: string | null; name: string; text: string; more: number; alertIds: string[] };
+
+/**
+ * รวมข่าวที่อาจารย์ยังไม่ได้อ่านเป็นหนึ่งแถวต่อนักศึกษา ข่าวล่าสุดขึ้นก่อน
+ * รวมเรื่องที่นักศึกษาขอนัดทีมอื่นเอง ซึ่งบอกเพียงว่าขอนัด ไม่มีเหตุผล
+ */
+export function newsByStudent(
+  alerts: readonly (NewsAlert & { studentId: string | null; createdAt: string })[],
+  nameOf: (studentId: string) => string | undefined,
+): StudentNews[] {
+  const rows = new Map<string, StudentNews>();
+  for (const alert of [...alerts].sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))) {
+    const key = alert.studentId ?? alert.id;
+    const row = rows.get(key);
+    if (row) {
+      row.more += 1;
+      row.alertIds.push(alert.id);
+      continue;
+    }
+    const name = (alert.studentId && nameOf(alert.studentId)) || "";
+    rows.set(key, {
+      key, studentId: alert.studentId, name, more: 0, alertIds: [alert.id],
+      text: name && alert.title.startsWith(`${name} `) ? alert.title.slice(name.length + 1) : alert.title,
+    });
+  }
+  return [...rows.values()];
 }
 
 /** เรื่องที่ทีมปลายทางค้างเกินเวลา เซิร์ฟเวอร์ใช้ sourceId แบบ ชนิด:รหัส และปิดแจ้งเตือนเองเมื่อมีความคืบหน้า */

@@ -9,11 +9,13 @@ const fallbackToastTitle: Record<ExpandableToastTone, string> = {
   warning: "โปรดตรวจสอบ",
 };
 
-/** ระยะแสดง toast มาตรฐานตามแบบ Expandable Notification (15 วินาที) */
-export const EXPANDABLE_TOAST_DURATION_MS = 15_000;
+/** ระยะแสดงตามสิ่งที่ผู้ใช้ต้องอ่าน ผลสำเร็จสั้น ๆ หายเร็ว ส่วนปัญหาต้องมีเวลาอ่านวิธีแก้ */
+const TOAST_DURATION_MS: Record<ExpandableToastTone, number> = { success: 5_000, info: 8_000, warning: 15_000, error: 15_000 };
+/** ใช้กับข้อมูลที่แสดงครั้งเดียว เช่น รหัสผ่านชั่วคราว ต้องให้ผู้ใช้ปิดเอง */
+export const TOAST_STAY_OPEN = 0;
 
-/** ผลสำเร็จสั้น ๆ ในหน้าที่มีเบอร์โทรหรือปุ่มอยู่มุมขวาล่าง ให้หลบไปเร็ว */
-export const SHORT_TOAST_DURATION_MS = 5_000;
+export const toastDurationMs = (tone: ExpandableToastTone, hasDetail: boolean): number =>
+  hasDetail ? Math.max(TOAST_DURATION_MS[tone], TOAST_DURATION_MS.info) : TOAST_DURATION_MS[tone];
 
 /** แปลงเวลาที่เหลือเป็นวินาทีสำหรับข้อความนับถอยหลัง */
 export function formatToastCountdownSeconds(remainingMs: number): number {
@@ -35,128 +37,29 @@ export function computeToastElapsedProgress(remainingMs: number, totalMs: number
   return Math.min(1, Math.max(0, elapsed / totalMs));
 }
 
-/** ข้อความซ้ายของ footer (ภาษาไทย) */
-export function buildToastTimerLeftLabel(remainingSeconds: number): string {
-  if (remainingSeconds <= 0) {
-    return "กำลังปิดข้อความ…";
-  }
-  return `ข้อความนี้จะปิดใน ${remainingSeconds} วินาที`;
+/** จุดจบประโยคแรก ใช้แยกผลที่เกิดขึ้นออกจากสิ่งที่ต้องรู้หรือทำต่อ */
+const SENTENCE_BREAKS = [/^(.+?) [—–-] (.+)$/s, /^(.+?) · (.+)$/s, /^(.+?(?:แล้ว|ไม่สำเร็จ|ไม่ได้))\s+(.+)$/s, /^(.+?)\s+(กรุณา.+)$/s];
+
+/** แยกผลลัพธ์กับรายละเอียด โดยไม่ตัดกลางประโยค */
+function splitToastMessage(message: string): { title: string; description: string } {
+  const [first] = SENTENCE_BREAKS.map((pattern) => pattern.exec(message)).filter((match) => match !== null)
+    .sort((left, right) => left[1].length - right[1].length);
+  return first ? { title: first[1].trim(), description: first[2].trim() } : { title: message, description: "" };
 }
 
-/**
- * จัดหัวข้อ/รายละเอียด toast — ไม่เติมคำอธิบายสำรอง
- * และปิดแผงรายละเอียดเป็นค่าเริ่มต้น (อยากดูให้กดขยาย)
- */
-export function resolveExpandableToastContent(input: {
-  title: string;
-  description?: string | null;
-  tone?: ExpandableToastTone;
-}): {
+/** จัดหัวข้อกับรายละเอียดของทุก toast ให้เป็นแบบเดียวกัน ไม่แสดงรายละเอียดที่ซ้ำกับหัวข้อ */
+export function resolveToastContent(input: { title: string; description?: string | null; tone?: ExpandableToastTone }): {
   title: string;
   description: string;
   tone: ExpandableToastTone;
-  expandByDefault: boolean;
-  hasDetail: boolean;
 } {
   const tone = input.tone || "info";
   const title = localizeApiMessage(input.title, fallbackToastTitle[tone]);
-  const rawDescription = tone === "error" || tone === "warning"
+  const detail = tone === "error" || tone === "warning"
     ? localizeApiMessage(input.description ?? "", "")
     : input.description?.trim() ?? "";
-  // ไม่โชว์ body ซ้ำถ้าเหมือนหัวข้อเป๊ะ
-  const description = rawDescription && rawDescription !== title ? rawDescription : "";
-  return {
-    title,
-    description,
-    tone,
-    expandByDefault: false,
-    hasDetail: description.length > 0,
-  };
-}
-
-const TOAST_TITLE_SEPARATORS = [" — ", " – ", " - ", " · "] as const;
-
-/** แยกหัวข้อสั้นกับรายละเอียดถ้าข้อความยาวมีตัวคั่น */
-export function splitToastTitleAndDetail(message: string): {
-  title: string;
-  description?: string;
-} {
-  const trimmed = message.trim();
-  if (!trimmed) {
-    return { title: "ดำเนินการสำเร็จ" };
-  }
-
-  for (const separator of TOAST_TITLE_SEPARATORS) {
-    const index = trimmed.indexOf(separator);
-    if (index <= 0) {
-      continue;
-    }
-    const title = trimmed.slice(0, index).trim();
-    const description = trimmed.slice(index + separator.length).trim();
-    if (title && description) {
-      return { title, description };
-    }
-  }
-
-  // หัวข้อยาวเกิน ~28 ตัวอักษรโดยไม่มีตัวคั่น — ตัดที่ช่องว่างใกล้ ๆ
-  if (trimmed.length > 28) {
-    const slice = trimmed.slice(0, 28);
-    const breakAt = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("·"));
-    if (breakAt >= 12) {
-      return {
-        title: trimmed.slice(0, breakAt).trim(),
-        description: trimmed.slice(breakAt).trim(),
-      };
-    }
-  }
-
-  return { title: trimmed };
-}
-
-/**
- * แปลงข้อความผลลัพธ์เป็นหัวข้อ toast สั้น ๆ — รายละเอียดยาวไปไว้ใต้หัวข้อให้กดขยาย
- */
-export function resolveActionToastPresentation(input: {
-  message: string;
-  tone?: ExpandableToastTone;
-  errorTitle?: string;
-  title?: string;
-  description?: string;
-}): {
-  title: string;
-  description?: string;
-  tone: ExpandableToastTone;
-} {
-  const tone = input.tone || "success";
-  const message = localizeApiMessage(input.message, "");
-
-  if (tone === "error") {
-    if (!input.errorTitle?.trim()) {
-      return { ...splitToastTitleAndDetail(message || fallbackToastTitle.error), tone };
-    }
-    return {
-      title: localizeApiMessage(input.errorTitle, fallbackToastTitle.error),
-      ...(message ? { description: message } : {}),
-      tone,
-    };
-  }
-
-  if (input.title?.trim()) {
-    const title = localizeApiMessage(input.title, fallbackToastTitle[tone]);
-    const description = input.description?.trim();
-    return {
-      title,
-      ...(description && description !== title ? { description } : {}),
-      tone,
-    };
-  }
-
-  const split = splitToastTitleAndDetail(message || fallbackToastTitle[tone]);
-  return {
-    title: split.title,
-    ...(split.description ? { description: split.description } : {}),
-    tone,
-  };
+  if (detail) return { title, description: detail === title ? "" : detail, tone };
+  return { ...splitToastMessage(title), tone };
 }
 
 /** ข้อความ toast ตามสถานะคำขอปรึกษาที่เพิ่งเปลี่ยน */
@@ -177,15 +80,4 @@ export function consultationStatusToastMessage(status: string): string {
     default:
       return "บันทึกคำขอปรึกษาแล้ว";
   }
-}
-
-/**
- * สี toast ตามสถานะคำขอปรึกษา
- * สำเร็จ=เขียว · ยกเลิก/ขอยกเลิก=ส้มเตือน · อื่น ๆ ที่ไม่ใช่ error=เขียว
- */
-export function consultationStatusToastTone(status: string): ExpandableToastTone {
-  if (status === "CANCELLED" || status === "CANCEL_REQUESTED") {
-    return "warning";
-  }
-  return "success";
 }

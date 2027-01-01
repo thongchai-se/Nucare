@@ -1,6 +1,6 @@
 export const INTAKE_CHANNELS = ["นักศึกษาเดินมาพบ", "นักศึกษาโทรมา", "นักศึกษาทักออนไลน์", "คนอื่นแจ้งมา"] as const;
 /** ที่มาที่ระบบรู้อยู่แล้ว จึงไม่ถามผู้เปิดเคส ต้องตรงกับรายการฝั่งเซิร์ฟเวอร์ */
-export const INTAKE_ORIGINS = { EMERGENCY: "ขอความช่วยเหลือด่วนในระบบ", AI_CHAT: "แชท AI แจ้งเตือน", OBSERVATION: "อาจารย์แจ้งข้อสังเกต", CONSULTATION: "คำขอปรึกษาที่อาจารย์ยังไม่ตอบ" } as const;
+export const INTAKE_ORIGINS = { EMERGENCY: "ขอความช่วยเหลือด่วนในระบบ", AI_CHAT: "แชท AI แจ้งเตือน", OBSERVATION: "อาจารย์แจ้งข้อสังเกต", CONSULTATION: "คำขอปรึกษาที่อาจารย์ยังไม่ตอบ", SCREENING: "แบบประเมินที่ต้องติดต่อโดยเร็ว" } as const;
 export type IntakeOrigin = keyof typeof INTAKE_ORIGINS;
 
 export type IntakeDestination = "SELF" | "COUNSELING";

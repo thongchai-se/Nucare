@@ -441,6 +441,7 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
           reason: true,
           createdAt: true,
           advisorId: true,
+          advisor: { select: { id: true, name: true } },
           studentRequestChannel: true,
           sourceType: true,
           acceptedBy: {
@@ -549,7 +550,8 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
         ? {
             id: openCounselingReferral.id,
             status: openCounselingReferral.status,
-            reason: openCounselingReferral.reason,
+            /** ผู้ที่ส่งเรื่องให้ null = นักศึกษาขอเอง ไม่ส่งเหตุผลที่บุคลากรเขียน */
+            sentBy: openCounselingReferral.sourceType === STUDENT_COUNSELING_SOURCE ? null : openCounselingReferral.advisor,
             createdAt: openCounselingReferral.createdAt,
             preferredChannel: openCounselingReferral.studentRequestChannel,
             provider: openCounselingReferral.acceptedBy ?? (openCounselingReferral.openedToTeamAt ? null : openCounselingReferral.requestedSpecialist),
@@ -1451,10 +1453,10 @@ export const createStudentCounselingRequest = async (req: Request, res: Response
       const referral = await tx.caseReferral.create({
         data: {
           studentId: userId,
-          advisorId: plan.advisorId,
+          // ข้อความของนักศึกษาอยู่ใน studentRequestNote ซึ่งเห็นเฉพาะทีมสุขภาพจิต ที่ปรึกษารู้เพียงว่าขอนัด
           sourceType: STUDENT_COUNSELING_SOURCE,
           target: ReferralTarget.COUNSELING_CENTER,
-          reason: plan.reason,
+          reason: SELECTED_SPECIALIST_REQUEST_LABEL,
           studentRequestNote: note || null,
           isUrgent: plan.isUrgent,
           status: ReferralStatus.PENDING,

@@ -19,7 +19,7 @@ function fixture(options: { consent?: boolean; open?: boolean; carer?: boolean }
       findUniqueOrThrow: async () => ({ id: "student", name: "นักศึกษา ตัวอย่าง" }),
       findMany: async () => [user("staff1"), user("staff2")],
     },
-    studentAdvisorAssignment: { findFirst: async () => ({ advisor: user("advisor") }) },
+    studentAdvisorAssignment: { findMany: async () => [{ advisor: user("advisor") }] },
     caseReferral: {
       findFirst: async ({ where }) => {
         if (where.sourceType) return options.open ? { id: "old", status: "PENDING", createdAt: new Date(), studentRequestChannel: "ONLINE", acceptedBy: null } : null;

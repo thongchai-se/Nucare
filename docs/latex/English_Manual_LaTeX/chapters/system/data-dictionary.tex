@@ -1,0 +1,977 @@
+% ตารางในบทนี้อ่านจากฐานข้อมูลจริงหลังรัน migration 20270101200000_learning_issue_instructor
+\label{ch:sys-dict}
+แต่ละหัวข้อย่อยคือหนึ่งตาราง ช่อง ว่าง บอกว่าไม่ใส่ค่าได้ PK คือคีย์หลัก และ FK คือคอลัมน์ที่อ้างถึงอีกตาราง ชนิดข้อมูลเป็นของ PostgreSQL คอลัมน์ที่มี \encmark{} เก็บเป็นข้อความเข้ารหัส
+
+\section{บัญชีผู้ใช้และการเข้าใช้}
+บัญชีของทุกบทบาทอยู่ในตาราง User ตารางเดียว
+\subsection{User}
+บัญชีผู้ใช้ทุกบทบาท ทั้งนักศึกษาและบุคลากร
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{name} & \texttt{text} &  &  & ชื่อ-นามสกุล\\
+\texttt{student\allowbreak{}Id} & \texttt{text} & ได้ & ไม่ซ้ำ & รหัสนักศึกษา\\
+\texttt{employee\allowbreak{}Id} & \texttt{text} & ได้ & ไม่ซ้ำ & รหัสพนักงาน\\
+\texttt{email} & \texttt{text} & ได้ & ไม่ซ้ำ & อีเมล ใช้เข้าสู่ระบบและรับแจ้งเตือน\\
+\texttt{study\allowbreak{}Year} & \texttt{integer} & ได้ &  & ชั้นปี\\
+\texttt{section} & \texttt{text} & ได้ &  & กลุ่มเรียน (เซค)\\
+\texttt{program} & \texttt{text} & ได้ &  & หลักสูตร ใช้แยกรายงาน\\
+\texttt{phone} & \texttt{text} & ได้ &  & เบอร์โทรศัพท์\\
+\texttt{guardian\allowbreak{}Phone} & \texttt{text} & ได้ &  & เบอร์ผู้ปกครองหรือผู้ติดต่อฉุกเฉิน\\
+\texttt{office\allowbreak{}Room} & \texttt{text} & ได้ &  & ห้องพักอาจารย์\\
+\texttt{password} & \texttt{text} &  &  & รหัสผ่านที่แฮชด้วย bcrypt\\
+\texttt{must\allowbreak{}Change\allowbreak{}Password} & \texttt{boolean} &  &  & ต้องตั้งรหัสผ่านใหม่ก่อนใช้งาน\\
+\texttt{credential\allowbreak{}Version} & \texttt{integer} &  &  & เพิ่มค่าเมื่อเปลี่ยนรหัสผ่าน ทำให้เซสชันเดิมใช้ไม่ได้\\
+\texttt{sso\allowbreak{}Issuer} & \texttt{text} & ได้ &  & ผู้ให้บริการ SSO ที่ผูกไว้\\
+\texttt{sso\allowbreak{}Subject} & \texttt{text} & ได้ &  & รหัสผู้ใช้จาก SSO\\
+\texttt{is\allowbreak{}Active} & \texttt{boolean} &  &  & บัญชีใช้งานได้\\
+\texttt{deactivated\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & วันปิดบัญชี ใช้นับกำหนดลบ 2 ปี\\
+\texttt{role} & \texttt{Role} &  &  & บทบาทหลัก\\
+\texttt{additional\allowbreak{}Roles} & \texttt{Role[]} & ได้ &  & บทบาทเพิ่มเติมของบุคลากร\\
+\texttt{image} & \texttt{text} & ได้ &  & ที่อยู่รูปโปรไฟล์\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{sso\allowbreak{}Issuer} + \texttt{sso\allowbreak{}Subject} \par ดัชนี: \texttt{role} + \texttt{name} + \texttt{id}; \texttt{role} + \texttt{study\allowbreak{}Year}; \texttt{role} + \texttt{is\allowbreak{}Active} + \texttt{updated\allowbreak{}At}; \texttt{role} + \texttt{is\allowbreak{}Active} + \texttt{deactivated\allowbreak{}At}\end{indexlist}
+\subsection{RefreshToken}
+เซสชันที่ต่ออายุได้ของแต่ละอุปกรณ์
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{token} & \texttt{text} &  & ไม่ซ้ำ & ค่าแฮช SHA-256 ของโทเคน ไม่เก็บโทเคนจริง\\
+\texttt{user\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & เจ้าของเซสชัน\\
+\texttt{expires\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาหมดอายุ\\
+\texttt{rotated\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่เปลี่ยนเป็นโทเคนใหม่\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{expires\allowbreak{}At}; \texttt{user\allowbreak{}Id}\end{indexlist}
+\subsection{PasswordResetToken}
+โทเคนตั้งรหัสผ่านใหม่จากรุ่นก่อน รุ่นนี้ไม่เขียนข้อมูลเพิ่ม
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{token\allowbreak{}Hash} & \texttt{text} &  & ไม่ซ้ำ & ค่าแฮชของโทเคน\\
+\texttt{user\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & เจ้าของบัญชี\\
+\texttt{expires\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาหมดอายุ\\
+\texttt{used\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ใช้โทเคน\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{expires\allowbreak{}At}; \texttt{user\allowbreak{}Id}\end{indexlist}
+\subsection{AccessRequest}
+คำขอเข้าใช้ของผู้ที่ผ่าน SSO แล้วแต่ยังไม่มีบัญชี
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{sso\allowbreak{}Issuer} & \texttt{text} &  &  & ผู้ให้บริการ SSO\\
+\texttt{sso\allowbreak{}Subject} & \texttt{text} &  &  & รหัสผู้ใช้จาก SSO\\
+\texttt{name} & \texttt{text} & ได้ &  & ชื่อที่ SSO ส่งมา\\
+\texttt{email} & \texttt{text} & ได้ &  & อีเมลที่ SSO ส่งมา\\
+\texttt{student\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสนักศึกษาที่ SSO ส่งมา\\
+\texttt{employee\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสพนักงานที่ SSO ส่งมา\\
+\texttt{status} & \texttt{Erasure\allowbreak{}Request\allowbreak{}Status} &  &  & สถานะการพิจารณา\\
+\texttt{reviewer\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ดูแลระบบที่พิจารณา\\
+\texttt{review\allowbreak{}Reason} & \texttt{text} & ได้ &  & เหตุผลของผู้พิจารณา\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{reviewed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่พิจารณา\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{sso\allowbreak{}Issuer} + \texttt{sso\allowbreak{}Subject} \par ดัชนี: \texttt{status} + \texttt{created\allowbreak{}At} + \texttt{id}; \texttt{reviewer\allowbreak{}Id}\end{indexlist}
+\subsection{StudentAdvisorAssignment}
+การจับคู่นักศึกษากับอาจารย์ที่ปรึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{advisor\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ที่ปรึกษา\\
+\texttt{assigned\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่มอบหมาย\\
+\texttt{is\allowbreak{}Active} & \texttt{boolean} &  &  & ยังเป็นที่ปรึกษาอยู่\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{advisor\allowbreak{}Id} + \texttt{is\allowbreak{}Active}; \texttt{student\allowbreak{}Id} + \texttt{is\allowbreak{}Active}\end{indexlist}
+\subsection{StudentInstructorAssignment}
+การจับคู่นักศึกษากับอาจารย์ผู้สอน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{instructor\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ผู้สอน\\
+\texttt{assigned\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่มอบหมาย\\
+\texttt{is\allowbreak{}Active} & \texttt{boolean} &  &  & ยังใช้งานอยู่\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} + \texttt{instructor\allowbreak{}Id} \par ดัชนี: \texttt{instructor\allowbreak{}Id} + \texttt{is\allowbreak{}Active}; \texttt{student\allowbreak{}Id} + \texttt{is\allowbreak{}Active}\end{indexlist}
+
+\section{ความยินยอมและคำขอข้อมูลส่วนบุคคล}
+ใช้แสดงหลักฐานตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล
+\subsection{ConsentRecord}
+ประวัติการเลือกคุกกี้
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{user\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ใช้ ว่างเมื่อยังไม่เข้าสู่ระบบ\\
+\texttt{anonymous\allowbreak{}Id} & \texttt{text} &  &  & รหัสเบราว์เซอร์แบบไม่ระบุตัวตน\\
+\texttt{status} & \texttt{text} &  &  & ตัวเลือกที่กด\\
+\texttt{analytics} & \texttt{boolean} &  &  & ยอมรับคุกกี้วิเคราะห์\\
+\texttt{policy\allowbreak{}Version} & \texttt{text} &  &  & เวอร์ชันนโยบายที่ยอมรับ\\
+\texttt{user\allowbreak{}Agent} & \texttt{text} & ได้ &  & เบราว์เซอร์ที่ใช้\\
+\texttt{ip\allowbreak{}Address} & \texttt{text} & ได้ &  & ที่อยู่ IP ของผู้ใช้\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{anonymous\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{user\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{HealthDataConsent}
+ประวัติให้และถอนความยินยอมเรื่องข้อมูลสุขภาพ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{version} & \texttt{text} &  &  & เวอร์ชันประกาศ\\
+\texttt{granted} & \texttt{boolean} &  &  & จริงคือยินยอม เท็จคือถอน\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{ErasureRequest}
+คำขอลบข้อมูลของนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ขอ ว่างหลังลบบัญชีแล้ว\\
+\texttt{reviewer\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ดูแลระบบที่พิจารณา\\
+\texttt{status} & \texttt{Erasure\allowbreak{}Request\allowbreak{}Status} &  &  & สถานะการพิจารณา\\
+\texttt{reason} & \texttt{text} & ได้ &  & เหตุผลของผู้ขอ \encmark\\
+\texttt{review\allowbreak{}Reason} & \texttt{text} & ได้ &  & เหตุผลของผู้พิจารณา \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{reviewed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่พิจารณา\\
+\texttt{profile\allowbreak{}Cleanup\allowbreak{}Key} & \texttt{text} & ได้ &  & ไฟล์โปรไฟล์ที่รอลบให้ครบ\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} (เฉพาะบางเงื่อนไข) \par ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{reviewer\allowbreak{}Id}; \texttt{status} + \texttt{created\allowbreak{}At} + \texttt{id}\end{indexlist}
+\subsection{DataCorrectionRequest}
+คำขอแก้ไขข้อมูลของนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{reviewer\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ดูแลระบบที่พิจารณา\\
+\texttt{status} & \texttt{Erasure\allowbreak{}Request\allowbreak{}Status} &  &  & สถานะการพิจารณา\\
+\texttt{reason} & \texttt{text} &  &  & ข้อมูลที่ขอแก้ \encmark\\
+\texttt{review\allowbreak{}Reason} & \texttt{text} & ได้ &  & เหตุผลของผู้พิจารณา \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{reviewed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่พิจารณา\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{reviewer\allowbreak{}Id}; \texttt{status} + \texttt{created\allowbreak{}At} + \texttt{id}\end{indexlist}
+
+\section{แบบประเมินและผลคัดกรอง}
+Survey คือแบบประเมิน SurveyWave คือรอบที่เปิดให้ทำ และ SurveyVersion ตรึงคำถามกับเกณฑ์คะแนนไว้ ผลเดิมจึงไม่เปลี่ยนเมื่อแก้แบบประเมิน
+\subsection{Survey}
+แบบประเมินและความถี่ในการเปิดรอบ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{title} & \texttt{text} &  &  & ชื่อแบบประเมิน\\
+\texttt{description} & \texttt{text} & ได้ &  & คำอธิบาย\\
+\texttt{status} & \texttt{Survey\allowbreak{}Status} &  &  & ร่าง เผยแพร่ หรือเก็บถาวร\\
+\texttt{is\allowbreak{}Active} & \texttt{boolean} &  &  & เปิดใช้งาน\\
+\texttt{starts\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & วันเริ่มใช้\\
+\texttt{ends\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & วันสิ้นสุด\\
+\texttt{frequency} & \texttt{Survey\allowbreak{}Frequency} &  &  & ความถี่การเปิดรอบ\\
+\texttt{schedule\allowbreak{}Every} & \texttt{integer} & ได้ &  & จำนวนหน่วยเวลาเมื่อกำหนดเอง\\
+\texttt{schedule\allowbreak{}Unit} & \texttt{Survey\allowbreak{}Schedule\allowbreak{}Unit} & ได้ &  & หน่วยเวลาเมื่อกำหนดเอง\\
+\texttt{audience\allowbreak{}Type} & \texttt{Survey\allowbreak{}Audience\allowbreak{}Type} &  &  & ทุกคนหรือคัดตามเงื่อนไข\\
+\texttt{instrument\allowbreak{}Code} & \texttt{Survey\allowbreak{}Instrument\allowbreak{}Code} &  &  & เครื่องมือ เช่น GHQ-28, 2Q, 9Q\\
+\texttt{created\allowbreak{}By\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้สร้าง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{status} + \texttt{is\allowbreak{}Active}; \texttt{starts\allowbreak{}At} + \texttt{ends\allowbreak{}At}; \texttt{audience\allowbreak{}Type} + \texttt{frequency}\end{indexlist}
+\subsection{SurveyEligibilityRule}
+เงื่อนไขคัดกลุ่มเป้าหมายของแบบประเมิน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey}, ไม่ซ้ำ & แบบประเมินที่เกี่ยวข้อง\\
+\texttt{prior\allowbreak{}Risk\allowbreak{}Levels} & \texttt{Risk\allowbreak{}Level[]} & ได้ &  & ระดับความเสี่ยงครั้งก่อน\\
+\texttt{wellness\allowbreak{}Signal\allowbreak{}Codes} & \texttt{Wellness\allowbreak{}Trend\allowbreak{}Signal\allowbreak{}Code[]} & ได้ &  & สัญญาณจากแชท AI\\
+\texttt{study\allowbreak{}Years} & \texttt{int4[]} & ได้ &  & ชั้นปี\\
+\texttt{sections} & \texttt{text[]} & ได้ &  & กลุ่มเรียน\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\subsection{SurveyVersion}
+เนื้อหาแบบประเมินที่ตรึงไว้ในแต่ละเวอร์ชัน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบประเมินที่เกี่ยวข้อง\\
+\texttt{version} & \texttt{integer} &  &  & เลขเวอร์ชัน\\
+\texttt{status} & \texttt{Survey\allowbreak{}Version\allowbreak{}Status} &  &  & ร่างหรือเผยแพร่\\
+\texttt{title} & \texttt{text} &  &  & ชื่อขณะเผยแพร่\\
+\texttt{description} & \texttt{text} & ได้ &  & คำอธิบายขณะเผยแพร่\\
+\texttt{instrument\allowbreak{}Code} & \texttt{Survey\allowbreak{}Instrument\allowbreak{}Code} &  &  & เครื่องมือที่ใช้\\
+\texttt{scoring\allowbreak{}Rules\allowbreak{}Json} & \texttt{jsonb} & ได้ &  & เกณฑ์คะแนนและการแปลผล\\
+\texttt{published\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่เผยแพร่\\
+\texttt{created\allowbreak{}By\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสผู้สร้าง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{survey\allowbreak{}Id} + \texttt{version} \par ดัชนี: \texttt{survey\allowbreak{}Id} + \texttt{status}\end{indexlist}
+\subsection{SurveyVersionQuestion}
+คำถามที่ตรึงไว้ในเวอร์ชัน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{version\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey\allowbreak{}Version} & เวอร์ชันแบบประเมินที่ใช้\\
+\texttt{source\allowbreak{}Question\allowbreak{}Id} & \texttt{text} & ได้ &  & คำถามต้นฉบับ\\
+\texttt{type} & \texttt{Survey\allowbreak{}Question\allowbreak{}Type} &  &  & ชนิดคำถาม\\
+\texttt{prompt} & \texttt{text} &  &  & ข้อความคำถาม\\
+\texttt{description} & \texttt{text} & ได้ &  & คำอธิบายคำถาม\\
+\texttt{is\allowbreak{}Required} & \texttt{boolean} &  &  & ต้องตอบ\\
+\texttt{points\allowbreak{}When\allowbreak{}Answered} & \texttt{integer} & ได้ &  & คะแนนเมื่อตอบ\\
+\texttt{order} & \texttt{integer} &  &  & ลำดับ\\
+\texttt{options} & \texttt{jsonb} & ได้ &  & ตัวเลือกและคะแนน\\
+\texttt{min\allowbreak{}Value} & \texttt{integer} & ได้ &  & ค่าต่ำสุด\\
+\texttt{max\allowbreak{}Value} & \texttt{integer} & ได้ &  & ค่าสูงสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{version\allowbreak{}Id} + \texttt{order}\end{indexlist}
+\subsection{SurveyQuestion}
+คำถามฉบับที่กำลังแก้ไข
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบประเมินที่เกี่ยวข้อง\\
+\texttt{type} & \texttt{Survey\allowbreak{}Question\allowbreak{}Type} &  &  & ชนิดคำถาม\\
+\texttt{prompt} & \texttt{text} &  &  & ข้อความคำถาม\\
+\texttt{description} & \texttt{text} & ได้ &  & คำอธิบายคำถาม\\
+\texttt{is\allowbreak{}Required} & \texttt{boolean} &  &  & ต้องตอบ\\
+\texttt{retain\allowbreak{}Answer} & \texttt{boolean} &  &  & เก็บคำตอบไว้ดูย้อนหลัง\\
+\texttt{points\allowbreak{}When\allowbreak{}Answered} & \texttt{integer} & ได้ &  & คะแนนเมื่อตอบ\\
+\texttt{order} & \texttt{integer} &  &  & ลำดับ\\
+\texttt{options} & \texttt{jsonb} & ได้ &  & ตัวเลือกและคะแนน\\
+\texttt{min\allowbreak{}Value} & \texttt{integer} & ได้ &  & ค่าต่ำสุด\\
+\texttt{max\allowbreak{}Value} & \texttt{integer} & ได้ &  & ค่าสูงสุด\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{survey\allowbreak{}Id} + \texttt{order}\end{indexlist}
+\subsection{SurveyWave}
+รอบที่เปิดให้ทำแบบประเมิน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบประเมินที่เกี่ยวข้อง\\
+\texttt{label} & \texttt{text} &  &  & ชื่อรอบ\\
+\texttt{term\allowbreak{}Key} & \texttt{text} & ได้ &  & ภาคเรียนของรอบ\\
+\texttt{week\allowbreak{}Start} & \texttt{timestamp(3)} & ได้ &  & วันเริ่มสัปดาห์ของรอบรายสัปดาห์\\
+\texttt{opens\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาเปิด\\
+\texttt{closes\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาปิด\\
+\texttt{status} & \texttt{Survey\allowbreak{}Wave\allowbreak{}Status} &  &  & สถานะรอบ\\
+\texttt{kind} & \texttt{Survey\allowbreak{}Wave\allowbreak{}Kind} &  &  & รอบทั้งกลุ่ม หรือรอบที่มอบให้ทีละคน\\
+\texttt{version\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Survey\allowbreak{}Version} & เวอร์ชันแบบประเมินที่ใช้\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{survey\allowbreak{}Id} + \texttt{status}; \texttt{opens\allowbreak{}At} + \texttt{closes\allowbreak{}At}; \texttt{status} + \texttt{opens\allowbreak{}At}; \texttt{version\allowbreak{}Id}; \texttt{survey\allowbreak{}Id} + \texttt{kind} + \texttt{week\allowbreak{}Start}\end{indexlist}
+\subsection{SurveyAssignment}
+สิทธิ์ทำแบบประเมินของนักศึกษาแต่ละรอบ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{wave\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey\allowbreak{}Wave} & รอบที่ตอบ\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{eligible\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่ได้รับสิทธิ์\\
+\texttt{completed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ทำเสร็จ\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{wave\allowbreak{}Id} + \texttt{student\allowbreak{}Id} \par ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{completed\allowbreak{}At}; \texttt{wave\allowbreak{}Id} + \texttt{completed\allowbreak{}At}\end{indexlist}
+\subsection{SurveyResponse}
+การส่งแบบประเมินหนึ่งครั้งและผลคะแนน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบประเมินที่เกี่ยวข้อง\\
+\texttt{wave\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey\allowbreak{}Wave} & รอบที่ตอบ\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{total\allowbreak{}Score} & \texttt{integer} & ได้ &  & ว่างเมื่อคะแนนเข้ารหัสอยู่ใน totalScoreEnc\\
+\texttt{total\allowbreak{}Score\allowbreak{}Enc} & \texttt{text} & ได้ &  & คะแนนรวม \encmark\\
+\texttt{max\allowbreak{}Score} & \texttt{integer} &  &  & คะแนนเต็ม\\
+\texttt{score\allowbreak{}Percent} & \texttt{integer} & ได้ &  & ว่างเมื่อค่าเข้ารหัสอยู่ใน scorePercentEnc\\
+\texttt{score\allowbreak{}Percent\allowbreak{}Enc} & \texttt{text} & ได้ &  & คะแนนเป็นร้อยละ \encmark\\
+\texttt{risk\allowbreak{}Level} & \texttt{Risk\allowbreak{}Level} &  &  & ระดับความเสี่ยง\\
+\texttt{instrument} & \texttt{text} & ได้ &  & ชื่อเครื่องมือขณะส่ง\\
+\texttt{scored\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่คิดคะแนน\\
+\texttt{version\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Survey\allowbreak{}Version} & เวอร์ชันแบบประเมินที่ใช้\\
+\texttt{scoring\allowbreak{}Snapshot} & \texttt{jsonb} & ได้ &  & เกณฑ์ที่ใช้ขณะส่ง \encpart\\
+\texttt{submitted\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่ส่ง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{wave\allowbreak{}Id} + \texttt{student\allowbreak{}Id} \par ดัชนี: \texttt{survey\allowbreak{}Id} + \texttt{submitted\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{submitted\allowbreak{}At}; \texttt{wave\allowbreak{}Id} + \texttt{submitted\allowbreak{}At}; \texttt{version\allowbreak{}Id}\end{indexlist}
+\subsection{SurveyAnswer}
+คำตอบรายข้อ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{response\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey\allowbreak{}Response} & การส่งที่คำตอบนี้อยู่\\
+\texttt{question\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey\allowbreak{}Question} & คำถาม\\
+\texttt{value} & \texttt{jsonb} &  &  & คำตอบ \encmark\\
+\texttt{review\allowbreak{}Snapshot} & \texttt{jsonb} & ได้ &  & ข้อความคำถามและตัวเลือกขณะส่ง \encpart\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{response\allowbreak{}Id} + \texttt{question\allowbreak{}Id} \par ดัชนี: \texttt{question\allowbreak{}Id}\end{indexlist}
+\subsection{StudentAssessment}
+ผลแบบประเมินที่บันทึกโดยตรง ไม่ผ่านรอบ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{instrument} & \texttt{Assessment\allowbreak{}Instrument} &  &  & เครื่องมือ\\
+\texttt{total\allowbreak{}Score} & \texttt{integer} &  &  & เป็น 0 เมื่อคะแนนเข้ารหัสอยู่ใน totalScoreEnc\\
+\texttt{total\allowbreak{}Score\allowbreak{}Enc} & \texttt{text} & ได้ &  & คะแนนรวม \encmark\\
+\texttt{risk\allowbreak{}Level} & \texttt{Risk\allowbreak{}Level} &  &  & ระดับความเสี่ยง\\
+\texttt{assessed\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่ประเมิน\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{assessed\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{instrument} + \texttt{assessed\allowbreak{}At}\end{indexlist}
+\subsection{AssessmentAnswer}
+คำตอบรายข้อของ StudentAssessment
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{assessment\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Student\allowbreak{}Assessment} & ผลประเมินที่คำตอบนี้อยู่\\
+\texttt{question\allowbreak{}Code} & \texttt{text} &  &  & รหัสคำถาม\\
+\texttt{question\allowbreak{}Text} & \texttt{text} &  &  & ข้อความคำถาม\\
+\texttt{answer\allowbreak{}Value} & \texttt{text} &  &  & คำตอบ \encmark\\
+\texttt{score} & \texttt{integer} &  &  & เป็น 0 เมื่อคะแนนเข้ารหัสอยู่ใน scoreEnc\\
+\texttt{score\allowbreak{}Enc} & \texttt{text} & ได้ &  & คะแนนรายข้อ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{assessment\allowbreak{}Id}\end{indexlist}
+
+\section{การดูแลและส่งต่อเคส}
+CaseReferral เป็นศูนย์กลาง แผนการดูแล การติดตาม บันทึก และนัดของผู้เชี่ยวชาญอ้างถึงเคสเดียวกัน
+\subsection{CareRecord}
+บันทึกการพูดคุยของอาจารย์ที่ปรึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{advisor\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ผู้บันทึก\\
+\texttt{care\allowbreak{}Date} & \texttt{timestamp(3)} &  &  & วันที่พูดคุย\\
+\texttt{care\allowbreak{}Type} & \texttt{text} &  &  & รูปแบบการดูแล\\
+\texttt{topic} & \texttt{text} &  &  & เรื่องที่คุย \encmark\\
+\texttt{action} & \texttt{text} &  &  & สิ่งที่ทำ \encmark\\
+\texttt{outcome} & \texttt{text} & ได้ &  & ผลลัพธ์ \encmark\\
+\texttt{progress} & \texttt{Care\allowbreak{}Progress} & ได้ &  & อาการเทียบกับครั้งก่อน\\
+\texttt{next\allowbreak{}Due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & วันที่จะติดตามอีกครั้ง\\
+\texttt{next\allowbreak{}Done\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ติดตามแล้ว\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{advisor\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{care\allowbreak{}Date}; \texttt{next\allowbreak{}Done\allowbreak{}At} + \texttt{next\allowbreak{}Due\allowbreak{}At}\end{indexlist}
+\subsection{CaseReferral}
+เคสที่ส่งต่อให้ทีมสุขภาพจิตหรืองานพัฒนานักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{advisor\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & อาจารย์ผู้ส่ง ว่างเมื่อนักศึกษาขอเอง\\
+\texttt{accepted\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้รับดูแลเคส\\
+\texttt{requested\allowbreak{}Specialist\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้เชี่ยวชาญที่นักศึกษาเลือก\\
+\texttt{opened\allowbreak{}To\allowbreak{}Team\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่เปิดให้ทั้งทีมรับ\\
+\texttt{student\allowbreak{}Request\allowbreak{}Note} & \texttt{text} & ได้ &  & ข้อความจากนักศึกษา \encmark\\
+\texttt{student\allowbreak{}Request\allowbreak{}Channel} & \texttt{Consultation\allowbreak{}Preferred\allowbreak{}Channel} & ได้ &  & ช่องทางที่นักศึกษาสะดวก\\
+\texttt{target} & \texttt{Referral\allowbreak{}Target} &  &  & หน่วยงานปลายทาง\\
+\texttt{reason} & \texttt{text} &  &  & เหตุผลที่ส่งต่อ \encmark\\
+\texttt{is\allowbreak{}Urgent} & \texttt{boolean} &  &  & เรื่องเร่งด่วน\\
+\texttt{status} & \texttt{Referral\allowbreak{}Status} &  &  & รอรับ รับแล้ว หรือปิดแล้ว\\
+\texttt{staff\allowbreak{}Note} & \texttt{text} & ได้ &  & บันทึกของผู้รับเคส \encmark\\
+\texttt{closed\allowbreak{}Reason} & \texttt{text} & ได้ &  & เหตุผลที่ปิด \encmark\\
+\texttt{advisor\allowbreak{}Message} & \texttt{text} & ได้ &  & ข้อความถึงอาจารย์ผู้ส่งหลังปิดเคส \encmark\\
+\texttt{source\allowbreak{}Type} & \texttt{text} & ได้ &  & ชนิดของเรื่องต้นทาง\\
+\texttt{source\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสของเรื่องต้นทาง\\
+\texttt{sender\allowbreak{}Teacher\allowbreak{}Kind} & \texttt{Care\allowbreak{}Teacher\allowbreak{}Kind} & ได้ &  & ผู้ส่งเป็นที่ปรึกษาหรือผู้สอน\\
+\texttt{hospital\allowbreak{}Referred\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ส่งต่อโรงพยาบาล\\
+\texttt{care\allowbreak{}Level} & \texttt{Care\allowbreak{}Level} & ได้ &  & สีการติดตาม\\
+\texttt{follow\allowbreak{}Up\allowbreak{}Days} & \texttt{integer} & ได้ &  & รอบติดตามเป็นจำนวนวัน\\
+\texttt{follow\allowbreak{}Up\allowbreak{}Due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & กำหนดติดตามครั้งถัดไป\\
+\texttt{care\allowbreak{}Plan\allowbreak{}Goal} & \texttt{text} & ได้ &  & เป้าหมายของแผนการดูแล \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{source\allowbreak{}Id} + \texttt{target} (เฉพาะบางเงื่อนไข) \par ดัชนี: \texttt{advisor\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{status} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{accepted\allowbreak{}By\allowbreak{}User\allowbreak{}Id} + \texttt{status}; \texttt{source\allowbreak{}Type} + \texttt{source\allowbreak{}Id}; \texttt{requested\allowbreak{}Specialist\allowbreak{}Id} + \texttt{status}; \texttt{created\allowbreak{}At}; \texttt{hospital\allowbreak{}Referred\allowbreak{}At}; \texttt{target} + \texttt{status} + \texttt{opened\allowbreak{}To\allowbreak{}Team\allowbreak{}At} + \texttt{created\allowbreak{}At}; \texttt{status} + \texttt{follow\allowbreak{}Up\allowbreak{}Due\allowbreak{}At}\end{indexlist}
+\subsection{CaseReferralDecline}
+ผู้เชี่ยวชาญที่ไม่รับเคสนั้น
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{user\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้ที่ไม่รับ\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{referral\allowbreak{}Id} + \texttt{user\allowbreak{}Id} \par ดัชนี: \texttt{user\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{referral\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{CarePlanStep}
+ขั้นตอนในแผนการดูแลรายบุคคล
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{position} & \texttt{integer} &  &  & ลำดับ\\
+\texttt{title} & \texttt{text} &  &  & สิ่งที่ต้องทำ \encmark\\
+\texttt{owner} & \texttt{Care\allowbreak{}Plan\allowbreak{}Owner} &  &  & ผู้รับผิดชอบ: ผู้ดูแลหรือนักศึกษา\\
+\texttt{due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & กำหนดเสร็จ\\
+\texttt{done\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ทำเสร็จ\\
+\texttt{result} & \texttt{text} & ได้ &  & ผลที่ได้ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{referral\allowbreak{}Id} + \texttt{position}\end{indexlist}
+\subsection{CaseFollowUp}
+ผลการติดตามเคสแต่ละรอบ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{recorded\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้บันทึก\\
+\texttt{care\allowbreak{}Level} & \texttt{Care\allowbreak{}Level} &  &  & สีที่เลือกในรอบนี้\\
+\texttt{contact\allowbreak{}Type} & \texttt{text} &  &  & วิธีติดต่อ\\
+\texttt{symptoms} & \texttt{text} & ได้ &  & อาการ \encmark\\
+\texttt{issue} & \texttt{text} & ได้ &  & ประเด็นปัญหา \encmark\\
+\texttt{outcome} & \texttt{text} & ได้ &  & ผลลัพธ์ \encmark\\
+\texttt{note} & \texttt{text} & ได้ &  & บันทึกเฉพาะผู้ดูแลเคส \encmark\\
+\texttt{next\allowbreak{}Due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & กำหนดรอบถัดไป\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{referral\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{recorded\allowbreak{}By\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{SpecializedCareRecord}
+บันทึกการดูแลของผู้เชี่ยวชาญ (SOAP)
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{mental\allowbreak{}Health\allowbreak{}User\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้เชี่ยวชาญผู้บันทึก\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{session\allowbreak{}Date} & \texttt{timestamp(3)} &  &  & วันที่ดูแล\\
+\texttt{activity\allowbreak{}Type} & \texttt{Care\allowbreak{}Activity\allowbreak{}Type} & ได้ &  & ให้คำปรึกษาหรือฟื้นฟู\\
+\texttt{progress} & \texttt{Care\allowbreak{}Progress} & ได้ &  & ความก้าวหน้าเทียบกับครั้งก่อน\\
+\texttt{summary} & \texttt{text} &  &  & สรุปการดูแล \encmark\\
+\texttt{intervention\allowbreak{}Plan} & \texttt{text} &  &  & แผนการดูแล \encmark\\
+\texttt{confidential\allowbreak{}Notes} & \texttt{text} & ได้ &  & บันทึกลับของผู้เชี่ยวชาญ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{mental\allowbreak{}Health\allowbreak{}User\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{session\allowbreak{}Date}\end{indexlist}
+\subsection{EmergencyCase}
+เรื่องขอความช่วยเหลือด่วนจากรุ่นก่อน รุ่นนี้ไม่สร้างเรื่องใหม่
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{reported\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้แจ้ง\\
+\texttt{owner\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้รับผิดชอบ\\
+\texttt{owner\allowbreak{}Claimed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่รับเรื่อง\\
+\texttt{summary} & \texttt{text} &  &  & รายละเอียด \encmark\\
+\texttt{request\allowbreak{}Key} & \texttt{text} & ได้ &  & รหัสกันการส่งซ้ำ\\
+\texttt{notified\allowbreak{}Count} & \texttt{integer} & ได้ &  & จำนวนผู้ที่ได้รับแจ้ง\\
+\texttt{status} & \texttt{Emergency\allowbreak{}Case\allowbreak{}Status} &  &  & สถานะเรื่อง\\
+\texttt{opened\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่เปิดเรื่อง\\
+\texttt{resolved\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่จบเรื่อง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} + \texttt{request\allowbreak{}Key} \par ดัชนี: \texttt{status} + \texttt{opened\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{owner\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{StudentMeeting}
+นัดพบที่งานพัฒนานักศึกษานัดกับนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{created\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้นัด\\
+\texttt{meet\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลานัด\\
+\texttt{place} & \texttt{text} &  &  & สถานที่\\
+\texttt{notify\allowbreak{}In\allowbreak{}App} & \texttt{boolean} &  &  & แจ้งในระบบ\\
+\texttt{notify\allowbreak{}Email} & \texttt{boolean} &  &  & แจ้งทางอีเมล\\
+\texttt{cancelled\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ยกเลิก\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{meet\allowbreak{}At}; \texttt{meet\allowbreak{}At}; \texttt{created\allowbreak{}By\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{MentalHealthAppointment}
+นัดหมายกับผู้เชี่ยวชาญ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{mental\allowbreak{}Health\allowbreak{}User\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้เชี่ยวชาญ\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{scheduled\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลานัด\\
+\texttt{location} & \texttt{text} &  &  & สถานที่หรือลิงก์\\
+\texttt{note} & \texttt{text} & ได้ &  & หมายเหตุ \encmark\\
+\texttt{status} & \texttt{Mental\allowbreak{}Health\allowbreak{}Appointment\allowbreak{}Status} &  &  & สถานะนัด\\
+\texttt{cancelled\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ยกเลิก\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{scheduled\allowbreak{}At}; \texttt{mental\allowbreak{}Health\allowbreak{}User\allowbreak{}Id} + \texttt{scheduled\allowbreak{}At}; \texttt{status} + \texttt{scheduled\allowbreak{}At}; \texttt{referral\allowbreak{}Id}\end{indexlist}
+\subsection{MentalHealthScheduleOffer}
+ข้อเสนอเวลานัดระหว่างผู้เชี่ยวชาญกับนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{referral\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Case\allowbreak{}Referral} & เคสส่งต่อที่เกี่ยวข้อง\\
+\texttt{proposed\allowbreak{}By\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้เสนอ\\
+\texttt{proposed\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลานัดที่เสนอ\\
+\texttt{location} & \texttt{text} &  &  & สถานที่หรือลิงก์\\
+\texttt{note} & \texttt{text} & ได้ &  & หมายเหตุ \encmark\\
+\texttt{status} & \texttt{Consultation\allowbreak{}Offer\allowbreak{}Status} &  &  & สถานะข้อเสนอ\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{referral\allowbreak{}Id} + \texttt{status} + \texttt{created\allowbreak{}At}; \texttt{proposed\allowbreak{}By\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+
+\section{การขอคำปรึกษาและการสนทนา}
+ข้อความในห้องสนทนาลบทั้งห้องเมื่อจบการคุยหรือห้องหมดอายุ
+\subsection{ConsultationRequest}
+คำขอปรึกษาอาจารย์จากนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{teacher\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ที่ขอปรึกษา\\
+\texttt{teacher\allowbreak{}Kind} & \texttt{Care\allowbreak{}Teacher\allowbreak{}Kind} & ได้ &  & เป็นที่ปรึกษาหรือผู้สอน\\
+\texttt{alert\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Alert}, ไม่ซ้ำ & แจ้งเตือนที่ส่งถึงอาจารย์\\
+\texttt{topic} & \texttt{text} &  &  & เรื่องที่ขอปรึกษา \encmark\\
+\texttt{preferred\allowbreak{}Channel} & \texttt{Consultation\allowbreak{}Preferred\allowbreak{}Channel} &  &  & ช่องทางที่สะดวก\\
+\texttt{note} & \texttt{text} & ได้ &  & รายละเอียดจากนักศึกษา \encmark\\
+\texttt{status} & \texttt{Consultation\allowbreak{}Request\allowbreak{}Status} &  &  & สถานะคำขอ\\
+\texttt{advisor\allowbreak{}Note} & \texttt{text} & ได้ &  & บันทึกของอาจารย์ \encmark\\
+\texttt{scheduled\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลานัดที่ตกลงกัน\\
+\texttt{schedule\allowbreak{}Location} & \texttt{text} & ได้ &  & สถานที่หรือลิงก์\\
+\texttt{accepted\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่รับคำขอ\\
+\texttt{closed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ปิดเรื่อง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{status} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{teacher\allowbreak{}Id} + \texttt{status} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{ConsultationScheduleOffer}
+ข้อเสนอเวลานัดระหว่างอาจารย์กับนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{request\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Consultation\allowbreak{}Request} & คำขอปรึกษา\\
+\texttt{proposed\allowbreak{}By\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้เสนอ\\
+\texttt{proposed\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลานัดที่เสนอ\\
+\texttt{location} & \texttt{text} &  &  & สถานที่หรือลิงก์\\
+\texttt{note} & \texttt{text} & ได้ &  & หมายเหตุ \encmark\\
+\texttt{status} & \texttt{Consultation\allowbreak{}Offer\allowbreak{}Status} &  &  & สถานะข้อเสนอ\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{request\allowbreak{}Id} + \texttt{status} + \texttt{created\allowbreak{}At}; \texttt{proposed\allowbreak{}By\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{StaffConsultation}
+เรื่องที่อาจารย์กับงานพัฒนานักศึกษาคุยกัน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาที่พูดถึง\\
+\texttt{teacher\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์\\
+\texttt{opened\allowbreak{}By} & \texttt{Staff\allowbreak{}Consultation\allowbreak{}Side} &  &  & ฝ่ายที่เปิดเรื่อง\\
+\texttt{teacher\allowbreak{}Kind} & \texttt{Care\allowbreak{}Teacher\allowbreak{}Kind} &  &  & เป็นที่ปรึกษาหรือผู้สอน\\
+\texttt{is\allowbreak{}Urgent} & \texttt{boolean} &  &  & เรื่องเร่งด่วน\\
+\texttt{status} & \texttt{Staff\allowbreak{}Consultation\allowbreak{}Status} &  &  & ฝ่ายที่ต้องตอบ หรือปิดแล้ว\\
+\texttt{closed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ปิดเรื่อง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{status} + \texttt{updated\allowbreak{}At}; \texttt{teacher\allowbreak{}Id} + \texttt{status} + \texttt{updated\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{StaffConsultationMessage}
+ข้อความใน StaffConsultation
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{consultation\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Staff\allowbreak{}Consultation} & เรื่องที่ข้อความนี้อยู่\\
+\texttt{author\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้เขียน\\
+\texttt{side} & \texttt{Staff\allowbreak{}Consultation\allowbreak{}Side} &  &  & ฝ่ายของผู้เขียน\\
+\texttt{body} & \texttt{text} &  &  & ข้อความ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{consultation\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{author\allowbreak{}Id}\end{indexlist}
+\subsection{OpenConsultationRoom}
+ห้องสนทนากับผู้เชี่ยวชาญที่กำลังเปิดอยู่
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User}, ไม่ซ้ำ & นักศึกษา มีได้ครั้งละหนึ่งห้อง\\
+\texttt{specialist\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User}, ไม่ซ้ำ & ผู้เชี่ยวชาญ ว่างระหว่างรอคิว\\
+\texttt{mode} & \texttt{Open\allowbreak{}Consultation\allowbreak{}Mode} &  &  & ระบุตัวตนหรือไม่ระบุตัวตน\\
+\texttt{last\allowbreak{}Sequence} & \texttt{integer} &  &  & เลขข้อความล่าสุด\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{expires\allowbreak{}At} & \texttt{timestamp(3)} &  &  & หมดอายุเมื่อไม่มีการใช้งาน 24 ชั่วโมง\\
+\texttt{closing\allowbreak{}By} & \texttt{Open\allowbreak{}Consultation\allowbreak{}Author} & ได้ &  & ฝ่ายที่กดจบการคุย\\
+\texttt{hospital\allowbreak{}Referred} & \texttt{boolean} &  &  & แนะนำให้ไปโรงพยาบาล\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{specialist\allowbreak{}Id} + \texttt{created\allowbreak{}At} + \texttt{id}; \texttt{expires\allowbreak{}At}\end{indexlist}
+\subsection{OpenConsultationMessage}
+ข้อความในห้องสนทนา
+\begin{datadict}
+\texttt{room\allowbreak{}Id} & \texttt{text} &  & PK, FK \texttt{Open\allowbreak{}Consultation\allowbreak{}Room} & ห้องสนทนา\\
+\texttt{sequence} & \texttt{integer} &  & PK & ลำดับข้อความ\\
+\texttt{author} & \texttt{Open\allowbreak{}Consultation\allowbreak{}Author} &  &  & ฝ่ายผู้ส่ง\\
+\texttt{client\allowbreak{}Message\allowbreak{}Id} & \texttt{text} &  &  & รหัสกันการส่งซ้ำ\\
+\texttt{body} & \texttt{text} &  &  & ข้อความ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{room\allowbreak{}Id} + \texttt{author} + \texttt{client\allowbreak{}Message\allowbreak{}Id}\end{indexlist}
+\subsection{IdentifiedConsultationDailyTotal}
+จำนวนห้องแบบระบุตัวตนรายวัน ใช้ทำสถิติหลังลบห้อง
+\begin{datadict}
+\texttt{day} & \texttt{date} &  & PK & วันที่\\
+\texttt{accepted\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนห้องที่รับ\\
+\texttt{hospital\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนที่แนะนำไปโรงพยาบาล\\
+\end{datadict}
+\subsection{EphemeralChatSession}
+ห้องแชทชั่วคราวจากรุ่นก่อน รุ่นนี้ไม่เขียนข้อมูลเพิ่ม
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{staff\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & บุคลากร\\
+\texttt{status} & \texttt{Ephemeral\allowbreak{}Chat\allowbreak{}Session\allowbreak{}Status} &  &  & สถานะห้อง\\
+\texttt{consultation\allowbreak{}Request\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{Consultation\allowbreak{}Request}, ไม่ซ้ำ & คำขอปรึกษาที่เกี่ยวข้อง\\
+\texttt{last\allowbreak{}Message\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาข้อความล่าสุด\\
+\texttt{student\allowbreak{}Last\allowbreak{}Read\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่นักศึกษาอ่านล่าสุด\\
+\texttt{staff\allowbreak{}Last\allowbreak{}Read\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่บุคลากรอ่านล่าสุด\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} + \texttt{staff\allowbreak{}Id} \par ดัชนี: \texttt{staff\allowbreak{}Id} + \texttt{last\allowbreak{}Message\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{last\allowbreak{}Message\allowbreak{}At}; \texttt{status} + \texttt{last\allowbreak{}Message\allowbreak{}At}\end{indexlist}
+\subsection{EphemeralChatMessage}
+ข้อความในห้องแชทชั่วคราวจากรุ่นก่อน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{session\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Ephemeral\allowbreak{}Chat\allowbreak{}Session} & ห้องแชท\\
+\texttt{sender\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้ส่ง\\
+\texttt{body} & \texttt{text} &  &  & ข้อความ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{session\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{sender\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+
+\section{พฤติกรรมและปัญหาการเรียน}
+ใช้กับกลุ่มที่ 4 ตาม TOR 6.4 และระบบจัดการปัญหาการเรียนและฝึกปฏิบัติ
+\subsection{BehaviorRecord}
+ข้อสังเกตที่อาจารย์แจ้งเกี่ยวกับนักศึกษา
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{instructor\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ผู้แจ้ง\\
+\texttt{observed\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่พบ\\
+\texttt{category} & \texttt{text} &  &  & ประเภท\\
+\texttt{details} & \texttt{text} &  &  & รายละเอียด \encmark\\
+\texttt{severity} & \texttt{Behavior\allowbreak{}Severity} &  &  & ความรุนแรง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{instructor\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{observed\allowbreak{}At}\end{indexlist}
+\subsection{LearningIssue}
+ปัญหาการเรียนรายวิชาหรือการฝึกปฏิบัติ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{reporter\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & อาจารย์ผู้แจ้ง\\
+\texttt{instructor\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & อาจารย์ผู้สอนที่ที่ปรึกษาเลือกประสาน\\
+\texttt{type} & \texttt{Learning\allowbreak{}Issue\allowbreak{}Type} &  &  & รายวิชาหรือฝึกปฏิบัติ\\
+\texttt{category} & \texttt{Learning\allowbreak{}Issue\allowbreak{}Category} &  &  & ประเภทปัญหา\\
+\texttt{course\allowbreak{}Code} & \texttt{text} & ได้ &  & รหัสวิชา\\
+\texttt{course\allowbreak{}Name} & \texttt{text} &  &  & ชื่อวิชา\\
+\texttt{practice\allowbreak{}Site} & \texttt{text} & ได้ &  & แหล่งฝึก\\
+\texttt{absence\allowbreak{}Count} & \texttt{integer} & ได้ &  & จำนวนครั้งที่ขาด\\
+\texttt{occurred\allowbreak{}At} & \texttt{timestamp(3)} &  &  & วันที่เกิด\\
+\texttt{details} & \texttt{text} &  &  & รายละเอียด \encmark\\
+\texttt{resolved\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่จบเรื่อง\\
+\texttt{resolved\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ปิดเรื่อง\\
+\texttt{resolution\allowbreak{}Note} & \texttt{text} & ได้ &  & สรุปผล \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{resolved\allowbreak{}At} + \texttt{created\allowbreak{}At}; \texttt{reporter\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{resolved\allowbreak{}By\allowbreak{}User\allowbreak{}Id}; \texttt{occurred\allowbreak{}At}; \texttt{instructor\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{LearningPlanStep}
+ขั้นตอนในแผนช่วยเหลือด้านการเรียน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{issue\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Learning\allowbreak{}Issue} & ปัญหาการเรียน\\
+\texttt{title} & \texttt{text} &  &  & สิ่งที่ต้องทำ \encmark\\
+\texttt{owner} & \texttt{Learning\allowbreak{}Step\allowbreak{}Owner} &  &  & ผู้รับผิดชอบ\\
+\texttt{due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & กำหนดเสร็จ\\
+\texttt{done\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ทำเสร็จ\\
+\texttt{result} & \texttt{text} & ได้ &  & ผลที่ได้ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{issue\allowbreak{}Id} + \texttt{created\allowbreak{}At}\end{indexlist}
+
+\section{การแจ้งเตือนและสัญญาณจากแชท AI}
+ระบบเก็บเฉพาะรหัสสัญญาณจากแชท AI ไม่เก็บข้อความที่นักศึกษาพิมพ์
+\subsection{Alert}
+การแจ้งเตือนในระบบถึงผู้ใช้หนึ่งคน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{recipient\allowbreak{}User\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & ผู้รับ\\
+\texttt{actor\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ที่ทำให้เกิดการแจ้งเตือน\\
+\texttt{student\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสบัญชีนักศึกษาที่เกี่ยวข้อง\\
+\texttt{type} & \texttt{Alert\allowbreak{}Type} &  &  & ชนิดการแจ้งเตือน\\
+\texttt{priority} & \texttt{Alert\allowbreak{}Priority} &  &  & ความสำคัญ\\
+\texttt{title} & \texttt{text} &  &  & หัวข้อ\\
+\texttt{message} & \texttt{text} &  &  & ข้อความ \encmark\\
+\texttt{status} & \texttt{Alert\allowbreak{}Status} &  &  & ยังไม่อ่าน รับทราบ หรือปิด\\
+\texttt{due\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & กำหนดดำเนินการ\\
+\texttt{escalation\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนครั้งที่เตือนซ้ำ\\
+\texttt{last\allowbreak{}Escalated\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่เตือนซ้ำล่าสุด\\
+\texttt{is\allowbreak{}Escalation} & \texttt{boolean} &  &  & เป็นการเตือนซ้ำ\\
+\texttt{source\allowbreak{}Type} & \texttt{text} & ได้ &  & ชนิดของเรื่องต้นทาง\\
+\texttt{source\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสของเรื่องต้นทาง\\
+\texttt{acknowledged\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่รับทราบ\\
+\texttt{closed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ปิด\\
+\texttt{resolution\allowbreak{}Note} & \texttt{text} & ได้ &  & ผลการดำเนินการ \encmark\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{recipient\allowbreak{}User\allowbreak{}Id} + \texttt{status} + \texttt{created\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{type} + \texttt{status} + \texttt{due\allowbreak{}At}; \texttt{type} + \texttt{source\allowbreak{}Type} + \texttt{source\allowbreak{}Id} + \texttt{student\allowbreak{}Id}\end{indexlist}
+\subsection{StudentWellnessTrendSummary}
+จำนวนครั้งที่พบสัญญาณแต่ละชนิด
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{signal\allowbreak{}Code} & \texttt{Wellness\allowbreak{}Trend\allowbreak{}Signal\allowbreak{}Code} &  &  & รหัสสัญญาณ\\
+\texttt{occurrence\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนครั้งที่พบ\\
+\texttt{first\allowbreak{}Detected\allowbreak{}At} & \texttt{timestamp(3)} &  &  & พบครั้งแรก\\
+\texttt{last\allowbreak{}Detected\allowbreak{}At} & \texttt{timestamp(3)} &  &  & พบครั้งล่าสุด\\
+\texttt{resolved\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ดำเนินการแล้ว ล้างเมื่อพบใหม่\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} + \texttt{signal\allowbreak{}Code} \par ดัชนี: \texttt{signal\allowbreak{}Code} + \texttt{last\allowbreak{}Detected\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{last\allowbreak{}Detected\allowbreak{}At}\end{indexlist}
+\subsection{StudentWellnessTrendHit}
+การพบสัญญาณแต่ละครั้ง
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{signal\allowbreak{}Code} & \texttt{Wellness\allowbreak{}Trend\allowbreak{}Signal\allowbreak{}Code} &  &  & รหัสสัญญาณ\\
+\texttt{source} & \texttt{text} &  &  & แหล่งที่พบ\\
+\texttt{detected\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่พบ\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{signal\allowbreak{}Code} + \texttt{detected\allowbreak{}At}; \texttt{student\allowbreak{}Id} + \texttt{detected\allowbreak{}At}; \texttt{source} + \texttt{detected\allowbreak{}At}\end{indexlist}
+\subsection{CrisisContact}
+ผลการติดต่อนักศึกษาหลังพบสัญญาณวิกฤต
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{actor\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ติดต่อ\\
+\texttt{outcome} & \texttt{Crisis\allowbreak{}Contact\allowbreak{}Outcome} &  &  & ผลการติดต่อ\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{actor\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{StudentChatMemory}
+สรุปการคุยกับ AI จากรุ่นก่อน รุ่นนี้ลบเมื่อครบกำหนดและไม่เขียนเพิ่ม
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{student\allowbreak{}Id} & \texttt{text} &  & FK \texttt{User} & นักศึกษาเจ้าของข้อมูล\\
+\texttt{persona\allowbreak{}Id} & \texttt{text} &  &  & ผู้ช่วย AI ที่คุยด้วย\\
+\texttt{summary} & \texttt{text} &  &  & สรุปสั้น \encmark\\
+\texttt{last\allowbreak{}Topic} & \texttt{text} & ได้ &  & หัวข้อล่าสุด \encmark\\
+\texttt{turn\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนรอบการคุย\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{student\allowbreak{}Id} + \texttt{persona\allowbreak{}Id} \par ดัชนี: \texttt{student\allowbreak{}Id} + \texttt{updated\allowbreak{}At}\end{indexlist}
+
+\section{เนื้อหาเว็บไซต์ การตั้งค่า และแบบประเมินความพึงพอใจ}
+ผู้ดูแลระบบและงานพัฒนานักศึกษาจัดการผ่านหน้าเว็บ
+\subsection{SiteSettings}
+การตั้งค่าระบบ มีแถวเดียว ไม่เก็บรหัสลับ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & มีค่าเดียวคือ default\\
+\texttt{maintenance\allowbreak{}Enabled} & \texttt{boolean} &  &  & ปิดปรับปรุงระบบ\\
+\texttt{maintenance\allowbreak{}Message} & \texttt{text} &  &  & ข้อความขณะปิดปรับปรุง\\
+\texttt{public\allowbreak{}Announcement} & \texttt{jsonb} & ได้ &  & ประกาศหน้าสาธารณะ\\
+\texttt{student\allowbreak{}Announcement} & \texttt{jsonb} & ได้ &  & ประกาศสำหรับนักศึกษา\\
+\texttt{faculty\allowbreak{}Name\allowbreak{}Th} & \texttt{text} &  &  & ชื่อคณะภาษาไทย\\
+\texttt{university\allowbreak{}Name\allowbreak{}Th} & \texttt{text} &  &  & ชื่อมหาวิทยาลัยภาษาไทย\\
+\texttt{faculty\allowbreak{}English\allowbreak{}Banner} & \texttt{text} &  &  & ชื่อคณะภาษาอังกฤษ\\
+\texttt{contact\allowbreak{}Address} & \texttt{text} &  &  & ที่อยู่\\
+\texttt{contact\allowbreak{}Phone\allowbreak{}Display} & \texttt{text} &  &  & เบอร์โทรที่แสดง\\
+\texttt{contact\allowbreak{}Phone\allowbreak{}Tel} & \texttt{text} &  &  & เบอร์สำหรับกดโทร\\
+\texttt{contact\allowbreak{}Fax\allowbreak{}Display} & \texttt{text} &  &  & เบอร์โทรสาร\\
+\texttt{contact\allowbreak{}Office\allowbreak{}Hours\allowbreak{}Label} & \texttt{text} &  &  & ชื่อช่วงเวลาทำการ\\
+\texttt{contact\allowbreak{}Office\allowbreak{}Hours} & \texttt{text} &  &  & เวลาทำการ\\
+\texttt{chat\allowbreak{}Enabled} & \texttt{boolean} &  &  & เปิดห้องสนทนากับผู้เชี่ยวชาญ\\
+\texttt{chat\allowbreak{}Days} & \texttt{int4[]} &  &  & วันที่เปิดห้องสนทนา\\
+\texttt{chat\allowbreak{}Start} & \texttt{text} &  &  & เวลาเปิด\\
+\texttt{chat\allowbreak{}End} & \texttt{text} &  &  & เวลาปิด\\
+\texttt{counselor\allowbreak{}Name} & \texttt{text} &  &  & เลิกใช้แล้ว\\
+\texttt{counselor\allowbreak{}Phone} & \texttt{text} &  &  & เลิกใช้แล้ว\\
+\texttt{ga\allowbreak{}Measurement\allowbreak{}Id} & \texttt{text} &  &  & รหัส Google Analytics\\
+\texttt{seo\allowbreak{}Pages} & \texttt{jsonb} & ได้ &  & Meta Title และ Description รายหน้า\\
+\texttt{advisor\allowbreak{}Guide\allowbreak{}Url} & \texttt{text} &  &  & ลิงก์วิดีโอสำหรับอาจารย์ที่ปรึกษา\\
+\texttt{mental\allowbreak{}Health\allowbreak{}Guide\allowbreak{}Url} & \texttt{text} &  &  & ลิงก์วิดีโอสำหรับผู้ให้การปรึกษา\\
+\texttt{hidden\allowbreak{}Home\allowbreak{}Sections} & \texttt{text[]} & ได้ &  & ส่วนของหน้าแรกที่ปิดไว้\\
+\texttt{home\allowbreak{}Texts} & \texttt{jsonb} & ได้ &  & ข้อความหน้าแรกที่แก้เอง\\
+\texttt{group\allowbreak{}Rounds\allowbreak{}Enabled} & \texttt{boolean} &  &  & ส่ง GHQ-28 ซ้ำตามกลุ่ม\\
+\texttt{group\allowbreak{}Round\allowbreak{}Normal\allowbreak{}Days} & \texttt{integer} &  &  & รอบกลุ่มปกติ (วัน)\\
+\texttt{group\allowbreak{}Round\allowbreak{}Medium\allowbreak{}Days} & \texttt{integer} &  &  & รอบกลุ่มเสี่ยง (วัน)\\
+\texttt{group\allowbreak{}Round\allowbreak{}High\allowbreak{}Days} & \texttt{integer} &  &  & รอบกลุ่มป่วย (วัน)\\
+\texttt{updated\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ &  & ผู้แก้ไขล่าสุด\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\subsection{SiteMediaItem}
+แบนเนอร์ ภาพ วิดีโอ และกิจกรรม
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{slot} & \texttt{Site\allowbreak{}Media\allowbreak{}Slot} &  &  & ตำแหน่งที่แสดง\\
+\texttt{title} & \texttt{text} &  &  & ชื่อ\\
+\texttt{alt\allowbreak{}Text} & \texttt{text} &  &  & คำอธิบายภาพ\\
+\texttt{image\allowbreak{}Path} & \texttt{text} &  &  & ชื่อไฟล์ภาพ\\
+\texttt{href} & \texttt{text} & ได้ &  & ลิงก์ปลายทาง\\
+\texttt{cta\allowbreak{}Label} & \texttt{text} & ได้ &  & ข้อความบนปุ่ม\\
+\texttt{tag} & \texttt{text} & ได้ &  & ป้ายหมวด\\
+\texttt{summary} & \texttt{text} & ได้ &  & คำโปรย\\
+\texttt{article\allowbreak{}Content} & \texttt{jsonb} & ได้ &  & เนื้อหากิจกรรม\\
+\texttt{sort\allowbreak{}Order} & \texttt{integer} &  &  & ลำดับ\\
+\texttt{is\allowbreak{}Active} & \texttt{boolean} &  &  & แสดงบนเว็บ\\
+\texttt{created\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ &  & ผู้เพิ่ม\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{slot} + \texttt{is\allowbreak{}Active} + \texttt{sort\allowbreak{}Order}; \texttt{created\allowbreak{}By\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{ActivityPhoto}
+ภาพในอัลบั้มกิจกรรม
+\begin{datadict}
+\texttt{id} & \texttt{integer} &  & PK & รหัสประจำแถว\\
+\texttt{activity\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Site\allowbreak{}Media\allowbreak{}Item} & กิจกรรม\\
+\texttt{digest} & \texttt{text} &  &  & ค่าแฮชของไฟล์ กันภาพซ้ำ\\
+\texttt{mime} & \texttt{text} &  &  & ชนิดไฟล์\\
+\texttt{content} & \texttt{bytea} &  &  & เนื้อภาพจากรุ่นก่อน รุ่นนี้เก็บภาพเป็นไฟล์\\
+\texttt{caption} & \texttt{text} &  &  & คำบรรยาย\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{activity\allowbreak{}Id} + \texttt{digest}\end{indexlist}
+\subsection{ContentPage}
+หน้าหลักสูตรและหน้าข้อมูลที่ผู้ดูแลเขียนเอง
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{kind} & \texttt{Content\allowbreak{}Page\allowbreak{}Kind} &  &  & หน้าหลักสูตรหรือหน้าทั่วไป\\
+\texttt{slug} & \texttt{text} &  &  & ที่อยู่ลิงก์\\
+\texttt{title} & \texttt{text} &  &  & ชื่อหน้า\\
+\texttt{summary} & \texttt{text} &  &  & คำโปรย\\
+\texttt{body} & \texttt{text} &  &  & เนื้อหา\\
+\texttt{meta\allowbreak{}Title} & \texttt{text} &  &  & Meta Title\\
+\texttt{meta\allowbreak{}Description} & \texttt{text} &  &  & Meta Description\\
+\texttt{is\allowbreak{}Published} & \texttt{boolean} &  &  & เผยแพร่แล้ว\\
+\texttt{sort\allowbreak{}Order} & \texttt{integer} &  &  & ลำดับ\\
+\texttt{updated\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ &  & ผู้แก้ไขล่าสุด\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{kind} + \texttt{slug} \par ดัชนี: \texttt{is\allowbreak{}Published} + \texttt{kind} + \texttt{sort\allowbreak{}Order}\end{indexlist}
+\subsection{AcademicTermCalendar}
+วันเริ่มภาคเรียนของแต่ละปีการศึกษา
+\begin{datadict}
+\texttt{academic\allowbreak{}Year} & \texttt{integer} &  & PK & ปีการศึกษา พ.ศ.\\
+\texttt{first\allowbreak{}Start} & \texttt{date} &  &  & วันเริ่มภาคต้น\\
+\texttt{second\allowbreak{}Start} & \texttt{date} &  &  & วันเริ่มภาคปลาย\\
+\texttt{summer\allowbreak{}Start} & \texttt{date} &  &  & วันเริ่มภาคฤดูร้อน\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\subsection{EmailBlast}
+อีเมลประกาศที่ส่งถึงผู้ใช้หลายคน
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{subject} & \texttt{text} &  &  & หัวเรื่อง\\
+\texttt{body} & \texttt{text} &  &  & เนื้อหา\\
+\texttt{audience} & \texttt{text} &  &  & กลุ่มผู้รับ\\
+\texttt{status} & \texttt{Email\allowbreak{}Blast\allowbreak{}Status} &  &  & กำลังส่งหรือเสร็จแล้ว\\
+\texttt{recipient\allowbreak{}Count} & \texttt{integer} &  &  & จำนวนผู้รับ\\
+\texttt{sent\allowbreak{}Count} & \texttt{integer} &  &  & ส่งสำเร็จ\\
+\texttt{failed\allowbreak{}Count} & \texttt{integer} &  &  & ส่งไม่สำเร็จ\\
+\texttt{actor\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ส่ง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{created\allowbreak{}At}; \texttt{actor\allowbreak{}User\allowbreak{}Id}\end{indexlist}
+\subsection{ServiceEvaluation}
+แบบประเมินความพึงพอใจต่อเว็บไซต์
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{title} & \texttt{text} &  &  & ชื่อแบบประเมิน\\
+\texttt{description} & \texttt{text} &  &  & คำอธิบาย\\
+\texttt{questions} & \texttt{text[]} & ได้ &  & รายการคำถาม\\
+\texttt{audience\allowbreak{}Roles} & \texttt{Role[]} &  &  & บทบาทที่ให้ตอบ\\
+\texttt{collect\allowbreak{}Comment} & \texttt{boolean} &  &  & รับความคิดเห็นเพิ่มเติม\\
+\texttt{status} & \texttt{Service\allowbreak{}Evaluation\allowbreak{}Status} &  &  & ร่าง เผยแพร่ หรือปิด\\
+\texttt{revision} & \texttt{integer} &  &  & จำนวนครั้งที่แก้ไข\\
+\texttt{published\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่เผยแพร่\\
+\texttt{opens\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาเปิด\\
+\texttt{closes\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาปิดตามกำหนด\\
+\texttt{closed\allowbreak{}At} & \texttt{timestamp(3)} & ได้ &  & เวลาที่ปิดจริง\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{created\allowbreak{}At} + \texttt{id}; \texttt{status} + \texttt{opens\allowbreak{}At} + \texttt{id}\end{indexlist}
+\subsection{ServiceEvaluationResponse}
+การตอบแบบประเมินความพึงพอใจหนึ่งครั้ง
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{evaluation\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Service\allowbreak{}Evaluation} & แบบประเมิน\\
+\texttt{respondent\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้ตอบ\\
+\texttt{comment} & \texttt{text} & ได้ &  & ความคิดเห็น \encmark\\
+\texttt{submitted\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่ส่ง\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{evaluation\allowbreak{}Id} + \texttt{respondent\allowbreak{}Id} \par ดัชนี: \texttt{evaluation\allowbreak{}Id} + \texttt{submitted\allowbreak{}At} + \texttt{id}; \texttt{respondent\allowbreak{}Id}\end{indexlist}
+\subsection{ServiceEvaluationRating}
+คะแนนรายข้อ
+\begin{datadict}
+\texttt{response\allowbreak{}Id} & \texttt{text} &  & PK, FK \texttt{Service\allowbreak{}Evaluation\allowbreak{}Response} & การตอบ\\
+\texttt{question\allowbreak{}Index} & \texttt{integer} &  & PK & ลำดับคำถาม\\
+\texttt{score} & \texttt{integer} &  &  & คะแนน 0 ถึง 5\\
+\end{datadict}
+
+\section{บันทึกระบบ}
+ลบอัตโนมัติเมื่อครบ 90 วันตามค่าเริ่มต้น ตั้งได้ 90 ถึง 730 วัน
+\subsection{AuditLog}
+ประวัติการกระทำสำคัญในระบบ
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{actor\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ & FK \texttt{User} & ผู้กระทำ\\
+\texttt{action} & \texttt{text} &  &  & รหัสการกระทำ\\
+\texttt{entity\allowbreak{}Type} & \texttt{text} &  &  & ชนิดข้อมูล\\
+\texttt{entity\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสข้อมูล\\
+\texttt{description} & \texttt{text} &  &  & รายละเอียด ไม่เก็บค่าที่กรอก\\
+\texttt{ip\allowbreak{}Address} & \texttt{text} & ได้ &  & ที่อยู่ IP ของผู้ใช้\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{actor\allowbreak{}User\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{entity\allowbreak{}Type} + \texttt{created\allowbreak{}At}; \texttt{created\allowbreak{}At}\end{indexlist}
+\subsection{TrafficLog}
+บันทึกการเรียก API
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{method} & \texttt{text} &  &  & วิธีเรียก HTTP\\
+\texttt{path} & \texttt{text} &  &  & เส้นทาง ไม่เก็บค่าใน query\\
+\texttt{status\allowbreak{}Code} & \texttt{integer} &  &  & รหัสผลลัพธ์\\
+\texttt{duration\allowbreak{}Ms} & \texttt{integer} & ได้ &  & เวลาที่ใช้ (มิลลิวินาที)\\
+\texttt{ip\allowbreak{}Address} & \texttt{text} & ได้ &  & ที่อยู่ IP ของผู้ใช้\\
+\texttt{user\allowbreak{}Agent} & \texttt{text} & ได้ &  & เบราว์เซอร์ที่ใช้\\
+\texttt{actor\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ &  & รหัสผู้ใช้ ไม่ผูกกับตาราง User\\
+\texttt{protocol} & \texttt{text} & ได้ &  & เวอร์ชัน HTTP\\
+\end{datadict}
+\begin{indexlist}ดัชนี: \texttt{path} + \texttt{created\allowbreak{}At}; \texttt{created\allowbreak{}At}; \texttt{actor\allowbreak{}User\allowbreak{}Id} + \texttt{created\allowbreak{}At}; \texttt{ip\allowbreak{}Address} + \texttt{created\allowbreak{}At}\end{indexlist}
+
+\section{ค่าที่กำหนดไว้ล่วงหน้า}
+คอลัมน์ที่มีชนิดเป็นชื่อด้านล่างรับได้เฉพาะค่าในรายการ
+\begin{enumdict}
+\texttt{Alert\allowbreak{}Priority} & \texttt{LOW}, \texttt{MEDIUM}, \texttt{HIGH}, \texttt{CRITICAL} & ความสำคัญของการแจ้งเตือน\\ \addlinespace
+\texttt{Alert\allowbreak{}Status} & \texttt{OPEN}, \texttt{ACKNOWLEDGED}, \texttt{CLOSED} & สถานะการแจ้งเตือน\\ \addlinespace
+\texttt{Alert\allowbreak{}Type} & \texttt{ADVISOR\_FOLLOW\_UP}, \texttt{BEHAVIOR\_REPORTED}, \texttt{REFERRAL\_RECEIVED}, \texttt{HIGH\_RISK\_SCREENING}, \texttt{SOS\_OPENED}, \texttt{CHAT\_MESSAGE} & ชนิดการแจ้งเตือน\\ \addlinespace
+\texttt{Assessment\allowbreak{}Instrument} & \texttt{Q2}, \texttt{ST5}, \texttt{Q9}, \texttt{Q8} & เครื่องมือของ StudentAssessment\\ \addlinespace
+\texttt{Behavior\allowbreak{}Severity} & \texttt{LOW}, \texttt{MEDIUM}, \texttt{HIGH} & ความรุนแรงของข้อสังเกต\\ \addlinespace
+\texttt{Care\allowbreak{}Activity\allowbreak{}Type} & \texttt{COUNSELING}, \texttt{REHABILITATION} & ให้คำปรึกษา / ฟื้นฟู\\ \addlinespace
+\texttt{Care\allowbreak{}Level} & \texttt{RED}, \texttt{ORANGE}, \texttt{YELLOW}, \texttt{GREEN} & สีการติดตาม แดง ส้ม เหลือง เขียว\\ \addlinespace
+\texttt{Care\allowbreak{}Plan\allowbreak{}Owner} & \texttt{CARER}, \texttt{STUDENT} & ผู้ดูแล / นักศึกษา\\ \addlinespace
+\texttt{Care\allowbreak{}Progress} & \texttt{BETTER}, \texttt{SAME}, \texttt{WORSE} & ดีขึ้น / เท่าเดิม / แย่ลง\\ \addlinespace
+\texttt{Care\allowbreak{}Teacher\allowbreak{}Kind} & \texttt{ADVISOR}, \texttt{INSTRUCTOR} & ที่ปรึกษา / ผู้สอน\\ \addlinespace
+\texttt{Consultation\allowbreak{}Offer\allowbreak{}Status} & \texttt{PENDING}, \texttt{ACCEPTED}, \texttt{SUPERSEDED}, \texttt{CANCELLED} & สถานะข้อเสนอเวลานัด\\ \addlinespace
+\texttt{Consultation\allowbreak{}Preferred\allowbreak{}Channel} & \texttt{IN\_PERSON}, \texttt{ONLINE}, \texttt{PHONE}, \texttt{MESSAGE} & พบตัว / ออนไลน์ / โทรศัพท์ / ข้อความ\\ \addlinespace
+\texttt{Consultation\allowbreak{}Request\allowbreak{}Status} & \texttt{AWAITING\_OUTCOME}, \texttt{PENDING}, \texttt{ACCEPTED}, \texttt{SCHEDULED}, \texttt{CLOSED}, \texttt{CANCEL\_REQUESTED}, \texttt{CANCELLED} & สถานะคำขอปรึกษา\\ \addlinespace
+\texttt{Content\allowbreak{}Page\allowbreak{}Kind} & \texttt{COURSE}, \texttt{PAGE} & หน้าหลักสูตร / หน้าทั่วไป\\ \addlinespace
+\texttt{Crisis\allowbreak{}Contact\allowbreak{}Outcome} & \texttt{SAFE}, \texttt{FALSE\_ALARM}, \texttt{UNREACHABLE}, \texttt{CASE\_OPENED} & ปลอดภัย / เตือนผิด / ติดต่อไม่ได้ / เปิดเคสแล้ว\\ \addlinespace
+\texttt{Email\allowbreak{}Blast\allowbreak{}Status} & \texttt{SENDING}, \texttt{COMPLETED} & กำลังส่ง / เสร็จแล้ว\\ \addlinespace
+\texttt{Emergency\allowbreak{}Case\allowbreak{}Status} & \texttt{OPEN}, \texttt{IN\_PROGRESS}, \texttt{RESOLVED} & สถานะเรื่องด่วน\\ \addlinespace
+\texttt{Ephemeral\allowbreak{}Chat\allowbreak{}Session\allowbreak{}Status} & \texttt{ACTIVE} & สถานะห้องแชทจากรุ่นก่อน\\ \addlinespace
+\texttt{Erasure\allowbreak{}Request\allowbreak{}Status} & \texttt{PENDING}, \texttt{APPROVED}, \texttt{REJECTED} & รอพิจารณา / อนุมัติ / ไม่อนุมัติ ใช้กับคำขอทุกชนิด\\ \addlinespace
+\texttt{Learning\allowbreak{}Issue\allowbreak{}Category} & \texttt{ABSENCE}, \texttt{PERFORMANCE}, \texttt{ASSIGNMENT}, \texttt{ADJUSTMENT}, \texttt{REGISTRATION}, \texttt{OTHER} & ขาดเรียน / ผลการเรียน / งานค้าง / ปรับตัว / ทะเบียน / อื่น ๆ\\ \addlinespace
+\texttt{Learning\allowbreak{}Issue\allowbreak{}Type} & \texttt{COURSE}, \texttt{PRACTICE} & รายวิชา / ฝึกปฏิบัติ\\ \addlinespace
+\texttt{Learning\allowbreak{}Step\allowbreak{}Owner} & \texttt{STUDENT}, \texttt{ADVISOR}, \texttt{INSTRUCTOR}, \texttt{REGISTRAR} & นักศึกษา / ที่ปรึกษา / ผู้สอน / ทะเบียน\\ \addlinespace
+\texttt{Mental\allowbreak{}Health\allowbreak{}Appointment\allowbreak{}Status} & \texttt{AWAITING\_OUTCOME}, \texttt{SCHEDULED}, \texttt{COMPLETED}, \texttt{CANCELLED}, \texttt{NO\_SHOW} & สถานะนัดกับผู้เชี่ยวชาญ\\ \addlinespace
+\texttt{Open\allowbreak{}Consultation\allowbreak{}Author} & \texttt{STUDENT}, \texttt{SPECIALIST} & ฝ่ายในห้องสนทนา\\ \addlinespace
+\texttt{Open\allowbreak{}Consultation\allowbreak{}Mode} & \texttt{ANONYMOUS}, \texttt{IDENTIFIED} & ไม่ระบุตัวตน / ระบุตัวตน\\ \addlinespace
+\texttt{Referral\allowbreak{}Status} & \texttt{PENDING}, \texttt{ACCEPTED}, \texttt{CLOSED} & รอรับ / รับแล้ว / ปิดแล้ว\\ \addlinespace
+\texttt{Referral\allowbreak{}Target} & \texttt{STUDENT\_DEVELOPMENT}, \texttt{COUNSELING\_CENTER} & งานพัฒนานักศึกษา / ทีมสุขภาพจิต\\ \addlinespace
+\texttt{Risk\allowbreak{}Level} & \texttt{NORMAL}, \texttt{MEDIUM}, \texttt{HIGH} & ปกติ / เสี่ยงปานกลาง / เสี่ยงสูง\\ \addlinespace
+\texttt{Role} & \texttt{STUDENT}, \texttt{ADVISOR}, \texttt{STUDENT\_DEVELOPMENT}, \texttt{MENTAL\_HEALTH}, \texttt{INSTRUCTOR}, \texttt{EXECUTIVE}, \texttt{ADMIN} & บทบาทผู้ใช้ INSTRUCTOR เป็นค่าจากรุ่นก่อน ระบบนับเป็น ADVISOR\\ \addlinespace
+\texttt{Service\allowbreak{}Evaluation\allowbreak{}Status} & \texttt{DRAFT}, \texttt{PUBLISHED}, \texttt{CLOSED} & ร่าง / เผยแพร่ / ปิด\\ \addlinespace
+\texttt{Site\allowbreak{}Media\allowbreak{}Slot} & \texttt{HOME\_HERO}, \texttt{HOME\_GALLERY}, \texttt{STUDENT\_ACTIVITY}, \texttt{HOME\_VIDEO} & ตำแหน่งแสดงสื่อ\\ \addlinespace
+\texttt{Staff\allowbreak{}Consultation\allowbreak{}Side} & \texttt{TEACHER}, \texttt{STUDENT\_DEVELOPMENT} & อาจารย์ / งานพัฒนานักศึกษา\\ \addlinespace
+\texttt{Staff\allowbreak{}Consultation\allowbreak{}Status} & \texttt{WAITING\_STUDENT\_DEVELOPMENT}, \texttt{WAITING\_TEACHER}, \texttt{CLOSED} & ฝ่ายที่ต้องตอบ หรือปิดแล้ว\\ \addlinespace
+\texttt{Survey\allowbreak{}Audience\allowbreak{}Type} & \texttt{ALL\_STUDENTS}, \texttt{RULE\_BASED} & ทุกคน / ตามเงื่อนไข\\ \addlinespace
+\texttt{Survey\allowbreak{}Frequency} & \texttt{ONE\_SHOT}, \texttt{WEEKLY}, \texttt{ACADEMIC\_TERM}, \texttt{CUSTOM\_INTERVAL} & ครั้งเดียว / รายสัปดาห์ / รายภาคเรียน / กำหนดเอง\\ \addlinespace
+\texttt{Survey\allowbreak{}Instrument\allowbreak{}Code} & \texttt{GHQ28}, \texttt{CUSTOM}, \texttt{ST5}, \texttt{Q2}, \texttt{Q9}, \texttt{Q8} & เครื่องมือของแบบประเมิน\\ \addlinespace
+\texttt{Survey\allowbreak{}Question\allowbreak{}Type} & \texttt{TEXT}, \texttt{TEXTAREA}, \texttt{SINGLE\_CHOICE}, \texttt{MULTIPLE\_CHOICE}, \texttt{SCALE}, \texttt{NUMBER}, \texttt{DATE} & ชนิดคำถาม\\ \addlinespace
+\texttt{Survey\allowbreak{}Schedule\allowbreak{}Unit} & \texttt{DAYS}, \texttt{WEEKS}, \texttt{MONTHS} & วัน / สัปดาห์ / เดือน\\ \addlinespace
+\texttt{Survey\allowbreak{}Status} & \texttt{DRAFT}, \texttt{PUBLISHED}, \texttt{ARCHIVED} & ร่าง / เผยแพร่ / เก็บถาวร\\ \addlinespace
+\texttt{Survey\allowbreak{}Version\allowbreak{}Status} & \texttt{DRAFT}, \texttt{PUBLISHED} & ร่าง / เผยแพร่\\ \addlinespace
+\texttt{Survey\allowbreak{}Wave\allowbreak{}Kind} & \texttt{ROUND}, \texttt{FOLLOW\_UP} & รอบทั้งกลุ่ม / รอบรายคน\\ \addlinespace
+\texttt{Survey\allowbreak{}Wave\allowbreak{}Status} & \texttt{SCHEDULED}, \texttt{OPEN}, \texttt{CLOSED}, \texttt{CANCELLED} & ตั้งเวลาไว้ / เปิด / ปิด / ยกเลิก\\ \addlinespace
+\texttt{Wellness\allowbreak{}Trend\allowbreak{}Signal\allowbreak{}Code} & \texttt{DEPRESSIVE\_THEME}, \texttt{ANXIETY\_THEME}, \texttt{ACADEMIC\_STRESS}, \texttt{SLEEP\_DISTURBANCE}, \texttt{LONELINESS\_ISOLATION}, \texttt{RELATIONSHIP\_STRESS}, \texttt{BURNOUT\_FATIGUE}, \texttt{SELF\_HARM\_CRISIS} & สัญญาณที่พบในแชท AI\\ \addlinespace
+\end{enumdict}

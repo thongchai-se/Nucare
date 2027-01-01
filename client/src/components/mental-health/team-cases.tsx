@@ -25,12 +25,13 @@ import {
   UI_STATUS_DONE,
   UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
+import { HandoverMessageField } from "./handover-message-field";
 import type { HospitalFollowUp, HospitalOutcome, TeamCase } from "./types";
 
 type OutcomeOption = { value: HospitalOutcome; label: string; hint: string };
 const SHARED_OPTIONS: OutcomeOption[] = [
   { value: "UNREACHABLE", label: "ติดต่อไม่ได้", hint: "อยู่ในงานวันนี้ต่อ" },
-  { value: "STOPPED", label: "ยุติการติดตาม", hint: "ต้องระบุเหตุผล" },
+  { value: "STOPPED", label: "ยุติการติดตาม", hint: "ส่งคืนให้ที่ปรึกษาดูแลต่อ" },
 ];
 const ARRIVAL_OPTIONS: OutcomeOption[] = [
   { value: "ARRIVED", label: "ไปโรงพยาบาลแล้ว", hint: "เตือนให้ติดตามทุก 7 วัน" },
@@ -136,6 +137,7 @@ export function HospitalOutcomeDialog({ item, onClose, onSaved }: {
 }) {
   const [outcome, setOutcome] = useState<HospitalOutcome | null>(null);
   const [note, setNote] = useState("");
+  const [advisorMessage, setAdvisorMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -155,6 +157,7 @@ export function HospitalOutcomeDialog({ item, onClose, onSaved }: {
     try {
       await api.patch(`/api/mental-health/referrals/${item.referralId}/hospital-outcome`, {
         outcome, note: note.trim() || undefined,
+        ...(outcome === "STOPPED" && advisorMessage.trim() ? { advisorMessage: advisorMessage.trim() } : {}),
       });
       onSaved();
     } catch (saveError) {
@@ -192,6 +195,7 @@ export function HospitalOutcomeDialog({ item, onClose, onSaved }: {
             />
             <p id="mh-hospital-note-hint" className="text-xs text-slate-600">อาจารย์เห็นเฉพาะผลที่เลือก ไม่เห็นบันทึกนี้</p>
           </div>
+          {outcome === "STOPPED" ? <HandoverMessageField id="mh-hospital-advisor-message" names={item.handoverTo} value={advisorMessage} onChange={setAdvisorMessage} /> : null}
           {item.note ? (
             <div>
               <p className="text-sm font-bold text-slate-700">บันทึกก่อนหน้า</p>

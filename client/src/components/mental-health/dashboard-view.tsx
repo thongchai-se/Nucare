@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, ClipboardList, Mail, Phone, Users, type LucideIcon } from "lucide-react";
+import { NoticeDigest } from "@/components/notice-digest";
 import { UpcomingAgenda } from "@/components/advisor/upcoming-agenda";
 import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
@@ -11,13 +12,13 @@ import { WorkTabs } from "@/components/ui/work-tabs";
 import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { studentLine } from "@/lib/student-id";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
-import { crisisContactText, crisisCountText } from "@/lib/crisis-contact";
+import { crisisContactText, crisisCountText, urgentProgress } from "@/lib/crisis-contact";
 import { describeFollowUpDue } from "@/lib/care-level";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_ACTIVE, UI_TEXT_LINK } from "@/lib/ui-classes";
 import { formatAppointmentWhen, getUnlistedAlerts } from "./case-appointments";
 import { OutcomeButtons } from "./cases-view";
 import { hospitalActionLabel } from "./team-cases";
@@ -31,6 +32,7 @@ import type {
   MentalHealthEmergencyCase,
   MentalHealthReferral,
   RiskClasses,
+  UrgentScreening,
 } from "./types";
 
 type DashboardViewProps = {
@@ -47,7 +49,10 @@ type DashboardViewProps = {
   emergencyCases: MentalHealthEmergencyCase[];
   alerts: MentalHealthAlert[];
   crisisSignals: CrisisSignal[];
+  urgentScreenings: UrgentScreening[];
   onRecordCrisisContact: (signal: CrisisSignal) => void;
+  onRecordScreeningContact: (item: UrgentScreening) => void;
+  onOpenScreeningCase: (item: UrgentScreening) => void;
   onRecordHospital: (item: HospitalFollowUp) => void;
   today: string;
   busyEmergencyCaseId?: string | null;
@@ -55,6 +60,7 @@ type DashboardViewProps = {
   navigateTo: (view: "queue" | "cases", referralId?: string, tab?: "team") => void;
   getAppointmentReferralId: (appointment: MentalHealthAppointment) => string | undefined;
   handleAcknowledgeAlert: (alertId: string) => void | Promise<void>;
+  onNoticesRead: () => void;
   onAcceptEmergency: (caseId: string) => void;
   /** เปิดเรื่องที่คุณรับแล้ว closing = เปิดมาเพื่อปิดเรื่อง */
   onOpenEmergency: (caseId: string, closing?: boolean) => void;
@@ -64,15 +70,7 @@ type DashboardViewProps = {
   getRiskClasses: (riskLevel: MentalHealthCase["riskLevel"]) => RiskClasses;
 };
 
-const ALERT_PREVIEW_COUNT = 4;
 const THAI_DATE = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", weekday: "long", day: "numeric", month: "long", year: "numeric" });
-
-const alertPriority: Record<MentalHealthAlert["priority"], { label: string; className: string }> = {
-  CRITICAL: { label: "วิกฤต", className: URGENT_BADGE_CLASS },
-  HIGH: { label: "สูง", className: URGENT_BADGE_CLASS },
-  MEDIUM: { label: "ปานกลาง", className: UI_STATUS_PENDING },
-  LOW: { label: "ทั่วไป", className: UI_STATUS_NEUTRAL },
-};
 
 function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; guardianPhone?: string | null; email?: string | null }) {
   const phones = [
@@ -117,19 +115,20 @@ const QUEUE_ROWS = 5;
 
 /** หน้าแรกของผู้เชี่ยวชาญ งานที่ต้องทำอยู่ในรายการเดียวแบ่งตามสิ่งที่ต้องทำ นัดและการแจ้งเตือนเป็นข้อมูลประกอบ */
 export function DashboardView({
-  unattendedCaseCount, dueFollowUps, hospitalFollowUps, pendingReferrals, weekAppointments, awaitingAppointments, emergencyCases, alerts, crisisSignals,
-  onRecordCrisisContact, onRecordHospital, today, busyEmergencyCaseId = null, updatingAppointment, navigateTo, getAppointmentReferralId,
-  handleAcknowledgeAlert, onAcceptEmergency, onOpenEmergency, onUpdateAppointmentStatus, formatThaiDate, formatThaiDateTime, getRiskClasses,
+  unattendedCaseCount, dueFollowUps, hospitalFollowUps, pendingReferrals, weekAppointments, awaitingAppointments, emergencyCases, alerts, crisisSignals, urgentScreenings,
+  onRecordCrisisContact, onRecordScreeningContact, onOpenScreeningCase, onRecordHospital, today, busyEmergencyCaseId = null, updatingAppointment, navigateTo, getAppointmentReferralId,
+  handleAcknowledgeAlert, onNoticesRead, onAcceptEmergency, onOpenEmergency, onUpdateAppointmentStatus, formatThaiDate, formatThaiDateTime, getRiskClasses,
 }: DashboardViewProps) {
   const nameOrYou = useNameOrYou();
   const [picked, setPicked] = useState<TabId | null>(null);
-  const [showAllAlerts, setShowAllAlerts] = useState(false);
   const otherAlerts = getUnlistedAlerts(alerts, pendingReferrals);
-  const visibleAlerts = showAllAlerts ? otherAlerts : otherAlerts.slice(0, ALERT_PREVIEW_COUNT);
+  const isRiskAlert = ({ type }: MentalHealthAlert) => type === "HIGH_RISK_SCREENING";
+  const riskAlerts = otherAlerts.filter(isRiskAlert);
+  const notices = otherAlerts.filter((item) => !isRiskAlert(item));
   const waitingHospital = hospitalFollowUps.filter(({ arrived }) => !arrived);
   const dueHospital = hospitalFollowUps.filter(({ arrived }) => arrived);
   const counts: Record<TabId, number> = {
-    urgent: crisisSignals.length + emergencyCases.length,
+    urgent: crisisSignals.length + urgentScreenings.length + emergencyCases.length,
     outcome: awaitingAppointments.length + waitingHospital.length,
     due: dueFollowUps.length + dueHospital.length,
     queue: pendingReferrals.length,
@@ -178,13 +177,26 @@ export function DashboardView({
                       <WorkRow
                         key={item.id} name={item.student.name} code={studentLine(item.student.studentId, item.student.year)}
                         badges={<span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span>}
-                        text={crisisCountText(item, formatThaiDateTime)}
+                        text={`แชท AI ${crisisCountText(item, formatThaiDateTime)}`}
                         meta={[
                           item.contact?.outcome === "UNREACHABLE" ? crisisContactText(item.contact, formatThaiDateTime, nameOrYou) : "",
-                          item.hasOpenCase ? item.caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${nameOrYou(item.caseOwnerName)}` : "มีเคสอยู่ในคิวรอรับ" : "",
-                          item.acknowledgedBy.length ? `${item.acknowledgedBy.map((name) => nameOrYou(name)).join(", ")} รับทราบแล้ว` : "",
+                          ...urgentProgress(item, nameOrYou),
                         ].filter(Boolean).join(" · ")}
                         actions={<button type="button" onClick={() => onRecordCrisisContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>บันทึกผลการติดต่อ</button>}
+                      >
+                        <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} email={item.student.email} />
+                      </WorkRow>
+                    ))}
+                    {urgentScreenings.map((item) => (
+                      <WorkRow
+                        key={item.responseId} name={item.student.name} code={studentLine(item.student.studentId, item.student.year)}
+                        badges={<span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span>}
+                        text="คำตอบในแบบประเมินบอกว่าอาจทำร้ายตนเอง"
+                        meta={[formatThaiDateTime(item.createdAt), ...urgentProgress(item, nameOrYou)].join(" · ")}
+                        actions={<>
+                          {item.hasOpenCase ? null : <button type="button" onClick={() => onOpenScreeningCase(item)} className={UI_ACTION_SECONDARY_COMPACT}>เปิดเคส</button>}
+                          <button type="button" onClick={() => onRecordScreeningContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>บันทึกการติดต่อ</button>
+                        </>}
                       >
                         <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} email={item.student.email} />
                       </WorkRow>
@@ -281,42 +293,22 @@ export function DashboardView({
               return referralId ? () => navigateTo("cases", referralId) : undefined;
             }}
           />
-        {otherAlerts.length > 0 ? (
-          <DashboardPanel title={`การแจ้งเตือนอื่น (${otherAlerts.length})`} icon={Activity}>
-            <div className="space-y-3">
-              {visibleAlerts.map((item) => {
-                const priority = alertPriority[item.priority];
-                return (
-                  <div key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3.5">
-                    <div className="min-w-0 flex-[1_1_12rem]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-slate-900">{stripSeedMarkers(item.title) || item.title}</p>
-                        <span className={`${STATUS_BADGE_COMPACT} ${priority.className}`}>{priority.label}</span>
-                      </div>
-                      <p className="mt-1 text-sm text-slate-600">{stripSeedMarkers(item.message) || item.message}</p>
-                      <p className="mt-1 text-xs text-slate-600">{formatThaiDateTime(item.createdAt)}</p>
+          {riskAlerts.length ? (
+            <DashboardPanel title="ผลประเมินใหม่ของเคสที่คุณดูแล" icon={Activity}>
+              <ul className="space-y-3">
+                {riskAlerts.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-[1_1_10rem] text-sm [overflow-wrap:anywhere]">
+                      <p className="font-semibold text-slate-900">{item.studentName ?? item.title}</p>
+                      <p className="mt-0.5 text-slate-700">ผลเสี่ยงสูง · {formatThaiDateTime(item.createdAt)}</p>
                     </div>
-                    <button type="button" onClick={() => void handleAcknowledgeAlert(item.id)} className={UI_ACTION_SECONDARY_COMPACT}>
-                      รับทราบ
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-            {otherAlerts.length > ALERT_PREVIEW_COUNT ? (
-              <div className="mt-4 flex justify-center">
-                <button
-                  type="button"
-                  aria-expanded={showAllAlerts}
-                  onClick={() => setShowAllAlerts((value) => !value)}
-                  className={UI_ACTION_SECONDARY_COMPACT}
-                >
-                  {showAllAlerts ? "แสดงน้อยลง" : `แสดงอีก ${otherAlerts.length - ALERT_PREVIEW_COUNT} รายการ`}
-                </button>
-              </div>
-            ) : null}
-          </DashboardPanel>
-        ) : null}
+                    <button type="button" aria-label={`รับทราบผลของ ${item.studentName ?? "นักศึกษา"}`} onClick={() => void handleAcknowledgeAlert(item.id)} className={UI_ACTION_SECONDARY_COMPACT}>รับทราบ</button>
+                  </li>
+                ))}
+              </ul>
+            </DashboardPanel>
+          ) : null}
+          <NoticeDigest items={notices} onRead={onNoticesRead} />
         </div>
       </div>
     </div>

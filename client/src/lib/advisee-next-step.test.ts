@@ -12,6 +12,8 @@ test("งานที่รออาจารย์มาก่อนแผน�
   assert.equal(adviseeNextStep(alert("chat"), {}, {}).action, "CRISIS");
   assert.equal(adviseeNextStep(alert("teacher"), {}, {}).action, "TALK");
   assert.equal(adviseeNextStep({ ...base, kind: "consultation", consultation: { status: "PENDING", topic: "" } }, {}, {}).action, "SCHEDULE");
+  const handover = adviseeNextStep({ ...base, kind: "handover", message: "ดูการเข้าเรียน" }, {}, {});
+  assert.deepEqual([handover.mine, handover.action, handover.hint], [true, "TALK", "ผู้เชี่ยวชาญฝากไว้ว่า ดูการเข้าเรียน"]);
   assert.match(adviseeNextStep({ ...base, kind: "followUp" }, {}, {}).title, /ถึงวันติดตาม/);
 });
 

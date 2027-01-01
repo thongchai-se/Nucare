@@ -4,8 +4,8 @@ import { ACTIVE_REFERRAL_STATUSES } from "./active-referral";
 import { consultationChannelLabel, STUDENT_REQUEST_CHANNELS } from "./consultation-channels";
 import { CONSULTATION_NOTICE_SOURCE } from "./consultation-reminder";
 import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
+import { findCurrentAdvisors } from "./high-risk-screening-notify";
 import { requireHealthDataConsentForWrite } from "./health-data-consent";
-import { latestAdvisorAssignmentOrder } from "./student-care";
 import { appendStaffNote } from "./student-development-welfare-note";
 
 /** ต้นทางของเคสที่นักศึกษาขอนัดงานพัฒนานักศึกษาเอง */
@@ -55,14 +55,11 @@ export async function notifyCareTeamOfRequest(tx: Prisma.TransactionClient, inpu
   requestId: string; student: { id: string; name: string }; requested: string; exceptIds: readonly string[]; parties: readonly CareTeamParty[];
 }) {
   const teams = input.parties.flatMap((party) => party === "ADVISOR" ? [] : [activeRecipientWhere(teamRole[party])]);
-  const [assignment, staff] = await Promise.all([
-    input.parties.includes("ADVISOR") ? tx.studentAdvisorAssignment.findFirst({
-      where: { studentId: input.student.id, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
-      orderBy: latestAdvisorAssignmentOrder, select: { advisor: { select: { id: true, email: true } } },
-    }) : null,
+  const [advisors, staff] = await Promise.all([
+    input.parties.includes("ADVISOR") ? findCurrentAdvisors(tx, input.student.id) : [],
     teams.length ? tx.user.findMany({ where: { OR: teams }, select: { id: true, email: true } }) : [],
   ]);
-  const users = [...new Map([...(assignment ? [assignment.advisor] : []), ...staff].map((user) => [user.id, user])).values()]
+  const users = [...new Map([...advisors, ...staff].map((user) => [user.id, user])).values()]
     .filter(({ id }) => !input.exceptIds.includes(id));
   return recordFollowUp(tx, users, {
     actorUserId: input.student.id, studentId: input.student.id, type: AlertType.ADVISOR_FOLLOW_UP,

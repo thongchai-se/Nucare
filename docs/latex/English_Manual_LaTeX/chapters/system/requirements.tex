@@ -1,0 +1,130 @@
+\label{ch:sys-req}
+\section{เวอร์ชันของซอฟต์แวร์หลัก}
+ระบบพัฒนาด้วย TypeScript ไม่ได้ใช้ PHP Docker ติดตั้ง Node.js และ PostgreSQL ให้ในตัว เครื่องเซิร์ฟเวอร์จึงไม่ต้องติดตั้งสองตัวนี้แยก
+\begin{table}[H]
+\caption{ซอฟต์แวร์หลัก}
+\label{tab:sys-versions}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.24\linewidth}L{0.20\linewidth}Y@{}}
+\toprule
+ซอฟต์แวร์ & เวอร์ชัน & ใช้เป็น \\
+\midrule
+Node.js & 22 & ตัวรันหน้าเว็บและ API (\texttt{node:22-alpine}) \\
+PostgreSQL & 15 & ฐานข้อมูล (\texttt{postgres:15-alpine}) \\
+TypeScript & 5.9.3 & ภาษาที่ใช้พัฒนาทั้งสองฝั่ง \\
+Next.js & 15.5.29 & หน้าเว็บ \\
+React & 18.3.1 & ส่วนประกอบหน้าจอ \\
+Tailwind CSS & 3.4.19 & รูปแบบหน้าจอ \\
+Express & 4.22.2 & API \\
+Prisma & 6.19.3 & ติดต่อฐานข้อมูลและจัดการ migration \\
+Zod & 4.6.7 & ตรวจรูปแบบข้อมูลทั้งสองฝั่ง \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\caption{ไลบรารีอื่นที่ใช้ในระบบจริง}
+\label{tab:sys-libs}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.10\linewidth}L{0.41\linewidth}Y@{}}
+\toprule
+ฝั่ง & ไลบรารี & ใช้ทำอะไร \\
+\midrule
+client & axios 1.21.1 & เรียก API \\
+client & lucide-react 0.487.0 & ไอคอน \\
+client & driver.js 1.14.0 & แนะนำการใช้งานครั้งแรก \\
+client & read-excel-file 9.3.27, xlsx 0.20.3 & อ่านไฟล์นำเข้า \\
+client & write-excel-file 4.1.18, fflate 0.8.4 & สร้างไฟล์ส่งออก \\
+server & jsonwebtoken 9.0.3, bcryptjs 2.4.3 & เซสชันและรหัสผ่าน \\
+server & openid-client 5.7.1 & เข้าสู่ระบบด้วย SSO \\
+server & nodemailer 10.6.1 & ส่งอีเมล \\
+server & express-rate-limit 7.5.1, cors 2.8.6, cookie-parser 1.4.7 & จำกัดคำขอ ต้นทาง และคุกกี้ \\
+server & dotenv 16.6.1, @sentry/node 11.27.0 & ค่าตั้งระบบและแจ้งข้อผิดพลาด \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+เวอร์ชันที่ติดตั้งจริงกำหนดไว้ใน \texttt{package-lock.json} ของแต่ละฝั่ง คำสั่ง \texttt{npm ci} จะติดตั้งตรงตามไฟล์นี้เสมอ
+
+\section{เครื่องเซิร์ฟเวอร์}
+\begin{table}[H]
+\caption{ข้อกำหนดของเครื่อง}
+\label{tab:sys-server}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.22\linewidth}Y@{}}
+\toprule
+รายการ & ข้อกำหนด \\
+\midrule
+ระบบปฏิบัติการ & Linux เช่น Ubuntu Server ที่รัน Docker ได้ \\
+โปรแกรมที่ต้องมี & Docker Engine, Docker Compose v2, Git, OpenSSL และ reverse proxy เช่น Nginx \\
+CPU & 2 คอร์ขึ้นไป \\
+หน่วยความจำ & 4 GB ขึ้นไป ทั้งสี่ container ใช้รวมกันได้ไม่เกิน 1,664 MB \\
+พื้นที่ดิสก์ & แนะนำให้ว่างอย่างน้อย 20 GB สำหรับ image ฐานข้อมูล ไฟล์อัปโหลด และชุดสำรอง 14 วัน \\
+โดเมน & โดเมนของมหาวิทยาลัยพร้อมใบรับรอง TLS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+ค่า CPU อ้างอิงการทดสอบภาระงานเมื่อ 31 ธันวาคม พ.ศ.~2569 บนเครื่องพัฒนาที่จำกัดไว้ 2 คอร์ ผู้ใช้ 300 คนที่ใช้งานตามปกติได้รับคำตอบภายใน 0.34 วินาทีที่เปอร์เซ็นไทล์ 95 แต่เมื่อทั้ง 300 คนกดพร้อมกันในวินาทีเดียว หน้าภาพรวมและขั้นตอนทำแบบประเมินใช้เวลา 4--6 วินาที ค่าพื้นที่ดิสก์เป็นค่าแนะนำ ไม่ได้มาจากการวัด ให้วัดซ้ำบนเซิร์ฟเวอร์จริงด้วย \texttt{scripts/load-test-faculty.sh} ก่อนเปิดใช้งาน
+
+\begin{table}[H]
+\caption{พอร์ตที่ใช้}
+\label{tab:sys-ports}
+\centering
+\begin{tabularx}{\linewidth}{@{}llY@{}}
+\toprule
+พอร์ต & เปิดให้ใคร & ใช้กับ \\
+\midrule
+443 & ผู้ใช้ในเครือข่ายมหาวิทยาลัย & HTTPS ที่ reverse proxy \\
+80 & ผู้ใช้ในเครือข่ายมหาวิทยาลัย & เปลี่ยนเส้นทางไป 443 เท่านั้น \\
+89 & เฉพาะเครื่องเดียวกัน & reverse proxy ส่งต่อให้ \texttt{client} \\
+5000, 5432 & ไม่เปิดออกนอก Docker & API และฐานข้อมูล \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+เซิร์ฟเวอร์ต้องออกอินเทอร์เน็ตหรือเครือข่ายมหาวิทยาลัยได้ตอนสร้าง image และเมื่อเปิดใช้ SSO อีเมล หรือแชท AI
+
+\section{สภาพแวดล้อม}
+\begin{table}[H]
+\caption{สภาพแวดล้อมทั้งสามชุด}
+\label{tab:sys-env}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.16\linewidth}YL{0.33\linewidth}@{}}
+\toprule
+ชุด & การใช้งาน & ไฟล์ตั้งค่า \\
+\midrule
+Development & เครื่องผู้พัฒนา ใช้ข้อมูลจำลอง & \texttt{.env.local} ใน \texttt{server/} และ \texttt{client/} \\
+Staging & ทดสอบรุ่นใหม่และ UAT ใช้ฐานข้อมูลและรหัสลับคนละชุดกับระบบจริง & \texttt{.env.faculty.staging} \\
+Production & ระบบที่ใช้งานจริง & \texttt{.env.faculty} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Staging และ Production ใช้ \texttt{docker-compose.faculty.yml} ไฟล์เดียวกัน แยกกันด้วยชื่อโปรเจกต์และ \texttt{NUCARE\_RESOURCE\_PREFIX}
+
+\section{ค่าตั้งระบบที่ต้องเตรียม}
+รายการเต็มพร้อมคำอธิบายอยู่ใน \texttt{.env.faculty.example} สคริปต์ติดตั้งครั้งแรกสร้างไฟล์และรหัสลับให้แบบสุ่ม
+\begin{table}[H]
+\caption{ค่าที่ฝ่าย IT ต้องกำหนด}
+\label{tab:sys-config}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.42\linewidth}Y@{}}
+\toprule
+ค่า & ความหมาย \\
+\midrule
+\texttt{NUCARE\_\allowbreak{}PUBLIC\_\allowbreak{}APP\_\allowbreak{}ORIGIN} & โดเมนจริงที่ขึ้นต้นด้วย \texttt{https://} \\
+\texttt{NUCARE\_\allowbreak{}POSTGRES\_\allowbreak{}DB}, \texttt{NUCARE\_\allowbreak{}POSTGRES\_\allowbreak{}USER} & ชื่อฐานข้อมูลและผู้ใช้ฐานข้อมูล \\
+\texttt{NUCARE\_\allowbreak{}SMTP\_\allowbreak{}*} & เครื่องส่งอีเมลของมหาวิทยาลัย \\
+\texttt{NUCARE\_\allowbreak{}OIDC\_\allowbreak{}*} & ค่าจากผู้ดูแล KKU SSO \\
+\texttt{NUCARE\_\allowbreak{}EXECUTIVE\_\allowbreak{}DETAILS\_\allowbreak{}ENABLED} & ให้ผู้บริหารเห็นข้อมูลรายบุคคล ค่าเริ่มต้นคือปิด \\
+\texttt{NUCARE\_\allowbreak{}AUDIT\_\allowbreak{}LOG\_\allowbreak{}RETENTION\_\allowbreak{}DAYS} & จำนวนวันเก็บบันทึกการใช้งาน ค่าเริ่มต้น 90 \\
+\texttt{HEALTH\_\allowbreak{}DATA\_\allowbreak{}RETENTION\_\allowbreak{}DAYS} & จำนวนวันเก็บข้อมูลสุขภาพหลังปิดบัญชี ค่าเริ่มต้นคือยังไม่เปิดงานลบ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+รหัสลับทุกตัวเก็บเป็นไฟล์แยกใน \texttt{secrets/} และไม่อยู่ใน Git ได้แก่ รหัสผ่านและที่อยู่ฐานข้อมูล กุญแจเซสชันสองชุด กุญแจเข้ารหัสข้อความสุขภาพ รหัสผู้ดูแลคนแรก และรหัสเข้ารหัสชุดสำรอง
+
+\section{เบราว์เซอร์และหน้าจอ}
+ใช้ Chrome, Edge หรือ Safari รุ่นปัจจุบัน รองรับหน้าจอกว้างตั้งแต่ 375 พิกเซล ผู้พัฒนาทดสอบบน Chrome แล้ว ส่วน Safari ต้องตรวจบนเครื่องจริงในช่วง UAT

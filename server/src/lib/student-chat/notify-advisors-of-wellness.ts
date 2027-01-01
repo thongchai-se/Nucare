@@ -2,7 +2,7 @@ import { AlertStatus, CrisisContactOutcome, ReferralTarget, Role, type Prisma } 
 import { ACTIVE_REFERRAL_STATUSES } from "../active-referral";
 import { escalationHours, HOUR_MS, isReminderDue, reminderDueWhere } from "../escalation-config";
 import {
-  activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp, type Recipient,
+  activeRecipientWhere, emailRecipients, findFollowUpStaff, findSpecialists, recordFollowUp, type Recipient,
 } from "../follow-up-notification";
 import { logger } from "../logger";
 import { prisma } from "../prisma";
@@ -38,7 +38,7 @@ const crisisAlert = (studentId: string, studentName?: string) => ({
 });
 
 /**
- * แจ้งที่ปรึกษาและผู้เชี่ยวชาญเมื่อแชทพบ SELF_HARM_CRISIS ถ้าไม่มีผู้เชี่ยวชาญจึงแจ้งเจ้าหน้าที่แทน
+ * แจ้งที่ปรึกษา ผู้เชี่ยวชาญ และงานพัฒนานักศึกษาพร้อมกันเมื่อแชทพบ SELF_HARM_CRISIS
  * ผู้เรียกต้องล็อกบัญชีนักศึกษาไว้แล้ว เพื่อไม่ให้แจ้งซ้ำภายใน 24 ชม. คืนฟังก์ชันส่งอีเมลสำหรับเรียกหลัง commit
  */
 export async function notifyAdvisorsOfWellnessSignals(
@@ -63,18 +63,19 @@ export async function notifyAdvisorsOfWellnessSignals(
   });
   if (recent) return null;
 
-  const [student, assignments, specialists] = await Promise.all([
+  const [student, assignments, specialists, staff] = await Promise.all([
     tx.user.findUniqueOrThrow({ where: { id: studentId }, select: { name: true } }),
     tx.studentAdvisorAssignment.findMany({
       where: { studentId, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
       select: { advisor: { select: selectRecipient } },
     }),
-    tx.user.findMany({ where: activeRecipientWhere(Role.MENTAL_HEALTH), select: selectRecipient }),
+    findSpecialists(tx),
+    findFollowUpStaff(tx),
   ]);
-  const team = specialists.length ? specialists : await findFollowUpStaff(tx);
-  const teamIds = new Set(team.map(({ id }) => id));
+  const teamById = new Map([...specialists, ...staff].map((user) => [user.id, user]));
+  const team = [...teamById.values()];
   const advisors = [...new Map(assignments.map(({ advisor }) => [advisor.id, advisor])).values()]
-    .filter(({ id }) => !teamIds.has(id));
+    .filter(({ id }) => !teamById.has(id));
   if (!team.length && !advisors.length) logger.error("crisis_signal.no_eligible_recipient");
 
   // หน้าที่ปรึกษาแสดงชื่อนักศึกษาแยกอยู่แล้ว
@@ -83,7 +84,7 @@ export async function notifyAdvisorsOfWellnessSignals(
   return async () => { await Promise.all([sendAdvisors(), sendTeam()]); };
 }
 
-/** เตือนซ้ำเมื่อยังไม่มีใครรับเรื่อง และเพิ่มเจ้าหน้าที่ตั้งแต่ครั้งแรกเพราะเป็นเรื่องเร่งด่วน */
+/** เตือนซ้ำเมื่อยังไม่มีใครรับเรื่อง และเพิ่มเจ้าหน้าที่ที่เพิ่งเข้าทีมหลังแจ้งครั้งแรก */
 export async function claimCrisisReminder(tx: Prisma.TransactionClient, studentId: string, now: Date) {
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${studentId} FOR UPDATE`;
   const student = await tx.user.findFirst({ where: { id: studentId, isActive: true }, select: { name: true } });
@@ -140,6 +141,18 @@ export async function remindUnansweredCrisisSignals(now = new Date()): Promise<v
   }
 }
 
+/** ข้อมูลที่ใช้ติดต่อนักศึกษาที่ต้องช่วยโดยเร็ว */
+export const contactStudentSelect = {
+  id: true, name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true, email: true,
+} satisfies Prisma.UserSelect;
+
+/** จัดรูปแบบรหัสและชั้นปีให้ตรงกับหน้าอื่น */
+export const toContactStudent = (student: Prisma.UserGetPayload<{ select: typeof contactStudentSelect }>) => ({
+  id: student.id, name: student.name, studentId: formatStudentIdForResponse(student.studentId),
+  year: inferStudyYear(student.studentId, student.studyYear), phone: student.phone, guardianPhone: student.guardianPhone,
+  email: student.email,
+});
+
 /** รายชื่อที่ยังไม่มีใครบันทึกว่าปลอดภัย เตือนผิด หรือเปิดเคส พร้อมเบอร์โทร จำนวนครั้ง และผลการติดต่อที่ผ่านมา */
 export async function listCrisisSignals(userId: string) {
   const alerts = await prisma.alert.findMany({
@@ -153,7 +166,7 @@ export async function listCrisisSignals(userId: string) {
     prisma.user.findMany({
       where: { id: { in: studentIds }, isActive: true },
       select: {
-        id: true, name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true, email: true,
+        ...contactStudentSelect,
         wellnessTrendSummaries: {
           where: { signalCode: CRISIS_CODE, resolvedAt: null }, select: { occurrenceCount: true, lastDetectedAt: true },
         },
@@ -184,11 +197,7 @@ export async function listCrisisSignals(userId: string) {
       occurrenceCount: signal.occurrenceCount,
       lastDetectedAt: signal.lastDetectedAt,
       contact: contacts.get(student.id) ?? null,
-      student: {
-        id: student.id, name: student.name, studentId: formatStudentIdForResponse(student.studentId),
-        year: inferStudyYear(student.studentId, student.studyYear), phone: student.phone, guardianPhone: student.guardianPhone,
-        email: student.email,
-      },
+      student: toContactStudent(student),
       hasOpenCase: caseByStudent.has(student.id),
       caseOwnerName: caseByStudent.get(student.id) ?? null,
       /** คนในทีมหรือที่ปรึกษาที่รับทราบรอบเดียวกันแล้ว */

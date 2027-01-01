@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { FacultyLogo } from "@/components/faculty-logo";
 import { facultyFullName } from "@/lib/brand";
+import { ProductTourButton } from "@/components/product-tour";
 import { StudentEmergencyHelp } from "@/components/student-emergency-help";
 import { StudentMobileBottomNav } from "@/components/student-mobile-bottom-nav";
 import { StudentNavBadge, StudentUpdatesProvider } from "@/components/student/student-updates";
@@ -147,10 +148,10 @@ export function StudentPageShell({
     <main className={`flex min-h-screen flex-col text-slate-800 ${canvasClassName}`}>
       <nav className="fixed z-50 w-full border-b border-white/70 bg-white/90 backdrop-blur-md transition-all duration-300">
         <div className="mx-auto max-w-[116rem] px-3 sm:px-4 lg:px-5">
-          <div className="flex h-16 items-center justify-between gap-4 sm:h-20 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="flex h-16 items-center justify-between gap-2 sm:h-20 sm:gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <Link href="/student" className="flex min-w-0 items-center gap-2.5 sm:gap-3 xl:justify-self-start">
               <FacultyLogo size={40} className="h-9 w-9 sm:h-10 sm:w-10" priority />
-              <div className="min-w-0">
+              <div className="min-w-0 max-[359px]:sr-only">
                 <span className="block text-lg font-bold leading-none text-blue-900 sm:text-xl">
                   Nucare<span className="text-cyan-500">.</span>
                 </span>
@@ -186,7 +187,8 @@ export function StudentPageShell({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 xl:justify-self-end">
+            <div className="flex shrink-0 items-center gap-0.5 sm:gap-2 xl:justify-self-end">
+              <ProductTourButton />
               <StudentEmergencyHelp />
               <StudentAccountMenu
                 name={user.name}

@@ -17,16 +17,18 @@ export const referralStage = (referral: Progress): ReferralStatus =>
 export const referralStatusLabel = (referral: Progress, labels: Record<ReferralStatus, { label: string }>): string =>
   referral.hospitalReferredAt ? referral.hospitalOutcome ?? "ส่งต่อโรงพยาบาล" : labels[referral.status].label;
 
+type TargetRow = Pick<OtherActiveReferral, "target" | "status" | "canReferAgain">;
 const REFERRAL_TARGETS: readonly ReferralTarget[] = ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"];
 
 /** งานพัฒนานักศึกษารับเรื่องเพิ่มได้เมื่อเรื่องก่อนมีผู้รับแล้ว หน่วยงานอื่นกันไว้จนกว่าจะปิดเคส */
-function blocksNewReferral({ target, status }: Pick<OtherActiveReferral, "target" | "status">): boolean {
+function blocksNewReferral({ target, status, canReferAgain }: TargetRow): boolean {
+  if (canReferAgain) return false;
   return target === "STUDENT_DEVELOPMENT" ? status === "PENDING" : hasActiveReferral(status);
 }
 
 /** ปลายทางที่ยังส่งได้ — ปิดเฉพาะหน่วยงานที่ยังรับเรื่องใหม่ไม่ได้ เพื่อไม่ขวางการส่งต่ออีกหน่วยงาน */
 export function availableReferralTargets(
-  others: readonly Pick<OtherActiveReferral, "target" | "status">[] = []
+  others: readonly TargetRow[] = []
 ): ReferralTarget[] {
   return REFERRAL_TARGETS.filter(
     (target) => !others.some((referral) => referral.target === target && blocksNewReferral(referral))
@@ -37,7 +39,7 @@ export function availableReferralTargets(
 export function referralTargetsForStudent(
   own: readonly AdvisorReferralItem[],
   studentId: string,
-  others: readonly Pick<OtherActiveReferral, "target" | "status">[] = []
+  others: readonly TargetRow[] = []
 ): ReferralTarget[] {
   return availableReferralTargets([...own.filter((referral) => referral.studentId === studentId), ...others]);
 }

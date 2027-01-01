@@ -11,7 +11,7 @@ export type RecordColumn<T> = {
 
 /** ปุ่มในแถว เรียงปุ่มรองก่อน ปุ่มหลักอยู่ขวาสุดเสมอ */
 export function RowActions({ children, mobile = false }: { children: ReactNode; mobile?: boolean }) {
-  return <div className={`flex flex-wrap items-center gap-2 ${mobile ? "[&>*]:flex-1" : "justify-end"}`}>{children}</div>;
+  return <div data-tour="row-actions" className={`flex flex-wrap items-center gap-2 ${mobile ? "[&>*]:flex-1" : "justify-end"}`}>{children}</div>;
 }
 
 /**

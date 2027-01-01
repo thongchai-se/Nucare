@@ -14,6 +14,7 @@ export type MemberReport = {
   newThisMonth: number;
   newThisYear: number;
   byStudyYear: Array<{ studyYear: number | null; total: number; active: number }>;
+  byProgram: Array<{ program: string | null; total: number; active: number }>;
   newByMonth: Array<{ month: string; label: string; students: number; staff: number }>;
 };
 
@@ -75,6 +76,8 @@ export function memberReportDocument(report: MemberReport, now = new Date()): Re
       ] },
       { title: "นักศึกษาแยกชั้นปี", columns: ["ชั้นปี", "ทั้งหมด (คน)", "ใช้งาน (คน)"],
         rows: report.byStudyYear.map(({ studyYear, total, active }) => [studyYearLabel(studyYear), total, active]) },
+      { title: "นักศึกษาแยกหลักสูตร", columns: ["หลักสูตร", "ทั้งหมด (คน)", "ใช้งาน (คน)"],
+        rows: report.byProgram.map(({ program, total, active }) => [program ?? "ไม่ระบุหลักสูตร", total, active]) },
       { title: "สมาชิกใหม่แยกเดือน", columns: ["เดือน", "นักศึกษา (คน)", "บุคลากร (คน)"],
         rows: report.newByMonth.map(({ label, students, staff }) => [label, students, staff]) },
     ],

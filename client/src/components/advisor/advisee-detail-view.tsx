@@ -86,10 +86,10 @@ function historyKindLabel(kind: AdvisorHistoryItem["kind"], type?: string): stri
 
 function historyKindClass(kind: AdvisorHistoryItem["kind"]): string {
   if (kind === "REFERRAL") return "bg-[#0057A8]";
-  if (kind === "BEHAVIOR") return "bg-amber-600";
-  if (kind === "CONSULTATION") return "bg-[#F15A22]";
+  if (kind === "BEHAVIOR") return "bg-amber-700";
+  if (kind === "CONSULTATION") return "bg-orange-700";
   if (kind === "LEARNING") return "bg-violet-700";
-  return "bg-emerald-600";
+  return "bg-emerald-700";
 }
 
 /** หน้ารายละเอียดนิสิต — ฮับสรุปคิวของคนนี้ + ประวัติติดตาม */

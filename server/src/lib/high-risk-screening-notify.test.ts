@@ -19,7 +19,7 @@ const original = {
   escalationCount: 0, isEscalation: false, acknowledgedAt: null as Date | null,
 };
 
-function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true, stop = false, specialists: string[] = []) {
+function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true, stop = false, specialists: string[] = [], team: string[] = []) {
   const alerts: Prisma.AlertCreateManyInput[] = [];
   let count = rows[0].escalationCount;
   const tx = {
@@ -35,6 +35,7 @@ function fixture(rows = [{ ...original }], staff = [user("sd")], assigned = true
         assert.equal(where.isActive, true);
         assert.deepEqual(where.NOT, buildUserHasRoleWhere(Role.EXECUTIVE));
         if (JSON.stringify(where) === JSON.stringify(activeRecipientWhere(Role.STUDENT_DEVELOPMENT))) return staff;
+        if (JSON.stringify(where) === JSON.stringify(activeRecipientWhere(Role.MENTAL_HEALTH))) return team.map(user);
         assert.deepEqual(where, activeRecipientWhere(Role.ADMIN));
         assert.equal(staff.length, 0);
         return [user("admin")];
@@ -98,17 +99,17 @@ describe("high-risk follow-up", () => {
     assert.equal(alerts[0].message, "กรุณาเข้าสู่ระบบ NUCare เพื่อติดตามผลประเมิน");
   });
 
-  it("urgent answers reach the advisor and staff at once and stay urgent in reminders", async () => {
-    const first = fixture();
+  it("urgent answers reach the advisor, staff and every specialist at once and stay urgent in reminders", async () => {
+    const first = fixture(undefined, undefined, true, false, ["sp1"], ["sp1", "sp2"]);
     await recordHighRiskScreening(source, first.tx, now, true);
-    assert.deepEqual(first.alerts.map(a => a.recipientUserId), ["advisor", "sd"]);
+    assert.deepEqual(first.alerts.map(a => a.recipientUserId), ["advisor", "sd", "sp1", "sp2"]);
     assert.ok(first.alerts.every(a => a.title === "ติดต่อนักศึกษาโดยเร็ว"));
     assert.deepEqual(first.alerts[0].dueAt, new Date(+now + escalationHours().urgentReferral * HOUR_MS));
 
     const urgentRow = { ...original, title: "ติดต่อนักศึกษาโดยเร็ว" };
-    const later = fixture([urgentRow]);
+    const later = fixture([urgentRow], undefined, true, false, [], ["sp2"]);
     assert.ok(await claimScreeningReminder(later.tx, source, now, 24 * HOUR_MS));
-    assert.ok(later.alerts.length && later.alerts.every(a => a.title === urgentRow.title));
+    assert.ok(later.alerts.some(a => a.recipientUserId === "sp2") && later.alerts.every(a => a.title === urgentRow.title));
     const moved = fixture([{ ...urgentRow, recipientUserId: "former" }]);
     assert.ok(await handOverScreening(moved.tx, source, now));
     assert.deepEqual(moved.alerts.map(a => [a.recipientUserId, a.title]), [["advisor", urgentRow.title]]);

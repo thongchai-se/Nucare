@@ -16,7 +16,6 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import { ReferralDialog } from "@/components/referral-dialog";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { getApiErrorMessage } from "@/lib/api-error";
-import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
@@ -218,7 +217,7 @@ export function ScreeningReviewQueue({
             : row
         )
       );
-      pushToast({ title: `รับทราบผลของ ${item.studentName} แล้ว`, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
+      pushToast({ title: `รับทราบผลของ ${item.studentName} แล้ว`, tone: "success" });
       if (item.helpRequest && item.activeReferrals.length > 0 && !includeReferred) {
         void load();
       }
@@ -339,7 +338,7 @@ export function ScreeningReviewQueue({
           onClose={() => setFollowUpTarget(null)}
           onSaved={(message) => {
             setFollowUpTarget(null);
-            pushToast({ title: message, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
+            pushToast({ title: message, tone: "success" });
             void load();
             onChanged?.();
           }}
@@ -360,7 +359,7 @@ export function ScreeningReviewQueue({
           onClose={() => setReferTarget(null)}
           onCreated={(message) => {
             setReferTarget(null);
-            pushToast({ title: message, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
+            pushToast({ title: message, tone: "success" });
             void load();
             onChanged?.();
           }}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { referralNews, selectReferralUpdates, stalledReferralIds } from "./referral-updates";
+import { isNotice, newsByStudent, referralNews, selectReferralUpdates, stalledReferralIds } from "./referral-updates";
 
 test("shows only unread updates about referred cases", () => {
   const base = {
@@ -28,6 +28,25 @@ test("staff also see students whose teacher has not responded", () => {
     { ...base, id: "e", sourceType: "OverdueWork" },
   ];
   assert.deepEqual(selectReferralUpdates(alerts).map(({ id }) => id), ["a", "b", "f", "g"]);
+});
+
+test("ข่าวรวมหนึ่งแถวต่อนักศึกษา ล่าสุดขึ้นก่อน และไม่เขียนชื่อซ้ำ", () => {
+  const base = { type: "ADVISOR_FOLLOW_UP", status: "OPEN", sourceType: "CaseReferral", sourceId: "r1" };
+  const rows = newsByStudent([
+    { ...base, id: "a", studentId: "s1", title: "ผู้เชี่ยวชาญรับเรื่องที่ส่งต่อแล้ว", createdAt: "2027-01-01T00:00:00Z" },
+    { ...base, id: "b", studentId: "s2", title: "นศ สอง ขอนัดผู้เชี่ยวชาญ", createdAt: "2027-01-01T12:00:00Z" },
+    { ...base, id: "c", studentId: "s1", title: "ผลการส่งต่อโรงพยาบาล", createdAt: "2027-01-02T00:00:00Z" },
+  ], (id) => ({ s1: "นศ หนึ่ง", s2: "นศ สอง" })[id]);
+  assert.deepEqual(rows.map(({ name, text, more, alertIds }) => [name, text, more, alertIds]), [
+    ["นศ หนึ่ง", "ผลการส่งต่อโรงพยาบาล", 1, ["c", "a"]], ["นศ สอง", "ขอนัดผู้เชี่ยวชาญ", 0, ["b"]],
+  ]);
+});
+
+test("แยกเรื่องที่แจ้งเพื่อทราบจากเรื่องที่ต้องทำ", () => {
+  assert.equal(isNotice({ sourceType: "ConsultationNotice" }), true);
+  assert.equal(isNotice({ sourceType: "CaseReferral", priority: "MEDIUM" }), true);
+  assert.equal(isNotice({ sourceType: "CaseReferral", priority: "HIGH" }), false);
+  assert.equal(isNotice({ sourceType: "StudentWellnessTrend", priority: "CRITICAL" }), false);
 });
 
 test("ข่าวของเรื่องที่ส่งต่ออยู่กับเรื่องนั้น การรอนานไม่นับเป็นข่าว", () => {

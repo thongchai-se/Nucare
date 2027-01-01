@@ -273,6 +273,27 @@ export type StudentHomePendingRequest = {
   badgeClassName: string;
 };
 
+/** ข้อความของเรื่องถึงผู้เชี่ยวชาญ แยกที่นักศึกษาขอเองจากที่บุคลากรส่งให้ เพื่อไม่ให้นักศึกษาเข้าใจว่าตนเป็นผู้ขอ */
+export function counselingRequestText(
+  { status, provider, openedToTeamAt, sentBy }: Pick<StudentCounselingRequest, "status" | "provider" | "openedToTeamAt" | "sentBy">,
+): { title: string; summary: string; status: string } {
+  const providerName = provider?.name.trim() || "";
+  const accepted = status === "ACCEPTED";
+  if (sentBy) {
+    const selfOpened = sentBy.id === provider?.id;
+    return {
+      title: "การดูแลจากผู้เชี่ยวชาญ",
+      summary: selfOpened ? `${providerName} ดูแลคุณอยู่` : `${sentBy.name.trim()} ส่งเรื่องให้ทีมสุขภาพจิตช่วยดูแลคุณ`,
+      status: accepted ? "ผู้เชี่ยวชาญรับดูแลแล้ว" : "รอผู้เชี่ยวชาญรับดูแล",
+    };
+  }
+  return {
+    title: "คำขอปรึกษาสุขภาพจิต",
+    summary: providerName ? `ส่งคำขอถึง ${providerName} แล้ว` : "ส่งคำขอถึงทีมสุขภาพจิตแล้ว",
+    status: accepted ? "ผู้เชี่ยวชาญรับคำขอแล้ว" : openedToTeamAt ? "เปิดให้ทีมรับแล้ว" : "รอผู้เชี่ยวชาญตอบรับ",
+  };
+}
+
 /**
  * คืนคำขอปรึกษาที่ยังเปิดอยู่และยังไม่มีนัดหมายยืนยัน สำหรับแสดงบนหน้าแรกของนักศึกษา
  * ใช้ป้ายสถานะชุดเดียวกับหน้า /student/advisor และคืน null เมื่อมีนัดยืนยันแล้วหรือไม่มีคำขอค้าง
@@ -284,7 +305,7 @@ export function resolveStudentHomePendingRequest(input: {
   >[];
   openCounselingReferral?: Pick<
     StudentCounselingRequest,
-    "status" | "provider" | "openedToTeamAt"
+    "status" | "provider" | "openedToTeamAt" | "sentBy"
   > | null;
   mentalHealthAppointments?: readonly Pick<
     StudentMentalHealthAppointmentPreview,
@@ -319,16 +340,12 @@ export function resolveStudentHomePendingRequest(input: {
   ) {
     const providerName = referral.provider?.name.trim() || "";
     const accepted = referral.status === "ACCEPTED";
-    const statusLabel = accepted
-      ? "ผู้เชี่ยวชาญรับคำขอแล้ว"
-      : referral.openedToTeamAt
-        ? "เปิดให้ทีมรับแล้ว"
-        : "รอผู้เชี่ยวชาญตอบรับ";
+    const { summary, status } = counselingRequestText(referral);
     return {
       kind: "specialist",
       recipientName: providerName || "ทีมสุขภาพจิต",
-      summaryText: providerName ? `ส่งคำขอถึง ${providerName} แล้ว` : "ส่งคำขอถึงทีมสุขภาพจิตแล้ว",
-      statusLabel,
+      summaryText: summary,
+      statusLabel: status,
       badgeClassName: accepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL,
     };
   }

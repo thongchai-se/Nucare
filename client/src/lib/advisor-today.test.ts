@@ -153,3 +153,16 @@ it("waits for a visit booked within a week, but never for an urgent result", () 
   });
   assert.deepEqual(people.map(({ key }) => key), ["urgent", "far"]);
 });
+
+it("hands the student back to the advisor after specialist care ends, unless a visit is booked", () => {
+  const ended = { ...student("a", "high"), careHandover: { endedAt: "2026-12-29T01:00:00Z", message: "ดูการเข้าเรียน" } };
+  const { people } = build({ students: [ended], reviews: [review("a", "FOLLOWED_UP")] });
+  assert.deepEqual(people.map(({ key, tasks }) => [key, tasks[0].kind, tasks[0].rank]), [["a", "handover", 1]]);
+  assert.equal(groupTodayByAction(people).contact.length, 1);
+  assert.equal(build({ students: [ended], consultations: [{ ...consult("1", "a", "SCHEDULED"), scheduledAt: "2027-01-20T03:00:00Z" }] }).people.length, 0);
+});
+
+it("treats a report marked urgent by the teacher as urgent", () => {
+  const { people } = build({ students: [student("a")], alerts: [alert("x", "a", { priority: "HIGH" })] });
+  assert.deepEqual([people[0].urgent, people[0].tasks[0].rank], [true, 0]);
+});

@@ -17,7 +17,7 @@ export function ScreeningFollowUpDialog({ basePath, item, onClose, onSaved, titl
   /** งานพัฒนานักศึกษาใช้ "บันทึกการติดต่อ" ให้ไม่ซ้ำกับการติดตามเคส */
   title?: string;
   basePath: string;
-  item: ScreeningReviewItem;
+  item: Pick<ScreeningReviewItem, "responseId" | "studentName">;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {

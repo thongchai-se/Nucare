@@ -1,6 +1,7 @@
 "use client";
 
 import { Menu } from "lucide-react";
+import { ProductTourButton } from "@/components/product-tour";
 import { StudentAccountMenu } from "@/components/student/student-account-menu";
 import { useAuth } from "@/context/auth.context";
 import { getNameInitials } from "@/lib/name-prefix";
@@ -25,6 +26,7 @@ export function StaffTopBar({ mobileMenuOpen, onOpenMenu, profile }: StaffTopBar
       <button
         type="button"
         onClick={onOpenMenu}
+        data-tour="menu-button"
         aria-label="เปิดเมนูบุคลากร"
         aria-haspopup="dialog"
         aria-expanded={mobileMenuOpen}
@@ -33,8 +35,9 @@ export function StaffTopBar({ mobileMenuOpen, onOpenMenu, profile }: StaffTopBar
       >
         <Menu className="h-5 w-5" aria-hidden />
       </button>
-      {user && canManageStaffProfile(user) ? (
-        <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <ProductTourButton />
+        {user && canManageStaffProfile(user) ? (
           <StudentAccountMenu
             name={user.name}
             initials={getNameInitials(user.name)}
@@ -42,8 +45,8 @@ export function StaffTopBar({ mobileMenuOpen, onOpenMenu, profile }: StaffTopBar
             identifier={user.employeeId ?? user.email ?? ""}
             profile={profile}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </header>
   );
 }

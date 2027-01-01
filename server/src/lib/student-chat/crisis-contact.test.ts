@@ -94,15 +94,16 @@ it("CRC-06 นับติดต่อไม่ได้เฉพาะหลั
 
 it("CRC-07 เคสสวัสดิการจากผู้ที่ไม่ได้รับเรื่องไม่ปิดเรื่องเร่งด่วน", async () => {
   const writes: string[] = [];
-  const close = (target: ReferralTarget, alerted: boolean) => closeCrisisSignals(fakeDb<Prisma.TransactionClient>({
+  const close = (target: ReferralTarget, alerted: boolean, fromCrisis = true) => closeCrisisSignals(fakeDb<Prisma.TransactionClient>({
     alert: { findFirst: async () => alerted ? { id: "al" } : null, updateMany: async () => { writes.push("alert"); } },
     studentWellnessTrendSummary: { updateMany: async () => ({ count: 1 }) },
     crisisContact: { create: async ({ data }) => { writes.push(data.outcome); } },
-  }), { studentId: "s1", actorUserId: "u", target, now: new Date() });
+  }), { studentId: "s1", actorUserId: "u", target, fromCrisis, now: new Date() });
   await close(ReferralTarget.STUDENT_DEVELOPMENT, false);
+  await close(ReferralTarget.STUDENT_DEVELOPMENT, true, false);
   assert.deepEqual(writes, []);
   await close(ReferralTarget.STUDENT_DEVELOPMENT, true);
-  await close(ReferralTarget.COUNSELING_CENTER, false);
+  await close(ReferralTarget.COUNSELING_CENTER, false, false);
   assert.deepEqual(writes, ["CASE_OPENED", "alert", "CASE_OPENED", "alert"]);
 });
 

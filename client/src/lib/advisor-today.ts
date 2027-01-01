@@ -1,8 +1,8 @@
-import { incomingSource, type IncomingSource } from "./incoming-alerts";
+import { incomingSource, isUrgentReport, type IncomingSource } from "./incoming-alerts";
 import { learningNextAction, type LearningIssue, type LearningNextAction } from "./learning-issues";
 
 type Risk = "high" | "medium" | "normal" | "none";
-type Student = { id: string; name: string; studentId: string | null; year: string; riskLevel: Risk; nextFollowUpDueAt?: string | null };
+type Student = { id: string; name: string; studentId: string | null; year: string; riskLevel: Risk; nextFollowUpDueAt?: string | null; careHandover?: { endedAt: string; message: string | null } | null };
 type Review = {
   responseId: string; studentUserId: string; studentName: string; studentCode: string | null; year: string;
   riskLevel: "high" | "medium" | "normal"; urgent: boolean; submittedAt: string;
@@ -23,7 +23,9 @@ export type TodayTask<R, A, C> =
   | { kind: "consultation"; id: string; rank: number; at: string; consultation: C }
   | { kind: "learning"; id: string; rank: number; at: string; issue: LearningIssue; next: LearningNextAction }
   /** ครบวันติดตามที่อาจารย์ตั้งไว้ */
-  | { kind: "followUp"; id: string; rank: number; at: string };
+  | { kind: "followUp"; id: string; rank: number; at: string }
+  /** ผู้เชี่ยวชาญจบการดูแลแล้ว ที่ปรึกษาต้องรับช่วง */
+  | { kind: "handover"; id: string; rank: number; at: string; message: string | null };
 
 export type TodayPerson<R, A, C> = {
   key: string;
@@ -96,7 +98,7 @@ export function buildAdvisorToday<R extends Review, A extends Alert, C extends C
       studentId: alert.studentId, name: alert.title, code: null, year: "", riskLevel: "none",
     }, {
       kind: "alert", id: alert.id, at: alert.createdAt, alert, source,
-      rank: source === "chat" ? URGENT : alert.priority === "HIGH" || alert.priority === "CRITICAL" ? 1 : 2,
+      rank: source === "chat" || isUrgentReport(alert) ? URGENT : alert.priority === "HIGH" || alert.priority === "CRITICAL" ? 1 : 2,
     });
   }
   for (const consultation of input.consultations) {
@@ -111,6 +113,14 @@ export function buildAdvisorToday<R extends Review, A extends Alert, C extends C
   }
 
   for (const student of input.students) {
+    if (student.careHandover && !booked.has(student.id)) {
+      add(student.id, {
+        studentId: student.id, name: student.name, code: student.studentId, year: student.year, riskLevel: student.riskLevel,
+      }, {
+        kind: "handover", id: `handover-${student.id}`, at: student.careHandover.endedAt, message: student.careHandover.message,
+        rank: student.riskLevel === "high" ? 1 : 2,
+      });
+    }
     const due = student.nextFollowUpDueAt;
     if (!due || booked.has(student.id) || dayGap(input.now, new Date(due)) > 0) continue;
     add(student.id, {
@@ -177,12 +187,14 @@ type WaitingTask =
   | { kind: "alert"; at: string; alert: { status: string } }
   | { kind: "consultation"; at: string; consultation: { status: string } }
   | { kind: "learning"; at: string; next: Pick<LearningNextAction, "state"> }
-  | { kind: "followUp"; at: string };
+  | { kind: "followUp"; at: string }
+  | { kind: "handover"; at: string };
 
 /** จำนวนวันที่รอได้ ใช้ตัวเลขเดียวกับ OVERDUE_RULES ฝั่ง server ที่ใช้เตือนงานค้าง */
 const waitLimit = (task: WaitingTask): number => {
   if (task.kind === "review") return task.review.followUp === "ACKNOWLEDGED" ? 7 : 3;
   if (task.kind === "followUp") return 1;
+  if (task.kind === "handover") return 3;
   if (task.kind === "alert") return task.alert.status === "ACKNOWLEDGED" ? 7 : 3;
   // ขั้นตอนที่พ้นวันกำหนดถือว่าค้างทันที
   if (task.kind === "learning") return task.next.state === "DUE" ? 1 : task.next.state === "CLOSE" ? 7 : 3;

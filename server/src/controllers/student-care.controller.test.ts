@@ -27,7 +27,7 @@ const advisor = { id: "adv-1", name: "อาจารย์ ตัวอย่�
 
 test("listCareStudents: รวมสีการติดตามและการเตือนล่าสุด และปฏิเสธตัวกรองผิด", async (t) => {
   useFakePrisma(t, {
-    caseReferral: { findMany: async () => [{ studentId: "stu-1", status: "CLOSED", careLevel: null, followUpDueAt: null }] },
+    caseReferral: { findMany: async ({ where }: any) => where.AND ? [] : [{ id: "ref-1", studentId: "stu-1", status: "CLOSED", careLevel: null, followUpDueAt: null }] },
     studentAssessment: { findMany: async () => [] },
     surveyResponse: { findMany: async () => [] },
     user: {

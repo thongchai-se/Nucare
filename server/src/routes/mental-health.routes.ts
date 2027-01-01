@@ -18,6 +18,7 @@ import { getMentalHealthAssessmentHistory } from "../controllers/assessment-hist
 import { createSpecialistIntake, searchIntakeStudents } from "../controllers/case-intake.controller";
 import { takeOverCounselingCase } from "../controllers/case-takeover.controller";
 import { recordHospitalOutcome, referCounselingCaseToHospital } from "../controllers/hospital-referral.controller";
+import { makeRecordScreeningFollowUp } from "../controllers/screening-review.controller";
 import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import { consultationRequestRateLimit } from "../middleware/rate-limit.middleware";
@@ -45,6 +46,7 @@ router.post("/referrals/:referralId/take-over", takeOverCounselingCase);
 router.patch("/emergency-cases/:caseId/status", updateEmergencyCaseStatus);
 router.get("/intake-students", searchIntakeStudents);
 router.post("/case-intakes", createSpecialistIntake);
+router.post("/screening-reviews/:responseId/follow-up", makeRecordScreeningFollowUp("specialist"));
 router.post("/care-records", createSpecializedCareRecord);
 router.post("/appointments", consultationRequestRateLimit, createMentalHealthAppointment);
 router.patch("/appointments/:appointmentId/schedule", consultationRequestRateLimit, rescheduleMentalHealthAppointment);

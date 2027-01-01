@@ -3,10 +3,7 @@
 import { useEffect, useRef } from "react";
 import { NuCareToastCard, type DashboardToastTone } from "@/components/dashboard-toast";
 import { useOptionalDashboardToast } from "@/context/dashboard-toast.context";
-import {
-  EXPANDABLE_TOAST_DURATION_MS,
-  resolveExpandableToastContent,
-} from "@/lib/expandable-toast";
+import { resolveToastContent, toastDurationMs } from "@/lib/expandable-toast";
 
 export type RoleToastTone = DashboardToastTone;
 
@@ -23,11 +20,11 @@ type RoleToastProps = {
 
 /**
  * Toast มุมขวาล่าง — ใน DashboardToastProvider จะส่งเข้าสแต็กกลางทันที
- * นอก provider ใช้การ์ด Expandable แบบ local (เช่น หน้า login)
+ * นอก provider ใช้กล่องแบบเดียวกันในหน้านั้น (เช่น หน้า login)
  */
 export function RoleToast({
   description,
-  duration = EXPANDABLE_TOAST_DURATION_MS,
+  duration,
   onClose,
   open,
   title,
@@ -60,13 +57,7 @@ export function RoleToast({
     }
     lastPushedKeyRef.current = key;
 
-    const resolved = resolveExpandableToastContent({ title, description, tone });
-    dashboardToast.pushToast({
-      title: resolved.title,
-      description: resolved.description,
-      tone: resolved.tone,
-      durationMs: duration,
-    });
+    dashboardToast.pushToast({ title, description, tone, durationMs: duration });
 
     // สแต็กกลางถือครองการแสดงผล — รีเซ็ต state ของหน้าทันทีเพื่อ rising edge รอบถัดไป
     queueMicrotask(() => {
@@ -82,13 +73,11 @@ export function RoleToast({
     return null;
   }
 
-  const resolved = resolveExpandableToastContent({ title, description, tone });
+  const resolved = resolveToastContent({ title, description, tone });
 
   return (
     <div
-      aria-live={tone === "error" || tone === "warning" ? "assertive" : "polite"}
       className={`pointer-events-none fixed bottom-4 right-4 w-[min(92vw,22rem)] sm:bottom-6 sm:right-6 ${zIndexClassName}`}
-      role={tone === "error" || tone === "warning" ? "alert" : "status"}
       style={{
         animation: `toast-enter 480ms cubic-bezier(0.16, 1, 0.3, 1) both`,
       }}
@@ -98,9 +87,8 @@ export function RoleToast({
           title={resolved.title}
           description={resolved.description}
           tone={resolved.tone}
-          durationMs={duration}
+          durationMs={duration ?? toastDurationMs(resolved.tone, Boolean(resolved.description))}
           onDismiss={onClose}
-          timed
         />
       </div>
     </div>

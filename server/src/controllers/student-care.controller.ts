@@ -2,6 +2,7 @@ import { AlertType, Prisma } from "@prisma/client";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
+import { loadHospitalCareIds } from "../lib/hospital-outcome";
 import { countStudentCare, STUDENT_CARE_STATUSES, summarizeStudentCare } from "../lib/care-level";
 import { loadStudentScreeningProfiles } from "../lib/executive-analytics";
 import { emailRecipients } from "../lib/follow-up-notification";
@@ -49,15 +50,16 @@ export async function listCareStudents(req: Request, res: Response): Promise<voi
 
   try {
     const { search, care: careFilter, risk: riskFilter, page } = parsed.data;
-    const [careRows, { profiles }] = await Promise.all([
+    const [careRows, hospitalCare, { profiles }] = await Promise.all([
       prisma.caseReferral.findMany({
         where: { student: activeCareStudentWhere },
-        select: { studentId: true, status: true, careLevel: true, followUpDueAt: true },
+        select: { id: true, studentId: true, status: true, careLevel: true, followUpDueAt: true },
       }),
+      loadHospitalCareIds({ student: activeCareStudentWhere }),
       // แหล่งเดียวกับการ์ดสรุปกลุ่มเสี่ยง รายชื่อที่กรองแล้วจึงครบเท่ากับตัวเลขบนการ์ด
       loadStudentScreeningProfiles(),
     ]);
-    const careByStudent = summarizeStudentCare(careRows);
+    const careByStudent = summarizeStudentCare(careRows.map((row) => ({ ...row, hospitalCare: hospitalCare.has(row.id) })));
     const screeningByStudent = summarizeCareScreening(profiles);
     const where: Prisma.UserWhereInput = {
       ...activeCareStudentWhere,

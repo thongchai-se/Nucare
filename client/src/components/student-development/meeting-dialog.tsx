@@ -72,7 +72,7 @@ export function MeetingDialog({ studentId, studentName, meeting, onClose, onChan
     setError("");
     try {
       const { data } = await request();
-      pushToast({ title: data.message, tone: data.emailFailed ? "error" : "success" });
+      pushToast({ title: data.message, tone: data.emailFailed ? "warning" : "success" });
       onChanged();
       onClose();
     } catch (cause) {

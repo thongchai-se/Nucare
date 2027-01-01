@@ -1,0 +1,97 @@
+.nucare-tour.driver-popover {
+  --driver-popover-font-family: inherit;
+  width: min(21rem, calc(100vw - 2rem));
+  max-width: none;
+  padding: 1.25rem;
+  border-radius: 1rem;
+  color: #0f172a;
+  font-family: inherit;
+  box-shadow: 0 20px 40px -16px rgb(15 23 42 / 0.4), 0 6px 12px -6px rgb(15 23 42 / 0.16);
+}
+
+.nucare-tour .driver-popover-title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.nucare-tour .driver-popover-title:not([style*="none"]) + .driver-popover-description {
+  margin-top: 0.125rem;
+}
+
+.nucare-tour .driver-popover-description {
+  color: #334155;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.nucare-tour .driver-popover-footer {
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.nucare-tour .driver-popover-progress-text {
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nucare-tour .driver-popover-navigation-btns {
+  gap: 0.375rem;
+}
+
+.nucare-tour .driver-popover-navigation-btns button + button {
+  margin-inline-start: 0;
+}
+
+/* ปุ่มข้ามคือปุ่มปิดของไลบรารีที่ย้ายมาไว้แถวเดียวกัน */
+.nucare-tour .driver-popover-close-btn,
+.nucare-tour .driver-popover-footer-btn {
+  position: static;
+  display: inline-flex;
+  box-sizing: border-box;
+  width: auto;
+  height: auto;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.875rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms;
+}
+
+.nucare-tour .driver-popover-close-btn {
+  padding: 0 0.625rem;
+  border-color: transparent;
+  color: #475569;
+}
+
+.nucare-tour .driver-popover-close-btn:hover,
+.nucare-tour .driver-popover-footer-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.nucare-tour .driver-popover-next-btn {
+  border-color: #0057a8;
+  background: #0057a8;
+  color: #fff;
+}
+
+.nucare-tour .driver-popover-next-btn:hover,
+.nucare-tour .driver-popover-next-btn:focus-visible {
+  background: #00468a;
+  color: #fff;
+}
+
+.nucare-tour button:focus-visible {
+  outline: 2px solid #0057a8;
+  outline-offset: 2px;
+}

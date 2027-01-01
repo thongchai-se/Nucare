@@ -1,8 +1,10 @@
 import { AlertPriority, AlertType, ReferralStatus, ReferralTarget, Role } from "@prisma/client";
 import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
 import { HOSPITAL_PENDING_LABEL, hospitalDueAt, hospitalOutcomeOf, hospitalReferredWhere, needsHospitalFollowUp, withoutResumedCare } from "./hospital-outcome";
+import { handoverNames } from "./care-handover";
 import { prisma } from "./prisma";
 import { hasAssignedRole } from "./roles";
+import { allCareAdvisors } from "./student-care";
 import { formatStudentIdForResponse, inferStudyYear } from "./user-format";
 
 /** ที่มาของแจ้งเตือนถึงทั้งทีมเรื่องเคสที่ไม่มีผู้ดูแล */
@@ -96,7 +98,8 @@ export async function listHospitalFollowUps(actorUserId: string) {
     take: 500,
     select: {
       id: true, studentId: true, closedReason: true, staffNote: true, hospitalReferredAt: true, followUpDueAt: true, updatedAt: true,
-      student: { select: { name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true } },
+      advisor: { select: { id: true, name: true } },
+      student: { select: { name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true, studentAssignments: allCareAdvisors } },
     },
   });
   return (await withoutResumedCare(rows.filter((row) => needsHospitalFollowUp(row.closedReason)))).map((row) => ({
@@ -111,5 +114,7 @@ export async function listHospitalFollowUps(actorUserId: string) {
     arrived: hospitalOutcomeOf(row.closedReason) === "ARRIVED",
     dueAt: hospitalDueAt(row),
     note: row.staffNote,
+    /** ผู้ที่จะเห็นข้อความฝากเมื่อยุติการติดตาม */
+    handoverTo: handoverNames(actorUserId, [row.advisor, ...row.student.studentAssignments.map(({ advisor }) => advisor)]),
   }));
 }

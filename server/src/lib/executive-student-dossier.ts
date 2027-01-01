@@ -10,6 +10,7 @@ import {
 import { canAccessStudent } from "./access-control";
 import { stripSeedMarkers } from "./history-display";
 import { omitGuardianPhone } from "./executive-individual-access";
+import { loadHospitalCareIds, shownReferralStatus } from "./hospital-outcome";
 import { referralTargetLabel } from "./referral-labels";
 import {
   getSensitiveStudentCard,
@@ -535,10 +536,11 @@ export async function getExecutiveStudentDossier(
     createdAt: row.createdAt,
   }));
 
+  const hospitalCare = await loadHospitalCareIds({ studentId: studentUserId }, db);
   const referralRows: ReferralAggRow[] = referrals.map((row) => ({
     id: row.id,
     target: row.target,
-    status: row.status,
+    status: shownReferralStatus(row, hospitalCare),
     isUrgent: row.isUrgent,
     advisorName: row.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
     createdAt: row.createdAt,

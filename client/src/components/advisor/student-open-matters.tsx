@@ -79,8 +79,8 @@ export function StudentOpenMatters({
     }] : []),
     ...otherReferrals.map((item) => ({
       key: item.id, icon: Send,
-      text: `ส่งต่อ${REFERRAL_TARGET_LABEL[item.target]}`,
-      meta: `${referralStatusMap[item.status].label} · ส่งโดย ${nameOrYou(item.senderName)}`,
+      text: `${item.senderName === null ? "นักศึกษาขอนัด" : "ส่งต่อ"}${REFERRAL_TARGET_LABEL[item.target]}`,
+      meta: [referralStatusMap[item.status].label, item.senderName ? `ส่งโดย ${nameOrYou(item.senderName)}` : ""].filter(Boolean).join(" · "),
       action: null,
     })),
   ];

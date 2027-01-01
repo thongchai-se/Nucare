@@ -6,7 +6,7 @@ import { ReportTable } from "@/components/reports/report-table";
 import { ReportExportActions } from "@/components/ui/report-export-actions";
 import { memberReportDocument, type MemberReport } from "@/lib/member-export";
 
-/** จำนวนสมาชิกทั้งหมด สมาชิกใหม่ และนักศึกษาแยกชั้นปี */
+/** จำนวนสมาชิกทั้งหมด สมาชิกใหม่ และนักศึกษาแยกชั้นปีกับหลักสูตร */
 export function MemberReportSection({ report }: { report: MemberReport }) {
   const file = useMemo(() => memberReportDocument(report), [report]);
   const figures = [

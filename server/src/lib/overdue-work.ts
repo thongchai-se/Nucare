@@ -3,6 +3,7 @@ import {
   ReferralTarget, Role, type Prisma,
 } from "@prisma/client";
 import { getAsiaBangkokDayStart } from "./appointment-lifecycle";
+import { listCareHandovers } from "./care-handover";
 import { DAY_MS, HOUR_MS, WEEKLY_REMINDER_MS } from "./escalation-config";
 import { activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { hospitalDueAt, hospitalReferredWhere, needsHospitalFollowUp, withoutResumedCare } from "./hospital-outcome";
@@ -34,6 +35,7 @@ export const OVERDUE_RULES = {
   HOSPITAL_FOLLOW_UP: { days: 0, label: "ถึงรอบติดตามหลังไปโรงพยาบาล" },
   /** ใช้วันที่อาจารย์เลือกตอนบันทึกการพูดคุย */
   ADVISOR_FOLLOW_UP_DUE: { days: 0, label: "ถึงวันติดตามนักศึกษาแล้ว" },
+  CARE_HANDOVER: { days: 3, label: "ผู้เชี่ยวชาญจบการดูแลแล้ว ยังไม่มีใครติดตามต่อ" },
   ADVISOR_REQUEST_UNACCEPTED: { days: 3, label: "ขอให้อาจารย์ติดตามแล้วยังไม่รับเรื่อง" },
   ADVISOR_REQUEST_UNRECORDED: { days: 7, label: "อาจารย์รับเรื่องแล้วยังไม่บันทึกผล" },
 } as const;
@@ -125,10 +127,30 @@ async function listDueAdvisorFollowUps(now: Date): Promise<OverdueItem[]> {
   }));
 }
 
+/** ผู้เชี่ยวชาญจบการดูแลแล้วที่ปรึกษายังไม่ได้คุยต่อ นักศึกษาที่ไม่มีที่ปรึกษาแจ้งงานพัฒนานักศึกษาทันที */
+async function listUnclaimedHandovers(now: Date): Promise<OverdueItem[]> {
+  const handovers = await listCareHandovers(activeCareStudentWhere, now);
+  if (!handovers.length) return [];
+  const students = new Map((await prisma.user.findMany({
+    where: { id: { in: handovers.map(({ studentId }) => studentId) } },
+    select: { ...studentSelect.select, studentAssignments: { ...careAdvisorAssignment, select: { advisor: ownerSelect } } },
+  })).map((student) => [student.id, student]));
+  const limit = now.getTime() - OVERDUE_RULES.CARE_HANDOVER.days * DAY_MS;
+  return handovers.flatMap(({ id, studentId, endedAt }): OverdueItem[] => {
+    const found = students.get(studentId);
+    if (!found) return [];
+    const { studentAssignments, ...student } = found;
+    const owner = studentAssignments[0]?.advisor ?? null;
+    return owner && endedAt.getTime() >= limit ? [] : [{
+      kind: "CARE_HANDOVER", id, student, since: endedAt, owner, team: Role.STUDENT_DEVELOPMENT, remind: true,
+    }];
+  });
+}
+
 /** รวมเรื่องที่ค้างเกินเวลาจากข้อมูลจริง ไม่ขึ้นกับว่าใครกดรับทราบแจ้งเตือนไปแล้วหรือยัง เรียงค้างนานก่อน */
 export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> {
   const before = (kind: OverdueKind) => ({ lt: new Date(now.getTime() - OVERDUE_RULES[kind].days * DAY_MS) });
-  const [referrals, consultations, appointments, hospital, advisorRequests, advisorFollowUps] = await Promise.all([
+  const [referrals, consultations, appointments, hospital, advisorRequests, advisorFollowUps, handovers] = await Promise.all([
     prisma.caseReferral.findMany({
       where: {
         student: activeStudent,
@@ -199,6 +221,7 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
     }),
     listOverdueAdvisorRequests(before),
     listDueAdvisorFollowUps(now),
+    listUnclaimedHandovers(now),
   ]);
 
   const items: OverdueItem[] = [
@@ -237,6 +260,7 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
     }),
     ...advisorRequests,
     ...advisorFollowUps,
+    ...handovers,
   ];
   return items.sort((left, right) => left.since.getTime() - right.since.getTime());
 }

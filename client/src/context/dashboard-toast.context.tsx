@@ -14,10 +14,7 @@ import {
   type DashboardToastTone,
   type ToastPlacement,
 } from "@/components/dashboard-toast";
-import {
-  EXPANDABLE_TOAST_DURATION_MS,
-  resolveExpandableToastContent,
-} from "@/lib/expandable-toast";
+import { resolveToastContent, toastDurationMs } from "@/lib/expandable-toast";
 
 const MAX_VISIBLE_TOASTS = 3;
 
@@ -25,6 +22,7 @@ type PushToastInput = {
   title: string;
   description?: string;
   tone?: DashboardToastTone;
+  /** ปกติไม่ต้องส่ง ระบบเลือกให้ตามชนิดของข้อความ */
   durationMs?: number;
   id?: string;
 };
@@ -63,23 +61,17 @@ export function DashboardToastProvider({
 
   const pushToast = useCallback((input: PushToastInput) => {
     const id = input.id || createToastId();
-    const durationMs = input.durationMs ?? EXPANDABLE_TOAST_DURATION_MS;
-    const resolved = resolveExpandableToastContent({
-      title: input.title,
-      description: input.description,
-      tone: input.tone || "info",
-    });
+    const { title, description, tone } = resolveToastContent(input);
     const next: DashboardToastItem = {
-      id,
-      title: resolved.title,
-      description: resolved.description || undefined,
-      tone: resolved.tone,
-      durationMs,
+      id, title, tone,
+      description: description || undefined,
+      durationMs: input.durationMs ?? toastDurationMs(tone, Boolean(description)),
       createdAt: Date.now(),
     };
 
     setItems((current) => {
-      const withoutDup = current.filter((item) => item.id !== id);
+      // ข้อความเดิมที่ยังแสดงอยู่เริ่มนับใหม่ ไม่ซ้อนกันหลายกล่อง
+      const withoutDup = current.filter((item) => item.id !== id && !(item.title === title && item.description === next.description && item.tone === tone));
       return [...withoutDup, next].slice(-MAX_VISIBLE_TOASTS);
     });
 

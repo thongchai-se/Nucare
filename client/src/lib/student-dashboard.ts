@@ -35,6 +35,8 @@ export type StudentCounselingRequest = {
   status: "PENDING" | "ACCEPTED";
   provider: StudentSpecialist | null;
   openedToTeamAt?: string | null;
+  /** บุคลากรที่ส่งเรื่องให้ ว่าง = นักศึกษาขอเอง */
+  sentBy?: { id: string; name: string } | null;
   preferredChannel?: StudentRequestChannel | null;
   canCancel: boolean;
 };

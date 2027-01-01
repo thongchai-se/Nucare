@@ -1174,7 +1174,7 @@ export default function DataImportPage() {
   const [toast, setToast] = useState<{
     title: string;
     description?: string;
-    tone: "success" | "error";
+    tone: "success" | "warning" | "error";
   } | null>(null);
 
   useEffect(() => {
@@ -1189,12 +1189,12 @@ export default function DataImportPage() {
       setCompleted((previous) => ({ ...previous, [key]: result.summary }));
     setToast({
       title: !result.ok
-        ? "บันทึกไม่สำเร็จ"
+        ? "นำเข้าข้อมูลไม่สำเร็จ"
         : failed
-          ? "นำเข้าแล้วบางส่วน"
-          : "บันทึกสำเร็จ",
+          ? "นำเข้าได้บางส่วน"
+          : "นำเข้าข้อมูลแล้ว",
       description: result.summary,
-      tone: failed ? "error" : "success",
+      tone: !result.ok ? "error" : failed ? "warning" : "success",
     });
   };
 
@@ -1203,7 +1203,7 @@ export default function DataImportPage() {
     try {
       await downloadImportWorkbook(false);
     } catch {
-      setToast({ title: "ดาวน์โหลดแบบฟอร์มไม่สำเร็จ", tone: "error" });
+      setToast({ title: "ดาวน์โหลดแบบฟอร์มไม่สำเร็จ กรุณาลองใหม่", tone: "error" });
     } finally {
       setDownloadingTemplate(false);
     }

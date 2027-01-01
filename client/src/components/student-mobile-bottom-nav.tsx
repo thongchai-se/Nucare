@@ -44,7 +44,7 @@ export function StudentMobileBottomNav() {
   return (
     <nav
       aria-label="เมนูหลักนักศึกษาบนมือถือ"
-      className="fixed inset-x-0 bottom-0 z-[120] border-t border-slate-200 bg-white/95 px-1.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-16px_40px_-28px_rgba(15,23,42,0.7)] backdrop-blur xl:hidden"
+      className="student-bottom-nav fixed inset-x-0 bottom-0 z-[120] border-t border-slate-200 bg-white/95 px-1.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-16px_40px_-28px_rgba(15,23,42,0.7)] backdrop-blur xl:hidden"
     >
       <div className="mx-auto grid max-w-lg grid-cols-4 gap-0.5">
         {studentMobileNavItems.map((item) => {

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { CaseIntakeDialog } from "@/components/case-intake-dialog";
 import { CrisisContactDialog } from "@/components/crisis-contact-dialog";
+import { ScreeningFollowUpDialog } from "@/components/screening-review/screening-follow-up-dialog";
 import { crisisCountText } from "@/lib/crisis-contact";
 import { CloseCaseDialog } from "@/components/mental-health/close-case-dialog";
 import { useAuth } from "@/context/auth.context";
@@ -29,6 +30,7 @@ import { OpenConsultationWorkspace } from "@/components/open-consultation-worksp
 import roomLayout from "@/components/student/chat-room-layout.module.css";
 import type {
   CrisisSignal,
+  UrgentScreening,
   MentalHealthAlert,
   MentalHealthAppointment,
   MentalHealthAppointmentOutcome,
@@ -36,7 +38,6 @@ import type {
   MentalHealthEmergencyCase,
 } from "@/components/mental-health/types";
 import { RoleToast } from "@/components/role-toast";
-import { resolveActionToastPresentation } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
@@ -89,7 +90,8 @@ type DashboardReferral = {
   updatedAt: string;
   advisorName: string;
   openedBySelf?: boolean;
-  hasAdvisor?: boolean;
+  /** ผู้ที่จะเห็นข้อความฝากเมื่อปิดเคส */
+  handoverTo: string[];
   acceptedByUserId?: string | null;
   currentOwnerName: string | null;
   currentOwnerAssignedAt: string | null;
@@ -179,9 +181,8 @@ const appointmentFormSchema = z.strictObject({
 type AppointmentModalState = z.input<typeof appointmentFormSchema>;
 
 type Notice = {
-  tone: "success" | "error" | "info";
+  tone: "success" | "error" | "info" | "warning";
   message: string;
-  title?: string;
   description?: string;
 } | null;
 
@@ -257,6 +258,8 @@ function MentalHealthDashboardContent() {
   const [intakeStudent, setIntakeStudent] = useState<{ id: string; name: string; origin?: IntakeOrigin; reason?: string } | null>(null);
   const [crisisContact, setCrisisContact] = useState<CrisisSignal | null>(null);
   const [crisisSignals, setCrisisSignals] = useState<CrisisSignal[]>([]);
+  const [urgentScreenings, setUrgentScreenings] = useState<UrgentScreening[]>([]);
+  const [screeningContact, setScreeningContact] = useState<UrgentScreening | null>(null);
   const exitGuard = useRef<PageExitRequest | null>(null);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -332,6 +335,7 @@ function MentalHealthDashboardContent() {
         teamCases?: TeamCase[];
         hospitalFollowUps?: HospitalFollowUp[];
         crisisSignals?: CrisisSignal[];
+        urgentScreenings?: UrgentScreening[];
       }>("/api/mental-health/dashboard", { signal: background });
       if (request !== dashboardRequest.current || background?.aborted) return true;
 
@@ -341,6 +345,7 @@ function MentalHealthDashboardContent() {
       setTeamCases(response.data.teamCases ?? []);
       setHospitalFollowUps(response.data.hospitalFollowUps ?? []);
       setCrisisSignals(response.data.crisisSignals ?? []);
+      setUrgentScreenings(response.data.urgentScreenings ?? []);
       setAppointments((response.data.appointments ?? []).map((item) => ({
         ...item,
         status: item.status ?? "SCHEDULED",
@@ -353,7 +358,7 @@ function MentalHealthDashboardContent() {
       setDashboardError(true);
       setNotice({
         tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถโหลดข้อมูลของทีมนักจิตได้"),
+        message: getApiErrorMessage(error, "โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่"),
       });
       return false;
     } finally {
@@ -595,7 +600,7 @@ function MentalHealthDashboardContent() {
     };
     if (exitGuard.current) {
       exitGuard.current(() => leave().catch(() => {
-        setNotice({ tone: "error", title: "ออกจากระบบไม่สำเร็จ", message: "กรุณาลองอีกครั้ง" });
+        setNotice({ tone: "error", message: "ออกจากระบบไม่สำเร็จ กรุณาลองใหม่" });
       }));
       return;
     }
@@ -623,43 +628,33 @@ function MentalHealthDashboardContent() {
       }>(`/api/mental-health/referrals/${referralId}/status`, { status, ...closing });
       await loadDashboard();
       if (hospital) {
-        const message = "ส่งต่อโรงพยาบาลแล้ว";
-        setNotice({ tone: "success", title: message, message, description: "บันทึกผลได้ที่แท็บติดตามโรงพยาบาล" });
+        setNotice({ tone: "success", message: "ส่งต่อโรงพยาบาลแล้ว", description: "บันทึกผลได้ที่แท็บติดตามโรงพยาบาล" });
         return;
       }
       if (response.data?.returnedToQueue) {
-        const message = "เคสยังอยู่ในคิว";
         setNotice({
-          tone: "info", title: message, message,
-          description: "ไม่มีผู้เชี่ยวชาญท่านอื่นรับได้ แจ้งทีมที่เกี่ยวข้องให้ช่วยประสานแล้ว",
+          tone: "info", message: "เคสยังอยู่ในคิว",
+          description: "ไม่มีผู้เชี่ยวชาญคนอื่นรับได้ ระบบแจ้งทีมที่เกี่ยวข้องแล้ว",
         });
         return;
       }
       const declineOnly = Boolean(response.data?.declineOnly);
       // ปิดเคสอาจยกเลิกนัดไปด้วย จึงใช้ข้อความที่เซิร์ฟเวอร์นับจำนวนนัดมาให้
       const closedTitle = response.data?.message ?? "ปิดเคสแล้ว";
-      const closedHasAdvisor = referrals.some((item) => item.id === referralId && item.hasAdvisor && !item.openedBySelf);
+      const closedHasAdvisor = referrals.some((item) => item.id === referralId && item.handoverTo.length);
       setNotice({
         tone: "success",
-        title:
-          status === "ACCEPTED"
-            ? "รับเคสสำเร็จ"
-            : status === "CLOSED"
-              ? declineOnly
-                ? "นำออกจากคิวของคุณแล้ว"
-                : closedTitle
-              : "บันทึกแล้ว",
         description:
           status === "ACCEPTED"
             ? "ขั้นต่อไป โทรหานักศึกษาแล้วนัดพบครั้งแรก"
             : status === "CLOSED"
               ? declineOnly
-                ? "รอผู้เชี่ยวชาญท่านอื่น"
-                : closedHasAdvisor ? "ที่ปรึกษาได้รับการแจ้งแล้ว" : undefined
+                ? "ผู้เชี่ยวชาญคนอื่นยังรับเคสนี้ได้"
+                : closedHasAdvisor ? "นักศึกษากลับไปอยู่ในงานของที่ปรึกษาแล้ว" : undefined
               : undefined,
         message:
           status === "ACCEPTED"
-            ? "รับเคสสำเร็จ"
+            ? "รับเคสแล้ว"
             : status === "CLOSED"
               ? declineOnly
                 ? "นำออกจากคิวของคุณแล้ว"
@@ -673,7 +668,7 @@ function MentalHealthDashboardContent() {
       await loadDashboard();
       setNotice({
         tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะเคสได้"),
+        message: getApiErrorMessage(error, "บันทึกสถานะเคสไม่สำเร็จ กรุณาลองใหม่"),
       });
     } finally {
       setBusyReferralId(null);
@@ -689,7 +684,7 @@ function MentalHealthDashboardContent() {
     try {
       await api.post(`/api/mental-health/referrals/${item.referralId}/take-over`, { currentOwnerId: item.ownerId });
       await loadDashboard();
-      setNotice({ tone: "success", title: "รับช่วงเคสแล้ว", message: "รับช่วงเคสแล้ว", description: item.studentName });
+      setNotice({ tone: "success", message: "รับช่วงเคสแล้ว", description: item.studentName });
       if (item.stage === "CARE") navigateTo("cases", item.referralId);
     } catch (error) {
       await loadDashboard();
@@ -736,7 +731,7 @@ function MentalHealthDashboardContent() {
     try {
       await api.patch(`/api/mental-health/emergency-cases/${id}/status`, { status: "IN_PROGRESS" });
       if (await loadDashboard()) showEmergency(id);
-      else setNotice({ tone: "info", message: "รับเรื่องแล้ว แต่โหลดเบอร์ติดต่อไม่สำเร็จ กรุณารีเฟรชหน้า" });
+      else setNotice({ tone: "warning", message: "รับเรื่องแล้ว", description: "แต่โหลดเบอร์ติดต่อไม่สำเร็จ กรุณาโหลดหน้าใหม่" });
     } catch (error) {
       setNotice({ tone: "error", message: getApiErrorMessage(error, "รับเรื่องไม่สำเร็จ กรุณาลองใหม่") });
       // อาจมีคนรับไปก่อน ต้องแสดงรายการล่าสุด
@@ -765,7 +760,7 @@ function MentalHealthDashboardContent() {
   const emergencyItem = openEmergency ? emergencyCases.find(({ id, detailRestricted }) => id === openEmergency.id && !detailRestricted) : undefined;
   const emergencyStudentCase = emergencyItem && activeCases.find(({ studentId }) => studentId === emergencyItem.student.id);
 
-  const finishCrisisContact = (tone: "success" | "error", message: string) => {
+  const finishCrisisContact = (tone: "success" | "warning", message: string) => {
     setCrisisContact(null);
     void loadDashboard().then(() => setNotice({ tone, message }));
   };
@@ -786,7 +781,7 @@ function MentalHealthDashboardContent() {
     } catch (error) {
       setNotice({
         tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถรับทราบการแจ้งเตือนได้"),
+        message: getApiErrorMessage(error, "รับทราบไม่สำเร็จ กรุณาลองใหม่"),
       });
     }
   };
@@ -819,7 +814,7 @@ function MentalHealthDashboardContent() {
       await loadDashboard();
       setNotice({
         tone: "error",
-        message: getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะนัดหมายได้"),
+        message: getApiErrorMessage(error, "บันทึกผลนัดไม่สำเร็จ กรุณาลองใหม่"),
       });
     } finally {
       setBusyAppointmentId(null);
@@ -880,7 +875,7 @@ function MentalHealthDashboardContent() {
         message: movingAppointment ? "เลื่อนนัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว" : "นัดหมายแล้ว ระบบแจ้งนักศึกษาให้แล้ว",
       });
     } catch (error) {
-      setAppointmentError(getApiErrorMessage(error, movingAppointment ? "เลื่อนนัดไม่สำเร็จ" : "ไม่สามารถนัดหมายได้"));
+      setAppointmentError(getApiErrorMessage(error, movingAppointment ? "เลื่อนนัดไม่สำเร็จ" : "นัดหมายไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setSavingAppointment(false);
     }
@@ -931,23 +926,13 @@ function MentalHealthDashboardContent() {
     </>
   );
 
-  const noticeToast = notice
-    ? resolveActionToastPresentation({
-        message: notice.message,
-        title: notice.title,
-        description: notice.description,
-        tone: notice.tone,
-        errorTitle: "ทำไม่สำเร็จ",
-      })
-    : null;
-
   return (
     <div className="min-h-screen bg-[#F4F7FB] text-slate-800">
       <RoleToast
-        description={noticeToast?.description}
+        description={notice?.description}
         open={Boolean(notice)}
         onClose={() => setNotice(null)}
-        title={noticeToast?.title || ""}
+        title={notice?.message ?? ""}
         tone={notice?.tone || "success"}
       />
 
@@ -1044,6 +1029,9 @@ function MentalHealthDashboardContent() {
                   onRecordHospital={setHospitalTarget}
                   alerts={alerts}
                   crisisSignals={crisisSignals}
+                  urgentScreenings={urgentScreenings}
+                  onRecordScreeningContact={setScreeningContact}
+                  onOpenScreeningCase={({ student }) => setIntakeStudent({ id: student.id, name: student.name, origin: "SCREENING" })}
                   onRecordCrisisContact={setCrisisContact}
                   busyEmergencyCaseId={busyEmergencyCaseId}
                   emergencyCases={emergencyCases}
@@ -1052,6 +1040,7 @@ function MentalHealthDashboardContent() {
                   getAppointmentReferralId={(appointment) => findAppointmentCase(appointment)?.referralId}
                   getRiskClasses={getRiskClasses}
                   handleAcknowledgeAlert={handleAcknowledgeAlert}
+                  onNoticesRead={() => void loadDashboard()}
                   navigateTo={navigateTo}
                   onAcceptEmergency={(id) => void acceptEmergency(id)}
                   onOpenEmergency={showEmergency}
@@ -1165,7 +1154,7 @@ function MentalHealthDashboardContent() {
           careLevel={referrals.find(({ id }) => id === closingReferralId)?.careLevel}
           busy={busyReferralId === closingReferralId}
           onClose={() => setClosingReferralId(null)}
-          advisorName={referrals.find(({ id, hasAdvisor, openedBySelf }) => id === closingReferralId && hasAdvisor && !openedBySelf)?.advisorName}
+          handoverTo={referrals.find(({ id }) => id === closingReferralId)?.handoverTo ?? []}
           onConfirm={(closedReason, advisorMessage) => void executeReferralStatusUpdate(
             closingReferralId, "CLOSED", false, { closedReason, ...(advisorMessage ? { advisorMessage } : {}) },
           )}
@@ -1205,7 +1194,20 @@ function MentalHealthDashboardContent() {
           }}
           onClose={() => setCrisisContact(null)}
           onSaved={(message) => finishCrisisContact("success", message)}
-          onStale={(message) => finishCrisisContact("error", message)}
+          onStale={(message) => finishCrisisContact("warning", message)}
+        />
+      ) : null}
+
+      {screeningContact ? (
+        <ScreeningFollowUpDialog
+          title="บันทึกการติดต่อ"
+          basePath="/api/mental-health/screening-reviews"
+          item={{ responseId: screeningContact.responseId, studentName: screeningContact.student.name }}
+          onClose={() => setScreeningContact(null)}
+          onSaved={(message) => {
+            setScreeningContact(null);
+            void loadDashboard().then(() => setNotice({ tone: "success", message }));
+          }}
         />
       ) : null}
 

@@ -250,7 +250,7 @@ export function StudentSurveyRunner({ survey, backLabel, exitGuardRef }: { surve
       return;
     }
     pushToast({
-      title: "ส่งแบบสอบถามสำเร็จ",
+      title: "ส่งคำตอบแล้ว",
       ...(followUpExpected ? { description: FOLLOW_UP_NOTICE } : {}),
       tone: "success",
     });

@@ -30,7 +30,8 @@ import { closeAdvisorFollowUps, advisorCareOutcome, loadAdvisorCare } from "../l
 import { closeConsultations, createCareRecordSchema, recordConversation } from "../lib/conversation-record";
 import { closeIncomingAlerts, CONVERSATION_CLOSE_NOTE, INCOMING_FOLLOW_UP_TYPE, incomingAlertWhere, MatterChangedError } from "../lib/incoming-alerts";
 import { prisma } from "../lib/prisma";
-import { HOSPITAL_OUTCOME_LABEL, HOSPITAL_PENDING_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
+import { listCareHandovers } from "../lib/care-handover";
+import { HOSPITAL_OUTCOME_LABEL, HOSPITAL_PENDING_LABEL, hospitalOutcomeOf, loadHospitalCareIds, needsHospitalFollowUp, shownReferralStatus } from "../lib/hospital-outcome";
 import { notifyReferralReceived } from "../lib/referral-reminder";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -251,28 +252,33 @@ const resolveStudent = async (studentUserId: string) =>
     },
   });
 
+/** การพูดคุยล่าสุด วันติดตามครั้งต่อไป และเรื่องที่ต้องรับช่วงต่อจากผู้เชี่ยวชาญของนักศึกษาหลายคน */
+const loadCareSummary = async (studentIds: string[]) => {
+  const [careOf, handovers] = await Promise.all([loadAdvisorCare(prisma, studentIds), listCareHandovers({ id: { in: studentIds } })]);
+  const handoverOf = new Map(handovers.map(({ studentId, endedAt, message }) => [studentId, { endedAt, message }]));
+  return (studentId: string) => ({ ...careOf(studentId), careHandover: handoverOf.get(studentId) ?? null });
+};
+
 /**
  * เคสส่งต่อที่ยังไม่ปิดซึ่งคนอื่นเป็นผู้ส่ง ให้อาจารย์รู้ก่อนส่งซ้ำ
- * ส่งเฉพาะปลายทางและสถานะ และไม่รวมคำขอที่นักศึกษาส่งเองโดยไม่ผ่านอาจารย์ (ขอบเขตเดียวกับประวัติการติดตาม)
+ * รวมคำขอที่นักศึกษาส่งเอง แต่ส่งเฉพาะปลายทางและสถานะ ไม่ส่งเหตุผล senderName เป็น null เมื่อนักศึกษาขอเอง
  */
 const loadOtherActiveReferrals = async (studentIds: string[], userId: string) => {
+  const scope = { studentId: { in: studentIds }, OR: [{ advisorId: null }, { advisorId: { not: userId } }] } satisfies Prisma.CaseReferralWhereInput;
+  const hospitalCare = await loadHospitalCareIds(scope);
   const referrals = await prisma.caseReferral.findMany({
-    where: {
-      studentId: { in: studentIds },
-      status: { in: ACTIVE_REFERRAL_STATUSES },
-      advisorId: { not: null },
-      NOT: { advisorId: userId },
-    },
+    where: { AND: [scope, { OR: [{ status: { in: ACTIVE_REFERRAL_STATUSES } }, { id: { in: [...hospitalCare] } }] }] },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, studentId: true, target: true, status: true, advisor: { select: { name: true } } },
   });
   const byStudentId = new Map<
     string,
-    Array<{ id: string; target: ReferralTarget; status: ReferralStatus; senderName: string }>
+    Array<{ id: string; target: ReferralTarget; status: ReferralStatus; senderName: string | null; canReferAgain: boolean }>
   >();
   for (const { studentId, advisor, ...referral } of referrals) {
     const list = byStudentId.get(studentId) ?? [];
-    list.push({ ...referral, senderName: advisor?.name ?? "" });
+    // เคสในระบบปิดแล้ว จึงส่งต่อใหม่ได้ถ้านักศึกษากลับมาต้องการความช่วยเหลือ
+    list.push({ ...referral, status: shownReferralStatus(referral, hospitalCare), senderName: advisor?.name ?? null, canReferAgain: hospitalCare.has(referral.id) });
     byStudentId.set(studentId, list);
   }
   return byStudentId;
@@ -423,7 +429,7 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
       loadWellnessSignalsByStudentId(prisma, studentIds),
       loadCrisisContacts(prisma, studentIds),
       loadOtherActiveReferrals(studentIds, userId),
-      loadAdvisorCare(prisma, studentIds),
+      loadCareSummary(studentIds),
     ]);
 
     res.status(200).json({
@@ -539,7 +545,8 @@ export const listAdvisorReferrals = async (req: Request, res: Response): Promise
         const currentOwnerName = acceptedOwner?.actorName ?? latestCareRecord?.mentalHealthUser.name ?? null;
         const reason = visibleWelfareReferralReason(referral, userId);
         const outcome = hospitalOutcomeOf(referral.closedReason);
-        const closingMessage = referral.status === "CLOSED" && !referral.hospitalReferredAt
+        // เคสโรงพยาบาลจบเมื่อผู้เชี่ยวชาญกดยุติ จึงแสดงข้อความฝากตอนนั้น
+        const closingMessage = referral.status === "CLOSED" && (!referral.hospitalReferredAt || outcome === "STOPPED")
           ? referral.advisorMessage || (referral.acceptedByUserId ? DEFAULT_ADVISOR_MESSAGE : null)
           : null;
         const hospitalOutcome = referral.hospitalReferredAt && outcome ? HOSPITAL_OUTCOME_LABEL[outcome] : null;
@@ -1197,6 +1204,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       }),
     ]);
 
+    const hospitalCare = await loadHospitalCareIds({ studentId: student.id });
     const acceptedOwnerByReferralId = await getAcceptedReferralOwners(referrals.map((referral) => referral.id));
     const latestSpecializedCareByReferralId = new Map<
       string,
@@ -1274,7 +1282,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           type: "ส่งต่อ",
           topic: `ส่งต่อไปยัง ${mapReferralTargetLabel(record.target)}`,
           action: stripSeedMarkers(reason) || reason,
-          outcome: formatReferralHistoryOutcome(record.status, hospitalLabel),
+          outcome: formatReferralHistoryOutcome(shownReferralStatus(record, hospitalCare), hospitalLabel),
           actorName: record.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           isUrgent: record.isUrgent,
         });
@@ -1335,7 +1343,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       loadWellnessSignalsByStudentId(prisma, [student.id]),
       loadCrisisContacts(prisma, [student.id]),
       loadOtherActiveReferrals([student.id], userId),
-      loadAdvisorCare(prisma, [student.id]),
+      loadCareSummary([student.id]),
     ]);
     const latestSurvey = latestSurveyByStudentId.get(student.id);
     const latestAssessment = student.studentAssessments[0] ?? null;

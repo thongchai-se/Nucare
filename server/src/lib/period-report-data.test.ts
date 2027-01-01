@@ -20,6 +20,7 @@ it("โหลดเหตุการณ์ทุกแหล่งในช่�
     careRecord: many([]),
     caseReferral: {
       findMany: async (args) => {
+        if (args.where.AND) return [];
         if (args.where.acceptedByUserId) return [{ studentId: "a", status: ReferralStatus.ACCEPTED, updatedAt: at }];
         if (args.where.hospitalReferredAt) return [{ studentId: "a", hospitalReferredAt: at }];
         referralWithin = args.where.createdAt;

@@ -80,7 +80,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
   const [pendingExit, setPendingExit] = useState<{ roomId: string; joined: boolean; proceed?: PageExitAction } | null>(null);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ tone: "success" | "info"; text: string } | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [waitNowMs, setWaitNowMs] = useState(() => Date.now());
   const latest = useRef<ConsultationSnapshot | null>(null);
@@ -118,7 +118,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
         : response.data;
       if (previous?.room && previous.room.id !== data.room?.id) {
         focusStep.current = true;
-        setNotice(previous.room.closing?.hospitalReferred ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว" : previous.room.joined ? "จบการสนทนาแล้ว" : "คิวสิ้นสุดแล้ว");
+        setNotice({ tone: "info", text: previous.room.closing?.hospitalReferred ? "ผู้เชี่ยวชาญบันทึกว่าส่งต่อโรงพยาบาลแล้ว" : previous.room.joined ? "จบการสนทนาแล้ว" : "คิวสิ้นสุดแล้ว" });
       }
       const incomingClosing = data.room?.closing;
       if (incomingClosing && incomingClosing.endsAt !== previous?.room?.closing?.endsAt) {
@@ -160,13 +160,13 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
     currentWrite.current = controller;
     setBusy(true);
     setActionError("");
-    setNotice("");
+    setNotice(null);
     try {
       await api.post(`${endpoint}/${path}`, payload, { signal: controller.signal });
       if (controller.signal.aborted) return false;
       if (path === "start" || path === "claim") focusStep.current = true;
       if (path === "reveal") {
-        setNotice("เปิดเผยตัวตนกับผู้เชี่ยวชาญแล้ว");
+        setNotice({ tone: "success", text: "เปิดเผยตัวตนกับผู้เชี่ยวชาญแล้ว" });
       }
       if (path === "end" || path === "hospital-referral") {
         const joined = latest.current?.room?.joined;
@@ -180,7 +180,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
         };
         latest.current = cleared;
         setSnapshot(cleared);
-        setNotice(path === "hospital-referral" ? "บันทึกการส่งต่อโรงพยาบาลแล้ว" : joined ? "ออกจากห้องแล้ว" : "ยกเลิกคิวแล้ว");
+        setNotice({ tone: "success", text: path === "hospital-referral" ? "บันทึกการส่งต่อโรงพยาบาลแล้ว" : joined ? "ออกจากห้องแล้ว" : "ยกเลิกคิวแล้ว" });
       }
       if (reloadRoom) await refresh();
       return !controller.signal.aborted;
@@ -290,7 +290,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
       ) : null}
       {loadError ? <InlineAlert>{loadError} <button type="button" className="ml-2 underline" onClick={() => void refresh()}>ลองอีกครั้ง</button></InlineAlert> : null}
       {actionError ? <InlineAlert>{actionError}</InlineAlert> : null}
-      <RoleToast open={Boolean(notice)} title={notice} tone="info" onClose={() => setNotice("")} />
+      <RoleToast open={Boolean(notice)} title={notice?.text ?? ""} tone={notice?.tone} onClose={() => setNotice(null)} />
 
       {!snapshot && !loadError ? <InlineLoader variant="chat" label="กำลังโหลดห้องสนทนา" /> : null}
       {snapshot && !room && student ? (
@@ -477,7 +477,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
           onClose={() => setCaseRoomId(null)}
           onCreated={() => {
             setCaseRoomId(null);
-            setNotice("เปิดเคสแล้ว ดูต่อได้ที่เคสที่ดูแล");
+            setNotice({ tone: "success", text: "เปิดเคสแล้ว ดูต่อได้ที่เคสที่ดูแล" });
           }} />
       ) : null}
       <ConfirmDialog open={Boolean(hospitalRoomId && room?.id === hospitalRoomId)} loading={busy} tone="danger"

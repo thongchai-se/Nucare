@@ -89,16 +89,16 @@ export async function recordCrisisContact(
 
 /**
  * เปิดเคสแล้วถือว่าจบรอบเร่งด่วน เพราะติดตามต่อในเคส แจ้งเตือนของที่ปรึกษายังอยู่ให้ติดตามเอง
- * เคสเรื่องอื่นจากผู้ที่ไม่ได้รับเรื่องนี้ต้องไม่ทำให้ป้ายหายไป
+ * เคสของงานพัฒนานักศึกษาต้องเปิดจากเรื่องนี้โดยตรง เคสเรื่องอื่นต้องไม่ทำให้ป้ายหายไป
  */
 export async function closeCrisisSignals(
   tx: Prisma.TransactionClient,
-  { studentId, actorUserId, target, now }: { studentId: string; actorUserId: string; target: ReferralTarget; now: Date },
+  { studentId, actorUserId, target, fromCrisis, now }: { studentId: string; actorUserId: string; target: ReferralTarget; fromCrisis: boolean; now: Date },
 ): Promise<void> {
   const open = { ...crisisWhere, studentId, status: { not: AlertStatus.CLOSED } };
-  if (target !== ReferralTarget.COUNSELING_CENTER && !await tx.alert.findFirst({
+  if (target !== ReferralTarget.COUNSELING_CENTER && (!fromCrisis || !await tx.alert.findFirst({
     where: { ...open, recipientUserId: actorUserId }, select: { id: true },
-  })) return;
+  }))) return;
   const { count } = await tx.studentWellnessTrendSummary.updateMany({
     where: { studentId, signalCode: CRISIS_CODE, resolvedAt: null }, data: { resolvedAt: now },
   });

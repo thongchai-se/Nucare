@@ -20,7 +20,9 @@ describe("list overdue work", () => {
       id, status, studentId: "student", createdAt: ago(9), acknowledgedAt: ago(8), recipient: { ...owner, id: recipientId },
     });
     useFakePrisma(t, {
-      caseReferral: { findMany: async ({ where }) => !where.hospitalReferredAt ? [
+      caseReferral: { findMany: async ({ where, distinct }) => distinct ? [
+        { id: "ended", studentId: "student", updatedAt: ago(4), advisorMessage: null }, { id: "just-ended", studentId: "talked", updatedAt: ago(4), advisorMessage: null },
+      ] : where.AND ? [] : !where.hospitalReferredAt ? [
         referral("due", { followUpDueAt: ago(1), careLevel: "RED" }),
         referral("waiting", { status: "PENDING", target: "STUDENT_DEVELOPMENT", createdAt: ago(5) }),
         referral("direct", { status: "PENDING", advisorId: null, createdAt: ago(4) }),
@@ -39,13 +41,13 @@ describe("list overdue work", () => {
       mentalHealthAppointment: { findMany: async () => [{ id: "visit", scheduledAt: ago(2.5), student, mentalHealthUser: owner }] },
       alert: { findMany: async () => [request("open", "OPEN"), request("taken", "ACKNOWLEDGED"), request("former", "OPEN", "former")] },
       user: { findMany: async () => [{ ...student, studentAssignments: [{ advisor: { id: "owner", name: "ผู้ดูแล" } }] }] },
-      careRecord: { findMany: async () => [{ id: "talk", nextDueAt: ago(0.2), student: { ...student, studentAssignments: [{ advisor: { ...owner, id: "current" } }] } }] },
+      careRecord: { findMany: async () => [{ id: "talk", nextDueAt: ago(0.2), student: { ...student, studentAssignments: [{ advisor: { ...owner, id: "current" } }] } }], groupBy: async () => [{ studentId: "talked", _max: { createdAt: ago(1) } }] },
     });
     const items = await listOverdueWork(now);
     assert.deepEqual(items.map((i) => [i.id, i.kind]), [
       ["idle", "CASE_IDLE"], ["unbooked", "CONSULTATION_UNSCHEDULED"], ["hospital", "HOSPITAL_OUTCOME"], ["open", "ADVISOR_REQUEST_UNACCEPTED"],
       ["taken", "ADVISOR_REQUEST_UNRECORDED"], ["asked", "CONSULTATION_UNANSWERED"], ["waiting", "REFERRAL_UNACCEPTED"],
-      ["direct", "REFERRAL_UNACCEPTED"], ["outcome", "CONSULTATION_OUTCOME"], ["visit", "APPOINTMENT_OUTCOME"], ["due", "FOLLOW_UP_DUE"], ["arrived", "HOSPITAL_FOLLOW_UP"], ["talk", "ADVISOR_FOLLOW_UP_DUE"],
+      ["direct", "REFERRAL_UNACCEPTED"], ["ended", "CARE_HANDOVER"], ["outcome", "CONSULTATION_OUTCOME"], ["visit", "APPOINTMENT_OUTCOME"], ["due", "FOLLOW_UP_DUE"], ["arrived", "HOSPITAL_FOLLOW_UP"], ["talk", "ADVISOR_FOLLOW_UP_DUE"],
     ]);
     const byId = new Map(items.map((i) => [i.id, i]));
     assert.deepEqual([byId.get("waiting")!.team, byId.get("waiting")!.owner, byId.get("waiting")!.remind], ["STUDENT_DEVELOPMENT", null, false]);

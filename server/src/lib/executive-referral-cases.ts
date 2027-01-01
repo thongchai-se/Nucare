@@ -6,6 +6,7 @@ import {
   type PrismaClient,
 } from "@prisma/client";
 import { referralHistoryStatusLabel, stripSeedMarkers } from "./history-display";
+import { loadHospitalCareIds, shownReferralStatus, shownStatusWhere } from "./hospital-outcome";
 import { referralTargetLabel } from "./referral-labels";
 import { getAcceptedReferralOwners } from "./referral-ownership";
 import { buildReferralRoadmap, type ReferralRoadmapStep } from "./referral-roadmap";
@@ -308,7 +309,8 @@ const referralOrder: Prisma.CaseReferralOrderByWithRelationInput[] = [
 ];
 
 /** ดึงผู้รับเคสเดิมจาก audit log เป็นชุดเพื่อแสดงผลและค้นหา */
-async function mapReferralRows(rows: ReferralRow[], db: PrismaClient): Promise<ExecutiveReferralCaseListItem[]> {
+async function mapReferralRows(source: ReferralRow[], db: PrismaClient, hospitalCare: ReadonlySet<string>): Promise<ExecutiveReferralCaseListItem[]> {
+  const rows = source.map((row) => ({ ...row, status: shownReferralStatus(row, hospitalCare) }));
   const owners = await getAcceptedReferralOwners(rows.map((row) => row.id), db);
   return rows.map((row) => {
     const owner = owners.get(row.id);
@@ -326,8 +328,11 @@ export async function listExecutiveReferralCases(
   filters: ExecutiveReferralListFilters
 ): Promise<{ items: ExecutiveReferralCaseListItem[]; stats: ExecutiveReferralStats }> {
   const { studyYear, status, target, urgentOnly, search, page } = filters;
+  // ผู้บริหารเห็นเพียงว่ายังดูแลอยู่ ไม่บอกว่าเป็นเคสโรงพยาบาล
+  const hospitalCare = await loadHospitalCareIds({}, db);
+  const hospitalIds = [...hospitalCare];
   const where: Prisma.CaseReferralWhereInput = {
-    status,
+    AND: shownStatusWhere(status, hospitalCare),
     target,
     isUrgent: urgentOnly ? true : undefined,
     student: studyYear === "ALL" ? undefined : {
@@ -338,18 +343,21 @@ export async function listExecutiveReferralCases(
   const pageSize = page === undefined ? LEGACY_PAGE_SIZE : PAGE_SIZE;
   const offset = ((page ?? 1) - 1) * pageSize;
   if (!search || search.trim().length < 2) {
-    const counts = db.caseReferral.groupBy({
-      where,
+    const countBy = (ids: Prisma.StringFilter) => db.caseReferral.groupBy({
+      where: { AND: [where, { id: ids }] },
       by: ["status", "target", "isUrgent"],
       _count: { _all: true },
     });
-    const [rows, groups] = await db.$transaction([
+    const [rows, groups, hospitalGroups] = await db.$transaction([
       db.caseReferral.findMany({ where, include: listInclude, orderBy: referralOrder, skip: offset, take: pageSize }),
-      counts,
+      countBy({ notIn: hospitalIds }),
+      countBy({ in: hospitalIds }),
     ], { isolationLevel: "RepeatableRead" });
     return {
-      items: await mapReferralRows(rows, db),
-      stats: summarizeExecutiveReferralStats(groups.map((group) => ({ ...group, count: group._count._all }))),
+      items: await mapReferralRows(rows, db, hospitalCare),
+      stats: summarizeExecutiveReferralStats([
+        ...groups, ...hospitalGroups.map((group) => ({ ...group, status: ReferralStatus.ACCEPTED })),
+      ].map((group) => ({ ...group, count: group._count._all }))),
     };
   }
 
@@ -366,7 +374,7 @@ export async function listExecutiveReferralCases(
       take: SEARCH_BATCH_SIZE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    for (const item of await mapReferralRows(rows, db)) {
+    for (const item of await mapReferralRows(rows, db, hospitalCare)) {
       if (!matchesSearch(item, search)) continue;
       if (matched >= offset && items.length < pageSize) items.push(item);
       matched += 1;
@@ -398,13 +406,7 @@ export async function getExecutiveReferralCaseDetail(
     return "not_found";
   }
 
-  const owners = await getAcceptedReferralOwners([row.id], db);
-  const owner = owners.get(row.id) ?? null;
-  const base = mapExecutiveReferralListItem(
-    row,
-    owner?.createdAt ?? (row.status === ReferralStatus.PENDING ? null : row.updatedAt),
-    owner?.actorName ?? row.acceptedBy?.name ?? null
-  );
+  const [base] = await mapReferralRows([row], db, await loadHospitalCareIds({ id: referralId }, db));
 
   return {
     ...base,

@@ -18,6 +18,8 @@ test("คำค้นเริ่มต้นที่สีแดงของ�
   assert.equal(careMonitorQuery.safeParse({ extra: "1" }).success, false);
 });
 
-test("สีฟ้าคือเคสที่ปิดแล้ว", () => {
-  assert.deepEqual(careStatusWhere("BLUE"), { status: "CLOSED" });
+test("สีฟ้าคือเคสที่ปิดแล้ว เคสโรงพยาบาลที่ยังติดตามอยู่เป็นสีแดง", () => {
+  const hospital = new Set(["h1"]);
+  assert.deepEqual(careStatusWhere("BLUE", hospital), { status: "CLOSED", id: { notIn: ["h1"] } });
+  assert.deepEqual(careStatusWhere("RED", hospital), { OR: [{ status: "ACCEPTED", careLevel: "RED" }, { id: { in: ["h1"] } }] });
 });

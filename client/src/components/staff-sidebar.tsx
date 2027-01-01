@@ -157,7 +157,7 @@ export function StaffSidebar({ brandHref, children, mobileOpen, onMobileOpenChan
         onCancel={() => setLogoutOpen(false)}
         onConfirm={() => void confirmLogout()}
       />
-      <RoleToast open={logoutFailed} tone="error" title="ออกจากระบบไม่สำเร็จ" onClose={() => setLogoutFailed(false)} />
+      <RoleToast open={logoutFailed} tone="error" title="ออกจากระบบไม่สำเร็จ กรุณาลองใหม่" onClose={() => setLogoutFailed(false)} />
     </>
   );
 }

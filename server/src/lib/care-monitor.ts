@@ -1,6 +1,7 @@
 import { ReferralStatus, ReferralTarget, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { caseCareStatus, STUDENT_CARE_STATUSES, type StudentCareStatus } from "./care-level";
+import { loadHospitalCareIds } from "./hospital-outcome";
 import { prisma } from "./prisma";
 import { activeCareStudentWhere } from "./student-care";
 import { formatStudentIdForResponse } from "./user-format";
@@ -17,8 +18,10 @@ export const careMonitorQuery = z.strictObject({
 export type CareMonitorQuery = z.output<typeof careMonitorQuery>;
 
 /** เงื่อนไขของแต่ละสี ต้องให้ผลตรงกับ caseCareStatus */
-export function careStatusWhere(care: StudentCareStatus): Prisma.CaseReferralWhereInput {
-  if (care === "BLUE") return { status: ReferralStatus.CLOSED };
+export function careStatusWhere(care: StudentCareStatus, hospitalCare: ReadonlySet<string>): Prisma.CaseReferralWhereInput {
+  const hospital = [...hospitalCare];
+  if (care === "BLUE") return { status: ReferralStatus.CLOSED, id: { notIn: hospital } };
+  if (care === "RED") return { OR: [{ status: ReferralStatus.ACCEPTED, careLevel: care }, { id: { in: hospital } }] };
   if (care === "UNSET") return { OR: [{ status: ReferralStatus.PENDING }, { status: ReferralStatus.ACCEPTED, careLevel: null }] };
   return { status: ReferralStatus.ACCEPTED, careLevel: care };
 }
@@ -50,10 +53,11 @@ const caseSelect = {
   student: { select: { id: true, name: true, studentId: true } },
 } satisfies Prisma.CaseReferralSelect;
 
-function toCase({ student, acceptedBy, status, careLevel, updatedAt, ...row }: Prisma.CaseReferralGetPayload<{ select: typeof caseSelect }>) {
+function toCase({ student, acceptedBy, status, careLevel, updatedAt, ...row }: Prisma.CaseReferralGetPayload<{ select: typeof caseSelect }>, hospitalIds: ReadonlySet<string>) {
+  const hospitalCare = hospitalIds.has(row.id);
   return {
-    ...row, careLevel, care: caseCareStatus({ status, careLevel }), carerName: acceptedBy?.name ?? null,
-    closedAt: status === ReferralStatus.CLOSED ? updatedAt : null,
+    ...row, careLevel, hospitalCare, care: caseCareStatus({ status, careLevel, hospitalCare }), carerName: acceptedBy?.name ?? null,
+    closedAt: status === ReferralStatus.CLOSED && !hospitalCare ? updatedAt : null,
     student: { id: student.id, name: student.name, studentCode: formatStudentIdForResponse(student.studentId) },
   };
 }
@@ -62,20 +66,22 @@ function toCase({ student, acceptedBy, status, careLevel, updatedAt, ...row }: P
 export async function listMonitoredCases({ care, search, page, scope }: CareMonitorQuery, userId: string) {
   const student: Prisma.UserWhereInput = activeCareStudentWhere;
   const monitored = monitoredWhere(scope, userId);
+  const hospitalCare = await loadHospitalCareIds({ ...monitored, student });
   const where: Prisma.CaseReferralWhereInput = {
     ...monitored,
-    AND: careStatusWhere(care),
+    AND: careStatusWhere(care, hospitalCare),
     student: search ? {
       ...student,
       OR: [{ name: { contains: search, mode: "insensitive" } }, { studentId: { contains: search, mode: "insensitive" } }],
     } : student,
   };
   const [groups, total] = await Promise.all([
-    prisma.caseReferral.groupBy({ by: ["status", "careLevel"], where: { ...monitored, student }, _count: { _all: true } }),
+    prisma.caseReferral.groupBy({ by: ["status", "careLevel"], where: { ...monitored, student, id: { notIn: [...hospitalCare] } }, _count: { _all: true } }),
     prisma.caseReferral.count({ where }),
   ]);
   const counts = Object.fromEntries(STUDENT_CARE_STATUSES.map((status) => [status, 0])) as Record<StudentCareStatus, number>;
   for (const group of groups) counts[caseCareStatus(group)] += group._count._all;
+  counts.RED += hospitalCare.size;
 
   const currentPage = Math.min(page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const rows = await prisma.caseReferral.findMany({
@@ -89,7 +95,7 @@ export async function listMonitoredCases({ care, search, page, scope }: CareMoni
   });
   return {
     counts, total, page: currentPage, pageSize: PAGE_SIZE,
-    cases: rows.map(({ followUps: [latest], ...row }) => ({ ...toCase(row), latest: latest ? toFollowUp(latest) : null })),
+    cases: rows.map(({ followUps: [latest], ...row }) => ({ ...toCase(row, hospitalCare), latest: latest ? toFollowUp(latest) : null })),
   };
 }
 
@@ -112,7 +118,7 @@ export async function findMonitoredCase(referralId: string) {
   const shared = new Set(followUps.map(({ id }) => id));
   const metAt = new Map(specializedCareRecords.map(({ id, sessionDate }) => [id, sessionDate]));
   return {
-    case: toCase(referral),
+    case: toCase(referral, await loadHospitalCareIds({ id: referralId })),
     // แสดงวันที่พบจริง ไม่ใช่วันที่บันทึก
     followUps: followUps.map((row) => toFollowUp({ ...row, createdAt: metAt.get(row.id) ?? row.createdAt })),
     sessions: specializedCareRecords.filter(({ id }) => !shared.has(id)).map(({ id, sessionDate, mentalHealthUser }) => ({ id, date: sessionDate, carerName: mentalHealthUser.name })),

@@ -1,0 +1,92 @@
+\begingroup\small
+\setlength\LTleft{0pt}\setlength\LTright{0pt}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.40\linewidth}>{\raggedright\arraybackslash}p{0.44\linewidth}>{\raggedleft\arraybackslash}p{\dimexpr0.16\linewidth-4\tabcolsep\relax}@{}}
+\caption{ตารางทั้งหมดแยกตามกลุ่มงาน\label{tab:sys-tables}}\\
+\toprule
+ตาราง & เก็บอะไร & คอลัมน์ \\
+\midrule
+\endfirsthead
+\toprule
+ตาราง & เก็บอะไร & คอลัมน์ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{@{}l}{\textbf{บัญชีผู้ใช้และการเข้าใช้}}\\*
+\texttt{User} & บัญชีผู้ใช้ทุกบทบาท ทั้งนักศึกษาและบุคลากร & 23\\
+\texttt{Refresh\allowbreak{}Token} & เซสชันที่ต่ออายุได้ของแต่ละอุปกรณ์ & 6\\
+\texttt{Password\allowbreak{}Reset\allowbreak{}Token} & โทเคนตั้งรหัสผ่านใหม่จากรุ่นก่อน รุ่นนี้ไม่เขียนข้อมูลเพิ่ม & 6\\
+\texttt{Access\allowbreak{}Request} & คำขอเข้าใช้ของผู้ที่ผ่าน SSO แล้วแต่ยังไม่มีบัญชี & 12\\
+\texttt{Student\allowbreak{}Advisor\allowbreak{}Assignment} & การจับคู่นักศึกษากับอาจารย์ที่ปรึกษา & 7\\
+\texttt{Student\allowbreak{}Instructor\allowbreak{}Assignment} & การจับคู่นักศึกษากับอาจารย์ผู้สอน & 7\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{ความยินยอมและคำขอข้อมูลส่วนบุคคล}}\\*
+\texttt{Consent\allowbreak{}Record} & ประวัติการเลือกคุกกี้ & 9\\
+\texttt{Health\allowbreak{}Data\allowbreak{}Consent} & ประวัติให้และถอนความยินยอมเรื่องข้อมูลสุขภาพ & 5\\
+\texttt{Erasure\allowbreak{}Request} & คำขอลบข้อมูลของนักศึกษา & 9\\
+\texttt{Data\allowbreak{}Correction\allowbreak{}Request} & คำขอแก้ไขข้อมูลของนักศึกษา & 8\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{แบบประเมินและผลคัดกรอง}}\\*
+\texttt{Survey} & แบบประเมินและความถี่ในการเปิดรอบ & 15\\
+\texttt{Survey\allowbreak{}Eligibility\allowbreak{}Rule} & เงื่อนไขคัดกลุ่มเป้าหมายของแบบประเมิน & 8\\
+\texttt{Survey\allowbreak{}Version} & เนื้อหาแบบประเมินที่ตรึงไว้ในแต่ละเวอร์ชัน & 12\\
+\texttt{Survey\allowbreak{}Version\allowbreak{}Question} & คำถามที่ตรึงไว้ในเวอร์ชัน & 12\\
+\texttt{Survey\allowbreak{}Question} & คำถามฉบับที่กำลังแก้ไข & 14\\
+\texttt{Survey\allowbreak{}Wave} & รอบที่เปิดให้ทำแบบประเมิน & 12\\
+\texttt{Survey\allowbreak{}Assignment} & สิทธิ์ทำแบบประเมินของนักศึกษาแต่ละรอบ & 7\\
+\texttt{Survey\allowbreak{}Response} & การส่งแบบประเมินหนึ่งครั้งและผลคะแนน & 17\\
+\texttt{Survey\allowbreak{}Answer} & คำตอบรายข้อ & 6\\
+\texttt{Student\allowbreak{}Assessment} & ผลแบบประเมินที่บันทึกโดยตรง ไม่ผ่านรอบ & 9\\
+\texttt{Assessment\allowbreak{}Answer} & คำตอบรายข้อของ StudentAssessment & 8\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{การดูแลและส่งต่อเคส}}\\*
+\texttt{Care\allowbreak{}Record} & บันทึกการพูดคุยของอาจารย์ที่ปรึกษา & 13\\
+\texttt{Case\allowbreak{}Referral} & เคสที่ส่งต่อให้ทีมสุขภาพจิตหรืองานพัฒนานักศึกษา & 25\\
+\texttt{Case\allowbreak{}Referral\allowbreak{}Decline} & ผู้เชี่ยวชาญที่ไม่รับเคสนั้น & 4\\
+\texttt{Care\allowbreak{}Plan\allowbreak{}Step} & ขั้นตอนในแผนการดูแลรายบุคคล & 10\\
+\texttt{Case\allowbreak{}Follow\allowbreak{}Up} & ผลการติดตามเคสแต่ละรอบ & 11\\
+\texttt{Specialized\allowbreak{}Care\allowbreak{}Record} & บันทึกการดูแลของผู้เชี่ยวชาญ (SOAP) & 12\\
+\texttt{Emergency\allowbreak{}Case} & เรื่องขอความช่วยเหลือด่วนจากรุ่นก่อน รุ่นนี้ไม่สร้างเรื่องใหม่ & 13\\
+\texttt{Student\allowbreak{}Meeting} & นัดพบที่งานพัฒนานักศึกษานัดกับนักศึกษา & 9\\
+\texttt{Mental\allowbreak{}Health\allowbreak{}Appointment} & นัดหมายกับผู้เชี่ยวชาญ & 11\\
+\texttt{Mental\allowbreak{}Health\allowbreak{}Schedule\allowbreak{}Offer} & ข้อเสนอเวลานัดระหว่างผู้เชี่ยวชาญกับนักศึกษา & 9\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{การขอคำปรึกษาและการสนทนา}}\\*
+\texttt{Consultation\allowbreak{}Request} & คำขอปรึกษาอาจารย์จากนักศึกษา & 16\\
+\texttt{Consultation\allowbreak{}Schedule\allowbreak{}Offer} & ข้อเสนอเวลานัดระหว่างอาจารย์กับนักศึกษา & 9\\
+\texttt{Staff\allowbreak{}Consultation} & เรื่องที่อาจารย์กับงานพัฒนานักศึกษาคุยกัน & 10\\
+\texttt{Staff\allowbreak{}Consultation\allowbreak{}Message} & ข้อความใน StaffConsultation & 6\\
+\texttt{Open\allowbreak{}Consultation\allowbreak{}Room} & ห้องสนทนากับผู้เชี่ยวชาญที่กำลังเปิดอยู่ & 9\\
+\texttt{Open\allowbreak{}Consultation\allowbreak{}Message} & ข้อความในห้องสนทนา & 6\\
+\texttt{Identified\allowbreak{}Consultation\allowbreak{}Daily\allowbreak{}Total} & จำนวนห้องแบบระบุตัวตนรายวัน ใช้ทำสถิติหลังลบห้อง & 3\\
+\texttt{Ephemeral\allowbreak{}Chat\allowbreak{}Session} & ห้องแชทชั่วคราวจากรุ่นก่อน รุ่นนี้ไม่เขียนข้อมูลเพิ่ม & 10\\
+\texttt{Ephemeral\allowbreak{}Chat\allowbreak{}Message} & ข้อความในห้องแชทชั่วคราวจากรุ่นก่อน & 5\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{พฤติกรรมและปัญหาการเรียน}}\\*
+\texttt{Behavior\allowbreak{}Record} & ข้อสังเกตที่อาจารย์แจ้งเกี่ยวกับนักศึกษา & 9\\
+\texttt{Learning\allowbreak{}Issue} & ปัญหาการเรียนรายวิชาหรือการฝึกปฏิบัติ & 17\\
+\texttt{Learning\allowbreak{}Plan\allowbreak{}Step} & ขั้นตอนในแผนช่วยเหลือด้านการเรียน & 9\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{การแจ้งเตือนและสัญญาณจากแชท AI}}\\*
+\texttt{Alert} & การแจ้งเตือนในระบบถึงผู้ใช้หนึ่งคน & 20\\
+\texttt{Student\allowbreak{}Wellness\allowbreak{}Trend\allowbreak{}Summary} & จำนวนครั้งที่พบสัญญาณแต่ละชนิด & 9\\
+\texttt{Student\allowbreak{}Wellness\allowbreak{}Trend\allowbreak{}Hit} & การพบสัญญาณแต่ละครั้ง & 5\\
+\texttt{Crisis\allowbreak{}Contact} & ผลการติดต่อนักศึกษาหลังพบสัญญาณวิกฤต & 5\\
+\texttt{Student\allowbreak{}Chat\allowbreak{}Memory} & สรุปการคุยกับ AI จากรุ่นก่อน รุ่นนี้ลบเมื่อครบกำหนดและไม่เขียนเพิ่ม & 8\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{เนื้อหาเว็บไซต์ การตั้งค่า และแบบประเมินความพึงพอใจ}}\\*
+\texttt{Site\allowbreak{}Settings} & การตั้งค่าระบบ มีแถวเดียว ไม่เก็บรหัสลับ & 33\\
+\texttt{Site\allowbreak{}Media\allowbreak{}Item} & แบนเนอร์ ภาพ วิดีโอ และกิจกรรม & 15\\
+\texttt{Activity\allowbreak{}Photo} & ภาพในอัลบั้มกิจกรรม & 6\\
+\texttt{Content\allowbreak{}Page} & หน้าหลักสูตรและหน้าข้อมูลที่ผู้ดูแลเขียนเอง & 13\\
+\texttt{Academic\allowbreak{}Term\allowbreak{}Calendar} & วันเริ่มภาคเรียนของแต่ละปีการศึกษา & 6\\
+\texttt{Email\allowbreak{}Blast} & อีเมลประกาศที่ส่งถึงผู้ใช้หลายคน & 11\\
+\texttt{Service\allowbreak{}Evaluation} & แบบประเมินความพึงพอใจต่อเว็บไซต์ & 14\\
+\texttt{Service\allowbreak{}Evaluation\allowbreak{}Response} & การตอบแบบประเมินความพึงพอใจหนึ่งครั้ง & 5\\
+\texttt{Service\allowbreak{}Evaluation\allowbreak{}Rating} & คะแนนรายข้อ & 3\\
+\addlinespace
+\multicolumn{3}{@{}l}{\textbf{บันทึกระบบ}}\\*
+\texttt{Audit\allowbreak{}Log} & ประวัติการกระทำสำคัญในระบบ & 8\\
+\texttt{Traffic\allowbreak{}Log} & บันทึกการเรียก API & 10\\
+\end{longtable}
+\endgroup

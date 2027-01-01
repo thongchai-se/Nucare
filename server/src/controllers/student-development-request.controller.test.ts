@@ -14,7 +14,7 @@ function setup(t: Parameters<typeof useFakePrisma>[0], options: { granted?: bool
   useFakePrisma(t, {
     healthDataConsent: { findFirst: async () => ({ version: HEALTH_DATA_CONSENT_VERSION, granted: options.granted ?? true, createdAt: new Date() }) },
     user: { findUniqueOrThrow: async () => ({ id: "student", name: "นักศึกษา ตัวอย่าง" }), findMany: async () => [] },
-    studentAdvisorAssignment: { findFirst: async () => null },
+    studentAdvisorAssignment: { findMany: async () => [] },
     caseReferral: {
       findFirst: async ({ where }) => { assert.equal(where.studentId, "student"); return options.open && where.sourceType ? row : null; },
       create: async () => row,

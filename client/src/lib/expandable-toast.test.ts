@@ -1,23 +1,11 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import {
-  buildToastTimerLeftLabel,
-  computeToastElapsedProgress,
-  consultationStatusToastMessage,
-  consultationStatusToastTone,
-  EXPANDABLE_TOAST_DURATION_MS,
-  formatToastCountdownSeconds,
-  resolveActionToastPresentation,
-  resolveExpandableToastContent,
-} from "./expandable-toast";
+import { computeToastElapsedProgress, consultationStatusToastMessage, formatToastCountdownSeconds, resolveToastContent, toastDurationMs } from "./expandable-toast";
 
-describe("expandable toast helpers", () => {
+describe("toast", () => {
   it("ET-01 นับวินาทีปัดขึ้นและกันค่าติดลบ", () => {
-    assert.equal(formatToastCountdownSeconds(14_200), 15);
-    assert.equal(formatToastCountdownSeconds(1000), 1);
-    assert.equal(formatToastCountdownSeconds(1), 1);
-    assert.equal(formatToastCountdownSeconds(0), 0);
-    assert.equal(formatToastCountdownSeconds(-5), 0);
+    assert.deepEqual([14_200, 1000, 1, 0, -5].map(formatToastCountdownSeconds), [15, 1, 1, 0, 0]);
   });
 
   it("ET-02 แถบเวลาเดินตามสัดส่วนที่ผ่านไป", () => {
@@ -27,93 +15,46 @@ describe("expandable toast helpers", () => {
     assert.equal(computeToastElapsedProgress(100, 0), 1);
   });
 
-  it("ET-03 ข้อความซ้าย footer ตามวินาทีที่เหลือ", () => {
-    assert.equal(buildToastTimerLeftLabel(14), "ข้อความนี้จะปิดใน 14 วินาที");
-    assert.equal(buildToastTimerLeftLabel(0), "กำลังปิดข้อความ…");
-    assert.equal(EXPANDABLE_TOAST_DURATION_MS, 15_000);
+  it("ET-03 ผลสำเร็จสั้น ๆ หายเร็ว ปัญหาและข้อความที่มีรายละเอียดอยู่นานกว่า", () => {
+    assert.ok(toastDurationMs("success", false) < toastDurationMs("success", true));
+    assert.ok(toastDurationMs("success", true) < toastDurationMs("error", false));
+    assert.equal(toastDurationMs("warning", true), toastDurationMs("error", true));
   });
 
-  it("ET-04 ไม่เติม body สำรอง และปิดขยายเป็นค่าเริ่มต้น", () => {
-    const bare = resolveExpandableToastContent({
-      title: "ลิงก์หมดอายุ",
-      tone: "error",
-    });
-    assert.equal(bare.title, "ลิงก์หมดอายุ");
-    assert.equal(bare.description, "");
-    assert.equal(bare.hasDetail, false);
-    assert.equal(bare.expandByDefault, false);
-
-    const kept = resolveExpandableToastContent({
-      title: "SOS จากนักศึกษาในดูแล",
-      description: "มีคำขอช่วยเหลือด่วนจากนักศึกษาทดสอบ",
-      tone: "warning",
-    });
-    assert.equal(kept.description, "มีคำขอช่วยเหลือด่วนจากนักศึกษาทดสอบ");
-    assert.equal(kept.hasDetail, true);
-    assert.equal(kept.expandByDefault, false);
-
-    const dup = resolveExpandableToastContent({
-      title: "บันทึกแล้ว",
-      description: "บันทึกแล้ว",
-      tone: "success",
-    });
-    assert.equal(dup.description, "");
-    assert.equal(dup.hasDetail, false);
+  it("ET-04 แยกผลกับสิ่งที่ต้องทำต่อที่จุดจบประโยค ไม่ตัดกลางชื่อ", () => {
+    const parts = (title: string, tone: "success" | "error" = "success") => { const { title: head, description } = resolveToastContent({ title, tone }); return [head, description]; };
+    assert.deepEqual(parts("เลื่อนนัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว"), ["เลื่อนนัดแล้ว", "ระบบแจ้งนักศึกษาให้แล้ว"]);
+    assert.deepEqual(parts("รับช่วงเคสไม่สำเร็จ กรุณาลองใหม่", "error"), ["รับช่วงเคสไม่สำเร็จ", "กรุณาลองใหม่"]);
+    assert.deepEqual(parts("แชทพบข้อความใหม่ กรุณาตรวจสอบแล้วบันทึกอีกครั้ง", "error"), ["แชทพบข้อความใหม่", "กรุณาตรวจสอบแล้วบันทึกอีกครั้ง"]);
+    assert.deepEqual(parts("รับเคสแล้ว — นัดได้ที่เคสที่ดูแล · วันนี้"), ["รับเคสแล้ว", "นัดได้ที่เคสที่ดูแล · วันนี้"]);
+    const named = "บันทึกการติดตาม นักศึกษา ชื่อยาวมากสำหรับทดสอบ แล้ว";
+    assert.deepEqual(parts(named), [named, ""]);
+    assert.deepEqual(parts("ปิดเรื่องแล้ว"), ["ปิดเรื่องแล้ว", ""]);
   });
 
-  it("ET-05 ใช้ข้อความการกระทำเป็นหัวข้อ และแยกรายละเอียดยาวออกจากหัวข้อ", () => {
-    const ack = resolveActionToastPresentation({
-      message: "รับเรื่องแล้ว",
-      tone: "info",
-    });
-    assert.equal(ack.title, "รับเรื่องแล้ว");
-    assert.equal(ack.description, undefined);
-
-    const split = resolveActionToastPresentation({
-      message: "รับเคสสำเร็จ — ไปเมนูเคสที่ดูแลเพื่อนัดหรือบันทึกผล",
-      tone: "success",
-    });
-    assert.equal(split.title, "รับเคสสำเร็จ");
-    assert.equal(split.description, "ไปเมนูเคสที่ดูแลเพื่อนัดหรือบันทึกผล");
-
-    const titled = resolveActionToastPresentation({
-      message: "ignored",
-      title: "ปิดเคสสำเร็จ",
-      description: "ออกจากรายการกำลังดูแลแล้ว",
-      tone: "success",
-    });
-    assert.equal(titled.title, "ปิดเคสสำเร็จ");
-    assert.equal(titled.description, "ออกจากรายการกำลังดูแลแล้ว");
-
-    const err = resolveActionToastPresentation({
-      message: "ไม่พบรายการ",
-      tone: "error",
-    });
-    assert.equal(err.title, "ไม่พบรายการ");
-    assert.equal(err.description, undefined);
-
-    assert.equal(consultationStatusToastMessage("ACCEPTED"), "รับเรื่องแล้ว");
-    assert.equal(consultationStatusToastMessage("CANCELLED"), "ยกเลิกคำขอปรึกษาแล้ว");
-    assert.equal(consultationStatusToastMessage("CLOSED"), "ปิดเรื่องแล้ว");
-    assert.equal(consultationStatusToastTone("ACCEPTED"), "success");
-    assert.equal(consultationStatusToastTone("CANCELLED"), "warning");
-    assert.equal(consultationStatusToastTone("CANCEL_REQUESTED"), "warning");
+  it("ET-05 ใช้รายละเอียดที่ส่งมา และไม่แสดงซ้ำกับหัวข้อ", () => {
+    assert.equal(resolveToastContent({ title: "เพิ่มบัญชีแล้ว", description: "รหัสผ่านชั่วคราว TestA1!" }).description, "รหัสผ่านชั่วคราว TestA1!");
+    assert.equal(resolveToastContent({ title: "บันทึกแล้ว", description: "บันทึกแล้ว" }).description, "");
   });
 
-  it("แปลข้อความจาก API เดิมก่อนแสดงหรือแยกหัวข้อของ toast", () => {
-    const legacy = resolveExpandableToastContent({ title: " User updated successfully. ", tone: "success" });
-    assert.equal(legacy.title, "บันทึกข้อมูลผู้ใช้แล้ว");
-    assert.equal(resolveActionToastPresentation({ message: "Survey response submitted successfully" }).title, "ส่งแบบสอบถามแล้ว");
-    assert.equal(resolveActionToastPresentation({ message: "User not found", tone: "error" }).title, "ไม่พบบัญชีนี้");
+  it("แปลข้อความอังกฤษจากระบบก่อนแสดง และใช้ข้อความไทยเมื่อไม่รู้จัก", () => {
+    assert.equal(resolveToastContent({ title: " User updated successfully. ", tone: "success" }).title, "บันทึกข้อมูลผู้ใช้แล้ว");
+    assert.equal(resolveToastContent({ title: "User not found", tone: "error" }).title, "ไม่พบบัญชีนี้");
+    const failure = resolveToastContent({ title: "Mutation rejected", description: "Identifier conflict detected", tone: "error" });
+    assert.deepEqual([failure.title, failure.description], ["ทำรายการไม่สำเร็จ", ""]);
+    assert.equal(resolveToastContent({ title: "Request stored", description: "John Smith", tone: "success" }).description, "John Smith");
   });
 
-  it("ใช้ข้อความไทยเมื่อไม่รู้จักข้อความระบบ และยังเก็บชื่อกับรหัสที่อยู่ในรายละเอียด", () => {
-    const failure = resolveExpandableToastContent({ title: "Mutation rejected", description: "Identifier conflict detected", tone: "error" });
-    assert.equal(failure.title, "ทำรายการไม่สำเร็จ");
-    assert.equal(failure.hasDetail, false);
-    const confirmation = resolveExpandableToastContent({ title: "Request stored", description: "John Smith", tone: "success" });
-    assert.equal(confirmation.title, "เรียบร้อยแล้ว");
-    assert.equal(confirmation.description, "John Smith");
-    assert.equal(resolveExpandableToastContent({ title: "เพิ่มบัญชีแล้ว", description: "รหัสผ่านชั่วคราว: TestA1!" }).description, "รหัสผ่านชั่วคราว: TestA1!");
+  it("ข้อความตามสถานะคำขอปรึกษา", () => {
+    assert.deepEqual(["ACCEPTED", "CANCELLED", "CLOSED"].map(consultationStatusToastMessage), ["รับเรื่องแล้ว", "ยกเลิกคำขอปรึกษาแล้ว", "ปิดเรื่องแล้ว"]);
+  });
+
+  it("ทุกหน้าใช้คำแบบเดียวกัน: ทำเสร็จลงท้ายว่าแล้ว และทำไม่ได้ใช้คำว่าไม่สำเร็จ", () => {
+    const calls = /(?:pushToast|setToast|setNotice|showToast|showSuccess|notify)\((?:\{[^}]*?\}|[^;]*?)\)/gs;
+    const wrong = readdirSync("src", { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".tsx"))
+      .flatMap((entry) => [...readFileSync(`${entry.parentPath}/${entry.name}`, "utf8").matchAll(calls)]
+        .flatMap(([call]) => call.match(/"[^"]*(?:(?<!ไม่)สำเร็จ|ไม่สามารถ)[^"]*"/g) ?? []).map((text) => `${entry.name} ${text}`));
+    assert.deepEqual(wrong, []);
   });
 });

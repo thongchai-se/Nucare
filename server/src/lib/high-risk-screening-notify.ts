@@ -1,7 +1,7 @@
 import { AlertPriority, AlertType, Prisma, ReferralStatus, ReferralTarget, Role } from "@prisma/client";
 import { helpRequestFollowUp, screeningFollowUp, urgentScreeningFollowUp } from "./email/messages";
 import { escalationHours, HOUR_MS, MAX_REMINDERS, nextReminderInterval, WEEKLY_REMINDER_MS } from "./escalation-config";
-import { activeRecipientWhere, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
+import { activeRecipientWhere, findFollowUpStaff, findSpecialists, recordFollowUp, type Recipient } from "./follow-up-notification";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { followedUpSql, HELP_REQUEST_SOURCE_TYPE } from "./screening-follow-up";
@@ -43,7 +43,8 @@ type Db = Prisma.TransactionClient;
 
 const uniqueRecipients = (users: Recipient[]) => [...new Map(users.map((user) => [user.id, user])).values()];
 
-async function findCurrentAdvisors(db: Db, studentId: string): Promise<Recipient[]> {
+/** อาจารย์ที่ปรึกษาคนปัจจุบันของนักศึกษา */
+export async function findCurrentAdvisors(db: Pick<Db, "studentAdvisorAssignment">, studentId: string): Promise<Recipient[]> {
   const assignments = await db.studentAdvisorAssignment.findMany({
     where: { studentId, isActive: true, advisor: activeRecipientWhere(Role.ADVISOR) },
     select: { advisor: { select: selectRecipient } },
@@ -73,14 +74,14 @@ async function findResponsible(db: Db, studentId: string) {
 
 /**
  * บันทึกผลเสี่ยงสูงให้ที่ปรึกษาหรือเจ้าหน้าที่ พร้อมผู้เชี่ยวชาญเจ้าของเคส
- * ผลที่ต้องติดต่อโดยเร็วแจ้งเจ้าหน้าที่พร้อมที่ปรึกษาตั้งแต่แรก และเตือนครั้งแรกตามเวลาของเรื่องด่วน
+ * ผลที่ต้องติดต่อโดยเร็วแจ้งที่ปรึกษา เจ้าหน้าที่ และผู้เชี่ยวชาญพร้อมกันตั้งแต่แรก และเตือนครั้งแรกตามเวลาของเรื่องด่วน
  */
 export async function recordHighRiskScreening(source: ScreeningSource, db: Db, now = new Date(), urgent = false) {
   const { users: responsible, mode } = await findResponsible(db, source.studentId);
   if (!responsible.length) logger.error("screening.no_eligible_recipient");
   const users = uniqueRecipients([
     ...responsible,
-    ...(urgent ? await findFollowUpStaff(db) : []),
+    ...(urgent ? [...await findFollowUpStaff(db), ...await findSpecialists(db)] : []),
     ...await findCaseSpecialists(db, source.studentId),
   ]);
   const hours = escalationHours();
@@ -192,7 +193,7 @@ export async function claimScreeningReminder(
   const users = medium ? (await findResponsible(tx, source.studentId)).users : uniqueRecipients([
     ...await findFollowUpStaff(tx),
     ...await findCurrentAdvisors(tx, source.studentId),
-    ...await findCaseSpecialists(tx, source.studentId),
+    ...await (rows[0].title === urgentAlert.title ? findSpecialists(tx) : findCaseSpecialists(tx, source.studentId)),
   ]);
   if (!users.length) return;
 

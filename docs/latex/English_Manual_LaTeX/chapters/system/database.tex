@@ -1,0 +1,147 @@
+\label{ch:sys-db}
+\section{ภาพรวม}
+ระบบใช้ PostgreSQL 15 ฐานเดียว มี 59 ตาราง และ 609 คอลัมน์ โครงสร้างกำหนดใน \texttt{server/prisma/schema.prisma} และปรับผ่าน migration 73 รายการใน \texttt{server/prisma/migrations/} ตารางที่ 60 ชื่อ \texttt{\_prisma\_migrations} เป็นของ Prisma ใช้จำว่ารัน migration ใดไปแล้ว
+
+\begin{warning}
+อย่าแก้โครงสร้างตารางด้วยมือ ให้แก้ \texttt{schema.prisma} แล้วสร้าง migration ใหม่ ระบบจะรัน migration ที่ค้างให้เองเมื่อเปิด \texttt{server}
+\end{warning}
+
+\section{หลักการออกแบบ}
+\begin{itemize}
+  \item เกือบทุกตารางใช้คอลัมน์ \texttt{id} ชนิดข้อความเป็นคีย์หลัก ระบบสร้างค่าให้โดยไม่เรียงเลข จึงเดารหัสของคนอื่นไม่ได้
+  \item เวลาทั้งหมดเก็บเป็น UTC และแสดงเป็นเวลาไทยบนหน้าจอ
+  \item ชื่อตารางและคอลัมน์แยกตัวพิมพ์ใหญ่เล็ก เมื่อเขียน SQL ต้องใส่เครื่องหมายคำพูด เช่น \texttt{SELECT "studentId" FROM "CaseReferral"}
+  \item มี foreign key 91 รายการ ลบบัญชีนักศึกษาแล้วข้อมูลของคนนั้นถูกลบตาม ส่วนบุคลากรที่มีประวัติการดูแลลบไม่ได้ ให้ระงับบัญชีแทน
+  \item ข้อความสุขภาพเข้ารหัสก่อนบันทึก จึงค้นหาหรือเรียงลำดับด้วย SQL โดยตรงไม่ได้
+\end{itemize}
+
+\section{ความสัมพันธ์ของข้อมูล}
+แผนภาพแสดงเฉพาะความสัมพันธ์หลัก ตัวเลข 1 และ N บอกจำนวนแถวแต่ละฝั่ง เช่น นักศึกษาหนึ่งคนมีได้หลายเคส
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[entmain] (u) at (0,0) {User};
+  \node[ent] (as) at (-5,1.8) {StudentAdvisor\\Assignment};
+  \node[ent] (rt) at (-5,0) {RefreshToken};
+  \node[ent] (hc) at (-5,-1.8) {HealthDataConsent};
+  \node[ent] (er) at (5,1.8) {ErasureRequest};
+  \node[ent] (dc) at (5,0) {DataCorrection\\Request};
+  \node[ent] (al) at (5,-1.8) {AuditLog};
+  \foreach \n in {as,rt,hc} \draw[rel] (u.west) -- node[card,pos=0.16]{1} node[card,pos=0.84]{N} (\n.east);
+  \foreach \n in {er,dc,al} \draw[rel] (u.east) -- node[card,pos=0.16]{1} node[card,pos=0.84]{N} (\n.west);
+\end{tikzpicture}
+\caption{บัญชีผู้ใช้ ความยินยอม และบันทึก}
+\label{fig:sys-er-user}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[entmain] (s) at (0,0) {Survey};
+  \node[ent] (q) at (-5,1.6) {SurveyQuestion};
+  \node[ent] (r) at (-5,0) {SurveyEligibilityRule};
+  \node[ent] (v) at (-5,-1.6) {SurveyVersion};
+  \node[ent] (vq) at (-5,-3.4) {SurveyVersionQuestion};
+  \node[ent] (w) at (0,-1.9) {SurveyWave};
+  \node[ent] (a) at (5,-1.9) {SurveyAssignment};
+  \node[ent] (p) at (0,-3.8) {SurveyResponse};
+  \node[ent] (n) at (0,-5.5) {SurveyAnswer};
+  \node[entmain] (u) at (5,-3.8) {User};
+  \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (q);
+  \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{1} (r);
+  \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (v);
+  \draw[rel] (v) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (vq);
+  \draw[rel] (s) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (w);
+  \draw[rel] (v) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (w);
+  \draw[rel] (w) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (a);
+  \draw[rel] (w) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (p);
+  \draw[rel] (p) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (n);
+  \draw[rel] (u) -- node[card,pos=0.2]{1} node[card,pos=0.8]{N} (a);
+  \draw[rel] (u) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (p);
+\end{tikzpicture}
+\caption{แบบประเมินและผลคัดกรอง}
+\label{fig:sys-er-survey}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[entmain] (c) at (0,0) {CaseReferral};
+  \node[entmain] (u) at (0,2.2) {User};
+  \node[ent] (d) at (-5,1.5) {CaseReferralDecline};
+  \node[ent] (p) at (-5,0) {CarePlanStep};
+  \node[ent] (f) at (-5,-1.5) {CaseFollowUp};
+  \node[ent] (r) at (5,1.5) {SpecializedCareRecord};
+  \node[ent] (m) at (5,0) {MentalHealth\\Appointment};
+  \node[ent] (o) at (5,-1.5) {MentalHealth\\ScheduleOffer};
+  \draw[rel] (u) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (c);
+  \foreach \n in {d,p,f} \draw[rel] (c.west) -- node[card,pos=0.16]{1} node[card,pos=0.84]{N} (\n.east);
+  \foreach \n in {r,m,o} \draw[rel] (c.east) -- node[card,pos=0.16]{1} node[card,pos=0.84]{N} (\n.west);
+\end{tikzpicture}
+\caption{เคสส่งต่อและการดูแล}
+\label{fig:sys-er-care}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+  \node[entmain] (u) at (0,0) {User};
+  \node[ent] (c) at (-3.2,1.9) {ConsultationRequest};
+  \node[ent] (co) at (-3.2,3.7) {ConsultationScheduleOffer};
+  \node[ent] (s) at (3.2,1.9) {StaffConsultation};
+  \node[ent] (sm) at (3.2,3.7) {StaffConsultationMessage};
+  \node[ent] (r) at (-3.2,-1.9) {OpenConsultationRoom};
+  \node[ent] (rm) at (-3.2,-3.7) {OpenConsultationMessage};
+  \node[ent] (l) at (3.2,-1.9) {LearningIssue};
+  \node[ent] (lp) at (3.2,-3.7) {LearningPlanStep};
+  \draw[rel] (u) -- node[card,pos=0.2]{1} node[card,pos=0.8]{N} (c);
+  \draw[rel] (u) -- node[card,pos=0.2]{1} node[card,pos=0.8]{N} (s);
+  \draw[rel] (u) -- node[card,pos=0.2]{1} node[card,pos=0.8]{1} (r);
+  \draw[rel] (u) -- node[card,pos=0.2]{1} node[card,pos=0.8]{N} (l);
+  \foreach \a/\b in {c/co,s/sm,r/rm,l/lp} \draw[rel] (\a) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (\b);
+\end{tikzpicture}
+\caption{การขอคำปรึกษา การสนทนา และปัญหาการเรียน}
+\label{fig:sys-er-consult}
+\end{figure}
+
+\section{รายชื่อตาราง}
+รายละเอียดทุกคอลัมน์อยู่ในภาคผนวก~\ref{ch:sys-dict}
+\input{chapters/system/table-list}
+
+\section{ไฟล์ที่เก็บนอกฐานข้อมูล}
+\begin{table}[H]
+\caption{ไฟล์อัปโหลด}
+\label{tab:sys-files}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.28\linewidth}Y@{}}
+\toprule
+Volume & เนื้อหา \\
+\midrule
+\texttt{site\_media} & แบนเนอร์ ภาพกิจกรรม และภาพประกาศ \\
+\texttt{profiles} & รูปโปรไฟล์และเบอร์ติดต่อที่บุคลากรเลือกแสดง \\
+\texttt{activity\_photos} & ภาพในอัลบั้มกิจกรรม \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{ระยะเวลาเก็บข้อมูล}
+\begin{table}[H]
+\caption{ระยะเวลาเก็บข้อมูลและการลบอัตโนมัติ}
+\label{tab:sys-retention}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.40\linewidth}Y@{}}
+\toprule
+ข้อมูล & ระยะเวลา \\
+\midrule
+\texttt{AuditLog}, \texttt{TrafficLog} & 90 วัน ตั้งได้ 90--730 วัน \\
+\texttt{RefreshToken} & 7 วันหลังออกโทเคน \\
+\texttt{OpenConsultationRoom} และข้อความ & ลบเมื่อจบการคุย หรือไม่มีการใช้งาน 24 ชั่วโมง \\
+\texttt{AccessRequest} ที่พิจารณาแล้ว & 90 วัน \\
+\texttt{StudentChatMemory} จากรุ่นก่อน & 90 วัน \\
+บัญชีนักศึกษาที่ปิดใช้งาน & 2 ปี แล้วลบพร้อมประวัติ ยกเว้นเมื่อยังมีเคสหรือนัดค้าง \\
+ข้อมูลสุขภาพของบัญชีที่ปิดแล้ว & ตามที่คณะกำหนดใน \texttt{HEALTH\_DATA\_RETENTION\_DAYS} \\
+ชุดสำรอง & 14 วัน \\
+\bottomrule
+\end{tabularx}
+\end{table}

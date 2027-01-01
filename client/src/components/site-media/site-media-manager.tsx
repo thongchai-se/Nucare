@@ -298,7 +298,7 @@ export function SiteMediaManager({
       setToast({
         tone: "success",
         title: `${editingId ? "บันทึก" : "เพิ่ม"}${mediaItemNames[slot]}แล้ว`,
-        description: form.isActive ? undefined : "รายการนี้ยังปิดแสดงบนเว็บอยู่",
+        description: form.isActive ? undefined : "ยังไม่แสดงบนเว็บ เปิดการแสดงได้เมื่อพร้อม",
       });
       setEditorOpen(false);
       setArticlePhotoLoadError(false);
@@ -326,8 +326,8 @@ export function SiteMediaManager({
     } catch (err) {
       setToast({
         tone: "error",
-        title: `ลบ${mediaItemNames[deleteTarget.slot]}ไม่ได้`,
-        description: getApiErrorMessage(err, "กรุณาลองลบอีกครั้ง"),
+        title: `ลบ${mediaItemNames[deleteTarget.slot]}ไม่สำเร็จ`,
+        description: getApiErrorMessage(err, "กรุณาลองใหม่"),
       });
     }
   };
@@ -365,7 +365,7 @@ export function SiteMediaManager({
       setItems(previousItems);
       setToast({
         tone: "error",
-        title: featureVideo ? "เปลี่ยนคลิปหน้าแรกไม่ได้" : "บันทึกลำดับการแสดงไม่ได้",
+        title: featureVideo ? "เปลี่ยนคลิปหน้าแรกไม่สำเร็จ" : "บันทึกลำดับการแสดงไม่สำเร็จ",
         description: getApiErrorMessage(err, "กรุณาลองอีกครั้ง"),
       });
     } finally {

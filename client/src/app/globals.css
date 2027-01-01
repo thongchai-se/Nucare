@@ -275,9 +275,11 @@
     100% { transform: rotate(360deg); }
 }
 
-@keyframes toast-timer {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
+/* หน้านักศึกษาบนจอแคบมีเมนูติดขอบล่าง ข้อความต้องอยู่เหนือเมนู */
+@media (max-width: 1279px) {
+  body:has(.student-bottom-nav) .toast-stack {
+    bottom: calc(5rem + max(0.65rem, env(safe-area-inset-bottom)));
+  }
 }
 
 @keyframes toast-enter {

@@ -35,7 +35,7 @@ export function ReportExportActions({ report }: { report: ReportDocument }) {
         <Printer className="size-4 shrink-0" aria-hidden />
         พิมพ์ / PDF
       </button>
-      <RoleToast open={failed} tone="error" title="ดาวน์โหลดไฟล์ไม่สำเร็จ" description="ลองใหม่อีกครั้ง" onClose={() => setFailed(false)} />
+      <RoleToast open={failed} tone="error" title="ดาวน์โหลดไฟล์ไม่สำเร็จ" description="กรุณาลองใหม่" onClose={() => setFailed(false)} />
       {printing ? createPortal(<PrintableReport report={report} />, document.body) : null}
     </div>
   );

@@ -13,7 +13,6 @@ import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import {
   CONSULTATION_SIDES, consultationState, TEACHER_KIND_LABEL, type ConsultationSide, type StaffConsultation,
 } from "@/lib/staff-consultation";
@@ -81,7 +80,7 @@ export function StaffConsultationView({ side, searchStudents, onWaitingChange, s
   }, [onWaitingChange, page, path, revision, status]);
 
   const notify = (message: string) => {
-    pushToast({ title: message, tone: "success", durationMs: SHORT_TOAST_DURATION_MS });
+    pushToast({ title: message, tone: "success" });
     refresh();
   };
   const withTeacher = side === "STUDENT_DEVELOPMENT";

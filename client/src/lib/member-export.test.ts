@@ -23,13 +23,15 @@ test("บทบาทที่ใช้ชื่อเดียวกันแ�
   assert.equal(row[4], "ระงับ");
 });
 
-test("รายงานสมาชิกมีสรุป แยกชั้นปี และสมาชิกใหม่", () => {
+test("รายงานสมาชิกมีสรุป แยกชั้นปี แยกหลักสูตร และสมาชิกใหม่", () => {
   const { tables } = memberReportDocument({
     academicYear: 2569, total: 5, active: 4, students: 4, staff: 1, newThisMonth: 1, newThisYear: 3,
     byStudyYear: [{ studyYear: 1, total: 3, active: 2 }, { studyYear: null, total: 1, active: 1 }],
+    byProgram: [{ program: "พยาบาลศาสตรบัณฑิต", total: 3, active: 2 }, { program: null, total: 1, active: 1 }],
     newByMonth: [{ month: "2026-06", label: "มิ.ย. 69", students: 2, staff: 1 }],
   }, now);
   assert.deepEqual(tables[0].rows.at(-1), ["สมาชิกใหม่ปีการศึกษา 2569", 3]);
   assert.deepEqual(tables[1].rows[1], ["ไม่ระบุชั้นปี", 1, 1]);
-  assert.deepEqual(tables[2].rows, [["มิ.ย. 69", 2, 1]]);
+  assert.deepEqual(tables[2].rows, [["พยาบาลศาสตรบัณฑิต", 3, 2], ["ไม่ระบุหลักสูตร", 1, 1]]);
+  assert.deepEqual(tables[3].rows, [["มิ.ย. 69", 2, 1]]);
 });

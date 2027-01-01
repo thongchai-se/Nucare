@@ -53,7 +53,7 @@ export function GroupRoundsCard() {
       setProtocol(data);
       pushToast({
         title: next.enabled ? "บันทึกรอบประเมินแล้ว" : "หยุดส่งตามกลุ่มแล้ว",
-        description: data.assigned ? `ส่ง GHQ-28 ให้ ${data.assigned.toLocaleString()} คนที่ถึงรอบ` : undefined,
+        description: data.assigned ? `ส่ง GHQ-28 ให้ ${data.assigned.toLocaleString("th-TH")} คนที่ถึงรอบ` : undefined,
       });
     } catch (saveError) {
       setError(getApiErrorMessage(saveError, "บันทึกรอบประเมินไม่สำเร็จ กรุณาลองอีกครั้ง"));

@@ -124,6 +124,7 @@ export function TodayWorkList({
         meta: incomingSourceText(task.source, nameOrYou(task.alert.reporterName)),
       };
     }
+    if (task.kind === "handover") return { text: "ผู้เชี่ยวชาญจบการดูแลแล้ว รอคุณติดตามต่อ", meta: task.message ? `ฝากไว้ว่า ${task.message}` : "" };
     if (task.kind === "followUp") return { text: "ถึงวันติดตามที่ตั้งไว้", meta: lastTalkText(roster.get(person.studentId ?? "") ?? {}) };
     if (task.kind === "learning") {
       return { text: `${learningProblem(task.issue)} · ${courseTitle(task.issue)}`, meta: task.next.text };
@@ -156,7 +157,7 @@ export function TodayWorkList({
         className={`${UI_ACTION_PRIMARY_COMPACT}`}
         onClick={() => onRecordConversation(
           { id: person.studentId ?? "", name: person.name },
-          main.kind === "review" || main.kind === "followUp" ? undefined : { kind: main.kind, id: main.id },
+          main.kind === "review" || main.kind === "followUp" || main.kind === "handover" ? undefined : { kind: main.kind, id: main.id },
         )}
       >
         {action === "outcome" ? "บันทึกผล" : "บันทึกการพูดคุย"}
@@ -174,7 +175,7 @@ export function TodayWorkList({
     const name = stripSeedMarkers(person.name) || person.name;
     const lateOther = others.find((task) => isOverdue(task, now));
     const review = main.kind === "review" ? main.review : null;
-    const phones = main.kind === "review" ? main.review : main.kind === "followUp" ? roster.get(person.studentId ?? "") : null;
+    const phones = main.kind === "review" ? main.review : main.kind === "followUp" || main.kind === "handover" ? roster.get(person.studentId ?? "") : null;
     const more = `และอีก ${others.length.toLocaleString("th-TH")} เรื่อง`;
     const openStudent = advisee ? () => onOpenStudent(person.studentId!) : undefined;
     return (

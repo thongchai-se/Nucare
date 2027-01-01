@@ -83,7 +83,7 @@ test("บันทึกผลการติดต่อหลังแชท A
   const record = async (cookie: string, outcome: string, lastDetectedAt?: string) => request("/api/alerts/crisis-contacts", cookie, "POST", {
     studentId: student.id, outcome, lastDetectedAt: lastDetectedAt ?? (await signal()).lastDetectedAt.toISOString(),
   });
-  const mine = { studentId: student.id, sourceType: "StudentWellnessTrend", recipientUserId: { in: [advisor.id, specialist.id] } };
+  const mine = { studentId: student.id, sourceType: "StudentWellnessTrend", recipientUserId: { in: [advisor.id, specialist.id, staff.id] } };
   const openAlerts = () => prisma.alert.count({ where: { ...mine, status: { not: "CLOSED" } } });
   const panel = async () => {
     const { crisisSignals } = await (await request("/api/mental-health/dashboard", specialistCookie)).json() as {
@@ -100,7 +100,10 @@ test("บันทึกผลการติดต่อหลังแชท A
   await t.test("แจ้งทันที และผู้เชี่ยวชาญเห็นจำนวนครั้งกับครั้งล่าสุด", async () => {
     assert.equal(await detect(), true);
     assert.equal(await detect(), false);
-    assert.equal(await openAlerts(), 2);
+    assert.equal(await openAlerts(), 3);
+    // งานพัฒนานักศึกษาเห็นบนหน้าแรกพร้อมเบอร์ติดต่อตั้งแต่ครั้งแรก
+    const home = await (await request("/api/student-development/dashboard", staffCookie)).json() as { crisisSignals: { student: { id: string } }[] };
+    assert.ok(home.crisisSignals.some((row) => row.student.id === student.id));
     const row = await panel();
     assert.deepEqual([row?.occurrenceCount, row?.lastDetectedAt, row?.contact], [2, (await signal()).lastDetectedAt.toISOString(), null]);
     assert.deepEqual(await badges(), [true, 1]);
@@ -110,11 +113,10 @@ test("บันทึกผลการติดต่อหลังแชท A
     assert.equal((await record(studentCookie, "SAFE")).status, 403);
     assert.equal((await record(executiveCookie, "SAFE")).status, 403);
     assert.equal((await record(strangerCookie, "SAFE")).status, 404);
-    assert.equal((await record(staffCookie, "SAFE")).status, 404);
     assert.equal((await record(specialistCookie, "CASE_OPENED")).status, 400);
     assert.equal((await record(specialistCookie, "SAFE", new Date(0).toISOString())).status, 409);
     assert.equal(await prisma.crisisContact.count({ where: { studentId: student.id } }), 0);
-    assert.equal(await openAlerts(), 2);
+    assert.equal(await openAlerts(), 3);
   });
 
   await t.test("ติดต่อไม่ได้ เรื่องยังค้าง ทีมเห็นว่าใครลองแล้วกี่ครั้ง และยังเตือนซ้ำ", async () => {
@@ -124,7 +126,7 @@ test("บันทึกผลการติดต่อหลังแชท A
     assert.deepEqual([row?.contact?.outcome, row?.contact?.by, row?.contact?.unreachableCount], ["UNREACHABLE", advisor.name, 2]);
     assert.deepEqual(await badges(), [true, 1]);
     assert.ok(await prisma.$transaction((tx) => claimCrisisReminder(tx, student.id, new Date(Date.now() + 25 * HOUR))));
-    // การเตือนซ้ำส่งถึงงานพัฒนานักศึกษา ซึ่งเห็นข้อมูลชุดเดียวกันและบันทึกผลได้
+    // งานพัฒนานักศึกษาเห็นข้อมูลชุดเดียวกันและบันทึกผลได้
     const { alerts } = await (await request("/api/alerts/me", staffCookie)).json() as { alerts: { crisisSignal?: { occurrenceCount: number; contact: { by: string } } }[] };
     assert.deepEqual([alerts[0].crisisSignal?.occurrenceCount, alerts[0].crisisSignal?.contact.by], [2, advisor.name]);
     assert.equal((await record(staffCookie, "UNREACHABLE")).status, 201);
@@ -148,15 +150,14 @@ test("บันทึกผลการติดต่อหลังแชท A
 
   await t.test("พบข้อความใหม่หลังปิดเรื่อง แจ้งใหม่ทันทีและป้ายขึ้นอีกครั้ง", async () => {
     assert.equal(await detect(), true);
-    assert.equal(await openAlerts(), 2);
+    assert.equal(await openAlerts(), 3);
     assert.deepEqual(await badges(), [true, 1]);
     assert.equal((await panel())?.occurrenceCount, 3);
   });
 
   await t.test("เคสเรื่องอื่นไม่เอาป้ายลง เคสของผู้เชี่ยวชาญเอาป้ายลง และข้อความใหม่ยังแจ้งทันที", async () => {
     const intake = { studentId: student.id, channel: "แชท AI แจ้งเตือน", reason: "Synthetic reason" };
-    // การเตือนซ้ำก่อนหน้านี้ส่งถึงเจ้าหน้าที่ด้วย แต่รอบนั้นจบไปแล้ว
-    const welfare = await request("/api/student-development/case-intakes", staffCookie, "POST", { ...intake, destination: "SELF" });
+    const welfare = await request("/api/student-development/case-intakes", staffCookie, "POST", { ...intake, channel: "นักศึกษาเดินมาพบ", destination: "SELF" });
     assert.equal(welfare.status, 201, await welfare.clone().text());
     assert.deepEqual(await badges(), [true, 1]);
     assert.ok(await panel());

@@ -23,7 +23,6 @@ import { useAuth } from "@/context/auth.context";
 import { RoleToast } from "@/components/role-toast";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import { resolveActionToastPresentation, SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import { StaffSidebar } from "@/components/staff-sidebar";
 import { StaffSidebarNavButton } from "@/components/staff-sidebar-nav-item";
 import { AccountProfileSettings } from "@/components/account-profile-settings";
@@ -49,6 +48,7 @@ import { CaseStagesView } from "@/components/student-development/case-stages-vie
 import { PendingCases } from "@/components/student-development/pending-cases";
 import { parseCaseStage, type CaseStage } from "@/lib/case-stages";
 import { DashboardView } from "@/components/student-development/dashboard-view";
+import type { CrisisSignal } from "@/lib/crisis-contact";
 import { StudentCareView } from "@/components/student-development/student-care-view";
 import { EvaluationWorkspace } from "@/components/service-evaluation/evaluation-workspace";
 import { PublicityView } from "@/components/student-development/publicity-view";
@@ -89,7 +89,7 @@ const searchCareStudents: SearchStudents = async (search, signal) => {
 type ToastState = {
   show: boolean;
   message: string;
-  tone: "success" | "info" | "error";
+  tone: "success" | "info" | "warning" | "error";
 };
 
 type StudentDevelopmentDashboardResponse = {
@@ -106,6 +106,8 @@ type StudentDevelopmentDashboardResponse = {
     latestReminderAt: string | null;
     status: string;
   }>;
+  /** แชท AI พบข้อความวิกฤต ยังไม่มีใครบันทึกผล */
+  crisisSignals?: CrisisSignal[];
   riskInsights: Array<{
     id: string;
     title: string;
@@ -473,8 +475,8 @@ function StudentDevelopmentDashboardContent() {
       if (!sendViaAppNotification && !sendViaEmail) {
         setToast({
           show: true,
-          message: "เลือกอย่างน้อยหนึ่งช่องทางแจ้งเตือน",
-          tone: "info",
+          message: "กรุณาเลือกช่องทางแจ้งเตือนอย่างน้อยหนึ่งช่องทาง",
+          tone: "warning",
         });
         return;
       }
@@ -498,8 +500,7 @@ function StudentDevelopmentDashboardContent() {
       });
       await loadDashboard();
     } catch (error) {
-      const message = getApiErrorMessage(error, "ไม่สามารถส่งแจ้งเตือนได้");
-      setServerError(message);
+      const message = getApiErrorMessage(error, "ส่งแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่");
       setToast({
         show: true,
         message,
@@ -543,8 +544,7 @@ function StudentDevelopmentDashboardContent() {
       });
       return true;
     } catch (error) {
-      const message = getApiErrorMessage(error, "ไม่สามารถบันทึกสถานะเคสได้");
-      setServerError(message);
+      const message = getApiErrorMessage(error, "บันทึกสถานะเคสไม่สำเร็จ กรุณาลองใหม่");
       setToast({
         show: true,
         message,
@@ -575,8 +575,7 @@ function StudentDevelopmentDashboardContent() {
         tone: "success",
       });
     } catch (error) {
-      const message = getApiErrorMessage(error, "ไม่สามารถรับช่วงเคสได้");
-      setServerError(message);
+      const message = getApiErrorMessage(error, "รับช่วงเคสไม่สำเร็จ กรุณาลองใหม่");
       setToast({
         show: true,
         message,
@@ -676,11 +675,6 @@ function StudentDevelopmentDashboardContent() {
     </>
   );
 
-  const actionToast = resolveActionToastPresentation({
-    message: toast.message,
-    tone: toast.tone,
-  });
-
   return (
     <div className="flex min-h-screen bg-[#F4F7FB] font-sans text-slate-800">
       <StaffSidebar
@@ -719,6 +713,8 @@ function StudentDevelopmentDashboardContent() {
                 welfareTasks={welfareTasks}
                 contactFirst={contactFirst}
                 reviewsFailed={reviewsFailed}
+                crisisSignals={dashboardData.crisisSignals ?? []}
+                onSignalsChanged={() => void loadDashboard()}
                 onReviewsChanged={() => void loadReviews()}
                 onOpenReminder={openReminderModal}
                 onOpenCase={openCase}
@@ -794,11 +790,9 @@ function StudentDevelopmentDashboardContent() {
       {loadingData && needsDashboard && initialDashboardReady && <LoadingStatus />}
 
       <RoleToast
-        description={actionToast.description}
-        duration={toast.tone === "success" ? SHORT_TOAST_DURATION_MS : undefined}
         open={toast.show}
         onClose={() => setToast((current) => ({ ...current, show: false }))}
-        title={actionToast.title}
+        title={toast.message}
         tone={toast.tone}
       />
 

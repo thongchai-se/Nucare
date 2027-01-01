@@ -105,6 +105,7 @@ export function buildReferralRoadmap(input: ReferralRoadmapInput, words = CASE_W
         label: input.hospital.outcome,
         at: input.hospital.updatedAt.toISOString(),
         kind: "closed",
+        detail: input.closingMessage ?? undefined,
       });
     }
   }

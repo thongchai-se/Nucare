@@ -27,6 +27,10 @@ export async function findFollowUpStaff(db: Pick<Prisma.TransactionClient, "user
   return staff.length ? staff : db.user.findMany({ where: activeRecipientWhere(Role.ADMIN), select });
 }
 
+/** ผู้เชี่ยวชาญทุกคนที่ใช้งานอยู่ ใช้กับเรื่องที่เสี่ยงต่อชีวิตซึ่งต้องรู้ทั้งทีม */
+export const findSpecialists = (db: Pick<Prisma.TransactionClient, "user">): Promise<Recipient[]> =>
+  db.user.findMany({ where: activeRecipientWhere(Role.MENTAL_HEALTH), select: { id: true, email: true } });
+
 /** ส่งอีเมลอย่างเดียว ใช้หลัง commit เมื่อแจ้งเตือนในระบบมีอยู่แล้ว */
 export async function emailRecipients(users: Recipient[], email: { subject: string; text: string }): Promise<void> {
   await notifyManyUsers({

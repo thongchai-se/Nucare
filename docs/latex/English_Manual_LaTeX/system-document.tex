@@ -1,0 +1,73 @@
+% =====================================================================
+%  เอกสารระบบ (System Documentation) — ระบบ NUCare
+%  ใช้คลาส ฟอนต์ และโลโก้ชุดเดียวกับคู่มือผู้ใช้ (main.tex)
+%  Compile: XeLaTeX  (Overleaf: Menu > Main document > system-document.tex)
+% =====================================================================
+\documentclass[nobiblatex]{cskkumanual}
+
+\doctype{เอกสารระบบ}
+\projectCode{NUCare / เอกสารระบบ}
+\titleTH{ระบบดูแลและติดตามสุขภาวะนักศึกษา NUCare}
+\titleEN{NUCare System Documentation}
+
+\firstStudentID{}
+\firstStudentPrefixTH{}
+\firstStudentNameTH{}
+\firstStudentPrefixEN{}
+\firstStudentNameEN{}
+\secondStudentID{}
+\secondStudentPrefixTH{}
+\secondStudentNameTH{}
+\secondStudentPrefixEN{}
+\secondStudentNameEN{}
+\advisorTH{}
+\advisorEN{}
+\courseCode{}
+\courseName{}
+\semester{}
+\academicYearTH{2569}
+\submitMonthTH{มกราคม}
+\submitYearTH{2570}
+
+\systemVersion{1.0}
+
+\input{chapters/system/setup}
+
+\begin{document}
+
+\makecover
+\frontmatter
+
+\begin{preface}
+\input{chapters/system/preface}
+\end{preface}
+
+\input{chapters/system/revision-history}
+
+\makecontents
+
+\mainmatter
+
+\chapter{ภาพรวมระบบ}
+\input{chapters/system/overview}
+
+\chapter{โครงสร้างระบบ}
+\input{chapters/system/architecture}
+
+\chapter{ข้อกำหนดทางเทคนิคและเวอร์ชัน}
+\input{chapters/system/requirements}
+
+\chapter{ฐานข้อมูล}
+\input{chapters/system/database}
+
+\chapter{สิทธิ์และความปลอดภัย}
+\input{chapters/system/security}
+
+\chapter{การติดตั้งและดูแลระบบ}
+\input{chapters/system/operations}
+
+\appendix
+\chapter{พจนานุกรมข้อมูล}
+\input{chapters/system/data-dictionary}
+
+\end{document}

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Prisma } from "@prisma/client";
+import { Role, type Prisma } from "@prisma/client";
 import { HOUR_MS } from "../escalation-config";
+import { activeRecipientWhere } from "../follow-up-notification";
 import { claimCrisisReminder, notifyAdvisorsOfWellnessSignals, shouldNotifyCrisisWellness } from "./notify-advisors-of-wellness";
 
 const now = new Date("2026-12-20T09:00:00Z");
@@ -11,7 +12,6 @@ function fixture(options: { recent?: boolean; finishedAt?: Date; advisors?: stri
   const created: Prisma.AlertCreateManyInput[] = [];
   const updates: unknown[] = [];
   const recentQueries: Date[] = [];
-  let userQueries = 0;
   const people = (ids: string[]) => ids.map((id) => ({ id, email: null }));
   const tx = {
     $queryRaw: async () => [],
@@ -29,8 +29,8 @@ function fixture(options: { recent?: boolean; finishedAt?: Date; advisors?: stri
     user: {
       findUniqueOrThrow: async () => ({ name: "ชื่อสมมติ" }),
       findFirst: async () => ({ name: "ชื่อสมมติ" }),
-      // ครั้งแรกค้นผู้เชี่ยวชาญ ครั้งถัดไปค้นเจ้าหน้าที่สำรอง
-      findMany: async () => people(!options.copies && userQueries++ === 0 ? options.specialists ?? [] : ["staff"]),
+      findMany: async ({ where }: Prisma.UserFindManyArgs) =>
+        people(JSON.stringify(where) === JSON.stringify(activeRecipientWhere(Role.MENTAL_HEALTH)) ? options.specialists ?? [] : ["staff"]),
     },
   } as unknown as Prisma.TransactionClient;
   return { tx, created, updates, recentQueries };
@@ -46,18 +46,18 @@ describe("crisis signal from AI chat", () => {
     assert.equal(created.length, 0);
   });
 
-  it("WTN-02 แจ้งที่ปรึกษาและผู้เชี่ยวชาญคนละหนึ่งรายการ โดยไม่มีข้อความแชท", async () => {
+  it("WTN-02 แจ้งที่ปรึกษา ผู้เชี่ยวชาญ และงานพัฒนานักศึกษาคนละหนึ่งรายการ โดยไม่มีข้อความแชท", async () => {
     const { tx, created } = fixture({ advisors: ["advisor", "both", "advisor"], specialists: ["specialist", "both"] });
     assert.ok(await notifyAdvisorsOfWellnessSignals(tx, "student", ["ACADEMIC_STRESS", "SELF_HARM_CRISIS"], now));
-    assert.deepEqual(recipients(created).sort(), ["advisor", "both", "specialist"]);
+    assert.deepEqual(recipients(created).sort(), ["advisor", "both", "specialist", "staff"]);
     assert.ok(created.every(({ priority, studentId }) => priority === "CRITICAL" && studentId === "student"));
     assert.match(created.find(({ recipientUserId }) => recipientUserId === "specialist")!.title, /ชื่อสมมติ/);
   });
 
-  it("WTN-03 นักศึกษาที่ไม่มีที่ปรึกษายังถึงผู้เชี่ยวชาญ และถ้าไม่มีทั้งคู่ถึงเจ้าหน้าที่", async () => {
+  it("WTN-03 นักศึกษาที่ไม่มีที่ปรึกษายังถึงผู้เชี่ยวชาญและเจ้าหน้าที่ ถ้าไม่มีผู้เชี่ยวชาญยังถึงเจ้าหน้าที่", async () => {
     const specialistOnly = fixture({ specialists: ["specialist"] });
     await notifyAdvisorsOfWellnessSignals(specialistOnly.tx, "student", ["SELF_HARM_CRISIS"], now);
-    assert.deepEqual(recipients(specialistOnly.created), ["specialist"]);
+    assert.deepEqual(recipients(specialistOnly.created), ["specialist", "staff"]);
     const nobody = fixture();
     await notifyAdvisorsOfWellnessSignals(nobody.tx, "student", ["SELF_HARM_CRISIS"], now);
     assert.deepEqual(recipients(nobody.created), ["staff"]);
@@ -74,7 +74,7 @@ it("WTN-07 หลังบันทึกผลหรือเปิดเคส
   const { tx, created, recentQueries } = fixture({ finishedAt: hoursAgo(1), specialists: ["specialist"] });
   assert.ok(await notifyAdvisorsOfWellnessSignals(tx, "student", ["SELF_HARM_CRISIS"], now));
   assert.deepEqual(recentQueries, [hoursAgo(1)]);
-  assert.deepEqual(recipients(created), ["specialist"]);
+  assert.deepEqual(recipients(created), ["specialist", "staff"]);
   const old = fixture({ finishedAt: hoursAgo(90), recent: true });
   await notifyAdvisorsOfWellnessSignals(old.tx, "student", ["SELF_HARM_CRISIS"], now);
   assert.deepEqual(old.recentQueries, [hoursAgo(24)]);

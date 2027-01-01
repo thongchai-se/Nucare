@@ -27,7 +27,7 @@ export function ExecutiveQuietExport({
   return (
     <>
       <AnimatedDownloadButton disabled={disabled} onClick={handleDownload} />
-      <RoleToast open={error} tone="error" title="ดาวน์โหลดไฟล์ไม่สำเร็จ" description="ลองใหม่อีกครั้ง" onClose={() => setError(false)} />
+      <RoleToast open={error} tone="error" title="ดาวน์โหลดไฟล์ไม่สำเร็จ" description="กรุณาลองใหม่" onClose={() => setError(false)} />
     </>
   );
 }

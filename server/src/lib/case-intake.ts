@@ -14,10 +14,13 @@ import { studentUpdateEmail } from "./student-notification";
 
 /** เคสที่บุคลากรเปิดเองเมื่อนิสิตติดต่อมานอกระบบหรือจากห้องสนทนา */
 export const CASE_INTAKE_SOURCE = "StaffIntake";
+/** เปิดเคสต่อจากเรื่องที่แชท AI พบ จึงถือว่าจัดการเรื่องเร่งด่วนนั้นแล้ว */
+const CRISIS_INTAKE_CHANNEL = "แชท AI แจ้งเตือน";
 /** สี่ข้อแรกผู้เปิดเคสเลือกเอง ที่เหลือหน้าเว็บใส่ให้เมื่อเปิดต่อจากเรื่องที่ระบบแจ้ง */
 export const INTAKE_CHANNELS = [
   "นักศึกษาเดินมาพบ", "นักศึกษาโทรมา", "นักศึกษาทักออนไลน์", "คนอื่นแจ้งมา",
-  "ขอความช่วยเหลือด่วนในระบบ", "แชท AI แจ้งเตือน", "อาจารย์แจ้งข้อสังเกต", "คำขอปรึกษาที่อาจารย์ยังไม่ตอบ",
+  "ขอความช่วยเหลือด่วนในระบบ", CRISIS_INTAKE_CHANNEL, "อาจารย์แจ้งข้อสังเกต", "คำขอปรึกษาที่อาจารย์ยังไม่ตอบ",
+  "แบบประเมินที่ต้องติดต่อโดยเร็ว",
 ] as const;
 export const CHAT_INTAKE_CHANNEL = "ห้องสนทนา";
 
@@ -104,7 +107,9 @@ export async function createIntakeCase(tx: Prisma.TransactionClient, input: Inta
     select: { id: true, studentId: true, target: true, reason: true, isUrgent: true, status: true },
   });
   await closeObservations(tx, input.actorUserId, student.id, now);
-  await closeCrisisSignals(tx, { studentId: student.id, actorUserId: input.actorUserId, target: input.target, now });
+  await closeCrisisSignals(tx, {
+    studentId: student.id, actorUserId: input.actorUserId, target: input.target, fromCrisis: input.channel === CRISIS_INTAKE_CHANNEL, now,
+  });
   const sendStudent = await recordFollowUp(tx, input.acceptSelf ? [student] : [], {
     actorUserId: input.actorUserId, studentId: student.id, type: AlertType.ADVISOR_FOLLOW_UP,
     sourceType: "CaseReferral", sourceId: referral.id,

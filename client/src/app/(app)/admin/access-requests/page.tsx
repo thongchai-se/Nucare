@@ -101,7 +101,7 @@ export default function AccessRequestsPage() {
       }} /> : null}
       {rejecting ? <RejectDialog request={rejecting} onClose={() => setRejecting(null)} onDone={() => {
         setRejecting(null);
-        setNotice("บันทึกว่าไม่อนุมัติแล้ว");
+        setNotice("ไม่อนุมัติคำขอแล้ว");
         setQuery({ status, page: 1 });
         setAttempt((value) => value + 1);
       }} /> : null}

@@ -55,6 +55,7 @@ import {
 } from "@/lib/consultation-close";
 import {
   STUDENT_LIST_PREVIEW_LIMIT,
+  counselingRequestText,
   getAppointmentMeetingUrl,
   hasOpenStudentConsultation,
   resolveAppointmentLocation,
@@ -284,7 +285,7 @@ function StudentAdvisorContent() {
       open: true,
       tone: loaded ? "success" : "error",
       title: loaded ? "อัปเดตสถานะแล้ว" : "อัปเดตสถานะไม่สำเร็จ",
-      description: loaded ? "" : "ลองอัปเดตอีกครั้ง",
+      description: loaded ? "" : "กรุณาลองใหม่",
     });
   };
 
@@ -668,11 +669,14 @@ function StudentAdvisorContent() {
               </span>
               <div className="min-w-0">
                 <h3 className="break-words font-display text-base font-medium leading-snug sm:text-lg">
-                  {specialistRequest ? "คำขอปรึกษาสุขภาพจิต" : specialistBlocked ? "มีคำขอปรึกษาที่กำลังดำเนินการ" : ADVISOR_APPOINTMENT_TOPIC}
+                  {specialistRequest ? counselingRequestText(specialistRequest).title : specialistBlocked ? "มีคำขอปรึกษาที่กำลังดำเนินการ" : ADVISOR_APPOINTMENT_TOPIC}
                 </h3>
-                {specialistRequest ? specialistName && (
+                {specialistRequest?.sentBy ? (
+                  <p className={`${styles.muted} mt-1 text-sm leading-6 [overflow-wrap:anywhere]`}>{counselingRequestText(specialistRequest).summary}</p>
+                ) : null}
+                {specialistRequest ? specialistName && specialistName !== specialistRequest.sentBy?.name && (
                   <p className={`${styles.muted} mt-1 text-sm leading-6 [overflow-wrap:anywhere]`}>
-                    {specialistAccepted ? "ผู้ดูแลคำขอ" : "ส่งถึง"}{" "}
+                    {specialistAccepted ? specialistRequest.sentBy ? "ผู้ดูแล" : "ผู้ดูแลคำขอ" : "ส่งถึง"}{" "}
                     <span className="font-semibold text-slate-900">{specialistName}</span>
                   </p>
                 ) : (
@@ -684,7 +688,7 @@ function StudentAdvisorContent() {
               </div>
               {specialistRequest ? (
                 <span className={`${STATUS_BADGE_COMPACT} ${specialistAccepted ? UI_STATUS_ACTIVE : UI_STATUS_NEUTRAL} col-start-2 justify-self-start px-2 py-1 !text-xs sm:col-start-3 sm:mt-0.5`}>
-                  {specialistAccepted ? "ผู้เชี่ยวชาญรับคำขอแล้ว" : specialistRequest.openedToTeamAt ? "เปิดให้ทีมรับแล้ว" : "รอผู้เชี่ยวชาญตอบรับ"}
+                  {counselingRequestText(specialistRequest).status}
                 </span>
               ) : null}
             </div>

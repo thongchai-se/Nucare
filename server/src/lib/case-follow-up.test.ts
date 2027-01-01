@@ -66,13 +66,15 @@ describe("student care colour", () => {
       row("closed", { status: "CLOSED", careLevel: "RED", followUpDueAt: soon }),
       row("unset", { careLevel: "GREEN" }), row("unset", {}),
       row("green", { careLevel: "GREEN" }), row("green", { status: "CLOSED" }),
+      row("hospital", { status: "CLOSED", careLevel: "YELLOW", followUpDueAt: soon, hospitalCare: true }),
     ]);
+    assert.deepEqual(care.get("hospital"), { status: "RED", dueAt: soon });
     assert.deepEqual(care.get("two"), { status: "RED", dueAt: soon });
     assert.deepEqual(care.get("reopened"), { status: "UNSET", dueAt: null });
     assert.deepEqual(care.get("closed"), { status: "BLUE", dueAt: null });
     assert.equal(care.get("unset")?.status, "UNSET");
     assert.equal(care.get("green")?.status, "GREEN");
     assert.equal(care.get("no case"), undefined);
-    assert.deepEqual(countStudentCare(care), { RED: 1, ORANGE: 0, YELLOW: 0, UNSET: 2, GREEN: 1, BLUE: 1 });
+    assert.deepEqual(countStudentCare(care), { RED: 2, ORANGE: 0, YELLOW: 0, UNSET: 2, GREEN: 1, BLUE: 1 });
   });
 });

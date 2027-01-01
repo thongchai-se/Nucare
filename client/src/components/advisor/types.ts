@@ -29,12 +29,15 @@ export type WellnessSignalItem = {
   resolvedAt?: string | null;
 };
 
-/** เคสที่ยังไม่ปิดซึ่งเจ้าหน้าที่คนอื่นเป็นผู้ส่ง */
+/** เคสที่ยังไม่ปิดซึ่งคนอื่นเป็นผู้ส่ง หรือนักศึกษาขอนัดเอง */
 export type OtherActiveReferral = {
   id: string;
   target: ReferralTarget;
   status: ReferralStatus;
-  senderName: string;
+  /** null = นักศึกษาขอนัดเอง ไม่มีเหตุผลให้อาจารย์เห็น */
+  senderName: string | null;
+  /** เคสโรงพยาบาลที่ยังติดตามอยู่ ส่งต่อใหม่ได้ */
+  canReferAgain?: boolean;
 };
 
 export type AdvisorStudent = {
@@ -62,6 +65,8 @@ export type AdvisorStudent = {
   nextFollowUpDueAt?: string | null;
   lastTalkedAt?: string | null;
   lastProgress?: TalkProgress | null;
+  /** ผู้เชี่ยวชาญจบการดูแลแล้ว และยังไม่มีใครคุยต่อ */
+  careHandover?: { endedAt: string; message: string | null } | null;
 };
 
 export type ReferralRoadmapStep = {

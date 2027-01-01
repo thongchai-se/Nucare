@@ -395,6 +395,16 @@ describe("student-consultation-inbox", () => {
       }
     );
 
+    const sent = { provider: null, sentBy: { id: "adv", name: "อาจารย์ ก" } };
+    assert.deepEqual(
+      (["PENDING", "ACCEPTED"] as const).map((status) => resolveStudentHomePendingRequest({ openCounselingReferral: { ...sent, status } }))
+        .map((row) => [row?.summaryText, row?.statusLabel]),
+      [["อาจารย์ ก ส่งเรื่องให้ทีมสุขภาพจิตช่วยดูแลคุณ", "รอผู้เชี่ยวชาญรับดูแล"], ["อาจารย์ ก ส่งเรื่องให้ทีมสุขภาพจิตช่วยดูแลคุณ", "ผู้เชี่ยวชาญรับดูแลแล้ว"]],
+    );
+    assert.equal(resolveStudentHomePendingRequest({
+      openCounselingReferral: { status: "ACCEPTED", provider: { id: "sp", name: "ผู้เชี่ยวชาญ ข" }, sentBy: { id: "sp", name: "ผู้เชี่ยวชาญ ข" } },
+    })?.summaryText, "ผู้เชี่ยวชาญ ข ดูแลคุณอยู่");
+
     assert.equal(
       resolveStudentHomePendingRequest({
         openCounselingReferral: {

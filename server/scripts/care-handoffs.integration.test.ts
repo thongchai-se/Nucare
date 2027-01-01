@@ -14,6 +14,7 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
   process.env.NODE_ENV = "test";
   process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
+  process.env.API_WRITE_RATE_LIMIT_MAX = "200";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
 
@@ -40,6 +41,7 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
         prisma.mentalHealthAppointment.deleteMany({ where: { studentId: mine } }),
         prisma.consultationRequest.deleteMany({ where: { studentId: mine } }),
         prisma.caseReferral.deleteMany({ where: { studentId: mine } }),
+        prisma.careRecord.deleteMany({ where: { studentId: mine } }),
         prisma.alert.deleteMany({ where: { studentId: mine } }),
         prisma.auditLog.deleteMany({ where: { actorUserId: mine } }),
         prisma.trafficLog.deleteMany({ where: { actorUserId: mine } }),
@@ -114,11 +116,25 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     const { supportRecommended, response } = await submitted.json();
     assert.deepEqual([supportRecommended, response.totalScore, response.distressLabel], [true, 2, "ควรขอคำปรึกษาโดยเร็ว"]);
     assert.equal((await prisma.surveyResponse.findUniqueOrThrow({ where: { id: response.id } })).riskLevel, "HIGH");
-    assert.deepEqual((await recipients(response.id)).sort(), [teacher.id, staff.id].sort());
+    assert.deepEqual((await recipients(response.id)).sort(), [teacher.id, staff.id, specialist.id].sort());
+    const specialistCookie = await login(specialist.email);
+    const urgent = async () => (await (await request("/api/mental-health/dashboard", specialistCookie)).json()).urgentScreenings
+      .filter((item: { responseId: string }) => item.responseId === response.id);
+    assert.deepEqual((await urgent()).map((item: { hasOpenCase: boolean }) => item.hasOpenCase), [false]);
     assert.ok((await prisma.alert.findMany({ where: { sourceId: response.id } })).every(({ title }) => title === "ติดต่อนักศึกษาโดยเร็ว"));
 
     const queue = await (await request("/api/advisor/screening-reviews", await login(teacher.email))).json();
     assert.ok(queue.items.some((item: { responseId: string; riskLevel: string; urgent: boolean }) => item.responseId === response.id && item.riskLevel === "high" && item.urgent));
+
+    // ฝ่ายใดติดต่อแล้ว เรื่องออกจากงานด่วนของทุกฝ่าย คนที่ไม่ได้รับแจ้งบันทึกแทนไม่ได้
+    const followUp = { contactType: "โทรศัพท์", note: "Synthetic" };
+    const path = `/api/mental-health/screening-reviews/${response.id}/follow-up`;
+    assert.equal((await request(path, await login(teacher.email), "POST", followUp)).status, 403);
+    assert.equal((await request(path, specialistCookie, "POST", { ...followUp, contactType: "ยังติดต่อไม่ได้" })).status, 201);
+    assert.equal((await urgent()).length, 1);
+    assert.equal((await request(path, specialistCookie, "POST", followUp)).status, 201);
+    assert.equal((await urgent()).length, 0);
+    assert.equal(await prisma.alert.count({ where: { sourceId: response.id, status: { not: "CLOSED" } } }), 0);
   });
 
   await t.test("คำขอความช่วยเหลือท้าย GHQ-28 ถึงงานพัฒนานักศึกษาแม้ผลปกติ และอาจารย์ไม่เห็นข้อความ", async () => {
@@ -190,6 +206,45 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     assert.ok(notices.some((item) => item.recipientUserId === teacher.id && item.message.includes("ดูการเข้าเรียนต่อ")));
     assert.ok(notices.some((item) => item.recipientUserId === student.id && item.message.includes("ถูกยกเลิก")));
     assert.ok(!JSON.stringify(notices).includes("เหตุผลเฉพาะทีม"));
+  });
+
+  await t.test("จบการดูแลแล้วนักศึกษากลับเข้างานของที่ปรึกษา เคสโรงพยาบาลนับว่าดูแลอยู่จนกว่าจะยุติ", async () => {
+    const student = await createStudent("Hospital handover");
+    await assign(student.id, teacher.id);
+    // นักศึกษาขอนัดเอง ที่ปรึกษาจึงไม่ใช่ผู้ส่ง
+    const referral = await prisma.caseReferral.create({ data: {
+      studentId: student.id, target: "COUNSELING_CENTER", reason: "Synthetic secret", studentRequestNote: "Synthetic secret",
+      sourceType: "StudentCounselingRequest", status: "ACCEPTED", acceptedByUserId: specialist.id,
+    } });
+    const [specialistCookie, teacherCookie, staffCookie] = await Promise.all([specialist, teacher, staff].map(({ email }) => login(email)));
+    const advisee = async () => {
+      const text = await (await request("/api/advisor/students", teacherCookie)).text();
+      assert.ok(!text.includes("Synthetic secret"), "ที่ปรึกษาไม่เห็นเหตุผลที่นักศึกษาขอเอง");
+      return JSON.parse(text).students.find(({ id }: { id: string }) => id === student.id);
+    };
+    const asked = (await advisee()).otherActiveReferrals[0];
+    assert.deepEqual([asked.status, asked.senderName, asked.canReferAgain], ["ACCEPTED", null, false]);
+
+    const path = `/api/mental-health/referrals/${referral.id}`;
+    assert.equal((await request(`${path}/hospital-referral`, specialistCookie, "POST", {})).status, 200);
+    const outcome = async (body: object) => (await request(`${path}/hospital-outcome`, specialistCookie, "PATCH", body)).status;
+    assert.equal(await outcome({ outcome: "ARRIVED", advisorMessage: "x" }), 400);
+    assert.equal(await outcome({ outcome: "ARRIVED" }), 200);
+    const inHospital = await advisee();
+    assert.deepEqual([inHospital.careHandover, inHospital.otherActiveReferrals[0].status, inHospital.otherActiveReferrals[0].canReferAgain], [null, "ACCEPTED", true]);
+    const monitor = async (care: string) => (await (await request(`/api/student-development/care-monitor?care=${care}&scope=all&search=${encodeURIComponent(student.name)}`, staffCookie)).json())
+      .cases.map((item: { hospitalCare: boolean }) => item.hospitalCare);
+    assert.deepEqual([await monitor("RED"), await monitor("BLUE")], [[true], []]);
+
+    assert.equal(await outcome({ outcome: "STOPPED", note: "บันทึกภายใน", advisorMessage: "ดูการเข้าเรียนต่อ" }), 200);
+    const ended = await advisee();
+    assert.deepEqual([ended.careHandover.message, ended.otherActiveReferrals.length], ["ดูการเข้าเรียนต่อ", 0]);
+    assert.ok(!JSON.stringify(ended).includes("บันทึกภายใน"));
+    assert.deepEqual([await monitor("RED"), await monitor("BLUE")], [[], [false]]);
+    assert.ok((await listOverdueWork(new Date(Date.now() + 4 * DAY))).some(({ kind, id, owner }) => kind === "CARE_HANDOVER" && id === referral.id && owner?.id === teacher.id));
+
+    await prisma.careRecord.create({ data: { studentId: student.id, advisorId: teacher.id, careDate: new Date(), careType: "โทรศัพท์", topic: "Synthetic", action: "Synthetic" } });
+    assert.equal((await advisee()).careHandover, null);
   });
 
   await t.test("ผลปานกลางของนักศึกษาที่ไม่มีที่ปรึกษาไปถึงเจ้าหน้าที่ และเตือนเมื่อครบสัปดาห์", async () => {

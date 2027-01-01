@@ -939,10 +939,10 @@ export function SurveyManagementView() {
         ...(selectedSurvey && getOpenSurveyWave(selectedSurvey) && !nextForm.isActive ? [loadWaves(response.data.survey.id)] : []),
       ]);
       showToast(
-        "บันทึกแบบสอบถามสำเร็จ",
+        "บันทึกแบบสอบถามแล้ว",
         form.isActive
-          ? "แบบสอบถามนี้เปิดให้นักศึกษาทำแล้ว"
-          : "บันทึกเป็นฉบับร่างแล้ว เผยแพร่ได้เมื่อพร้อม"
+          ? "นักศึกษาทำแบบสอบถามนี้ได้แล้ว"
+          : "ยังเป็นฉบับร่าง เผยแพร่ได้เมื่อพร้อม"
       );
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถบันทึกแบบสอบถามได้"));
@@ -1085,7 +1085,7 @@ export function SurveyManagementView() {
       await api.post(`/api/student-development/surveys/${form.id}/waves/${waveId}/cancel`);
       if (assignmentRoster?.waveId === waveId) void handleLoadAssignments(waveId, assignmentRoster.status, assignmentRoster.page);
       await Promise.all([loadWaves(form.id), fetchSurveys()]);
-      showToast("ยกเลิกรอบแล้ว", "รอบนี้ถูกยกเลิก นักศึกษาจะไม่เห็นแบบประเมินจากรอบนี้อีก");
+      showToast("ยกเลิกรอบแล้ว", "นักศึกษาจะไม่เห็นแบบสอบถามของรอบนี้อีก");
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถยกเลิกรอบได้"));
     } finally {
@@ -1189,7 +1189,7 @@ export function SurveyManagementView() {
       const response = await api.post<SurveyResponse>(`/api/student-development/surveys/${survey.id}/duplicate`);
       openEditorWithForm(surveyToForm(response.data.survey));
       await fetchSurveys();
-      showToast("ทำสำเนาแล้ว", "เปิดฉบับร่างใหม่ให้แก้ไข ยังไม่เปิดให้นักศึกษาทำ");
+      showToast("ทำสำเนาแล้ว", "เป็นฉบับร่าง นักศึกษายังไม่เห็น");
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถทำสำเนาแบบสอบถามได้"));
     } finally {
@@ -1313,8 +1313,8 @@ export function SurveyManagementView() {
       setEditorOpen(false);
       setBackupSurveyId(null);
       showToast(
-        "ลบแบบสอบถามสำเร็จ",
-        hasResponses ? `ลบพร้อมข้อมูลคำตอบ ${responseCount.toLocaleString()} รายการแล้ว` : ""
+        "ลบแบบสอบถามแล้ว",
+        hasResponses ? `ลบคำตอบ ${responseCount.toLocaleString("th-TH")} รายการไปด้วย` : ""
       );
       const nextForm = createBlankSurveyForm();
       setForm(nextForm);
@@ -1340,7 +1340,7 @@ export function SurveyManagementView() {
       await api.put<SurveyResponse>(`/api/student-development/surveys/${survey.id}`, payload);
       await fetchSurveys();
       setViewMode("active");
-      showToast("ดึงกลับแบบสอบถามแล้ว", "สถานะเปลี่ยนเป็น ฉบับร่าง — แก้ไขและเผยแพร่ใหม่ได้เลย");
+      showToast("นำแบบสอบถามกลับมาแล้ว", "เป็นฉบับร่าง แก้ไขแล้วเผยแพร่ใหม่ได้");
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถดึงกลับแบบสอบถามได้"));
     } finally {
@@ -1364,7 +1364,7 @@ export function SurveyManagementView() {
       setDeleteDialogOpen(false);
       setForm((current) => ({ ...current, status: "ARCHIVED", isActive: false }));
       await fetchSurveys();
-      showToast("เก็บถาวรแล้ว", "สถานะเปลี่ยนเป็น เก็บถาวร — ข้อมูลคำตอบยังคงอยู่ในระบบ");
+      showToast("เก็บแบบสอบถามถาวรแล้ว", "คำตอบเดิมยังอยู่ในระบบ");
     } catch (error) {
       setServerError(getErrorMessage(error, "ไม่สามารถเก็บถาวรแบบสอบถามได้"));
       setDeleteDialogOpen(false);
@@ -1388,7 +1388,7 @@ export function SurveyManagementView() {
         ? filterResponseDownload(data.responses, data.answers, options.selectedIds, (row) => row.id)
         : data;
       if (!selection) {
-        showToast("ดาวน์โหลดไฟล์ไม่สำเร็จ", "รายการเปลี่ยนไป กรุณาโหลดหน้าใหม่แล้วเลือกอีกครั้ง", "error");
+        showToast("ดาวน์โหลดไฟล์ไม่สำเร็จ", "รายการเปลี่ยนไปแล้ว กรุณาโหลดหน้าใหม่แล้วเลือกอีกครั้ง", "error");
         return;
       }
       downloadSurveyResponsesCsv({ survey: data.survey, responses: selection.responses, answers: selection.answers });

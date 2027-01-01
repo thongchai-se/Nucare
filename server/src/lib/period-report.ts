@@ -1,5 +1,6 @@
 import { CareProgress, ReferralStatus, ReferralTarget, RiskLevel, Role } from "@prisma/client";
 import { bangkokCareDate } from "./care-report-period";
+import { loadHospitalCareIds, shownReferralStatus } from "./hospital-outcome";
 import { prisma } from "./prisma";
 import { bangkokMonthKey, monthsInRange, type ReportRange } from "./report-period";
 import { STUDENT_CANCELLED_REASON } from "./student-development-request";
@@ -171,12 +172,13 @@ export function buildPeriodReport(all: PeriodSource, range: Pick<ReportRange, "f
 export async function loadPeriodReport(range: ReportRange, { studyYear, program }: ReportScope = {}, now = new Date()) {
   const within = { gte: range.from, lt: range.to };
   const end = now < range.to ? now : range.to;
+  const hospitalCare = await loadHospitalCareIds();
   const [students, surveys, assessments, referrals, followUps, hospitalReferrals, consultations, learningIssues, sessions, careRecords, acceptedCases] = await Promise.all([
     prisma.user.findMany({ where: { role: Role.STUDENT }, select: { id: true, studyYear: true, section: true, program: true } }),
     listSurveyResultsSince(range.from, range.to),
     prisma.studentAssessment.findMany({ where: { assessedAt: within }, select: { studentId: true, assessedAt: true, riskLevel: true } }),
     prisma.caseReferral.findMany({
-      where: { createdAt: within }, select: { studentId: true, createdAt: true, status: true, target: true, acceptedByUserId: true, closedReason: true },
+      where: { createdAt: within }, select: { id: true, studentId: true, createdAt: true, status: true, target: true, acceptedByUserId: true, closedReason: true },
     }),
     prisma.caseFollowUp.findMany({ where: { createdAt: within }, select: { createdAt: true, referral: { select: { studentId: true } } } }),
     prisma.caseReferral.findMany({ where: { hospitalReferredAt: within }, select: { studentId: true, hospitalReferredAt: true } }),
@@ -191,9 +193,12 @@ export async function loadPeriodReport(range: ReportRange, { studyYear, program 
     prisma.caseReferral.findMany({
       where: {
         acceptedByUserId: { not: null }, createdAt: { lt: range.to },
-        OR: [{ status: ReferralStatus.ACCEPTED }, { status: ReferralStatus.CLOSED, updatedAt: { gte: range.from } }],
+        OR: [
+          { status: ReferralStatus.ACCEPTED }, { id: { in: [...hospitalCare] } },
+          { status: ReferralStatus.CLOSED, updatedAt: { gte: range.from } },
+        ],
       },
-      select: { studentId: true, status: true, updatedAt: true },
+      select: { id: true, studentId: true, status: true, updatedAt: true },
     }),
   ]);
   return {
@@ -209,8 +214,8 @@ export async function loadPeriodReport(range: ReportRange, { studyYear, program 
         ...surveys.map(({ studentId, submittedAt, riskLevel }) => ({ studentId, at: submittedAt, riskLevel })),
         ...assessments.map(({ studentId, assessedAt, riskLevel }) => ({ studentId, at: assessedAt, riskLevel })),
       ],
-      referrals: referrals.map(({ studentId, createdAt, status, target, acceptedByUserId, closedReason }) => ({
-        studentId, at: createdAt, status, target,
+      referrals: referrals.map(({ id, studentId, createdAt, status, target, acceptedByUserId, closedReason }) => ({
+        studentId, at: createdAt, status: shownReferralStatus({ id, status }, hospitalCare), target,
         cancelled: status === ReferralStatus.CLOSED && !acceptedByUserId && Boolean(closedReason?.startsWith(STUDENT_CANCELLED_REASON)),
       })),
       followUps: followUps.map(({ createdAt, referral }) => ({ studentId: referral.studentId, at: createdAt })),
@@ -221,7 +226,9 @@ export async function loadPeriodReport(range: ReportRange, { studyYear, program 
       care: [
         ...sessions.map(({ studentId, sessionDate }) => ({ studentId, at: sessionDate })),
         ...careRecords.map(({ studentId, careDate }) => ({ studentId, at: careDate })),
-        ...acceptedCases.map(({ studentId, status, updatedAt }) => ({ studentId, at: status === ReferralStatus.ACCEPTED ? end : updatedAt })),
+        ...acceptedCases.map((row) => ({
+          studentId: row.studentId, at: shownReferralStatus(row, hospitalCare) === ReferralStatus.ACCEPTED ? end : row.updatedAt,
+        })),
       ],
     }, { from: range.from, to: end }, { studyYear, program }),
   };

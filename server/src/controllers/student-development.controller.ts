@@ -49,6 +49,7 @@ import {
 import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { appendStaffNote, shouldRequireClosedReason, welfareStatusUpdateWhere } from "../lib/student-development-welfare-note";
 import { latestAdvisorAssignmentOrder } from "../lib/student-care";
+import { listCrisisSignals } from "../lib/student-chat/notify-advisors-of-wellness";
 import { formatStudentIdForResponse, inferStudyYear } from "../lib/user-format";
 
 const STUDENT_DEVELOPMENT_STUDENT_MAX_RESULTS = 2500;
@@ -156,7 +157,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
 
   try {
     const where = screeningStudentWhere(new Date());
-    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWaves, roundCounts, openAlerts] =
+    const [activeStudents, assignedCount, pendingCount, pendingRows, screening, referrals, openWaves, roundCounts, openAlerts, crisisSignals] =
       await Promise.all([
         prisma.user.count({ where: where.active }),
         prisma.user.count({ where: where.assigned }),
@@ -251,6 +252,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
             sourceId: true,
           },
         }),
+        listCrisisSignals(userId),
       ]);
 
     const portalAlerts = await filterReferralAlertsForPortalTarget(
@@ -381,6 +383,7 @@ export const getStudentDevelopmentDashboard = async (req: Request, res: Response
       pendingStudents,
       riskInsights,
       supportCases,
+      crisisSignals,
       alerts: portalAlerts.map((alert) => ({
         id: alert.id,
         title: alert.title,

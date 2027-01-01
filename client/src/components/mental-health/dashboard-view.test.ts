@@ -9,7 +9,7 @@ Object.assign(globalThis, { React });
 // เทสต์นี้ตรวจเฉพาะ HTML จึงไม่ต้องอ่านไฟล์สไตล์
 require.extensions[".css"] = (module) => { module.exports = {}; };
 
-const render = async (emergencyCases: MentalHealthEmergencyCase[], pendingReferrals: MentalHealthReferral[] = [], dueFollowUps: MentalHealthCase[] = []) => renderToStaticMarkup(jsx((await import("./dashboard-view")).DashboardView, {
+const render = async (emergencyCases: MentalHealthEmergencyCase[], pendingReferrals: MentalHealthReferral[] = [], dueFollowUps: MentalHealthCase[] = [], more: Record<string, unknown> = {}) => renderToStaticMarkup(jsx((await import("./dashboard-view")).DashboardView, {
   unattendedCaseCount: 0,
   hospitalFollowUps: [],
   dueFollowUps,
@@ -19,7 +19,11 @@ const render = async (emergencyCases: MentalHealthEmergencyCase[], pendingReferr
   emergencyCases,
   alerts: [],
   crisisSignals: [],
+  urgentScreenings: [],
   onRecordCrisisContact: () => {},
+  onRecordScreeningContact: () => {},
+  onOpenScreeningCase: () => {},
+  onNoticesRead: () => {},
   onRecordHospital: () => {},
   today: "2026-12-23",
   updatingAppointment: false,
@@ -32,7 +36,28 @@ const render = async (emergencyCases: MentalHealthEmergencyCase[], pendingReferr
   formatThaiDate: (value: string) => value,
   formatThaiDateTime: (value: string) => value,
   getRiskClasses: () => ({}) as never,
+  ...more,
 }));
+
+test("ผลแบบประเมินที่เสี่ยงต่อชีวิตอยู่ในต้องช่วยด่วน เปิดเคสซ้ำไม่ได้เมื่อมีเคสแล้ว", async () => {
+  const item = (name: string, hasOpenCase: boolean) => ({
+    responseId: name, createdAt: "2027-01-01", hasOpenCase, caseOwnerName: null,
+    student: { id: name, name, studentId: "681100001-1", year: "2", phone: "0810000001", guardianPhone: null, email: "a@example.test" },
+  });
+  const html = await render([], [], [], { urgentScreenings: [item("นักศึกษา ใหม่", false), item("นักศึกษา มีเคส", true)] });
+  assert.match(html, /tel:0810000001/);
+  assert.equal(html.match(/>บันทึกการติดต่อ</g)?.length, 2);
+  assert.equal(html.match(/>เปิดเคส</g)?.length, 1);
+  assert.match(html, /มีเคสอยู่ในคิวรอรับ/);
+});
+
+test("แจ้งเพื่อทราบรวมเป็นกล่องเดียว ผลเสี่ยงสูงของเคสที่ดูแลยังเห็นชื่อ", async () => {
+  const alert = (id: string, type: string) => ({ id, type, priority: "MEDIUM", title: `หัวข้อ ${id}`, message: "", status: "OPEN", createdAt: "2027-01-01T00:00:00Z", studentName: "นักศึกษา ก" });
+  const html = await render([], [], [], { alerts: [alert("a", "ADVISOR_FOLLOW_UP"), alert("b", "ADVISOR_FOLLOW_UP"), alert("c", "HIGH_RISK_SCREENING")] });
+  assert.match(html, /แจ้งเพื่อทราบ <!-- -->2|แจ้งเพื่อทราบ 2/);
+  assert.equal(html.match(/>รับทราบ</g)?.length, 1);
+  assert.match(html, /รับทราบผลของ นักศึกษา ก/);
+});
 
 test("ไม่มีงานค้างก็บอกชัด และไม่เปิดกลุ่มใด", async () => {
   const html = await render([]);

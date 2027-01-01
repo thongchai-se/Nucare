@@ -34,6 +34,8 @@ type MonitoredCase = {
   acceptedByUserId: string | null;
   carerName: string | null;
   closedAt: string | null;
+  /** ส่งโรงพยาบาลแล้ว ผู้เชี่ยวชาญยังติดตามรายสัปดาห์ */
+  hospitalCare: boolean;
   student: { id: string; name: string; studentCode: string | null };
 };
 type MonitorRow = MonitoredCase & { latest: FollowUpRecord | null };
@@ -46,9 +48,13 @@ type MonitorDetail = {
 
 /** วันนัดติดตามของเคสที่เปิดอยู่ หรือวันที่ปิดเคส */
 function CaseDate({ item }: { item: MonitoredCase }) {
-  return item.closedAt
-    ? <span className="text-xs text-slate-600">ปิดเมื่อ {formatThaiDate(item.closedAt)}</span>
-    : <FollowUpDueText dueAt={item.followUpDueAt} />;
+  if (item.closedAt) return <span className="text-xs text-slate-600">ปิดเมื่อ {formatThaiDate(item.closedAt)}</span>;
+  return (
+    <>
+      {item.hospitalCare ? <span className="block text-xs font-semibold text-slate-900">ติดตามหลังส่งโรงพยาบาล</span> : null}
+      <FollowUpDueText dueAt={item.followUpDueAt} />
+    </>
+  );
 }
 
 function Carer({ item }: { item: MonitoredCase }) {

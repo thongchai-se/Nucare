@@ -6,6 +6,7 @@ import {
   Role,
   SurveyStatus,
 } from "@prisma/client";
+import { loadHospitalCareIds, shownReferralStatus } from "./hospital-outcome";
 import { prisma } from "./prisma";
 import { getGhq28DistressLevel, Ghq28DistressLevel } from "./survey-scoring";
 import { getLatestSurveyResultsForStudents, listSurveyResultsSince } from "./survey-results";
@@ -632,7 +633,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
   const now = new Date();
   const caseSince = new Date(now.getTime() - EXECUTIVE_CASE_LOOKBACK_MS);
 
-  const [screening, surveyResults, activeSurvey, consultations, referrals, emergencies] = await Promise.all([
+  const [screening, surveyResults, activeSurvey, hospitalCare, consultations, referrals, emergencies] = await Promise.all([
       loadStudentScreeningProfiles(now),
       listSurveyResultsSince(new Date(now.getFullYear(), now.getMonth() - (TREND_MONTH_COUNT - 1), 1)),
       prisma.survey.findFirst({
@@ -645,6 +646,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
         orderBy: [{ startsAt: "desc" }, { updatedAt: "desc" }],
         select: { id: true, title: true },
       }),
+      loadHospitalCareIds(),
       prisma.consultationRequest.findMany({
         where: { createdAt: { gte: caseSince } },
         select: {
@@ -663,6 +665,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
       prisma.caseReferral.findMany({
         where: { createdAt: { gte: caseSince } },
         select: {
+          id: true,
           createdAt: true,
           status: true,
           student: {
@@ -724,7 +727,7 @@ export const buildExecutiveDashboardStats = async (): Promise<ExecutiveDashboard
 
   const referralRecords: ReferralRecord[] = referrals.map((referral) => ({
     createdAt: referral.createdAt,
-    status: referral.status,
+    status: shownReferralStatus(referral, hospitalCare),
     studentStudyYear: normalizeStudyYearKey(referral.student.studyYear),
   }));
 

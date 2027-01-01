@@ -48,7 +48,7 @@ export function StudyYearPromotionDialog({ onClose, onDone }: {
       const { data } = await api.post<{ promoted: number; graduated: number }>(
         "/api/admin/students/study-year-promotion", preview.plan,
       );
-      onDone(`เลื่อนชั้นปี ${data.promoted} คน ระงับบัญชีที่จบ ${data.graduated} คน`);
+      onDone(`เลื่อนชั้นปีแล้ว ${data.promoted} คน และระงับบัญชีที่จบ ${data.graduated} คน`);
     } catch (cause) {
       setError(getApiErrorMessage(cause, "เลื่อนชั้นปีไม่สำเร็จ ลองใหม่อีกครั้ง"));
       await load();

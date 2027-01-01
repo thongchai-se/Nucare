@@ -8,6 +8,24 @@ export type CrisisContactSummary = {
   unreachableCount: number;
 };
 
+/** ข้อมูลที่ใช้ติดต่อนักศึกษาที่ต้องช่วยโดยเร็ว */
+export type UrgentStudent = {
+  id: string; name: string; studentId: string | null; year: string; phone: string | null; guardianPhone: string | null; email: string;
+};
+
+/** แชท AI พบข้อความวิกฤตและยังไม่มีใครบันทึกผล */
+export type CrisisSignal = {
+  id: string;
+  createdAt: string;
+  student: UrgentStudent;
+  occurrenceCount: number;
+  lastDetectedAt: string;
+  contact: CrisisContactSummary | null;
+  hasOpenCase: boolean;
+  caseOwnerName: string | null;
+  acknowledgedBy: string[];
+};
+
 type Signal = { code: string; occurrenceCount: number; lastDetectedAt: string; resolvedAt?: string | null };
 
 export const CRISIS_OUTCOMES: { value: CrisisOutcome; label: string; hint: string }[] = [
@@ -25,6 +43,15 @@ export function openCrisisSignal<T extends Signal>(signals: readonly T[] | undef
 export const crisisCountText = (
   signal: Pick<Signal, "occurrenceCount" | "lastDetectedAt">, formatDateTime: (value: string) => string,
 ): string => `พบ ${signal.occurrenceCount.toLocaleString("th-TH")} ครั้ง ล่าสุด ${formatDateTime(signal.lastDetectedAt)}`;
+
+/** สิ่งที่เกิดขึ้นแล้วกับเรื่องนี้ ให้คนในทีมไม่ติดต่อซ้ำกัน */
+export const urgentProgress = (
+  { hasOpenCase, caseOwnerName, acknowledgedBy = [] }: { hasOpenCase: boolean; caseOwnerName: string | null; acknowledgedBy?: readonly string[] },
+  showName: (name: string) => string,
+): string[] => [
+  hasOpenCase ? caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${showName(caseOwnerName)}` : "มีเคสอยู่ในคิวรอรับ" : "",
+  acknowledgedBy.length ? `${acknowledgedBy.map(showName).join(", ")} รับทราบแล้ว` : "",
+].filter(Boolean);
 
 const OUTCOME_TEXT = {
   SAFE: "ติดต่อแล้ว ปลอดภัย", FALSE_ALARM: "เตือนผิด", CASE_OPENED: "เปิดเคสแล้ว",

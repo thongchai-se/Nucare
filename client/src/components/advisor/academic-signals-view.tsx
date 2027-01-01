@@ -9,7 +9,7 @@ import { FILTER_CHIP_GROUP, FilterSummaryChip } from "@/components/ui/filter-sum
 import { RosterPersonCell, RosterTableCard } from "@/components/ui/roster-table";
 import { ROW_MENU_ITEM, RowMenu } from "@/components/ui/row-menu";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
-import { incomingSource, incomingSourceText } from "@/lib/incoming-alerts";
+import { incomingSource, incomingSourceText, isUrgentReport } from "@/lib/incoming-alerts";
 import { crisisContactText, crisisCountText, openCrisisSignal, type CrisisContactSummary } from "@/lib/crisis-contact";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
@@ -40,6 +40,9 @@ type AcademicSignalsViewProps = {
   onReferStudent: (studentId: string, alertId: string) => void;
 };
 
+/** แชทพบข้อความวิกฤตขึ้นก่อน แล้วเรื่องที่ผู้แจ้งเลือกว่าเร่งด่วน */
+const urgencyOf = (alert: AdvisorAlertItem) => isCrisisSignal(alert) ? 2 : Number(isUrgentReport(alert));
+
 /** แสดงคิวดูแลจากผู้สอนและงานพัฒนานิสิตพร้อมข้อสังเกตของผู้สอน */
 export function AcademicSignalsView({
   students,
@@ -56,7 +59,7 @@ export function AcademicSignalsView({
   const nameOrYou = useNameOrYou();
   const [tab, setTab] = useState<"active" | "closed">("active");
   const activeAlerts = incomingAlerts.filter((alert) => alert.status !== "CLOSED")
-    .sort((left, right) => Number(isCrisisSignal(right)) - Number(isCrisisSignal(left)));
+    .sort((left, right) => urgencyOf(right) - urgencyOf(left));
   const closedTime = (alert: AdvisorAlertItem) => Date.parse(alert.closedAt ?? alert.createdAt);
   const closedAlerts = incomingAlerts.filter((alert) => alert.status === "CLOSED")
     .sort((left, right) => closedTime(right) - closedTime(left));
@@ -103,7 +106,7 @@ export function AcademicSignalsView({
             } },
             { key: "status", label: "สถานะ", width: "14%", render: (alert) => {
               const student = alert.studentId ? studentById.get(alert.studentId) : undefined;
-              const urgent = isCrisisSignal(alert) && alert.status !== "CLOSED" && openCrisisSignal(student?.wellnessSignals);
+              const urgent = alert.status !== "CLOSED" && (isUrgentReport(alert) || (isCrisisSignal(alert) && openCrisisSignal(student?.wellnessSignals)));
               return (
                 <span className="flex flex-wrap gap-1.5">
                   {urgent ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}

@@ -22,6 +22,9 @@ export const careAdvisorAssignment = {
   select: { advisor: { select: { id: true, name: true } } },
 } satisfies Prisma.User$studentAssignmentsArgs;
 
+/** ที่ปรึกษาปัจจุบันทุกคน ใช้เมื่อต้องบอกว่าใครจะเห็นข้อความ */
+export const allCareAdvisors = { where: careAdvisorAssignment.where, select: careAdvisorAssignment.select } satisfies Prisma.User$studentAssignmentsArgs;
+
 type ScreeningProfile = { id: string; isScreened: boolean; riskLevel: RiskLevel | null; screenedAt: Date | null };
 
 /** ระดับจากผลคัดกรองต่อคน คนที่ยังไม่มีผลจะไม่อยู่ในผลลัพธ์ */

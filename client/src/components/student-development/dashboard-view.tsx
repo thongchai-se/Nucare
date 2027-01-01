@@ -7,6 +7,7 @@ import { WaitingConsultationNotice } from "@/components/staff-consultation/waiti
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { UI_ACTION_SECONDARY_COMPACT, UI_CARD, UI_TEXT_LINK } from "@/lib/ui-classes";
+import type { CrisisSignal } from "@/lib/crisis-contact";
 import { CareOverviewPanel } from "./care-overview-panel";
 import { MyWorkList } from "./my-work-list";
 import { OverdueWorkPanel } from "./overdue-work-panel";
@@ -24,7 +25,10 @@ type DashboardViewProps = {
   /** ผลรอบล่าสุดที่ยังไม่มีใครติดต่อ null ระหว่างโหลดครั้งแรก */
   contactFirst: ScreeningReviewItem[] | null;
   reviewsFailed: boolean;
+  /** แชท AI พบข้อความวิกฤต ยังไม่มีใครบันทึกผล */
+  crisisSignals: CrisisSignal[];
   onReviewsChanged: () => void;
+  onSignalsChanged: () => void;
   onOpenReminder: (student: PendingStudent | null, roundId?: string | null) => void;
   onOpenCase: (caseId: string) => void;
   onOpenTeamCases: () => void;
@@ -63,8 +67,8 @@ function RoundProgress({ round, onRemind }: { round: OpenRound; onRemind: () => 
 
 /** หน้าหลักงานพัฒนานักศึกษา งานของตัวเองอยู่ในรายการเดียว งานของคนอื่นและความคืบหน้าแบบประเมินเป็นข้อมูลประกอบ */
 export function DashboardView({
-  currentUserId, waitingConsultations, onOpenConsultations, openRounds, welfareTasks, contactFirst, reviewsFailed,
-  onReviewsChanged, onOpenReminder, onOpenCase, onOpenTeamCases, onFindStudent, onOpenTracking,
+  currentUserId, waitingConsultations, onOpenConsultations, openRounds, welfareTasks, contactFirst, reviewsFailed, crisisSignals,
+  onReviewsChanged, onSignalsChanged, onOpenReminder, onOpenCase, onOpenTeamCases, onFindStudent, onOpenTracking,
 }: DashboardViewProps) {
   const [reportOpen, setReportOpen] = useState(false);
   return (
@@ -78,7 +82,9 @@ export function DashboardView({
             reviewsFailed={reviewsFailed}
             cases={welfareTasks}
             currentUserId={currentUserId}
+            signals={crisisSignals}
             onReviewsChanged={onReviewsChanged}
+            onSignalsChanged={onSignalsChanged}
             onOpenCase={onOpenCase}
             onOpenTeamCases={onOpenTeamCases}
           />

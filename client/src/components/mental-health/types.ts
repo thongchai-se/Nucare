@@ -1,4 +1,4 @@
-import type { CrisisContactSummary } from "@/lib/crisis-contact";
+import type { UrgentStudent } from "@/lib/crisis-contact";
 import type { CareLevel } from "@/lib/care-level";
 import type { StudentRequestChannel } from "@/lib/student-dashboard";
 
@@ -46,21 +46,21 @@ export type MentalHealthAlert = {
   title: string;
   message: string;
   sourceId?: string | null;
+  studentName?: string | null;
   status: "OPEN" | "ACKNOWLEDGED" | "CLOSED";
   createdAt: string;
 };
 
 /** นักศึกษาที่แชท AI พบข้อความอันตราย ต้องติดต่อโดยเร็ว */
-export type CrisisSignal = {
-  id: string;
+export type { CrisisSignal } from "@/lib/crisis-contact";
+
+/** ตอบแบบประเมินเสี่ยงต่อชีวิต และยังไม่มีใครติดต่อ */
+export type UrgentScreening = {
+  responseId: string;
   createdAt: string;
-  student: { id: string; name: string; studentId: string | null; year: number | string | null; phone: string | null; guardianPhone: string | null; email: string };
-  occurrenceCount: number;
-  lastDetectedAt: string;
-  contact: CrisisContactSummary | null;
+  student: UrgentStudent;
   hasOpenCase: boolean;
   caseOwnerName: string | null;
-  acknowledgedBy: string[];
 };
 
 export type MentalHealthEmergencyCase = {
@@ -151,6 +151,8 @@ export type HospitalFollowUp = {
   arrived: boolean;
   dueAt: string | null;
   note: string | null;
+  /** ผู้ที่จะเห็นข้อความฝากเมื่อยุติการติดตาม */
+  handoverTo: string[];
 };
 
 export type MentalHealthAppointmentStatus = "SCHEDULED" | "AWAITING_OUTCOME" | "COMPLETED" | "CANCELLED" | "NO_SHOW";

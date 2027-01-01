@@ -9,6 +9,10 @@ export function incomingSource(alert: AlertFields): IncomingSource | null {
   return alert.type === "BEHAVIOR_REPORTED" || alert.sourceType === "BehaviorRecord" ? "teacher" : null;
 }
 
+/** ผู้สอนเลือกระดับเร่งด่วนตอนแจ้งข้อสังเกต */
+export const isUrgentReport = (alert: AlertFields): boolean =>
+  incomingSource(alert) === "teacher" && (alert.priority === "HIGH" || alert.priority === "CRITICAL");
+
 export const INCOMING_SOURCE_LABEL: Record<IncomingSource, string> = {
   teacher: "ข้อสังเกตจากอาจารย์",
   development: "งานพัฒนานักศึกษาขอให้ติดตาม",

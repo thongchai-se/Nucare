@@ -14,6 +14,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { StudyYearPromotionDialog } from "@/components/admin/study-year-promotion-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { TOAST_STAY_OPEN } from "@/lib/expandable-toast";
 import { RoleToast } from "@/components/role-toast";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
@@ -501,9 +502,11 @@ export default function ManageStudentsPage() {
         open={showSuccessPopup}
         title={successMessage}
         description={
-          successTemporaryPassword ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}` : undefined
+          successTemporaryPassword ? `รหัสผ่านชั่วคราว ${successTemporaryPassword} แสดงครั้งเดียว จดไว้ก่อนปิด` : undefined
         }
         tone="success"
+        // รหัสผ่านแสดงครั้งเดียว ต้องอยู่จนกว่าจะจดแล้วปิดเอง
+        duration={successTemporaryPassword ? TOAST_STAY_OPEN : undefined}
         onClose={() => {
           setShowSuccessPopup(false);
           setSuccessTemporaryPassword("");

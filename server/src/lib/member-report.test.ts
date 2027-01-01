@@ -4,8 +4,8 @@ import { Role } from "@prisma/client";
 import { buildMemberReport } from "./member-report";
 
 const now = new Date("2026-08-15T05:00:00Z");
-const member = (role: Role, createdAt: string, studyYear: number | null = null, isActive = true) =>
-  ({ role, isActive, studyYear, createdAt: new Date(createdAt) });
+const member = (role: Role, createdAt: string, studyYear: number | null = null, isActive = true, program: string | null = null) =>
+  ({ role, isActive, studyYear, program, createdAt: new Date(createdAt) });
 
 test("MR-01 นับสมาชิกทั้งหมด สมาชิกใหม่ และแยกชั้นปี", () => {
   const report = buildMemberReport([
@@ -24,6 +24,19 @@ test("MR-01 นับสมาชิกทั้งหมด สมาชิก�
   ]);
   assert.deepEqual(report.newByMonth.map(({ month, students, staff }) => [month, students, staff]),
     [["2026-06", 1, 0], ["2026-07", 0, 0], ["2026-08", 1, 1]]);
+});
+
+test("MR-04 แยกหลักสูตรเฉพาะนักศึกษา ชื่อที่มีช่องว่างเกินเป็นหลักสูตรเดียวกัน และคนที่ไม่ระบุอยู่ท้าย", () => {
+  const report = buildMemberReport([
+    member(Role.STUDENT, "2026-08-01T05:00:00Z", 1),
+    member(Role.STUDENT, "2026-08-01T05:00:00Z", 1, true, "พยาบาลศาสตรบัณฑิต"),
+    member(Role.STUDENT, "2026-08-01T05:00:00Z", 2, false, " พยาบาลศาสตรบัณฑิต "),
+    member(Role.STUDENT, "2026-08-01T05:00:00Z", 2, true, "  "),
+    member(Role.ADVISOR, "2026-08-01T05:00:00Z", null, true, "พยาบาลศาสตรบัณฑิต"),
+  ], now, new Map());
+  assert.deepEqual(report.byProgram, [
+    { program: "พยาบาลศาสตรบัณฑิต", total: 2, active: 1 }, { program: null, total: 2, active: 2 },
+  ]);
 });
 
 test("MR-02 ไม่มีสมาชิกได้ศูนย์", () => {

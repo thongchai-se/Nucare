@@ -342,9 +342,9 @@ export function RosterMobileList({
 }) {
   const rowCount = Children.count(children);
   if (rowCount === 0 && emptyMessage) {
-    return <div className={`px-5 py-10 text-center text-sm text-slate-600 ${hiddenClass}`}>{emptyMessage}</div>;
+    return <div data-tour="mobile-empty" className={`px-5 py-10 text-center text-sm text-slate-600 ${hiddenClass}`}>{emptyMessage}</div>;
   }
-  return <div className={`divide-y divide-slate-100 ${hiddenClass}`}>{children}</div>;
+  return <div data-tour="mobile-list" className={`divide-y divide-slate-100 ${hiddenClass}`}>{children}</div>;
 }
 
 export function RosterMobileCard({ children, selected = false }: { children: ReactNode; selected?: boolean }) {

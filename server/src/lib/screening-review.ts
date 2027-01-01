@@ -1,5 +1,6 @@
 import {
   AlertStatus,
+  AlertType,
   Prisma,
   ReferralStatus,
   ReferralTarget,
@@ -45,8 +46,9 @@ export const SCREENING_REVIEW_REFER_ACTION = "screening-review.refer";
 
 export const SCREENING_REVIEW_SOURCE_TYPE = "SurveyResponse";
 
-export type ScreeningReviewScope = "all" | "advisees" | "none";
-export type ScreeningReviewViewer = "advisor" | "staff";
+export type ScreeningReviewScope = "all" | "advisees" | "alerted" | "none";
+/** specialist บันทึกได้เฉพาะผลที่ระบบแจ้งให้ติดต่อโดยเร็ว ไม่มีคิวรายการ */
+export type ScreeningReviewViewer = "advisor" | "staff" | "specialist";
 export type ScreeningReviewStatus = "PENDING" | "ACKNOWLEDGED" | "REFERRED";
 export type ScreeningReviewStatusFilter = ScreeningReviewStatus | "OPEN" | "ALL";
 
@@ -93,7 +95,7 @@ export function isScreeningReviewRisk(level: RiskLevel): boolean {
 
 /**
  * กำหนดขอบเขตคิวตามบทบาท: ที่ปรึกษา = เฉพาะที่ปรึกษาของตน, พัฒนานิสิต/แอดมิน = ทั้งหมด,
- * สุขภาพจิต/บทบาทอื่น = ไม่มีคิวอัตโนมัติ (deny by default)
+ * ผู้เชี่ยวชาญ = เฉพาะผลเร่งด่วนที่ได้รับแจ้ง, บทบาทอื่น = ไม่มีสิทธิ์ (deny by default)
  */
 export function resolveScreeningReviewScope(
   roles: readonly Role[] | undefined,
@@ -109,6 +111,9 @@ export function resolveScreeningReviewScope(
   }
   if (viewer === "staff") {
     return isStaff ? "all" : "none";
+  }
+  if (viewer === "specialist") {
+    return hasAssignedRole(roles ? [...roles] : undefined, Role.MENTAL_HEALTH) ? "alerted" : "none";
   }
   if (isStaff) {
     return "all";
@@ -352,13 +357,19 @@ export const canSeeHelpRequests = (scope: ScreeningReviewScope, roles: readonly 
 async function canReviewStudent(
   scope: ScreeningReviewScope,
   actorUserId: string,
-  studentId: string
+  { id: responseId, studentId }: { id: string; studentId: string }
 ): Promise<boolean> {
   if (scope === "all") {
     return true;
   }
   if (scope === "advisees") {
     return canAccessStudent(Role.ADVISOR, actorUserId, studentId);
+  }
+  if (scope === "alerted") {
+    return Boolean(await prisma.alert.findFirst({
+      where: { type: AlertType.HIGH_RISK_SCREENING, recipientUserId: actorUserId, studentId, sourceType: SCREENING_REVIEW_SOURCE_TYPE, sourceId: responseId },
+      select: { id: true },
+    }));
   }
   return false;
 }
@@ -551,7 +562,7 @@ async function loadAuthorizedResponse(input: {
     return { ok: false, code: "NOT_FOUND" };
   }
 
-  if (!(await canReviewStudent(scope, input.actorUserId, response.studentId))) {
+  if (!(await canReviewStudent(scope, input.actorUserId, response))) {
     return { ok: false, code: "NOT_FOUND" };
   }
 

@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { emailCareHandover } from "../lib/care-handover";
 import { followUpDueFrom } from "../lib/case-follow-up";
 import { recordFollowUp, referralProgressEmail } from "../lib/follow-up-notification";
 import {
@@ -10,6 +11,7 @@ import {
 import { buildCloseReferralAlertWhere } from "../lib/close-referral-alerts";
 import { cancelOpenAppointments } from "../lib/mental-health-appointments";
 import { prisma } from "../lib/prisma";
+import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { sendStudentUpdateEmail } from "../lib/student-notification";
 import { logger } from "../lib/logger";
 
@@ -86,7 +88,9 @@ const noteDate = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", da
 const outcomePayload = z.strictObject({
   outcome: z.enum(HOSPITAL_OUTCOMES),
   note: z.string().trim().max(2000).optional(),
-}).refine(({ outcome, note }) => outcome !== "STOPPED" || Boolean(note), "กรุณาระบุเหตุผลที่ยุติการติดตาม");
+  /** ฝากถึงผู้ที่ดูแลต่อ ใช้เฉพาะเมื่อยุติการติดตาม */
+  advisorMessage: z.string().trim().max(1000).optional(),
+}).refine(({ outcome, advisorMessage }) => outcome === "STOPPED" || !advisorMessage).refine(({ outcome, note }) => outcome !== "STOPPED" || Boolean(note), "กรุณาระบุเหตุผลที่ยุติการติดตาม");
 
 /** บันทึกผลหลังส่งโรงพยาบาลหรือการติดตามรายสัปดาห์ แจ้งอาจารย์เฉพาะผล ไม่ส่งบันทึกภายใน */
 export async function recordHospitalOutcome(req: Request, res: Response): Promise<void> {
@@ -102,11 +106,12 @@ export async function recordHospitalOutcome(req: Request, res: Response): Promis
     return;
   }
   const { referralId } = parsed.data;
-  const { outcome, note } = body.data;
+  const { outcome, note, advisorMessage } = body.data;
+  const stopped = outcome === "STOPPED";
   const label = HOSPITAL_OUTCOME_LABEL[outcome];
   const now = new Date();
   try {
-    const sendAdvisor = await prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${referralId} FOR UPDATE`;
       const referral = await tx.caseReferral.findFirst({
         where: { id: referralId, ...hospitalReferredWhere, acceptedByUserId: specialistId },
@@ -120,6 +125,7 @@ export async function recordHospitalOutcome(req: Request, res: Response): Promis
       await tx.caseReferral.update({
         where: { id: referralId }, data: {
           closedReason: label,
+          ...(stopped ? { advisorMessage: advisorMessage || null } : {}),
           followUpDueAt: outcome === "ARRIVED" ? followUpDueFrom(now, HOSPITAL_FOLLOW_UP_DAYS) : null,
           // เก็บบันทึกของทุกครั้ง ครั้งล่าสุดอยู่บน
           ...(note ? { staffNote: [`${noteDate.format(now)} · ${note}`, referral.staffNote].filter(Boolean).join("\n") } : {}),
@@ -129,19 +135,20 @@ export async function recordHospitalOutcome(req: Request, res: Response): Promis
       const send = await recordFollowUp(tx, referral.advisor?.isActive && referral.closedReason !== label ? [referral.advisor] : [], {
         actorUserId: specialistId, studentId: referral.student.id, type: "ADVISOR_FOLLOW_UP",
         sourceType: "CaseReferral", sourceId: referralId,
-        title: "ผลการส่งต่อโรงพยาบาล", message: `${referral.student.name} · ${label}`,
+        title: "ผลการส่งต่อโรงพยาบาล", message: `${referral.student.name} · ${label}${stopped ? ` · ${advisorMessage || DEFAULT_ADVISOR_MESSAGE}` : ""}`,
       }, referralProgressEmail);
       await writeAuditLog({
         actorUserId: specialistId, action: "mental-health.referral.hospital-outcome", entityType: "CaseReferral",
         entityId: referralId, description: formatAuditMetadata({ outcome, hasNote: Boolean(note) }), ipAddress: getRequestIpAddress(req),
       }, tx);
-      return send;
+      return { send, studentId: referral.student.id, senderId: referral.advisor?.id };
     });
-    if (!sendAdvisor) {
+    if (!saved) {
       res.status(404).json({ message: "ไม่พบเคสที่รอบันทึกผลจากโรงพยาบาล" });
       return;
     }
-    void sendAdvisor().catch(() => logger.error("hospital_outcome.email_failed"));
+    void saved.send().catch(() => logger.error("hospital_outcome.email_failed"));
+    if (stopped) void emailCareHandover(saved.studentId, [specialistId, saved.senderId]).catch(() => logger.error("care_handover.email_failed"));
     res.json({ message: "บันทึกผลจากโรงพยาบาลแล้ว", outcome });
   } catch {
     logger.error("hospital_outcome.failed");

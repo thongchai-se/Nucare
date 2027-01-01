@@ -33,6 +33,9 @@ export function adviseeNextStep(
   if (task?.kind === "review") {
     return mine(`คุยเรื่องผลประเมิน${RISK_LABELS[task.review.riskLevel]}`, "โทรหรือนัดพบนักศึกษา แล้วบันทึกการพูดคุย", "TALK");
   }
+  if (task?.kind === "handover") {
+    return mine("ดูแลต่อจากผู้เชี่ยวชาญ", task.message ? `ผู้เชี่ยวชาญฝากไว้ว่า ${task.message}` : "ผู้เชี่ยวชาญจบการดูแลแล้ว คุยกับนักศึกษาแล้วบันทึกการพูดคุย", "TALK");
+  }
   if (task?.kind === "followUp") return mine("ถึงวันติดตามที่ตั้งไว้", "คุยกับนักศึกษาอีกครั้ง แล้วบันทึกว่าอาการเป็นอย่างไร", "TALK");
   if (task?.kind === "consultation") {
     return task.consultation.status === "AWAITING_OUTCOME"

@@ -7,6 +7,7 @@ import { Activity, Server, ShieldAlert, Users } from "lucide-react";
 import { useAdminRoster } from "@/hooks/use-admin-roster";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import { useAuth } from "@/context/auth.context";
+import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import type { BackupStatus } from "@/lib/backup-status";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
@@ -149,23 +150,6 @@ const formatThaiTime = (value: string): string => {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
-};
-
-const getErrorMessage = (error: unknown): string => {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "response" in error &&
-    typeof (error as { response?: { data?: { message?: unknown } } }).response?.data?.message === "string"
-  ) {
-    return (error as { response?: { data?: { message?: string } } }).response?.data?.message || "เกิดข้อผิดพลาด";
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง";
 };
 
 type ParsedImportAuditSummary = {
@@ -450,7 +434,7 @@ function AdminDashboardContent() {
           emailEnabled: healthResponse.data.email?.enabled ?? null,
         });
       } catch (error) {
-        setServerError(getErrorMessage(error));
+        setServerError(getApiErrorMessage(error, "โหลดข้อมูลผู้ดูแลระบบไม่สำเร็จ กรุณาลองใหม่"));
       } finally {
         setLoadingData(false);
         setInitialDashboardReady(true);
@@ -467,7 +451,7 @@ function AdminDashboardContent() {
       const response = await api.get<AdminReportsSummary>("/api/admin/reports/summary");
       setReportsSummary(response.data);
     } catch (error) {
-      setReportsError(getErrorMessage(error));
+      setReportsError(getApiErrorMessage(error, "โหลดรายงานไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
       setReportsLoading(false);
     }

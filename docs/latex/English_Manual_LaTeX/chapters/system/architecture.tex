@@ -1,0 +1,154 @@
+\label{ch:sys-arch}
+\section{ภาพรวมโครงสร้าง}
+ระบบแบ่งเป็นสามชั้น คือหน้าเว็บ API และฐานข้อมูล มีตัวสำรองข้อมูลทำงานแยกอีกหนึ่งตัว ทั้งหมดรันเป็น container บนเครื่องเดียวกัน ผู้ใช้ติดต่อได้เฉพาะหน้าเว็บผ่าน HTTPS ส่วน API และฐานข้อมูลอยู่ในเครือข่ายภายในของ Docker
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=1.0cm and 1.5cm]
+  \node[sysext] (user) {เบราว์เซอร์ผู้ใช้};
+  \node[sysbox, below=of user] (proxy) {HTTPS reverse proxy\\ของคณะ};
+  \node[sysbox, below=of proxy] (client) {\textbf{client}\\Next.js พอร์ต 3000};
+  \node[sysbox, below=of client] (server) {\textbf{server}\\Express API พอร์ต 5000};
+  \node[sysbox, below=of server] (db) {\textbf{db}\\PostgreSQL พอร์ต 5432};
+  \node[sysbox, left=of server] (files) {Volume ไฟล์อัปโหลด};
+  \node[sysbox, left=of db] (backup) {\textbf{backup}\\สำรองทุกคืน};
+  \node[sysext, right=of client] (sso) {KKU SSO};
+  \node[sysext, right=of server] (mail) {อีเมล (SMTP)};
+  \node[sysext, right=of db] (ai) {KKU Gen AI};
+  \draw[sysline] (user) -- node[syslabel]{HTTPS 443} (proxy);
+  \draw[sysline] (proxy) -- node[syslabel]{127.0.0.1:89} (client);
+  \draw[sysline] (client) -- node[syslabel]{\texttt{/api/*}} (server);
+  \draw[sysline] (server) -- node[syslabel]{Prisma} (db);
+  \draw[sysline] (server) -- (files);
+  \draw[sysline] (backup) -- (db);
+  \draw[sysline] (backup) -- (files);
+  \draw[sysline] (server.north east) -- (sso.south west);
+  \draw[sysline] (server) -- (mail);
+  \draw[sysline] (server.south east) -- (ai.north west);
+  \begin{scope}[on background layer]
+    \node[sysgroup, fit=(client)(server)(db)(files)(backup)] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{โครงสร้างระบบบนเซิร์ฟเวอร์ กรอบใหญ่คือส่วนที่รันด้วย Docker และกรอบเส้นประคือสิ่งที่อยู่นอกระบบ}
+\label{fig:sys-arch}
+\end{figure}
+
+\begin{table}[H]
+\caption{ส่วนประกอบของระบบ}
+\label{tab:sys-components}
+\centering
+\begin{tabularx}{\linewidth}{@{}lYl@{}}
+\toprule
+ส่วนประกอบ & หน้าที่ & โฟลเดอร์ \\
+\midrule
+\texttt{client} & แสดงหน้าเว็บ และส่งคำขอ \texttt{/api/*} ต่อให้ API & \texttt{client/} \\
+\texttt{server} & ตรวจสิทธิ์ ประมวลผล แจ้งเตือน และงานตามเวลา & \texttt{server/} \\
+\texttt{db} & เก็บข้อมูลทั้งหมดของระบบ & \texttt{server/prisma/} \\
+\texttt{backup} & สำรองฐานข้อมูลและไฟล์อัปโหลดแบบเข้ารหัส & \texttt{scripts/} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{ลำดับการทำงานเมื่อผู้ใช้กดปุ่ม}
+\begin{enumerate}
+  \item เบราว์เซอร์ส่งคำขอไปที่โดเมนของระบบผ่าน HTTPS
+  \item \texttt{client} ส่งคำขอที่ขึ้นต้นด้วย \texttt{/api/} ต่อให้ \texttt{server} ในเครือข่ายภายใน
+  \item \texttt{server} ตรวจต้นทางของคำขอ จำกัดจำนวนคำขอ และตรวจเซสชันกับบทบาท
+  \item ตัวจัดการของแต่ละเส้นทางตรวจรูปแบบข้อมูลด้วย Zod และตรวจว่าผู้ใช้มีสิทธิ์กับนักศึกษาคนนั้น
+  \item Prisma อ่านหรือเขียนฐานข้อมูล โดยเข้ารหัสและถอดรหัสข้อความสุขภาพให้
+  \item ระบบบันทึกการกระทำสำคัญลง \texttt{AuditLog} แล้วส่งผลกลับเป็น JSON
+\end{enumerate}
+
+\section{โครงสร้างซอร์สโค้ด}
+\begin{table}[H]
+\caption{โฟลเดอร์หลัก}
+\label{tab:sys-folders}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.41\linewidth}Y@{}}
+\toprule
+โฟลเดอร์ & เนื้อหา \\
+\midrule
+\texttt{client/src/app/} & หน้าเว็บแต่ละหน้า แยกตามที่อยู่ลิงก์ \\
+\texttt{client/src/components/} & ส่วนประกอบหน้าจอที่ใช้ร่วมกัน \\
+\texttt{client/src/lib/} & ฟังก์ชันฝั่งหน้าเว็บ เช่น ส่งออกรายงาน \\
+\texttt{server/src/routes/} & เส้นทาง API แยกตามบทบาท \\
+\texttt{server/src/controllers/} & รับคำขอ ตรวจข้อมูล และส่งผลกลับ \\
+\texttt{server/src/lib/} & กติกาของระบบ เช่น การคิดคะแนน การแจ้งเตือน และสิทธิ์ \\
+\texttt{server/src/middleware/} & ตรวจเซสชัน จำกัดคำขอ และโหมดปิดปรับปรุง \\
+\texttt{server/prisma/} & โครงสร้างฐานข้อมูลและ migration \\
+\texttt{server/scripts/} & ชุดทดสอบการทำงานร่วมกันและเครื่องมือผู้ดูแล \\
+\texttt{scripts/} & ติดตั้ง สำรอง กู้คืน และทดสอบภาระงาน \\
+\texttt{docs/} & เอกสารสำหรับผู้ดูแลและคู่มือ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{กลุ่มเส้นทาง API}
+ทุกเส้นทางอยู่ใต้ \texttt{/api} รับและส่งข้อมูลเป็น JSON ยกเว้นรูปภาพและไฟล์ส่งออก
+\begin{table}[H]
+\caption{กลุ่มเส้นทาง API และผู้ที่เรียกได้}
+\label{tab:sys-api}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.29\linewidth}YL{0.24\linewidth}@{}}
+\toprule
+เส้นทาง & งาน & ผู้เรียก \\
+\midrule
+\texttt{/auth} & เข้าสู่ระบบ SSO ต่ออายุเซสชัน และโปรไฟล์ & ทุกคน \\
+\texttt{/student} & แบบประเมิน คำขอปรึกษา นัด แชท AI และความยินยอม & นักศึกษา \\
+\texttt{/advisor} & นักศึกษาในที่ปรึกษา ส่งต่อ ข้อสังเกต และปัญหาการเรียน & อาจารย์ \\
+\texttt{/student-development} & แบบประเมิน รอบ เคส นัดพบ และสื่อ & งานพัฒนานักศึกษา \\
+\texttt{/mental-health} & คิวเคส นัด บันทึกการดูแล และห้องสนทนา & ทีมสุขภาพจิต \\
+\texttt{/executive} & ภาพรวมและรายงาน & ผู้บริหาร \\
+\texttt{/admin} & บัญชี นำเข้า ตั้งค่า บันทึกระบบ และรายงาน & ผู้ดูแลระบบ \\
+\texttt{/alerts} & การแจ้งเตือนของตนเอง & ผู้ที่เข้าสู่ระบบ \\
+\texttt{/service-evaluations} & ตอบแบบประเมินความพึงพอใจ & ผู้ที่เข้าสู่ระบบ \\
+\texttt{/site-settings}, \texttt{/site-media} & เนื้อหาหน้าสาธารณะ & ทุกคน \\
+\texttt{/consent} & บันทึกการเลือกคุกกี้ & ทุกคน \\
+\texttt{/health}, \texttt{/health/ready} & ตรวจว่า API และฐานข้อมูลพร้อม & ระบบเฝ้าดู \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+เส้นทาง \texttt{/instructor} คงไว้สำหรับบัญชีผู้สอนจากรุ่นก่อน ปัจจุบันอาจารย์ผู้สอนใช้บทบาทเดียวกับอาจารย์ที่ปรึกษา
+
+\section{งานที่ระบบทำเอง}
+งานเหล่านี้รันอยู่ใน \texttt{server} ไม่ต้องตั้ง cron เพิ่ม
+\begin{table}[H]
+\caption{งานตามเวลา}
+\label{tab:sys-jobs}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.20\linewidth}Y@{}}
+\toprule
+ความถี่ & งาน \\
+\midrule
+ทุก 10 นาที & เปิดและปิดรอบแบบประเมิน มอบแบบประเมินตามกลุ่ม และแจ้งนักศึกษา \\
+ทุก 15 นาที & เตือนผลเสี่ยงสูง เคสที่ยังไม่มีผู้รับ คำขอที่ยังไม่ตอบ งานค้าง นัดที่ใกล้ถึง และการสำรองที่ล้มเหลว \\
+ทุก 24 ชั่วโมง & ลบบันทึกและเซสชันที่หมดอายุ ห้องสนทนาที่หมดอายุ และบัญชีที่ครบกำหนดลบ \\
+ทุกคืน 02:00 น. & สำรองฐานข้อมูลและไฟล์ (ทำโดย \texttt{backup}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{important}
+งานตามเวลาออกแบบให้รัน \texttt{server} เพียงตัวเดียว หากต้องเพิ่มจำนวน \texttt{server} ในอนาคต ต้องแยกงานตามเวลาและการรัน migration ออกมาก่อน
+\end{important}
+
+\section{ระบบภายนอกที่เชื่อมต่อ}
+\begin{table}[H]
+\caption{ระบบภายนอก}
+\label{tab:sys-external}
+\centering
+\begin{tabularx}{\linewidth}{@{}L{0.20\linewidth}YL{0.30\linewidth}@{}}
+\toprule
+ระบบ & ใช้ทำอะไร & เมื่อยังไม่ได้ตั้งค่า \\
+\midrule
+KKU SSO & เข้าสู่ระบบด้วย OpenID Connect & ใช้รหัสผ่านของระบบ \\
+SMTP & ส่งอีเมลแจ้งเตือนและประกาศ & แจ้งเฉพาะในระบบ \\
+KKU Gen AI & ตอบแชทของผู้ช่วย AI & ปิดแชท AI \\
+Google Analytics & สถิติหน้าสาธารณะ เมื่อผู้ใช้ยินยอม & ไม่เก็บสถิติ \\
+Sentry, webhook & แจ้งข้อผิดพลาดและเหตุด้านความปลอดภัย & บันทึกใน log อย่างเดียว \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+ระบบยังไม่ได้เชื่อมกับระบบทะเบียนของมหาวิทยาลัยโดยตรง รายชื่อและหลักสูตรนำเข้าจากไฟล์ Excel หรือ CSV ส่วนงานที่ต้องประสานทะเบียนบันทึกเป็นขั้นตอนในแผนช่วยเหลือด้านการเรียน

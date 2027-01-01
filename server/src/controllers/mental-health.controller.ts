@@ -15,6 +15,7 @@ import { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { emailCareHandover, handoverNames } from "../lib/care-handover";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
 import {
   emergencyCaseStatusLabel,
@@ -57,6 +58,7 @@ import {
   getMentalHealthStudentHistory,
   getMentalHealthStudentHistoryByReferral,
 } from "../lib/mental-health-student-history";
+import { STUDENT_COUNSELING_SOURCE } from "../lib/student-counseling-request";
 import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import { OVERDUE_WORK_SOURCE } from "../lib/overdue-work";
 import { recordVisitFollowUp, visitFollowUpSchema } from "../lib/case-follow-up";
@@ -64,8 +66,10 @@ import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { shouldRequireClosedReason } from "../lib/student-development-welfare-note";
 import { listCrisisSignals } from "../lib/student-chat/notify-advisors-of-wellness";
+import { listUrgentScreenings, urgentScreeningWhere } from "../lib/urgent-screening";
 import { filterReferralAlertsForPortalTarget } from "../lib/referral-alert-portal-filter";
 import { notifyUser } from "../lib/notify-user";
+import { allCareAdvisors } from "../lib/student-care";
 import { notifyStudent } from "../lib/student-notification";
 import { prisma } from "../lib/prisma";
 import { getAcceptedReferralOwners } from "../lib/referral-ownership";
@@ -168,6 +172,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           studentId: true,
           studyYear: true,
           name: true,
+          studentAssignments: allCareAdvisors,
           studentAssessments: {
             orderBy: { assessedAt: "desc" as const },
             take: 1,
@@ -182,6 +187,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       },
       advisor: {
         select: {
+          id: true,
           name: true,
         },
       },
@@ -239,7 +245,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       },
     };
 
-    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments, teamCases, hospitalFollowUps, crisisSignals] = await Promise.all([
+    const [openReferrals, closedReferrals, emergencyCases, rawAlerts, appointments, teamCases, hospitalFollowUps, crisisSignals, urgentScreenings] = await Promise.all([
       // คิว PENDING ที่ยังไม่ปฏิเสธ + เคส ACCEPTED ที่ตนรับเท่านั้น (กันโชว์เคสคนอื่นแล้วประวัติ 403)
       prisma.caseReferral.findMany({
         where: {
@@ -298,6 +304,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         where: {
           recipientUserId: userId,
           status: AlertStatus.OPEN,
+          // ผลที่ต้องติดต่อโดยเร็วอยู่ในรายการต้องช่วยด่วนแล้ว
+          NOT: urgentScreeningWhere,
           OR: [
             { type: AlertType.HIGH_RISK_SCREENING },
             { type: AlertType.REFERRAL_RECEIVED },
@@ -346,6 +354,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       listTeamCases(userId),
       listHospitalFollowUps(userId),
       listCrisisSignals(userId),
+      listUrgentScreenings(userId),
     ]);
 
     // บัญชีหลายบทบาทอาจได้รับแจ้งเคสสวัสดิการ — แดชบอร์ดทีมปรึกษาโชว์เฉพาะเคสศูนย์
@@ -353,6 +362,11 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
       rawAlerts,
       ReferralTarget.COUNSELING_CENTER
     );
+
+    const alertStudents = await prisma.user.findMany({
+      where: { id: { in: alerts.flatMap(({ studentId }) => studentId ?? []) } }, select: { id: true, name: true },
+    });
+    const alertStudentName = new Map(alertStudents.map(({ id, name }) => [id, name]));
 
     const referrals = [...openReferrals, ...closedReferrals];
     const acceptedOwnerByReferralId = await getAcceptedReferralOwners(referrals.map((referral) => referral.id));
@@ -399,7 +413,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           followUpDueAt: referral.followUpDueAt,
           advisorName: referral.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           openedBySelf: referral.advisorId === userId,
-          hasAdvisor: Boolean(referral.advisorId),
+          /** ผู้ที่จะเห็นข้อความฝากเมื่อปิดเคส */
+          handoverTo: handoverNames(userId, [referral.advisor, ...referral.student.studentAssignments.map(({ advisor }) => advisor)]),
           acceptedByUserId: referral.acceptedByUserId ?? null,
           currentOwnerName:
             referral.acceptedBy?.name ?? acceptedOwner?.actorName ?? null,
@@ -441,11 +456,12 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
         }));
         return view ? [view] : [];
       }),
-      alerts,
+      alerts: alerts.map((alert) => ({ ...alert, studentName: alertStudentName.get(alert.studentId ?? "") ?? null })),
       appointments: appointments.map(serializeMentalHealthAppointment),
       teamCases,
       hospitalFollowUps,
       crisisSignals,
+      urgentScreenings,
     });
   } catch (error) {
     logger.error("Get mental health dashboard error:", error);
@@ -1100,6 +1116,7 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
         id: true,
         status: true,
         reason: true,
+        sourceType: true,
         acceptedByUserId: true,
         student: {
           select: {
@@ -1339,12 +1356,15 @@ export const updateReferralStatus = async (req: Request, res: Response): Promise
 
     const statusLabel =
       nextStatus === ReferralStatus.ACCEPTED
-        ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว"
+        ? !existingReferral.advisor || existingReferral.sourceType === STUDENT_COUNSELING_SOURCE ? "ผู้เชี่ยวชาญรับคำขอปรึกษาแล้ว" : "ผู้เชี่ยวชาญรับดูแลเรื่องของคุณแล้ว"
         : "ผู้เชี่ยวชาญปิดเคสแล้ว";
 
     await notifyReferralAdvisor(existingReferral, userId,
       nextStatus === ReferralStatus.ACCEPTED ? "ผู้เชี่ยวชาญรับเรื่องที่ส่งต่อแล้ว" : "ผู้เชี่ยวชาญปิดเรื่องที่ส่งต่อแล้ว",
       closingOwnedCase ? parsedBody.data.advisorMessage || DEFAULT_ADVISOR_MESSAGE : undefined);
+    if (closingOwnedCase) {
+      void emailCareHandover(existingReferral.student.id, [userId, existingReferral.advisor?.id]).catch(() => logger.error("care_handover.email_failed"));
+    }
     await notifyStudent(existingReferral.student, {
       actorUserId: userId,
       title: statusLabel,

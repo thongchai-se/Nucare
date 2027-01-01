@@ -67,3 +67,9 @@ it("othersOverdue drops cases already in my own list", () => {
   const overdue = ["mine", "waiting", "teammate", null].map((caseId) => ({ caseId }));
   assert.deepEqual(othersOverdue(overdue, cases, "me").map(({ caseId }) => caseId), ["teammate", null]);
 });
+
+it("แชท AI พบข้อความวิกฤตอยู่ในต้องติดต่อและขึ้นก่อน รวมกับเรื่องอื่นของคนเดียวกัน", () => {
+  const signal = { createdAt: "2026-12-30T05:00:00.000Z", student: { id: "b", name: "b", studentId: null, year: "1" } };
+  const { people } = buildDevelopmentToday({ reviews: [review("a"), review("b")], cases: [], signals: [signal], currentUserId: "me", now });
+  assert.deepEqual(developmentRows(people, "contact").map(({ person, main, others }) => [person.name, Boolean("signal" in main && main.signal), others.length]), [["b", true, 1], ["a", false, 0]]);
+});

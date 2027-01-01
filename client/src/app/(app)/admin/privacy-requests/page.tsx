@@ -108,8 +108,8 @@ function RequestList({ query, onQuery, onPending }: {
       const { data: result } = await api.patch<{ filesPending: boolean }>(`${ADMIN_PRIVACY_REQUESTS_URL}/${kind}/${decision.request.id}`, {
         status: decision.status, ...(decision.status === "REJECTED" ? { reason: input.data } : {}),
       });
-      setNotice(decision.status === "REJECTED" ? "แจ้งผลไม่อนุมัติแล้ว" : kind === "correction" ? "แจ้งนักศึกษาแล้ว"
-        : result.filesPending ? "ลบบัญชีแล้ว ระบบจะลบไฟล์ที่ค้างอีกครั้ง" : "ลบข้อมูลแล้ว");
+      setNotice(decision.status === "REJECTED" ? "แจ้งผลไม่อนุมัติแล้ว" : kind === "correction" ? "ปิดคำขอและแจ้งนักศึกษาแล้ว"
+        : result.filesPending ? "ลบบัญชีแล้ว ระบบจะลบไฟล์ที่เหลือให้ภายหลัง" : "ลบข้อมูลแล้ว");
       setDecision(null);
       if (page === 1) setAttempt((value) => value + 1);
       else onQuery({ ...query, page: 1 });

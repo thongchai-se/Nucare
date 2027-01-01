@@ -14,6 +14,7 @@ import { useAdminRoster, type RosterFilters } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
 import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { TOAST_STAY_OPEN } from "@/lib/expandable-toast";
 import { RoleToast } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
@@ -460,9 +461,11 @@ export default function ManageStaffPage() {
         open={showSuccessPopup}
         title={successMessage}
         description={
-          successTemporaryPassword ? `รหัสผ่านชั่วคราว: ${successTemporaryPassword}` : undefined
+          successTemporaryPassword ? `รหัสผ่านชั่วคราว ${successTemporaryPassword} แสดงครั้งเดียว จดไว้ก่อนปิด` : undefined
         }
         tone="success"
+        // รหัสผ่านแสดงครั้งเดียว ต้องอยู่จนกว่าจะจดแล้วปิดเอง
+        duration={successTemporaryPassword ? TOAST_STAY_OPEN : undefined}
         onClose={() => {
           setShowSuccessPopup(false);
           setSuccessTemporaryPassword("");

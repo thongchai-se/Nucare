@@ -24,7 +24,9 @@ describe("getExecutiveStudentDossier", () => {
       user: { findFirst: async () => student },
       studentWellnessTrendSummary: many([]),
       consultationRequest: many([{ id: "q1", topic: "การเรียน", status: ConsultationRequestStatus.PENDING, createdAt: day("2026-03-01"), teacherId: "t1", teacher: { name: "อาจารย์ ตัวอย่าง" } }]),
-      caseReferral: many([{ id: "r1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING, isUrgent: true, createdAt: day("2026-04-01"), advisor: null }]),
+      caseReferral: {
+        findMany: async ({ where }: any) => where.AND ? [] : [{ id: "r1", target: ReferralTarget.COUNSELING_CENTER, status: ReferralStatus.PENDING, isUrgent: true, createdAt: day("2026-04-01"), advisor: null }],
+      },
       careRecord: many([]),
       specializedCareRecord: many([{ id: "s1", sessionDate: day("2026-05-01"), mentalHealthUser: { name: "ผู้เชี่ยวชาญ" }, summary: "ความลับ" }]),
       behaviorRecord: many([]),

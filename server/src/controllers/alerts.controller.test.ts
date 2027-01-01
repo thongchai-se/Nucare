@@ -3,6 +3,7 @@ import test from "node:test";
 import { useFakePrisma } from "../test-support/fake-prisma";
 import {
   acknowledgeAlert,
+  acknowledgeNotices,
   acknowledgeAllStudentUpdates,
   closeAlert,
   listMyAlerts,
@@ -80,6 +81,24 @@ test("acknowledgeAlert: รับทราบของตนพร้อม audi
   assert.equal((await call(acknowledgeAlert, { user: teacher, params })).status, 404);
   assert.equal(audits.length, 1);
   assert.equal((await call(acknowledgeAlert, { user: teacher, params: { alertId: " " } })).status, 400);
+});
+
+test("acknowledgeNotices: อ่านหลายเรื่องครั้งเดียว ข้ามเรื่องวิกฤตและเรื่องที่ขอให้ติดตาม", async (t) => {
+  let where: any;
+  const audits: any[] = [];
+  useFakePrisma(t, {
+    studentAdvisorAssignment: { findMany: async () => [] },
+    alert: { updateMany: async (args: any) => { where = args.where; return { count: 2 }; } },
+    auditLog: { create: async ({ data }: any) => { audits.push(data); return data; } },
+  });
+  const ok = await call(acknowledgeNotices, { user: teacher, body: { alertIds: ["a", "b"] } });
+  assert.deepEqual([ok.status, ok.body], [200, { acknowledged: 2 }]);
+  assert.equal(where.AND[0].recipientUserId, teacher.userId);
+  assert.deepEqual([where.id.in, where.status, where.priority], [["a", "b"], "OPEN", { not: "CRITICAL" }]);
+  assert.deepEqual(where.OR[1], { sourceType: { not: "StudentCareCoordination" } });
+  assert.equal(audits.length, 1);
+  assert.equal((await call(acknowledgeNotices, { user: teacher, body: { alertIds: [] } })).status, 400);
+  assert.equal((await call(acknowledgeNotices, { user: teacher, body: { alertIds: ["a"], all: true } })).status, 400);
 });
 
 test("closeAlert: ต้องรับเรื่องก่อนปิด ปิดได้เมื่อรับแล้ว และไม่พบของคนอื่น", async (t) => {
