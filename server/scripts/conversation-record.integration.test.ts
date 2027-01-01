@@ -167,4 +167,47 @@ test("จดการพูดคุยครั้งเดียวปิด�
     assert.ok(done.advisorNote && !done.advisorNote.includes("สุขภาพจิต"));
     assert.equal((await state(upcoming.id)).status, "SCHEDULED");
   });
+
+  await t.test("ตั้งวันติดตามแล้วเตือนที่ปรึกษาเมื่อครบกำหนด และหยุดเมื่อได้คุย นัด หรือส่งต่อ", async () => {
+    const { listOverdueWork } = await import("../src/lib/overdue-work");
+    const DAY = 24 * HOUR;
+    await prisma.consultationRequest.deleteMany({ where: { studentId: student.id } });
+    await prisma.caseReferral.deleteMany({ where: { studentId: student.id } });
+    const mine = async () => {
+      const { students } = await (await request("/api/advisor/students", advisor.cookie)).json() as { students: { id: string; nextFollowUpDueAt: string | null; lastProgress: string | null }[] };
+      return students.find(({ id }) => id === student.id)!;
+    };
+    const dueIn = async (days: number) => (await listOverdueWork(new Date(Date.now() + days * DAY)))
+      .filter((item) => item.kind === "ADVISOR_FOLLOW_UP_DUE" && item.student.id === student.id).map(({ owner }) => owner?.id);
+
+    assert.equal((await talk({ nextFollowUpDays: 5 })).status, 400);
+    assert.equal((await talk({ contactType: "ยังติดต่อไม่ได้", nextFollowUpDays: 7 })).status, 400);
+    assert.equal((await talk({ nextFollowUpDays: 14, progress: "BETTER" })).status, 201);
+    const planned = await mine();
+    assert.ok(planned.nextFollowUpDueAt && planned.lastProgress === "BETTER");
+    assert.deepEqual([await dueIn(10), await dueIn(15)], [[], [advisor.id]]);
+    // ติดต่อไม่ได้ วันเดิมยังอยู่
+    assert.equal((await talk({ contactType: "ยังติดต่อไม่ได้" })).status, 201);
+    assert.equal((await mine()).nextFollowUpDueAt, planned.nextFollowUpDueAt);
+
+    const appointments = `/api/advisor/students/${student.id}/appointments`;
+    const visit = { scheduledAt: new Date(Date.now() + 20 * DAY).toISOString(), scheduleLocation: "Fixture room", channel: "IN_PERSON" };
+    assert.equal((await request(appointments, reporter.cookie, "POST", visit)).status, 403);
+    assert.equal((await request(appointments, student.cookie, "POST", visit)).status, 403);
+    assert.equal((await request(appointments, advisor.cookie, "POST", { ...visit, scheduledAt: new Date(Date.now() - HOUR).toISOString() })).status, 400);
+    assert.deepEqual((await Promise.all([0, 1].map(() => request(appointments, advisor.cookie, "POST", visit)))).map(({ status }) => status).sort(), [201, 409]);
+    assert.deepEqual(await dueIn(15), [], "มีนัดรออยู่จึงไม่เตือนซ้ำ");
+    const booked = await prisma.consultationRequest.findFirstOrThrow({ where: { studentId: student.id, teacherId: advisor.id } });
+    assert.equal(await prisma.alert.count({ where: { recipientUserId: student.id, sourceId: booked.id } }), 1);
+    const { findStudentConsultationConflict } = await import("../src/lib/student-counseling-request");
+    assert.equal(await findStudentConsultationConflict(prisma, student.id, "specialist"), null, "นัดจากอาจารย์ไม่กั้นการขอพบผู้เชี่ยวชาญ");
+    assert.ok(await findStudentConsultationConflict(prisma, student.id, "advisor"));
+    await prisma.consultationRequest.delete({ where: { id: booked.id } });
+
+    assert.equal((await talk({})).status, 201);
+    assert.deepEqual([(await mine()).nextFollowUpDueAt, await dueIn(60)], [null, []]);
+    assert.equal((await talk({ nextFollowUpDays: 7 })).status, 201);
+    assert.equal((await request(`/api/advisor/students/${student.id}/referrals`, advisor.cookie, "POST", { target: "STUDENT_DEVELOPMENT", reason: "Fixture" })).status, 201);
+    assert.equal((await mine()).nextFollowUpDueAt, null);
+  });
 });

@@ -99,34 +99,34 @@ const statusLabels: Record<SurveyStatus, string> = {
 
 const surveyRiskMeta: Record<SurveyRiskLevel, { className: string; label: string }> = {
   NORMAL: {
-    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    className: "bg-emerald-700 text-white",
     label: "ปกติ",
   },
   MEDIUM: {
-    className: "border-amber-200 bg-amber-50 text-amber-700",
+    className: "bg-amber-700 text-white",
     label: "เฝ้าระวัง",
   },
   HIGH: {
-    className: "border-red-200 bg-red-50 text-red-700",
+    className: "bg-red-600 text-white",
     label: "คัดกรองสูง",
   },
 };
 
 const ghq28DistressMeta: Record<Ghq28DistressLevel, { className: string; label: string }> = {
   NORMAL: {
-    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    className: "bg-emerald-700 text-white",
     label: "ปกติ",
   },
   MILD: {
-    className: "border-sky-200 bg-sky-50 text-sky-700",
+    className: "bg-[#0057A8] text-white",
     label: "ทุกข์ใจระดับน้อย",
   },
   MODERATE: {
-    className: "border-amber-200 bg-amber-50 text-amber-700",
+    className: "bg-amber-700 text-white",
     label: "ทุกข์ใจระดับปานกลาง",
   },
   SEVERE: {
-    className: "border-red-200 bg-red-50 text-red-700",
+    className: "bg-red-600 text-white",
     label: "ทุกข์ใจระดับรุนแรง",
   },
 };
@@ -537,7 +537,6 @@ export function SurveyManagementView() {
     onCancel?: () => void;
   } | null>(null);
   const [openRequest, setOpenRequest] = useState<{ description: string; run: () => Promise<void> } | null>(null);
-  const [openMenuSurveyId, setOpenMenuSurveyId] = useState<string | null>(null);
   const [togglingSurveyId, setTogglingSurveyId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>({
     open: false,
@@ -960,7 +959,6 @@ export function SurveyManagementView() {
     setEditorOpen(true);
     setLoadingData(true);
     setServerError("");
-    setOpenMenuSurveyId(null);
 
     try {
       await loadSurveyDetail(surveyId, request.signal);
@@ -990,7 +988,6 @@ export function SurveyManagementView() {
     setAssignmentRosterError("");
     setEligibilityPreviewCount(null);
     setServerError("");
-    setOpenMenuSurveyId(null);
     setLoadingData(false);
     setShowTemplatePicker(false);
     setEditorOpen(true);
@@ -998,7 +995,6 @@ export function SurveyManagementView() {
 
   const handleCreateNew = () => {
     setServerError("");
-    setOpenMenuSurveyId(null);
     setShowTemplatePicker(true);
   };
 
@@ -1186,7 +1182,6 @@ export function SurveyManagementView() {
 
   /** ทำสำเนาแบบสอบถามเป็นฉบับร่างใหม่ (ไม่เปิดใช้งาน) แล้วเปิดหน้าแก้ไขของฉบับใหม่ พร้อมรีเฟรชรายการ */
   const handleDuplicateSurvey = async (survey: Survey) => {
-    setOpenMenuSurveyId(null);
     setDuplicatingId(survey.id);
     setServerError("");
 
@@ -1259,7 +1254,6 @@ export function SurveyManagementView() {
   };
 
   const handleRequestDeleteSurvey = async (survey: Survey) => {
-    setOpenMenuSurveyId(null);
     setBackupSurveyId(null);
     setBackupError("");
     setLoadingData(true);
@@ -1280,7 +1274,6 @@ export function SurveyManagementView() {
 
   const handleToggleSurveyActive = (survey: Survey, nextIsActive: boolean) => {
     setServerError("");
-    setOpenMenuSurveyId(null);
     if (nextIsActive) {
       setWaveTarget(survey);
       return;
@@ -1337,7 +1330,6 @@ export function SurveyManagementView() {
   };
 
   const handleRestoreSurvey = async (survey: Survey) => {
-    setOpenMenuSurveyId(null);
     setRestoringId(survey.id);
     setServerError("");
 
@@ -1569,9 +1561,7 @@ export function SurveyManagementView() {
             handleViewResults={(survey) => { setSummaryChoice(survey.id); setTab("results"); }}
             duplicatingId={duplicatingId}
             loadingData={loadingData}
-            openMenuSurveyId={openMenuSurveyId}
             restoringId={restoringId}
-            setOpenMenuSurveyId={setOpenMenuSurveyId}
             setViewMode={setViewMode}
             viewMode={viewMode}
           />
@@ -1646,7 +1636,6 @@ export function SurveyManagementView() {
           serverError={serverError}
           setEditorOpen={setEditorOpen}
           setForm={setForm}
-          setOpenMenuSurveyId={setOpenMenuSurveyId}
           setServerError={setServerError}
           statusLabels={statusLabels}
           updateQuestion={updateQuestion}

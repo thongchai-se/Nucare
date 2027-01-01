@@ -1,6 +1,7 @@
 import { Role, StaffConsultationSide } from "@prisma/client";
 import { Router } from "express";
 import {
+  createAppointment,
   createCareRecord,
   createObservationRecord,
   createReferral,
@@ -13,7 +14,8 @@ import {
   updateAdvisorConsultationRequest,
 } from "../controllers/advisor.controller";
 import {
-  closeLearningIssue, createLearningIssue, createLearningStep, deleteLearningStep, getLearningIssues, patchLearningStep, searchLearningIssueStudents,
+  closeLearningIssue, createLearningIssue, createLearningSteps, deleteLearningStep, getLearningIssues, patchLearningStep, putLearningInstructor,
+  searchLearningIssueStudents, searchLearningTeachers,
 } from "../controllers/learning-issues.controller";
 import { getAdvisorAssessmentHistory } from "../controllers/assessment-history.controller";
 import {
@@ -51,6 +53,7 @@ router.post("/consultation-requests/:requestId/referrals", createReferral);
 router.get("/students/:studentUserId/history", getStudentHistory);
 router.get("/students/:studentUserId/assessment-history", getAdvisorAssessmentHistory);
 router.post("/students/:studentUserId/care-records", createCareRecord);
+router.post("/students/:studentUserId/appointments", createAppointment);
 router.post("/students/:studentUserId/referrals", createReferral);
 router.get("/observation-students", searchObservationStudents);
 router.get("/observation-records", listObservationRecords);
@@ -68,8 +71,10 @@ router.post("/staff-consultations/:consultationId/close", consultations.close);
 /** ปัญหาการเรียนและการฝึก: แจ้งได้ทุกคน วางแผนและปิดเรื่องได้เฉพาะที่ปรึกษาหรือผู้แจ้ง */
 router.get("/learning-issues", getLearningIssues);
 router.get("/learning-issues/students", searchLearningIssueStudents);
+router.get("/learning-issues/teachers", searchLearningTeachers);
+router.put("/learning-issues/:issueId/instructor", putLearningInstructor);
 router.post("/learning-issues", createLearningIssue);
-router.post("/learning-issues/:issueId/steps", createLearningStep);
+router.post("/learning-issues/:issueId/steps", createLearningSteps);
 router.patch("/learning-issues/:issueId/steps/:stepId", patchLearningStep);
 router.delete("/learning-issues/:issueId/steps/:stepId", deleteLearningStep);
 router.post("/learning-issues/:issueId/resolve", closeLearningIssue);

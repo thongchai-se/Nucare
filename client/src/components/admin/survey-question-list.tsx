@@ -125,7 +125,7 @@ export function SurveyQuestionList({
                       </button>
                     </div>
                   ))}
-                  <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`} onClick={() => addQuestionOption(question.clientId)}>
+                  <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT}`} onClick={() => addQuestionOption(question.clientId)}>
                     <Plus className="size-4" aria-hidden /> เพิ่มตัวเลือก
                   </button>
                 </fieldset>
@@ -188,7 +188,7 @@ export function SurveyQuestionList({
         })}
       </ol>
 
-      <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full justify-center`}
+      <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} w-full justify-center`}
         onClick={() => add(questions.at(-1))}>
         <Plus className="size-4" aria-hidden /> เพิ่มคำถาม
       </button>

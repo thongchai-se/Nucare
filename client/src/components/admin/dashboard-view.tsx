@@ -205,7 +205,7 @@ export function DashboardView(props: DashboardViewProps) {
                   <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
                   <p className="mt-1 truncate text-xs text-slate-600">{item.employeeId || item.email || "-"}</p>
                 </div>
-                <span className={`shrink-0 rounded-md px-2.5 py-1 text-[10px] font-semibold ${roleBadgeMap[item.role]}`}>
+                <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${roleBadgeMap[item.role]}`}>
                   {roleLabelMap[item.role]}
                 </span>
               </li>

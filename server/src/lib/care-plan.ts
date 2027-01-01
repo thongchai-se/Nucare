@@ -77,16 +77,35 @@ export async function saveCarePlan(tx: Prisma.TransactionClient, scope: CarePlan
   return { kind: "saved", stepCount: input.steps.length } as const;
 }
 
-/** ทำเครื่องหมายเสร็จพร้อมผล หรือย้อนกลับ เฉพาะผู้ดูแลของเคสที่ยังเปิด */
+/**
+ * ผู้ดูแลทำเครื่องหมายเสร็จได้เฉพาะขั้นของตน ขั้นของนักศึกษาต้องให้นักศึกษากดเอง
+ * ส่วนการเปิดขั้นกลับทำได้ทุกขั้น เพื่อขอให้ทำอีกครั้ง
+ */
 export async function setCarePlanStepDone(
   tx: Prisma.TransactionClient, scope: CarePlanScope, stepId: string, input: CarePlanStepUpdate, now = new Date(),
 ): Promise<boolean> {
   if (!await lockOwnCase(tx, scope)) return false;
   const { count } = await tx.carePlanStep.updateMany({
-    where: { id: stepId, referralId: scope.referralId, doneAt: input.done ? null : { not: null } },
+    where: {
+      id: stepId, referralId: scope.referralId,
+      ...(input.done ? { owner: CarePlanOwner.CARER, doneAt: null } : { doneAt: { not: null } }),
+    },
     data: input.done ? { doneAt: now, result: input.result || null } : { doneAt: null, result: null },
   });
   return count === 1;
+}
+
+/** นักศึกษาบอกว่าทำขั้นของตนแล้ว เฉพาะเคสที่ยังเปิดอยู่ คืนรหัสเคส หรือ null เมื่อไม่ใช่ขั้นของตนหรือเปลี่ยนไปแล้ว */
+export async function completeStudentCarePlanStep(
+  tx: Prisma.TransactionClient, studentId: string, stepId: string, now = new Date(),
+): Promise<string | null> {
+  const step = await tx.carePlanStep.findFirst({
+    where: { id: stepId, owner: CarePlanOwner.STUDENT, doneAt: null, referral: { studentId, status: ReferralStatus.ACCEPTED } },
+    select: { referralId: true },
+  });
+  if (!step) return null;
+  const { count } = await tx.carePlanStep.updateMany({ where: { id: stepId, owner: CarePlanOwner.STUDENT, doneAt: null }, data: { doneAt: now } });
+  return count ? step.referralId : null;
 }
 
 /** ขั้นตอนที่ผู้ดูแลมอบให้นักศึกษา ไม่รวมเป้าหมาย ผลที่บันทึก และงานของผู้ดูแล */

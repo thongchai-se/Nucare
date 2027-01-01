@@ -610,7 +610,7 @@ function StudentDevelopmentDashboardContent() {
         <StaffSidebarNavButton
           active={activeView === "dashboard"}
           icon={<LayoutDashboard size={20} />}
-          label="หน้าหลัก"
+          label="งานวันนี้"
           onClick={() => navigateTo("dashboard")}
         />
         <StaffSidebarNavButton

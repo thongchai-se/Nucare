@@ -57,6 +57,7 @@ it("ยกเลิกคำขอทันที ปิดแจ้งเตื
       updateManyAndReturn: async () => [],
       findFirst: async ({ where }: { where: { status?: { in: string[] } } }) =>
         !where.status || where.status.in.includes(row.status) ? row : null,
+      findMany: async ({ where }: { where: { status: { in: string[] } } }) => where.status.in.includes(row.status) ? [row] : [],
       updateMany: async ({ where, data }: { where: unknown; data: Partial<typeof row> }) => {
         assert.deepEqual(where, { id: row.id, studentId: student.id, status: row.status, scheduledAt: null });
         Object.assign(row, data);

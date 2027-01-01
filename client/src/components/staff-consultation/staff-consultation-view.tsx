@@ -5,11 +5,12 @@ import { Plus } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
-import {
-  RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSelectFilter, RosterTable, RosterTableCard, RosterTd,
-  type RosterColumn,
-} from "@/components/ui/roster-table";
+import { FILTER_CHIP_GROUP, FilterSummaryChip } from "@/components/ui/filter-summary-chip";
+import { RecordTable, type RecordColumn } from "@/components/ui/record-table";
+import { RosterPersonCell, RosterTableCard } from "@/components/ui/roster-table";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
@@ -19,15 +20,16 @@ import {
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatThaiDateTime } from "@/lib/student-dashboard";
 import {
-  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE,
+  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY,
   UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING,
 } from "@/lib/ui-classes";
 import { ConsultationThreadDialog } from "./consultation-thread-dialog";
 import { NewConsultationDialog, type SearchStudents } from "./new-consultation-dialog";
 
-type ConsultationList = { total: number; waiting: number; page: number; pageSize: number; consultations: StaffConsultation[] };
+type ConsultationList = { total: number; counts: Record<StatusFilter, number>; waiting: number; page: number; pageSize: number; consultations: StaffConsultation[] };
 type StatusFilter = "open" | "closed";
 
+const STATUS_TABS: readonly { id: StatusFilter; label: string }[] = [{ id: "open", label: "ยังไม่จบ" }, { id: "closed", label: "จบแล้ว" }];
 const stateStyle = { waiting: UI_STATUS_PENDING, sent: UI_STATUS_NEUTRAL, done: UI_STATUS_DONE };
 const description: Record<ConsultationSide, string> = {
   TEACHER: "ปรึกษาเรื่องนักศึกษาคนใดก็ได้ แม้ไม่ใช่นักศึกษาในที่ปรึกษา",
@@ -45,9 +47,12 @@ function State({ item, side }: { item: StaffConsultation; side: ConsultationSide
 }
 
 /** เรื่องระหว่างอาจารย์กับงานพัฒนานักศึกษา ใช้หน้าเดียวกันทั้งสองฝั่ง เรื่องที่รอเราตอบอยู่บนสุด */
-export function StaffConsultationView({ side, searchStudents, onWaitingChange }: {
+export function StaffConsultationView({ side, searchStudents, onWaitingChange, startComposing = false }: {
   side: ConsultationSide; searchStudents: SearchStudents; onWaitingChange: (waiting: number) => void;
+  /** เปิดฟอร์มเริ่มเรื่องใหม่ทันทีที่เข้าหน้า */
+  startComposing?: boolean;
 }) {
+  const nameOrYou = useNameOrYou();
   const { path, title } = CONSULTATION_SIDES[side];
   const [status, setStatus] = useState<StatusFilter>("open");
   const [page, setPage] = useState(1);
@@ -56,7 +61,7 @@ export function StaffConsultationView({ side, searchStudents, onWaitingChange }:
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [opened, setOpened] = useState<StaffConsultation | null>(null);
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(startComposing);
   const { pushToast } = useDashboardToast();
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
@@ -80,47 +85,43 @@ export function StaffConsultationView({ side, searchStudents, onWaitingChange }:
     refresh();
   };
   const withTeacher = side === "STUDENT_DEVELOPMENT";
-  const columns: RosterColumn[] = [
-    { key: "student", label: "นักศึกษา", width: withTeacher ? "26%" : "38%" },
-    ...(withTeacher ? [{ key: "teacher", label: "อาจารย์", width: "24%" }] : []),
-    { key: "state", label: "สถานะ", width: "20%" },
-    { key: "updated", label: "ล่าสุด", width: "16%" },
-    { key: "action", label: "จัดการ", align: "right", width: "14%" },
+  const columns: RecordColumn<StaffConsultation>[] = [
+    { key: "student", label: "นักศึกษา", width: "24%", render: ({ student }) => <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} /> },
+    ...(withTeacher ? [{ key: "teacher", label: "อาจารย์", width: "20%", render: ({ teacher, teacherKind }: StaffConsultation) => (
+      <RosterPersonCell name={nameOrYou(teacher.name) ?? teacher.name} meta={TEACHER_KIND_LABEL[teacherKind]} />
+    ) }] : []),
+    { key: "message", label: "ข้อความล่าสุด", width: withTeacher ? "26%" : "42%", render: ({ lastMessage, updatedAt }) => (
+      <>
+        {lastMessage ? <p className="line-clamp-2 text-slate-900">{lastMessage.side === side ? (withTeacher ? "ทีมของคุณ: " : "คุณ: ") : ""}{lastMessage.body}</p> : null}
+        <p className="mt-1 text-xs text-slate-600">{formatThaiDateTime(updatedAt)}</p>
+      </>
+    ) },
+    { key: "state", label: "สถานะ", width: withTeacher ? "16%" : "18%", render: (item) => <State item={item} side={side} /> },
   ];
-  const emptyMessage = pending ? "กำลังโหลด" : status === "open" ? "ไม่มีเรื่องที่คุยค้างอยู่" : "ยังไม่มีเรื่องที่จบแล้ว";
+  const emptyMessage = pending ? "กำลังโหลด" : status === "open" ? withTeacher ? "ไม่มีเรื่องที่คุยค้างอยู่" : "ไม่มีเรื่องที่คุยค้างอยู่ ถ้าไม่แน่ใจว่าควรช่วยนักศึกษาอย่างไร กดเริ่มเรื่องใหม่" : "ยังไม่มีเรื่องที่จบแล้ว";
   const openButton = (item: StaffConsultation) => (
     <button
       type="button" onClick={() => setOpened(item)} aria-label={`${item.needsReply ? "อ่านและตอบ" : "อ่าน"}เรื่องของ ${item.student.name}`}
-      className={`${item.needsReply ? UI_ACTION_PRIMARY_COMPACT : UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full sm:w-auto`}
+      className={`${item.needsReply ? UI_ACTION_PRIMARY_COMPACT : UI_ACTION_SECONDARY_COMPACT}`}
     >
       {item.needsReply ? "อ่านและตอบ" : "อ่าน"}
     </button>
   );
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className={UI_PAGE_TITLE}>{title}</h1>
-          <p className={UI_PAGE_DESCRIPTION}>{description[side]}</p>
-        </div>
+    <div className="space-y-6">
+      <WorkspaceHeading title={title} description={description[side]} actions={
         <button type="button" onClick={() => setComposing(true)} className={`${UI_BUTTON_PRIMARY} min-h-11 w-full sm:w-auto`}>
           <Plus className="size-4" aria-hidden />
           เริ่มเรื่องใหม่
         </button>
+      } />
+      <div className={FILTER_CHIP_GROUP} role="tablist" aria-label="สถานะเรื่องที่คุย">
+        {STATUS_TABS.map(({ id, label }) => (
+          <FilterSummaryChip key={id} label={label} value={list?.counts[id]} selected={status === id} onClick={() => { setStatus(id); setPage(1); }} />
+        ))}
       </div>
-      <RosterTableCard toolbar={
-        <RosterSelectFilter
-          value={status} aria-label="แสดงเรื่อง"
-          onChange={(value) => {
-            setStatus(value === "closed" ? "closed" : "open");
-            setPage(1);
-          }}
-        >
-          <option value="open">ยังไม่จบ</option>
-          <option value="closed">จบแล้ว</option>
-        </RosterSelectFilter>
-      }>
+      <RosterTableCard>
         <div aria-busy={pending}>
           {pending && list ? <LoadingStatus /> : null}
           {error ? (
@@ -132,32 +133,7 @@ export function StaffConsultationView({ side, searchStudents, onWaitingChange }:
           {!list && pending ? <InlineLoader variant="table" flush label="กำลังโหลดรายการ" /> : null}
           {list ? (
             <>
-              <RosterTable columns={columns} emptyMessage={emptyMessage}>
-                {list.consultations.map((item) => (
-                  <RosterRow key={item.id}>
-                    <RosterTd><RosterPersonCell name={item.student.name} meta={item.student.studentCode ?? "–"} /></RosterTd>
-                    {withTeacher ? (
-                      <RosterTd><RosterPersonCell name={item.teacher.name} meta={TEACHER_KIND_LABEL[item.teacherKind]} /></RosterTd>
-                    ) : null}
-                    <RosterTd><State item={item} side={side} /></RosterTd>
-                    <RosterTd className="text-xs text-slate-600">{formatThaiDateTime(item.updatedAt)}</RosterTd>
-                    <RosterTd align="right">{openButton(item)}</RosterTd>
-                  </RosterRow>
-                ))}
-              </RosterTable>
-              <RosterMobileList emptyMessage={emptyMessage}>
-                {list.consultations.map((item) => (
-                  <RosterMobileCard key={item.id}>
-                    <RosterPersonCell name={item.student.name} meta={item.student.studentCode ?? "–"} />
-                    {withTeacher ? <p className="text-sm text-slate-700">{TEACHER_KIND_LABEL[item.teacherKind]} {item.teacher.name}</p> : null}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <State item={item} side={side} />
-                      <span className="text-xs text-slate-600">{formatThaiDateTime(item.updatedAt)}</span>
-                    </div>
-                    {openButton(item)}
-                  </RosterMobileCard>
-                ))}
-              </RosterMobileList>
+              <RecordTable label={title} items={list.consultations} rowKey={({ id }) => id} columns={columns} actions={openButton} actionsWidth={withTeacher ? "14%" : "16%"} emptyMessage={emptyMessage} />
               <ListPaginationFooter
                 total={list.total}
                 rangeStart={(list.page - 1) * list.pageSize + 1}

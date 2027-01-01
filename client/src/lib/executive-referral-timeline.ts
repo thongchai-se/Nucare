@@ -34,7 +34,7 @@ export function buildTimelineSteps(
         at: step.at,
         actorName: step.actorName,
         kind: step.kind,
-        detail: step.actorName ? `${step.actorName} รับช่วงดูแล` : "ทีมปลายทางรับเคสแล้ว",
+        detail: step.actorName ? "รับช่วงดูแล" : "ทีมปลายทางรับเคสแล้ว",
       };
     }
     if (step.kind === "closed") {

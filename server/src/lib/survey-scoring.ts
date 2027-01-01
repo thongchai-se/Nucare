@@ -216,6 +216,14 @@ export function countGhq28Symptoms(questions: SurveyQuestionForScore[], answers:
   }).length;
 }
 
+/** คะแนนเต็มของ GHQ-28 แบบที่แสดงให้บุคลากร ตรงกับเกณฑ์ 6 คะแนนใน TOR */
+export const GHQ28_SYMPTOM_MAX = 28;
+
+/** คะแนน GHQ-28 เต็ม 28 จากผลที่บันทึก คืน null เมื่อผลเก่ามีแต่คะแนนรวมแบบ 84 ซึ่งแปลงย้อนหลังไม่ได้ */
+export function ghq28SymptomScore({ totalScore, maxScore, scoringSnapshot }: { totalScore: number | null; maxScore: number; scoringSnapshot: unknown }): number | null {
+  return readSymptomCount(scoringSnapshot) ?? (maxScore === GHQ28_SYMPTOM_MAX ? totalScore : null);
+}
+
 /**
  * ระดับที่แสดงของ GHQ-28 เมื่อรู้ระดับความเสี่ยงที่บันทึกไว้ ต้องไม่ขัดกัน
  * คะแนนรวมจึงใช้แบ่งระดับน้อยกับปานกลางเท่านั้น ถ้าไม่มีระดับความเสี่ยงจะใช้ช่วงคะแนนรวมเดิม

@@ -255,8 +255,10 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
       status: "ACCEPTED", createdAt: ago(40), updatedAt: ago(20),
       mentalHealthAppointments: { create: { studentId: student.id, mentalHealthUserId: specialist.id, location: "Synthetic", scheduledAt: new Date(+now + DAY), updatedAt: ago(20) } },
     });
-    const hospital = await create({ status: "CLOSED", hospitalReferredAt: ago(9), closedReason: "ส่งต่อโรงพยาบาล", updatedAt: ago(9) });
-    const arrived = await create({ status: "CLOSED", hospitalReferredAt: ago(9), closedReason: "ไปโรงพยาบาลแล้ว", updatedAt: ago(9) });
+    const hospital = await create({ status: "CLOSED", createdAt: ago(20), hospitalReferredAt: ago(9), closedReason: "ส่งต่อโรงพยาบาล", updatedAt: ago(9) });
+    const arrived = await create({ status: "CLOSED", createdAt: ago(20), hospitalReferredAt: ago(9), closedReason: "ไปโรงพยาบาลแล้ว", updatedAt: ago(9) });
+    const arrivedToday = await create({ status: "CLOSED", createdAt: ago(20), hospitalReferredAt: ago(9), closedReason: "ไปโรงพยาบาลแล้ว", updatedAt: now });
+    const stopped = await create({ status: "CLOSED", createdAt: ago(20), hospitalReferredAt: ago(9), closedReason: "ยุติการติดตามผลโรงพยาบาล", updatedAt: ago(9) });
     const waiting = await create({ acceptedByUserId: null, createdAt: ago(4), openedToTeamAt: ago(3) });
     const past = await prisma.mentalHealthAppointment.create({ data: {
       studentId: student.id, mentalHealthUserId: specialist.id, location: "Synthetic", scheduledAt: ago(3), status: "AWAITING_OUTCOME",
@@ -267,11 +269,11 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
 
     const mine = async () => (await listOverdueWork(now)).filter((item) => item.student.id === student.id).map(({ kind, id }) => `${kind}:${id}`);
     const expected = [
-      `CASE_IDLE:${idle.id}`, `HOSPITAL_OUTCOME:${hospital.id}`, `REFERRAL_UNACCEPTED:${waiting.id}`, `APPOINTMENT_OUTCOME:${past.id}`,
+      `CASE_IDLE:${idle.id}`, `HOSPITAL_OUTCOME:${hospital.id}`, `HOSPITAL_FOLLOW_UP:${arrived.id}`, `REFERRAL_UNACCEPTED:${waiting.id}`, `APPOINTMENT_OUTCOME:${past.id}`,
       `CONSULTATION_UNSCHEDULED:${accepted.id}`, `CONSULTATION_OUTCOME:${unrecorded.id}`,
     ];
     assert.deepEqual((await mine()).sort(), expected.sort());
-    assert.ok(![fresh, planned, arrived].some(({ id }) => expected.join().includes(id)));
+    assert.ok(![fresh, planned, arrivedToday, stopped].some(({ id }) => expected.join().includes(id)));
 
     assert.equal((await request("/api/student-development/overdue-work", await login(teacher.email))).status, 403);
     const body = await (await request("/api/student-development/overdue-work", await login(staff.email))).text();
@@ -286,13 +288,18 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     assert.deepEqual(told.filter(({ recipientUserId }) => recipientUserId === teacher.id).length, 2);
     assert.equal(told.filter(({ recipientUserId, sourceId }) => recipientUserId === specialist.id && sourceId === `CASE_IDLE:${idle.id}`).length, 1);
     assert.ok(told.some(({ recipientUserId, sourceId }) => recipientUserId === specialist.id && sourceId === `REFERRAL_UNACCEPTED:${waiting.id}`));
+    assert.ok(told.some(({ recipientUserId, sourceId }) => recipientUserId === specialist.id && sourceId === `HOSPITAL_FOLLOW_UP:${arrived.id}`));
     assert.ok(!told.some(({ recipientUserId }) => recipientUserId === staff.id));
+    const idleTold = told.find(({ recipientUserId, sourceId }) => recipientUserId === specialist.id && sourceId === `CASE_IDLE:${idle.id}`);
+    assert.equal(idleTold?.message, "คุณเป็นผู้ดูแล");
 
     await prisma.caseReferral.update({ where: { id: idle.id }, data: { staffNote: "Synthetic" } });
     await remindOverdueWork(noon);
     assert.ok(!(await alerts()).some(({ sourceId }) => sourceId === `CASE_IDLE:${idle.id}`));
     await remindOverdueWork(new Date(+noon + 7 * DAY));
-    assert.ok((await alerts()).some(({ recipientUserId, sourceId }) => recipientUserId === staff.id && sourceId === `HOSPITAL_OUTCOME:${hospital.id}`));
+    const staffTold = (await alerts()).find(({ recipientUserId, sourceId }) => recipientUserId === staff.id && sourceId === `HOSPITAL_OUTCOME:${hospital.id}`);
+    assert.ok(staffTold);
+    assert.match(staffTold.message, /^ผู้ดูแล: /);
   });
 
   await t.test("เรื่องที่ขอให้อาจารย์ติดตามแล้วเงียบ ขึ้นรายการและเตือนอาจารย์จนกว่าจะบันทึกผล", async () => {
@@ -389,7 +396,7 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     const refer = () => request(`/api/advisor/students/${student.id}/referrals`, teacherCookie, "POST",
       { target: "STUDENT_DEVELOPMENT", reason: "Tuition" });
     const intake = (cookie: string) => request(`${sd}/case-intakes`, cookie, "POST",
-      { studentId: student.id, channel: "โทรศัพท์", reason: "Another", destination: "SELF" });
+      { studentId: student.id, channel: "นักศึกษาโทรมา", reason: "Another", destination: "SELF" });
 
     assert.equal((await intake(colleagueCookie)).status, 409);
     assert.equal((await refer()).status, 201);
@@ -518,16 +525,28 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     await prisma.mentalHealthAppointment.update({ where: { id: visit.id }, data: { scheduledAt: new Date(Date.now() + 20 * DAY) } });
     assert.deepEqual(await overdue(), [due]);
 
-    // บันทึกหลังพบเลื่อนรอบจากวันที่พบจริง
-    const session = (sessionDate: Date) => request(`${mh}/care-records`, specialistCookie, "POST", {
-      studentId: student.id, referralId: counseling.id, sessionDate: sessionDate.toISOString(), summary: "Synthetic", interventionPlan: "Synthetic",
+    // บันทึกการพบตั้งสีและรอบในครั้งเดียว นับจากวันที่พบจริง
+    const session = (sessionDate: Date, followUp: object | undefined = { careLevel: "RED", followUpDays: 14, outcome: "Synthetic shared summary" }) => request(`${mh}/care-records`, specialistCookie, "POST", {
+      studentId: student.id, referralId: counseling.id, sessionDate: sessionDate.toISOString(), summary: "Synthetic private session", interventionPlan: "Synthetic private plan", followUp,
     });
+    const saved = () => Promise.all([
+      prisma.specializedCareRecord.count({ where: { referralId: counseling.id } }), prisma.caseFollowUp.count({ where: { referralId: counseling.id } }),
+    ]);
+    const before = await saved();
+    assert.equal((await session(ago(3), { careLevel: "RED", followUpDays: 90, outcome: "Synthetic" })).status, 400);
+    assert.deepEqual(await saved(), before);
     assert.equal((await session(ago(3))).status, 201);
     const moved = (await load()).followUpDueAt;
     assert.ok(moved && Math.ceil((moved.getTime() - Date.now()) / DAY) === 11);
     assert.equal((await session(ago(9))).status, 201);
     assert.equal((await load()).followUpDueAt?.getTime(), moved.getTime());
     assert.deepEqual(await overdue(), []);
+    assert.deepEqual(await saved(), before.map((count) => count + 2));
+    // งานพัฒนานักศึกษาเห็นสรุปของการพบครั้งละหนึ่งรายการ ไม่เห็นเนื้อหาที่คุยกัน
+    const visits = await (await request(`${monitorPath}/${counseling.id}`, staffCookie)).json();
+    assert.deepEqual(visits.sessions, []);
+    assert.equal(visits.followUps.filter(({ outcome }: { outcome: string }) => outcome === "Synthetic shared summary").length, 2);
+    assert.equal(JSON.stringify(visits).includes("private"), false);
 
     // สีเขียวไม่เตือนตามรอบ และฟ้าเมื่อปิดครบทุกเคส
     assert.equal(await status(path(mh, counseling.id), specialistCookie, "POST", { ...red, careLevel: "GREEN", followUpDays: null }), 201);

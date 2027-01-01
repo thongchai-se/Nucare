@@ -14,7 +14,11 @@ import { studentUpdateEmail } from "./student-notification";
 
 /** เคสที่บุคลากรเปิดเองเมื่อนิสิตติดต่อมานอกระบบหรือจากห้องสนทนา */
 export const CASE_INTAKE_SOURCE = "StaffIntake";
-export const INTAKE_CHANNELS = ["เดินมาพบ", "โทรศัพท์", "ออนไลน์", "มีผู้แจ้งมา"] as const;
+/** สี่ข้อแรกผู้เปิดเคสเลือกเอง ที่เหลือหน้าเว็บใส่ให้เมื่อเปิดต่อจากเรื่องที่ระบบแจ้ง */
+export const INTAKE_CHANNELS = [
+  "นักศึกษาเดินมาพบ", "นักศึกษาโทรมา", "นักศึกษาทักออนไลน์", "คนอื่นแจ้งมา",
+  "ขอความช่วยเหลือด่วนในระบบ", "แชท AI แจ้งเตือน", "อาจารย์แจ้งข้อสังเกต", "คำขอปรึกษาที่อาจารย์ยังไม่ตอบ",
+] as const;
 export const CHAT_INTAKE_CHANNEL = "ห้องสนทนา";
 
 const reason = z.string().trim().min(1).max(4000);

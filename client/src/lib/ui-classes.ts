@@ -15,10 +15,10 @@ export const UI_BUTTON_GHOST =
   "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-slate-600 ui-press hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const UI_CHIP_ACTIVE =
-  "shrink-0 rounded-full bg-[#0057A8] px-3.5 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-sm ui-press hover:bg-[#00468a]";
+  "inline-flex min-h-9 shrink-0 items-center rounded-full bg-[#0057A8] px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white shadow-sm ui-press hover:bg-[#00468a]";
 
 export const UI_CHIP_INACTIVE =
-  "shrink-0 rounded-full bg-slate-200 px-3.5 py-2 text-sm font-semibold whitespace-nowrap text-slate-700 ui-press hover:bg-slate-300";
+  "inline-flex min-h-9 shrink-0 items-center rounded-full bg-white px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-slate-700 ring-1 ring-inset ring-slate-200 ui-press hover:bg-slate-50";
 
 export const UI_FILTER_CHIP = {
   base: "rounded-full px-3.5 py-1.5 text-xs font-bold ui-press disabled:opacity-60",
@@ -93,18 +93,19 @@ export const UI_SEVERITY_MEDIUM = "bg-[#0057A8] text-white";
 /** ความเร่งด่วนสูง */
 export const UI_SEVERITY_HIGH = "bg-red-600 text-white";
 
+/** ปุ่มในแถวและหัวการ์ด สูงเท่ากันทุกหน้า ห้ามกำหนดความสูงซ้ำในหน้า */
 export const UI_ACTION_PRIMARY_COMPACT =
-  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full bg-[#0057A8] px-3.5 py-2 text-xs font-semibold text-white ui-press ui-wave hover:bg-[#00468a] disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-11 sm:min-h-10 inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full bg-[#0057A8] px-3.5 py-2 text-xs font-semibold text-white ui-press ui-wave hover:bg-[#00468a] disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_ACTION_SECONDARY_COMPACT =
-  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ui-press ui-wave ui-wave-soft hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-11 sm:min-h-10 inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 ui-press ui-wave ui-wave-soft hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60";
 
 /** ปุ่มลบ/อันตรายในแถวตาราง */
 export const UI_ACTION_DANGER_COMPACT =
-  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 ui-press hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-11 sm:min-h-10 inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 ui-press hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_ACTION_SCHEDULE_COMPACT =
-  "inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-[#F15A22]/25 bg-[#F15A22]/8 px-3.5 py-2 text-xs font-semibold text-[#C24712] ui-press hover:bg-[#F15A22]/15 disabled:cursor-not-allowed disabled:opacity-60";
+  "min-h-11 sm:min-h-10 inline-flex items-center justify-center whitespace-nowrap gap-1.5 rounded-full border border-[#F15A22]/25 bg-[#F15A22]/8 px-3.5 py-2 text-xs font-semibold text-[#C24712] ui-press hover:bg-[#F15A22]/15 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const UI_BUTTON_FULL_WIDTH = "w-full sm:w-auto";
 

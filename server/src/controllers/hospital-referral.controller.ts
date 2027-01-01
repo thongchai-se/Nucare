@@ -2,9 +2,10 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
+import { followUpDueFrom } from "../lib/case-follow-up";
 import { recordFollowUp, referralProgressEmail } from "../lib/follow-up-notification";
 import {
-  HOSPITAL_OUTCOME_LABEL, HOSPITAL_OUTCOMES, HOSPITAL_PENDING_LABEL, hospitalReferredWhere, needsHospitalFollowUp,
+  HOSPITAL_FOLLOW_UP_DAYS, HOSPITAL_OUTCOME_LABEL, HOSPITAL_OUTCOMES, HOSPITAL_PENDING_LABEL, hospitalReferredWhere, needsHospitalFollowUp,
 } from "../lib/hospital-outcome";
 import { buildCloseReferralAlertWhere } from "../lib/close-referral-alerts";
 import { cancelOpenAppointments } from "../lib/mental-health-appointments";
@@ -35,7 +36,7 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
     const referral = await prisma.$transaction(async (tx) => {
       const [closed] = await tx.caseReferral.updateManyAndReturn({
         where: { id: referralId, target: "COUNSELING_CENTER", status: "ACCEPTED", acceptedByUserId: specialistId },
-        data: { status: "CLOSED", hospitalReferredAt: now, closedReason: label },
+        data: { status: "CLOSED", hospitalReferredAt: now, closedReason: label, followUpDueAt: null },
         select: { id: true, status: true, hospitalReferredAt: true,
           student: { select: { id: true, name: true, email: true } },
           advisor: { select: { id: true, email: true, isActive: true } },
@@ -81,12 +82,13 @@ export async function referCounselingCaseToHospital(req: Request, res: Response)
   }
 }
 
+const noteDate = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" });
 const outcomePayload = z.strictObject({
   outcome: z.enum(HOSPITAL_OUTCOMES),
   note: z.string().trim().max(2000).optional(),
 }).refine(({ outcome, note }) => outcome !== "STOPPED" || Boolean(note), "กรุณาระบุเหตุผลที่ยุติการติดตาม");
 
-/** บันทึกผลหลังส่งโรงพยาบาล แจ้งอาจารย์เฉพาะผล ไม่ส่งบันทึกภายใน */
+/** บันทึกผลหลังส่งโรงพยาบาลหรือการติดตามรายสัปดาห์ แจ้งอาจารย์เฉพาะผล ไม่ส่งบันทึกภายใน */
 export async function recordHospitalOutcome(req: Request, res: Response): Promise<void> {
   const specialistId = req.user?.userId;
   if (!specialistId) {
@@ -102,20 +104,26 @@ export async function recordHospitalOutcome(req: Request, res: Response): Promis
   const { referralId } = parsed.data;
   const { outcome, note } = body.data;
   const label = HOSPITAL_OUTCOME_LABEL[outcome];
+  const now = new Date();
   try {
     const sendAdvisor = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CaseReferral" WHERE id = ${referralId} FOR UPDATE`;
       const referral = await tx.caseReferral.findFirst({
         where: { id: referralId, ...hospitalReferredWhere, acceptedByUserId: specialistId },
         select: {
-          closedReason: true,
+          closedReason: true, staffNote: true,
           student: { select: { id: true, name: true } },
           advisor: { select: { id: true, email: true, isActive: true } },
         },
       });
       if (!referral || !needsHospitalFollowUp(referral.closedReason)) return null;
       await tx.caseReferral.update({
-        where: { id: referralId }, data: { closedReason: label, ...(note ? { staffNote: note } : {}) },
+        where: { id: referralId }, data: {
+          closedReason: label,
+          followUpDueAt: outcome === "ARRIVED" ? followUpDueFrom(now, HOSPITAL_FOLLOW_UP_DAYS) : null,
+          // เก็บบันทึกของทุกครั้ง ครั้งล่าสุดอยู่บน
+          ...(note ? { staffNote: [`${noteDate.format(now)} · ${note}`, referral.staffNote].filter(Boolean).join("\n") } : {}),
+        },
       });
       // ผลเดิมซ้ำไม่ต้องแจ้งอาจารย์อีก
       const send = await recordFollowUp(tx, referral.advisor?.isActive && referral.closedReason !== label ? [referral.advisor] : [], {

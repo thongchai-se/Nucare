@@ -24,6 +24,6 @@ describe("risk labels", () => {
   it("formats the last assessment date without instrument codes", () => {
     assert.equal(formatLastAssessed(null), "ยังไม่เคยประเมิน");
     assert.equal(formatLastAssessed("not-a-date"), "ยังไม่เคยประเมิน");
-    assert.match(formatLastAssessed("2026-12-12T03:00:00Z"), /^ประเมินเมื่อ 12 ธ\.ค\. 69$/);
+    assert.match(formatLastAssessed("2026-12-12T03:00:00Z"), /^ประเมินเมื่อ 12 ธ\.ค\. 2569$/);
   });
 });

@@ -178,3 +178,6 @@ export const useAuth = (): AuthContextValue => {
   }
   return context;
 };
+
+/** ชื่อผู้ที่เข้าสู่ระบบอยู่ สำหรับแสดงผล คืน null เมื่ออยู่นอก AuthProvider หรือยังไม่เข้าสู่ระบบ */
+export const useViewerName = (): string | null => useContext(AuthContext)?.user?.name ?? null;

@@ -1,8 +1,20 @@
-import { BookOpen, Check } from "lucide-react";
-import { STEP_OWNER_LABEL, courseTitle, formatLearningDate, type StudentLearningPlan as LearningPlan } from "@/lib/learning-issues";
+"use client";
 
-/** แผนช่วยเหลือการเรียนที่อาจารย์วางไว้ อ่านอย่างเดียว ไม่แสดงเมื่อไม่มีแผน */
-export function StudentLearningPlan({ plans, className = "" }: { plans: readonly LearningPlan[]; className?: string }) {
+import { useState } from "react";
+import { BookOpen, Check } from "lucide-react";
+import { FinishStepButton } from "./finish-step-button";
+import { RoleToast } from "@/components/role-toast";
+import {
+  STEP_OWNER_LABEL, courseTitle, formatLearningDate, isStepOverdue, type StudentLearningPlan as LearningPlan,
+} from "@/lib/learning-issues";
+
+/** แผนช่วยเหลือการเรียนที่อาจารย์วางไว้ นักศึกษากดได้เฉพาะขั้นตอนของตน ไม่แสดงเมื่อไม่มีแผน */
+export function StudentLearningPlan({ plans: loaded, className = "" }: { plans: readonly LearningPlan[]; className?: string }) {
+  const [updated, setUpdated] = useState<readonly LearningPlan[]>();
+  const [notice, setNotice] = useState("");
+  const plans = updated ?? loaded;
+  const now = new Date();
+
   if (!plans.length) return null;
   return (
     <section id="learning-plan" aria-labelledby="home-learning-plan" className={`scroll-mt-28 ${className}`}>
@@ -23,19 +35,26 @@ export function StudentLearningPlan({ plans, className = "" }: { plans: readonly
                     {step.doneAt ? <Check className="size-3.5" strokeWidth={3} aria-hidden="true" /> : null}
                     <span className="sr-only">{step.doneAt ? "เสร็จแล้ว" : "ยังไม่เสร็จ"}</span>
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm leading-6 text-slate-900 [overflow-wrap:anywhere]">{step.title}</p>
                     <p className="text-sm leading-6 text-slate-600">
                       {step.owner === "STUDENT" ? "คุณ" : STEP_OWNER_LABEL[step.owner]}
-                      {step.doneAt ? " · เสร็จแล้ว" : step.dueAt ? ` · ภายใน ${formatLearningDate(step.dueAt)}` : ""}
+                      {step.doneAt ? " · เสร็จแล้ว" : step.dueAt ? ` · ${isStepOverdue(step, now) ? "เลยกำหนด" : "ภายใน"} ${formatLearningDate(step.dueAt)}` : ""}
                     </p>
                   </div>
+                  {step.owner === "STUDENT" && !step.doneAt ? (
+                    <FinishStepButton<{ message: string; learningPlans: LearningPlan[] }>
+                      title={step.title} url={`/api/student/learning-plans/${encodeURIComponent(plan.id)}/steps/${encodeURIComponent(step.id)}/done`}
+                      onDone={({ message, learningPlans }) => { setUpdated(learningPlans); setNotice(message); }}
+                    />
+                  ) : null}
                 </li>
               ))}
             </ol>
           </div>
         ))}
       </div>
+      <RoleToast open={Boolean(notice)} title={notice} onClose={() => setNotice("")} />
     </section>
   );
 }

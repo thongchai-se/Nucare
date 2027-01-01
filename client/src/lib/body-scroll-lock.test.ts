@@ -59,7 +59,6 @@ describe("body scroll lock", () => {
     assert.equal(getBodyScrollLockCountForTests(), 0);
     const release = acquireBodyScrollLock();
     assert.equal(getBodyScrollLockCountForTests(), 1);
-    assert.equal(document.body.style.overflow, "hidden");
     assert.equal(document.documentElement.style.overflow, "hidden");
     assert.equal(document.body.style.position, "");
     assert.equal(document.body.style.top, "");
@@ -67,7 +66,6 @@ describe("body scroll lock", () => {
     assert.equal(window.scrollY, 120);
     release();
     assert.equal(getBodyScrollLockCountForTests(), 0);
-    assert.equal(document.body.style.overflow, "");
     assert.equal(document.documentElement.style.overflow, "");
     assert.equal(window.scrollY, 120);
   });
@@ -79,16 +77,22 @@ describe("body scroll lock", () => {
     release();
   });
 
+  it("BSL-05 ไม่แตะ overflow ของ body เมนูที่ sticky จึงอยู่ที่เดิม", () => {
+    const release = acquireBodyScrollLock();
+    assert.equal(document.body.style.overflow, "");
+    release();
+  });
+
   it("BSL-02 ล็อกซ้อนกันปลดเมื่อครบทุกชั้น", () => {
     const first = acquireBodyScrollLock();
     const second = acquireBodyScrollLock();
     assert.equal(getBodyScrollLockCountForTests(), 2);
     first();
     assert.equal(getBodyScrollLockCountForTests(), 1);
-    assert.equal(document.body.style.overflow, "hidden");
+    assert.equal(document.documentElement.style.overflow, "hidden");
     second();
     assert.equal(getBodyScrollLockCountForTests(), 0);
-    assert.equal(document.body.style.overflow, "");
+    assert.equal(document.documentElement.style.overflow, "");
   });
 
   it("BSL-03 เรียกปลดซ้ำไม่ทำให้ล็อกติดลบ", () => {
@@ -96,6 +100,6 @@ describe("body scroll lock", () => {
     release();
     release();
     assert.equal(getBodyScrollLockCountForTests(), 0);
-    assert.equal(document.body.style.overflow, "");
+    assert.equal(document.documentElement.style.overflow, "");
   });
 });

@@ -73,7 +73,7 @@ test("เปิดเคสให้นักศึกษา ส่งข้อ�
     await login(specialist.email!), await login(staff.email!), await login(teacher.email!), await login(walkIn.email!),
   ];
   await prisma.healthDataConsent.create({ data: { studentId: walkIn.id, version: HEALTH_DATA_CONSENT_VERSION, granted: true } });
-  const intake = { studentId: walkIn.id, channel: "เดินมาพบ", reason: "Synthetic reason" };
+  const intake = { studentId: walkIn.id, channel: "นักศึกษาเดินมาพบ", reason: "Synthetic reason" };
   const now = Date.now();
 
   await t.test("ผู้เชี่ยวชาญค้นชื่อ เปิดเคส และได้เป็นผู้ดูแลทันที", async () => {
@@ -109,7 +109,7 @@ test("เปิดเคสให้นักศึกษา ส่งข้อ�
     assert.equal((await prisma.alert.findFirstOrThrow({ where })).escalationCount, 1);
 
     const opened = await request("/api/student-development/case-intakes", staffCookie, "POST", {
-      ...intake, studentId: phoned.id, channel: "มีผู้แจ้งมา", destination: "COUNSELING", isUrgent: true,
+      ...intake, studentId: phoned.id, channel: "คนอื่นแจ้งมา", destination: "COUNSELING", isUrgent: true,
     });
     assert.equal(opened.status, 201, await opened.clone().text());
     const referral = await prisma.caseReferral.findFirstOrThrow({ where: { studentId: phoned.id } });

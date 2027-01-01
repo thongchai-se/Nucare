@@ -7,7 +7,7 @@ import { getPrimaryClientOrigin } from "./request-origin";
 
 /** แหล่งที่มาที่ถือเป็นความคืบหน้าของนิสิต ไม่รวมการเตือนทำแบบประเมินซึ่งมีป๊อปอัปของตัวเอง */
 export const STUDENT_UPDATE_SOURCES = [
-  "ConsultationRequest", "MentalHealthAppointment", "CaseReferral", "EmergencyCase", "LearningIssue", "PrivacyRequest", "StudentMeeting",
+  "ConsultationRequest", "MentalHealthAppointment", "CaseReferral", "EmergencyCase", "LearningIssue", "PrivacyRequest", "StudentMeeting", "CarePlan",
 ] as const;
 
 type StudentRecipient = { id: string; email?: string | null };

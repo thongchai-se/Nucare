@@ -1,7 +1,9 @@
 "use client";
 
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell, RosterTableCard } from "@/components/ui/roster-table";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
-import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-page";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ContentPageBody } from "@/components/content-page-body";
@@ -17,7 +19,7 @@ import {
 } from "@/lib/content-pages";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import {
-  UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL,
+  UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL,
 } from "@/lib/ui-classes";
 
 const FIELD = "mt-1.5 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30 disabled:bg-slate-50";
@@ -73,39 +75,31 @@ function ContentPages() {
 
   return (
     <>
-      <section aria-label="รายการหน้า" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:px-6">
-          <h2 className="text-base font-semibold text-slate-950">หน้าทั้งหมด{pages?.length ? ` (${pages.length.toLocaleString("th-TH")})` : ""}</h2>
-          <button type="button" onClick={() => setEditing("new")} className={UI_BUTTON_PRIMARY}><Plus className="size-4" aria-hidden />เพิ่มหน้า</button>
-        </div>
+      <div className="mb-4 flex justify-end">
+        <button type="button" onClick={() => setEditing("new")} className={UI_BUTTON_PRIMARY}><Plus className="size-4" aria-hidden />เพิ่มหน้า</button>
+      </div>
+      <RosterTableCard>
         {error ? (
           <div className="space-y-3 p-5"><InlineAlert>{error}</InlineAlert><button type="button" className={UI_BUTTON_SECONDARY} onClick={() => void load()}>ลองใหม่</button></div>
         ) : null}
-        {!pages ? error ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดรายการหน้า" /> : !pages.length ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-600">ยังไม่มีหน้า กด “เพิ่มหน้า” เพื่อเริ่มเขียน</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {pages.map((page) => (
-              <li key={page.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 sm:px-6">
-                <div className="min-w-0 flex-[1_1_16rem]">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-slate-950 [overflow-wrap:anywhere]">{page.title}</h3>
-                    <span className={`${STATUS_BADGE_COMPACT} ${page.isPublished ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{page.isPublished ? "เผยแพร่" : "ฉบับร่าง"}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-slate-600 [overflow-wrap:anywhere]">{PAGE_KINDS[page.kind].label} · {contentPageHref(page)}</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {page.isPublished ? (
-                    <a href={contentPageHref(page)} target="_blank" rel="noreferrer" className={UI_ACTION_SECONDARY_COMPACT} aria-label={`เปิดดู ${page.title} ในแท็บใหม่`}><ExternalLink className="size-3.5" aria-hidden />เปิดดู</a>
-                  ) : null}
-                  <button type="button" onClick={() => setEditing(page)} className={UI_ACTION_SECONDARY_COMPACT} aria-label={`แก้ไข ${page.title}`}><Pencil className="size-3.5" aria-hidden />แก้ไข</button>
-                  <button type="button" onClick={() => setRemoving(page)} className={UI_ACTION_SECONDARY_COMPACT} aria-label={`ลบ ${page.title}`}><Trash2 className="size-3.5" aria-hidden />ลบ</button>
-                </div>
-              </li>
-            ))}
-          </ul>
+        {!pages ? error ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดรายการหน้า" /> : (
+          <RecordTable
+            label="หน้าเว็บไซต์" items={pages} rowKey={({ id }) => id} emptyMessage="ยังไม่มีหน้า กด “เพิ่มหน้า” เพื่อเริ่มเขียน" actionsWidth="32%"
+            columns={[
+              { key: "title", label: "ชื่อหน้า", width: "36%", render: (page) => <RosterPersonCell name={page.title} meta={contentPageHref(page)} /> },
+              { key: "kind", label: "ประเภท", width: "16%", render: (page) => PAGE_KINDS[page.kind].label },
+              { key: "status", label: "สถานะ", width: "16%", render: (page) => <span className={`${STATUS_BADGE_COMPACT} ${page.isPublished ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{page.isPublished ? "เผยแพร่" : "ฉบับร่าง"}</span> },
+            ]}
+            actions={(page) => (
+              <>
+                {page.isPublished ? <a href={contentPageHref(page)} target="_blank" rel="noreferrer" className={UI_ACTION_SECONDARY_COMPACT} aria-label={`เปิดดู ${page.title} ในแท็บใหม่`}>เปิดดู</a> : null}
+                <button type="button" onClick={() => setRemoving(page)} className={UI_ACTION_SECONDARY_COMPACT} aria-label={`ลบ ${page.title}`}>ลบ</button>
+                <button type="button" onClick={() => setEditing(page)} className={UI_ACTION_PRIMARY_COMPACT} aria-label={`แก้ไข ${page.title}`}><Pencil className="size-3.5" aria-hidden />แก้ไข</button>
+              </>
+            )}
+          />
         )}
-      </section>
+      </RosterTableCard>
 
       {editing ? (
         <ContentPageDialog page={editing === "new" ? null : editing} onClose={() => setEditing(null)}
@@ -155,7 +149,9 @@ function ContentPageDialog({ page, onClose, onSaved }: { page: AdminContentPage 
     <AppDialogShell labelledBy={`${id}-dialog`} onEscape={saving ? undefined : onClose} panelClassName="max-w-3xl">
       <AppDialogHeader titleId={`${id}-dialog`} title={page ? "แก้ไขหน้า" : "เพิ่มหน้า"} onClose={onClose} busy={saving} />
       <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+        {/* fieldset เลื่อนเองไม่ได้ในกรอบ flex จึงให้ div เป็นกรอบเลื่อน */}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5 sm:p-6">
+        <fieldset disabled={saving} className="min-w-0 space-y-5">
           <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_12rem]">
             <div>
               <label htmlFor={`${id}-title`} className={LABEL}>ชื่อหน้า</label>
@@ -219,6 +215,7 @@ function ContentPageDialog({ page, onClose, onSaved }: { page: AdminContentPage 
           </div>
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </fieldset>
+        </div>
         <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">
           <button type="button" onClick={onClose} disabled={saving} className={UI_DIALOG_CANCEL}>ยกเลิก</button>
           <button type="submit" disabled={saving} className={UI_DIALOG_PRIMARY}><ConfirmSubmitLabel busy={saving}>{draft.isPublished ? "บันทึกและเผยแพร่" : "บันทึกฉบับร่าง"}</ConfirmSubmitLabel></button>

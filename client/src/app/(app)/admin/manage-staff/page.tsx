@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -25,7 +26,7 @@ import {
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 import type { Role } from "@/types/auth";
 import { hasRole } from "@/lib/roles";
 
@@ -78,12 +79,12 @@ const roleOptions: Array<{ label: string; value: StaffRole }> = [
 ];
 
 const roleBadgeMap: Record<StaffRole, string> = {
-  STUDENT_DEVELOPMENT: "bg-rose-100 text-rose-700",
-  ADMIN: "bg-violet-100 text-violet-700",
-  ADVISOR: "bg-amber-100 text-amber-700",
-  EXECUTIVE: "bg-cyan-100 text-cyan-700",
-  INSTRUCTOR: "bg-slate-100 text-slate-700",
-  MENTAL_HEALTH: "bg-blue-100 text-blue-700",
+  STUDENT_DEVELOPMENT: "border border-slate-300 bg-white text-slate-700",
+  ADMIN: "border border-slate-300 bg-white text-slate-700",
+  ADVISOR: "border border-slate-300 bg-white text-slate-700",
+  EXECUTIVE: "border border-slate-300 bg-white text-slate-700",
+  INSTRUCTOR: "border border-slate-300 bg-white text-slate-700",
+  MENTAL_HEALTH: "border border-slate-300 bg-white text-slate-700",
 };
 
 const roleLabelMap: Record<StaffRole, string> = {
@@ -558,14 +559,14 @@ export default function ManageStaffPage() {
             <RosterExportButton filters={rosterFilters} total={total} disabled={loadingUsers} />
             <Link
               href="/admin/import"
-              className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+              className={UI_BUTTON_SECONDARY}
             >
               นำเข้าบุคลากร
             </Link>
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-900 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-slate-800"
+              className={UI_BUTTON_PRIMARY}
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden />
               เพิ่มบุคลากรใหม่
@@ -626,19 +627,16 @@ export default function ManageStaffPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
                     <p className="mt-0.5 truncate text-xs text-slate-600">
-                      <span className="font-mono">{managedUser.employeeId || "-"}</span>
+                      <span className="tabular-nums">{managedUser.employeeId || "-"}</span>
                       {managedUser.email ? ` · ${managedUser.email}` : ""}
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {managedUser.roles.map((role) => (
-                        <span key={role} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${roleBadgeMap[role]}`}>
+                        <span key={role} className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${roleBadgeMap[role]}`}>
                           {roleLabelMap[role]}
                         </span>
                       ))}
-                      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                        <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                        {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
-                      </span>
+                      <span className={`${STATUS_BADGE_COMPACT} ${managedUser.status === "active" ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}</span>
                     </div>
                   </div>
                   <button type="button" onClick={() => openEditModal(managedUser)} className={`${UI_ACTION_PRIMARY_COMPACT} shrink-0`}>
@@ -653,7 +651,7 @@ export default function ManageStaffPage() {
               <table className="w-full table-fixed text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="hidden xl:table-cell w-16 px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="hidden xl:table-cell w-16 px-4 py-4 text-center font-medium">ลำดับ</th>
                     <th className="w-[38%] px-4 py-4 font-medium xl:w-[21%]">ชื่อ-นามสกุล</th>
                     <th className="w-[26%] px-4 py-4 font-medium xl:w-[17%]">บทบาท</th>
                     <th className="hidden xl:table-cell w-[12%] px-4 py-4 font-medium">รหัสพนักงาน</th>
@@ -666,32 +664,29 @@ export default function ManageStaffPage() {
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
                         <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
                           <p className="mt-1 truncate text-xs font-normal text-slate-600 xl:hidden">
-                            <span className="font-mono">{managedUser.employeeId || "-"}</span>
+                            <span className="tabular-nums">{managedUser.employeeId || "-"}</span>
                             {managedUser.email ? ` · ${managedUser.email}` : ""}
                           </p>
                         </td>
                         <td className="px-4 py-4">
                           <div className="flex flex-wrap gap-1">
                             {managedUser.roles.map((role) => (
-                              <span key={role} className={`inline-flex max-w-full rounded-md px-2 py-1 text-[10px] font-bold ${roleBadgeMap[role]}`}>
+                              <span key={role} className={`inline-flex max-w-full rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${roleBadgeMap[role]}`}>
                                 {roleLabelMap[role]}
                               </span>
                             ))}
                           </div>
                         </td>
-                        <td className="hidden xl:table-cell px-4 py-4 font-mono text-xs text-slate-700 [overflow-wrap:anywhere]" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-sm tabular-nums text-slate-700 [overflow-wrap:anywhere]" title={managedUser.employeeId || undefined}>{managedUser.employeeId || "-"}</td>
                         <td className="hidden xl:table-cell px-4 py-4 text-slate-600">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
                         <td className="px-4 py-4 text-center">
-                          <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                            <span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                            {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
-                          </span>
+                          <span className={`${STATUS_BADGE_COMPACT} ${managedUser.status === "active" ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}</span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 text-right">
                           <button
@@ -911,13 +906,13 @@ export default function ManageStaffPage() {
 
             </div>
             <div className="flex shrink-0 flex-wrap justify-center gap-3 border-t border-gray-100 bg-white px-5 py-3">
-              <button type="button" onClick={closeModal} className="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50">
+              <button type="button" onClick={closeModal} className={UI_DIALOG_CANCEL}>
                 ยกเลิก
               </button>
               <button
                 type="submit"
                 disabled={submitting || !canSubmit}
-                className="inline-flex min-w-[124px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60"
+                className={UI_DIALOG_PRIMARY}
               >
                 <ConfirmSubmitLabel busy={submitting}>
                   {submitting ? "กำลังบันทึก..." : "บันทึกข้อมูล"}

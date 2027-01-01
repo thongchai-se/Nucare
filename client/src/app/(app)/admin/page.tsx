@@ -92,13 +92,13 @@ type AdminSystemHealthResponse = {
 const adminOnlyViewSet = new Set<AdminRootView>(["dashboard", "audit", "reports", "settings"]);
 
 const roleBadgeMap: Record<Role, string> = {
-  STUDENT_DEVELOPMENT: "bg-rose-100 text-rose-700",
-  ADMIN: "bg-violet-100 text-violet-700",
-  ADVISOR: "bg-amber-100 text-amber-700",
-  EXECUTIVE: "bg-cyan-100 text-cyan-700",
-  INSTRUCTOR: "bg-slate-100 text-slate-700",
-  MENTAL_HEALTH: "bg-blue-100 text-blue-700",
-  STUDENT: "bg-emerald-100 text-emerald-700",
+  STUDENT_DEVELOPMENT: "border border-slate-300 bg-white text-slate-700",
+  ADMIN: "border border-slate-300 bg-white text-slate-700",
+  ADVISOR: "border border-slate-300 bg-white text-slate-700",
+  EXECUTIVE: "border border-slate-300 bg-white text-slate-700",
+  INSTRUCTOR: "border border-slate-300 bg-white text-slate-700",
+  MENTAL_HEALTH: "border border-slate-300 bg-white text-slate-700",
+  STUDENT: "border border-slate-300 bg-white text-slate-700",
 };
 
 const roleLabelMap: Record<Role, string> = {
@@ -118,7 +118,7 @@ const formatThaiDateTime = (value: string): string => {
   }
 
   return new Intl.DateTimeFormat("th-TH", {
-    day: "2-digit",
+    day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
@@ -133,7 +133,7 @@ const formatThaiDate = (value: string): string => {
   }
 
   return new Intl.DateTimeFormat("th-TH", {
-    day: "2-digit",
+    day: "numeric",
     month: "short",
     year: "numeric",
   }).format(date);

@@ -2,7 +2,7 @@ import { incomingSource, type IncomingSource } from "./incoming-alerts";
 import { learningNextAction, type LearningIssue, type LearningNextAction } from "./learning-issues";
 
 type Risk = "high" | "medium" | "normal" | "none";
-type Student = { id: string; name: string; studentId: string | null; year: string; riskLevel: Risk };
+type Student = { id: string; name: string; studentId: string | null; year: string; riskLevel: Risk; nextFollowUpDueAt?: string | null };
 type Review = {
   responseId: string; studentUserId: string; studentName: string; studentCode: string | null; year: string;
   riskLevel: "high" | "medium" | "normal"; urgent: boolean; submittedAt: string;
@@ -21,7 +21,9 @@ export type TodayTask<R, A, C> =
   | { kind: "review"; id: string; rank: number; at: string; review: R }
   | { kind: "alert"; id: string; rank: number; at: string; alert: A; source: IncomingSource }
   | { kind: "consultation"; id: string; rank: number; at: string; consultation: C }
-  | { kind: "learning"; id: string; rank: number; at: string; issue: LearningIssue; next: LearningNextAction };
+  | { kind: "learning"; id: string; rank: number; at: string; issue: LearningIssue; next: LearningNextAction }
+  /** ครบวันติดตามที่อาจารย์ตั้งไว้ */
+  | { kind: "followUp"; id: string; rank: number; at: string };
 
 export type TodayPerson<R, A, C> = {
   key: string;
@@ -36,6 +38,8 @@ export type TodayPerson<R, A, C> = {
 };
 
 const URGENT = 0;
+/** นัดภายในกี่วันจึงถือว่าผลประเมินมีแผนติดตามแล้ว */
+const PLANNED_VISIT_DAYS = 7;
 const byRank = <T extends { rank: number; at: string }>(left: T, right: T) =>
   left.rank - right.rank || Date.parse(left.at) - Date.parse(right.at);
 
@@ -69,8 +73,15 @@ export function buildAdvisorToday<R extends Review, A extends Alert, C extends C
     people.set(key, person);
   };
 
+  // มีนัดในไม่กี่วัน หรือรอบันทึกผลนัด ถือว่ากำลังติดตามอยู่ เรื่องเร่งด่วนยังต้องติดต่อทันที
+  const booked = new Map<string, number>();
+  for (const { studentId, status, scheduledAt } of input.consultations) {
+    const days = status === "AWAITING_OUTCOME" ? 0 : status === "SCHEDULED" && scheduledAt ? dayGap(input.now, new Date(scheduledAt)) : null;
+    if (days !== null) booked.set(studentId, Math.min(days, booked.get(studentId) ?? days));
+  }
+
   for (const review of input.reviews) {
-    if (review.followUp === "FOLLOWED_UP") continue;
+    if (review.followUp === "FOLLOWED_UP" || (!review.urgent && (booked.get(review.studentUserId) ?? Infinity) <= PLANNED_VISIT_DAYS)) continue;
     add(review.studentUserId, {
       studentId: review.studentUserId, name: review.studentName, code: review.studentCode, year: review.year, riskLevel: review.riskLevel,
     }, {
@@ -99,8 +110,16 @@ export function buildAdvisorToday<R extends Review, A extends Alert, C extends C
     });
   }
 
+  for (const student of input.students) {
+    const due = student.nextFollowUpDueAt;
+    if (!due || booked.has(student.id) || dayGap(input.now, new Date(due)) > 0) continue;
+    add(student.id, {
+      studentId: student.id, name: student.name, code: student.studentId, year: student.year, riskLevel: student.riskLevel,
+    }, { kind: "followUp", id: `follow-up-${student.id}`, at: due, rank: 2 });
+  }
+
   for (const issue of input.learningIssues) {
-    const next = issue.isResponsible ? learningNextAction(issue, input.now) : null;
+    const next = learningNextAction(issue, input.now);
     if (!next) continue;
     const { student } = issue;
     add(student.id, {
@@ -127,11 +146,16 @@ export function activeTodayTab(picked: TodayAction | "done" | null, counts: Reco
   return (["contact", "outcome", "schedule"] as const).find((action) => counts[action]) ?? null;
 }
 
-/** เลือกขั้นต่อไปเพียงอย่างเดียวต่อคน คุยก่อน แล้วจดผลนัด แล้วค่อยนัดเวลา เรื่องที่เหลือนับไว้ */
-export function nextStep<R, A, C extends { status: string }>(person: { tasks: readonly TodayTask<R, A, C>[] }) {
-  const action = (["contact", "outcome", "schedule"] as const).find((step) => person.tasks.some((task) => actionOf(task) === step))!;
-  const main = person.tasks.find((task) => actionOf(task) === action)!;
-  return { action, main, others: person.tasks.filter((task) => task !== main) };
+/**
+ * แบ่งคนตามสิ่งที่ต้องทำ คนที่มีงานหลายแบบอยู่ได้หลายกลุ่ม ตัวเลขจึงตรงกับหน้าคำขอปรึกษา
+ * แต่ละกลุ่มมีคนละหนึ่งแถว main คืองานแรกของกลุ่มนั้น others คือเรื่องที่เหลือทั้งหมดของคนเดียวกัน
+ */
+export function groupTodayByAction<R, A, C extends { status: string }>(people: readonly TodayPerson<R, A, C>[]) {
+  const rowsOf = (action: TodayAction) => people.flatMap((person) => {
+    const main = person.tasks.find((task) => actionOf(task) === action);
+    return main ? [{ person, main, others: person.tasks.filter((task) => task !== main) }] : [];
+  }).sort((left, right) => byRank(left.main, right.main));
+  return { contact: rowsOf("contact"), outcome: rowsOf("outcome"), schedule: rowsOf("schedule") };
 }
 
 /** คนที่ต้องติดต่อก่อนคือเร่งด่วน เสี่ยงสูง หรือเรื่องแจ้งระดับรุนแรง ที่เหลือรอตอบตามลำดับ */
@@ -152,11 +176,13 @@ type WaitingTask =
   | { kind: "review"; at: string; review: { followUp: string } }
   | { kind: "alert"; at: string; alert: { status: string } }
   | { kind: "consultation"; at: string; consultation: { status: string } }
-  | { kind: "learning"; at: string; next: Pick<LearningNextAction, "state"> };
+  | { kind: "learning"; at: string; next: Pick<LearningNextAction, "state"> }
+  | { kind: "followUp"; at: string };
 
 /** จำนวนวันที่รอได้ ใช้ตัวเลขเดียวกับ OVERDUE_RULES ฝั่ง server ที่ใช้เตือนงานค้าง */
 const waitLimit = (task: WaitingTask): number => {
   if (task.kind === "review") return task.review.followUp === "ACKNOWLEDGED" ? 7 : 3;
+  if (task.kind === "followUp") return 1;
   if (task.kind === "alert") return task.alert.status === "ACKNOWLEDGED" ? 7 : 3;
   // ขั้นตอนที่พ้นวันกำหนดถือว่าค้างทันที
   if (task.kind === "learning") return task.next.state === "DUE" ? 1 : task.next.state === "CLOSE" ? 7 : 3;

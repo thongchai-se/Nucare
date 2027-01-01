@@ -26,7 +26,7 @@ test("รายชื่อคิวติดป้ายด่วนให้�
     getCaseStatusLabel: () => "รอรับเคส",
     formatThaiDate: (value: string) => value,
     formatQueueWait: () => "รอ 1 ชั่วโมง",
-    openCareModal: () => {},
+    onRecordCare: () => {},
     openAppointmentModal: () => {},
     onUpdateAppointmentStatus: () => {},
     scheduledAppointmentsByReferral: new Map(),
@@ -36,7 +36,8 @@ test("รายชื่อคิวติดป้ายด่วนให้�
     onAcceptCase: () => {},
     onCloseCase: () => {},
   }));
-  const [list, detail] = html.split('aria-label="รายละเอียดเคส"');
-  assert.deepEqual(list.match(/นักศึกษา [กข]|>ด่วน</g), ["นักศึกษา ก", "นักศึกษา ข", ">ด่วน<"]);
-  assert.doesNotMatch(detail, />ด่วน</);
+  // แถวของตาราง: นักศึกษา ข เท่านั้นที่มีป้ายด่วน และยังไม่เปิดรายละเอียดเอง
+  const rows = html.split("<tr").slice(2);
+  assert.deepEqual(rows.slice(0, 2).map((row) => [/นักศึกษา ข/.test(row.split("</tr>")[0]), />ด่วน</.test(row.split("</tr>")[0])]), [[false, false], [true, true]]);
+  assert.doesNotMatch(html, /aria-label="รายละเอียดเคส"/);
 });

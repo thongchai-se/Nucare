@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell } from "@/components/ui/roster-table";
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { AdminPage } from "@/components/admin/admin-page";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -58,44 +60,35 @@ export default function AccessRequestsPage() {
             <InlineAlert>{error}</InlineAlert>
             <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setAttempt((value) => value + 1)}>ลองใหม่</button>
           </div>
-        ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดคำขอ" /> : !data.requests.length ? (
-          <p className="px-4 py-12 text-center text-sm text-slate-600">{status === "PENDING" ? "ไม่มีคนรออนุมัติ" : "ไม่มีคำขอในสถานะนี้"}</p>
-        ) : (
+        ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดคำขอ" /> : (
           <>
-            <ul className={`divide-y divide-slate-100 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-              {data.requests.map((request) => (
-                <li key={request.id} className="grid gap-x-6 gap-y-3 px-4 py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] xl:px-6">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold text-slate-950 [overflow-wrap:anywhere]">{requestName(request)}</h2>
-                    <p className="mt-0.5 text-sm text-slate-600">ขอเมื่อ {formatThaiDate(request.createdAt)}</p>
-                  </div>
-                  <div className="min-w-0 space-y-0.5 text-sm leading-6 text-slate-800">
-                    {accessRequestCode(request) ? <p className="tabular-nums">รหัส {accessRequestCode(request)}</p> : null}
-                    {request.email ? <p className="[overflow-wrap:anywhere]">{request.email}</p> : null}
-                    {request.reviewReason ? <p className="text-slate-700 [overflow-wrap:anywhere]">เหตุผลที่ไม่อนุมัติ: {request.reviewReason}</p> : null}
-                  </div>
-                  <div className="flex flex-nowrap items-center gap-2 self-start lg:justify-end">
-                    {request.status === "PENDING" ? (
-                      <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-10`} onClick={() => setRejecting(request)}>ไม่อนุมัติ</button>
-                    ) : (
-                      <div className="text-sm text-slate-600 lg:text-right">
-                        <span className={`${STATUS_BADGE_COMPACT} ${PRIVACY_STATUS_STYLES[request.status]}`}>{STATUS_LABELS[request.status]}</span>
-                        {request.reviewedAt ? <p className="mt-1">{formatThaiDate(request.reviewedAt)}</p> : null}
-                      </div>
-                    )}
-                    {request.status !== "APPROVED" ? (
-                      <button type="button" className={`${request.status === "PENDING" ? UI_ACTION_PRIMARY_COMPACT : UI_ACTION_SECONDARY_COMPACT} min-h-10`} onClick={() => setApproving(request)}>
-                        {request.status === "PENDING" ? "อนุมัติ" : "เปลี่ยนเป็นอนุมัติ"}
-                      </button>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <ListPaginationFooter total={data.total} currentPage={data.page} pending={loading}
+            <RecordTable
+              label="คำขอเข้าใช้ระบบ" items={data.requests} rowKey={({ id }) => id} busy={loading}
+              emptyMessage={status === "PENDING" ? "ไม่มีคนรออนุมัติ" : "ไม่มีคำขอในสถานะนี้"}
+              columns={[
+                { key: "name", label: "ผู้ขอ", width: "28%", render: (request) => <RosterPersonCell name={requestName(request)} meta={accessRequestCode(request) ? `รหัส ${accessRequestCode(request)}` : undefined} /> },
+                { key: "email", label: "อีเมล", width: "28%", render: (request) => request.email || "-" },
+                { key: "status", label: "สถานะ", width: "20%", render: (request) => (
+                  <>
+                    <span className={`${STATUS_BADGE_COMPACT} ${PRIVACY_STATUS_STYLES[request.status]}`}>{STATUS_LABELS[request.status]}</span>
+                    <p className="mt-1 text-xs text-slate-600">{request.reviewedAt ? `พิจารณา ${formatThaiDate(request.reviewedAt)}` : `ขอเมื่อ ${formatThaiDate(request.createdAt)}`}</p>
+                    {request.reviewReason ? <p className="mt-1 text-xs text-slate-700">เหตุผล: {request.reviewReason}</p> : null}
+                  </>
+                ) },
+              ]}
+              actions={(request) => request.status === "APPROVED" ? null : (
+                <>
+                  {request.status === "PENDING" ? <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => setRejecting(request)}>ไม่อนุมัติ</button> : null}
+                  <button type="button" className={request.status === "PENDING" ? UI_ACTION_PRIMARY_COMPACT : UI_ACTION_SECONDARY_COMPACT} onClick={() => setApproving(request)}>
+                    {request.status === "PENDING" ? "อนุมัติ" : "เปลี่ยนเป็นอนุมัติ"}
+                  </button>
+                </>
+              )}
+            />
+            {data.total ? <ListPaginationFooter total={data.total} currentPage={data.page} pending={loading}
               rangeStart={(data.page - 1) * data.pageSize + 1} rangeEnd={(data.page - 1) * data.pageSize + data.requests.length}
               canGoPrev={data.page > 1} canGoNext={data.page * data.pageSize < data.total}
-              onPrev={() => setQuery({ status, page: page - 1 })} onNext={() => setQuery({ status, page: page + 1 })} />
+              onPrev={() => setQuery({ status, page: page - 1 })} onNext={() => setQuery({ status, page: page + 1 })} /> : null}
           </>
         )}
       </RosterTableCard>
@@ -189,7 +182,9 @@ function ApproveDialog({ request, onClose, onDone }: DecisionProps) {
     <AppDialogShell labelledBy={`${id}-title`} panelClassName="max-w-lg" onEscape={saving ? undefined : onClose}>
       <AppDialogHeader titleId={`${id}-title`} title="อนุมัติและสร้างบัญชี" subtitle={[accessRequestCode(request), request.email].filter(Boolean).join(" · ")} onClose={onClose} busy={saving} />
       <form noValidate onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-        <fieldset disabled={saving} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+        {/* fieldset เลื่อนเองไม่ได้ในกรอบ flex จึงให้ div เป็นกรอบเลื่อน */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
           <div>
             <label htmlFor={`${id}-role`} className={labelClass}>บทบาท</label>
             <select id={`${id}-role`} className={fieldClass} value={form.role} data-dialog-initial-focus="" onChange={(event) => update({ role: event.target.value as AccessRole })}>
@@ -225,6 +220,7 @@ function ApproveDialog({ request, onClose, onDone }: DecisionProps) {
           ) : null}
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </fieldset>
+        </div>
         <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-200 bg-slate-50 p-5 sm:flex-row">
           <button type="button" className={UI_DIALOG_CANCEL} disabled={saving} onClick={onClose}>ยกเลิก</button>
           <button type="submit" className={UI_DIALOG_PRIMARY} disabled={saving}><ConfirmSubmitLabel busy={saving}>อนุมัติ</ConfirmSubmitLabel></button>

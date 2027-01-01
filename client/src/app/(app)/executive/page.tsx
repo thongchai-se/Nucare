@@ -186,7 +186,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
     ["ประเมินแล้ว", bucket.screenedCount],
     ["อัตราประเมิน (%)", bucket.screenedPercent],
     ["กลุ่มเสี่ยงสูง (% ของคนที่ประเมินแล้ว)", bucket.highRiskPercent],
-    ["คะแนน GHQ-28 เฉลี่ย", bucket.avgGhq28Score === null ? "-" : bucket.avgGhq28Score],
+    ["คะแนน GHQ-28 เฉลี่ย (เต็ม 28)", bucket.avgGhq28Score === null ? "-" : bucket.avgGhq28Score],
     ["ความทุกข์: ปกติ", bucket.distressCounts.NORMAL],
     ["ความทุกข์: ระดับน้อย", bucket.distressCounts.MILD],
     ["ความทุกข์: ระดับปานกลาง", bucket.distressCounts.MODERATE],
@@ -217,7 +217,7 @@ const exportExecutiveCsv = (dashboard: ExecutiveDashboardResponse, yearFilter: E
         "ประเมินแล้ว",
         "อัตราประเมิน (%)",
         "เสี่ยงสูง (% ของคนที่ประเมินแล้ว)",
-        "คะแนน GHQ-28 เฉลี่ย",
+        "คะแนน GHQ-28 เฉลี่ย (เต็ม 28)",
         "ปกติ",
         "น้อย",
         "ปานกลาง",
@@ -801,7 +801,6 @@ function ExecutiveDashboardContent() {
           )}
           <ExecutiveStudentLookup
             yearFilter={yearFilter}
-            onYearFilterChange={setYearFilter}
             selectedStudentId={selectedStudentId}
             onSelectStudent={setSelectedStudentId}
           />

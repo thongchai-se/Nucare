@@ -1,6 +1,7 @@
 import { AlertType, ReferralTarget } from "@prisma/client";
 import { prisma } from "./prisma";
 import { WELFARE_REFERRAL_LABEL } from "./student-development-case-view";
+import { formatStudentIdForResponse } from "./user-format";
 
 export type ReferralAlertPortalFields = {
   type: AlertType;
@@ -60,7 +61,7 @@ export async function filterReferralAlertsForPortalTarget<T extends ReferralAler
   );
 }
 
-/** ปิดข้อความเหตุผลเดิมจากแจ้งเตือนเคสสวัสดิการ รวมถึงเคสที่ถูกลบแล้ว */
+/** ปิดข้อความเหตุผลเดิมจากแจ้งเตือนเคสสวัสดิการ เหลือชื่อนักศึกษาให้รู้ว่าเป็นเรื่องของใคร เคสที่ถูกลบแล้วไม่มีชื่อ */
 export async function redactWelfareReferralAlerts<T extends ReferralAlertPortalFields & { message: string }>(
   alerts: T[],
   db: Pick<typeof prisma, "caseReferral"> = prisma,
@@ -69,11 +70,16 @@ export async function redactWelfareReferralAlerts<T extends ReferralAlertPortalF
     alert.sourceType === "CaseReferral" && alert.sourceId ? [alert.sourceId] : [],
   ))];
   const referrals = referralIds.length ? await db.caseReferral.findMany({
-    where: { id: { in: referralIds }, target: { not: ReferralTarget.STUDENT_DEVELOPMENT } },
-    select: { id: true },
+    where: { id: { in: referralIds } },
+    select: { id: true, target: true, student: { select: { name: true, studentId: true } } },
   }) : [];
-  const otherReferralIds = new Set(referrals.map(({ id }) => id));
-  return alerts.map((alert) => alert.sourceType === "CaseReferral" && !otherReferralIds.has(alert.sourceId ?? "")
-    ? { ...alert, message: WELFARE_REFERRAL_LABEL }
-    : alert);
+  const referralById = new Map(referrals.map((referral) => [referral.id, referral]));
+  return alerts.map((alert) => {
+    if (alert.sourceType !== "CaseReferral") return alert;
+    const referral = referralById.get(alert.sourceId ?? "");
+    if (referral && referral.target !== ReferralTarget.STUDENT_DEVELOPMENT) return alert;
+    if (!referral) return { ...alert, message: WELFARE_REFERRAL_LABEL };
+    const code = formatStudentIdForResponse(referral.student.studentId);
+    return { ...alert, message: `${referral.student.name}${code ? ` (${code})` : ""} · ${WELFARE_REFERRAL_LABEL}` };
+  });
 }

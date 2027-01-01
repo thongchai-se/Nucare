@@ -69,7 +69,9 @@ function CarePlanDialog({ planPath, plan, studentName, onClose, onSaved }: {
     <AppDialogShell labelledBy={`${id}-title`} onEscape={saving ? undefined : onClose} panelClassName="max-w-2xl">
       <AppDialogHeader titleId={`${id}-title`} title="แผนการดูแลรายบุคคล" subtitle={studentName} onClose={onClose} busy={saving} />
       <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
-        <fieldset disabled={saving} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
+        {/* fieldset เลื่อนเองไม่ได้ในกรอบ flex จึงให้ div เป็นกรอบเลื่อน */}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5 sm:p-6">
+        <fieldset disabled={saving} className="min-w-0 space-y-5">
           <label className="block">
             <span className="mb-1 block text-sm font-bold text-slate-700">เป้าหมายการดูแล</span>
             <textarea rows={2} maxLength={1000} value={goal} onChange={(event) => { setGoal(event.target.value); setError(""); }}
@@ -77,7 +79,7 @@ function CarePlanDialog({ planPath, plan, studentName, onClose, onSaved }: {
           </label>
           <div>
             <p className="text-sm font-bold text-slate-700">ขั้นตอน</p>
-            <p className="mt-0.5 text-sm leading-6 text-slate-600">นักศึกษาเห็นเฉพาะขั้นตอนที่เลือกผู้รับผิดชอบเป็นนักศึกษา</p>
+            <p className="mt-0.5 text-sm leading-6 text-slate-600">ขั้นตอนของนักศึกษาจะแสดงให้นักศึกษาเห็น และนักศึกษาเป็นคนกดว่าทำเสร็จแล้ว</p>
             <ul ref={list} className="mt-3 space-y-3">
               {steps.map((step, index) => (
                 <li key={step.key} className="rounded-xl bg-slate-50 p-3">
@@ -115,6 +117,7 @@ function CarePlanDialog({ planPath, plan, studentName, onClose, onSaved }: {
           </div>
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </fieldset>
+        </div>
         <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">
           <button type="button" onClick={onClose} disabled={saving} className={UI_DIALOG_CANCEL}>ยกเลิก</button>
           <button type="submit" disabled={saving} className={UI_DIALOG_PRIMARY}><ConfirmSubmitLabel busy={saving}>บันทึกแผน</ConfirmSubmitLabel></button>
@@ -242,7 +245,9 @@ export function CarePlanPanel({ basePath, referralId, studentName, readOnly = fa
                 {step.result ? <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800 [overflow-wrap:anywhere]">ผล: {step.result}</p> : null}
               </div>
               {readOnly ? null : step.doneAt ? (
-                <button type="button" disabled={reopening} onClick={() => void reopen(step)} className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0`} aria-label={`ยังไม่เสร็จ: ${step.title}`}>ยังไม่เสร็จ</button>
+                <button type="button" disabled={reopening} onClick={() => void reopen(step)} className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0`} aria-label={`${step.owner === "STUDENT" ? "ให้ทำอีกครั้ง" : "ยังไม่เสร็จ"}: ${step.title}`}>{step.owner === "STUDENT" ? "ให้ทำอีกครั้ง" : "ยังไม่เสร็จ"}</button>
+              ) : step.owner === "STUDENT" ? (
+                <span className="shrink-0 self-center text-xs text-slate-600">รอนักศึกษากดเอง</span>
               ) : (
                 <button type="button" onClick={() => setFinishing(step)} className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0`} aria-label={`เสร็จแล้ว: ${step.title}`}>เสร็จแล้ว</button>
               )}

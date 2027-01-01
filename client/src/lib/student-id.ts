@@ -25,3 +25,7 @@ export const formatStudentIdInput = (value: string): string => {
 
   return `${digitsOnly.slice(0, 9)}-${digitsOnly.slice(9)}`;
 };
+
+/** รหัสและชั้นปีในบรรทัดเดียว รูปแบบเดียวกันทุกตาราง */
+export const studentLine = (code: string | null | undefined, year?: string | number | null): string =>
+  [code ? formatStudentIdDisplay(code) : "ไม่ระบุรหัส", year && year !== "-" ? `ปี ${year}` : ""].filter(Boolean).join(" · ");

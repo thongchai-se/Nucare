@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { StudentSearchPicker, type StudentSearchOption } from "@/components/advisor/student-search-picker";
+import { TeacherPicker, type TeacherOption } from "@/components/teacher-picker";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -14,64 +15,7 @@ const SEARCH_MIN_CHARS = 2;
 const SEARCH_DELAY_MS = 250;
 const fieldClass = "w-full rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-900 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-[#0057A8] sm:text-sm";
 
-type Teacher = { id: string; name: string; isAdvisor: boolean };
 export type SearchStudents = (query: string, signal: AbortSignal) => Promise<StudentSearchOption[]>;
-
-/** เลือกอาจารย์ผู้รับ อาจารย์ที่ปรึกษาของนักศึกษาขึ้นก่อน คนอื่นค้นด้วยชื่อ */
-function TeacherPicker({ studentId, selected, disabled, onSelect, onError }: {
-  studentId: string; selected: Teacher | null; disabled: boolean; onSelect: (teacher: Teacher) => void; onError: (message: string) => void;
-}) {
-  const id = useId();
-  const [query, setQuery] = useState("");
-  const [teachers, setTeachers] = useState<Teacher[] | null>(null);
-
-  useEffect(() => {
-    const request = new AbortController();
-    const timer = window.setTimeout(async () => {
-      try {
-        const { data } = await api.get<{ teachers: Teacher[] }>(`${CONSULTATION_SIDES.STUDENT_DEVELOPMENT.path}/teachers`, {
-          params: { studentId, search: query.trim() }, signal: request.signal,
-        });
-        if (!request.signal.aborted) setTeachers(data.teachers);
-      } catch (cause) {
-        if (!request.signal.aborted) onError(getApiErrorMessage(cause, "โหลดรายชื่ออาจารย์ไม่สำเร็จ กรุณาลองใหม่"));
-      }
-    }, SEARCH_DELAY_MS);
-    return () => {
-      window.clearTimeout(timer);
-      request.abort();
-    };
-  }, [onError, query, studentId]);
-
-  // คนที่เลือกไว้ไม่หายไปเมื่อพิมพ์ค้นหาใหม่
-  const options = selected && !teachers?.some((teacher) => teacher.id === selected.id) ? [selected, ...(teachers ?? [])] : teachers ?? [];
-  return (
-    <fieldset className="space-y-2">
-      <legend className="mb-1.5 text-sm font-semibold text-slate-700">ส่งถึงอาจารย์</legend>
-      <input
-        type="search" aria-label="ค้นหาชื่ออาจารย์" placeholder="ค้นหาชื่ออาจารย์" value={query} maxLength={100} disabled={disabled}
-        onChange={(event) => setQuery(event.target.value)} className={fieldClass}
-      />
-      <div className="max-h-52 space-y-2 overflow-y-auto" aria-live="polite">
-        {options.map((teacher) => (
-          <label key={teacher.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5 hover:bg-slate-50">
-            <input
-              type="radio" name={`${id}-teacher`} checked={selected?.id === teacher.id} disabled={disabled}
-              onChange={() => onSelect(teacher)} className="size-4 shrink-0 accent-[#0057A8]"
-            />
-            <span className="min-w-0 text-sm">
-              <span className="block font-medium text-slate-900 [overflow-wrap:anywhere]">{teacher.name}</span>
-              {teacher.isAdvisor ? <span className="block text-xs text-slate-600">อาจารย์ที่ปรึกษาของนักศึกษาคนนี้</span> : null}
-            </span>
-          </label>
-        ))}
-        {teachers && !options.length ? (
-          <p className="py-2 text-sm text-slate-600">{query.trim() ? "ไม่พบอาจารย์ที่ตรงกับคำค้น" : "ยังไม่มีอาจารย์ที่ปรึกษา ค้นหาอาจารย์คนอื่นได้"}</p>
-        ) : null}
-      </div>
-    </fieldset>
-  );
-}
 
 /** เริ่มเรื่องใหม่กับอีกฝ่าย ถ้ามีเรื่องของคู่นี้ที่ยังไม่จบ ข้อความจะต่อในเรื่องเดิม */
 export function NewConsultationDialog({ side, searchStudents, onClose, onSent }: {
@@ -82,7 +26,7 @@ export function NewConsultationDialog({ side, searchStudents, onClose, onSent }:
   const [options, setOptions] = useState<StudentSearchOption[]>([]);
   const [searching, setSearching] = useState(false);
   const [student, setStudent] = useState<StudentSearchOption | null>(null);
-  const [teacher, setTeacher] = useState<Teacher | null>(null);
+  const [teacher, setTeacher] = useState<TeacherOption | null>(null);
   const [message, setMessage] = useState("");
   const [isUrgent, setIsUrgent] = useState(false);
   const [error, setError] = useState("");
@@ -163,7 +107,10 @@ export function NewConsultationDialog({ side, searchStudents, onClose, onSent }:
             />
           )}
           {toTeacher && student ? (
-            <TeacherPicker key={student.id} studentId={student.id} selected={teacher} disabled={sending} onSelect={setTeacher} onError={setError} />
+            <TeacherPicker
+              key={student.id} path={`${CONSULTATION_SIDES.STUDENT_DEVELOPMENT.path}/teachers`} studentId={student.id} legend="ส่งถึงอาจารย์"
+              idleMessage="ยังไม่มีอาจารย์ที่ปรึกษา ค้นหาอาจารย์คนอื่นได้" selected={teacher} disabled={sending} onSelect={setTeacher} onError={setError}
+            />
           ) : null}
           <div>
             <label htmlFor={`${id}-message`} className="mb-1.5 block text-sm font-semibold text-slate-700">เรื่องที่อยากคุย</label>

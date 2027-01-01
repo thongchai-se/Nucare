@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import {
@@ -17,6 +18,7 @@ import { UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from
 export function ConsultationThreadDialog({ side, item, onClose, onChanged, onEnded }: {
   side: ConsultationSide; item: StaffConsultation; onClose: () => void; onChanged: () => void; onEnded: () => void;
 }) {
+  const nameOrYou = useNameOrYou();
   const id = useId();
   const endRef = useRef<HTMLDivElement>(null);
   const [thread, setThread] = useState<StaffConsultationThread | null>(null);
@@ -80,7 +82,7 @@ export function ConsultationThreadDialog({ side, item, onClose, onChanged, onEnd
     }
   };
 
-  const subtitle = [item.student.studentCode, side === "STUDENT_DEVELOPMENT" ? `${TEACHER_KIND_LABEL[item.teacherKind]} ${item.teacher.name}` : null]
+  const subtitle = [item.student.studentCode, side === "STUDENT_DEVELOPMENT" ? `${TEACHER_KIND_LABEL[item.teacherKind]} ${nameOrYou(item.teacher.name)}` : null]
     .filter(Boolean).join(" · ");
   return (
     <AppDialogShell labelledBy={`${id}-title`} panelClassName="max-w-2xl" onEscape={busy ? undefined : onClose}>
@@ -93,7 +95,7 @@ export function ConsultationThreadDialog({ side, item, onClose, onChanged, onEnd
               return (
                 <li key={entry.id} className={`flex flex-col ${own ? "items-end" : "items-start"}`}>
                   <p className="mb-1 text-xs text-slate-600">
-                    {entry.authorName ?? SIDE_NAME[entry.side]} · {formatThaiDateTime(entry.createdAt)}
+                    {nameOrYou(entry.authorName) ?? SIDE_NAME[entry.side]} · {formatThaiDateTime(entry.createdAt)}
                   </p>
                   <p className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-6 [overflow-wrap:anywhere] ${own ? "bg-[#0057A8] text-white" : "bg-slate-100 text-slate-900"}`}>
                     {entry.body}

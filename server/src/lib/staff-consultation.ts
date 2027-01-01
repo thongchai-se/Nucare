@@ -185,7 +185,12 @@ export async function listStaffConsultations(viewer: ConsultationViewer, { statu
   const where: Prisma.StaffConsultationWhereInput = {
     ...consultationScope(viewer), status: status === "closed" ? Status.CLOSED : { not: Status.CLOSED },
   };
-  const [total, waiting] = await Promise.all([prisma.staffConsultation.count({ where }), countWaitingConsultations(viewer)]);
+  const [open, closedCount, waiting] = await Promise.all([
+    prisma.staffConsultation.count({ where: { ...consultationScope(viewer), status: { not: Status.CLOSED } } }),
+    prisma.staffConsultation.count({ where: { ...consultationScope(viewer), status: Status.CLOSED } }),
+    countWaitingConsultations(viewer),
+  ]);
+  const total = status === "closed" ? closedCount : open;
   const currentPage = Math.min(page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const rows = await prisma.staffConsultation.findMany({
     where,
@@ -194,9 +199,13 @@ export async function listStaffConsultations(viewer: ConsultationViewer, { statu
       ...(status === "open" ? [{ status: viewer.side === Side.TEACHER ? "desc" as const : "asc" as const }, { isUrgent: "desc" as const }] : []),
       { updatedAt: "desc" }, { id: "asc" },
     ],
-    skip: (currentPage - 1) * PAGE_SIZE, take: PAGE_SIZE, select: summarySelect,
+    skip: (currentPage - 1) * PAGE_SIZE, take: PAGE_SIZE,
+    select: { ...summarySelect, messages: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { side: true, body: true } } },
   });
-  return { total, waiting, page: currentPage, pageSize: PAGE_SIZE, consultations: rows.map((row) => toSummary(row, viewer.side)) };
+  return {
+    total, counts: { open, closed: closedCount }, waiting, page: currentPage, pageSize: PAGE_SIZE,
+    consultations: rows.map(({ messages: [latest], ...row }) => ({ ...toSummary(row, viewer.side), lastMessage: latest ?? null })),
+  };
 }
 
 /** ข้อความทั้งเรื่อง เรียงจากเก่าไปใหม่ */

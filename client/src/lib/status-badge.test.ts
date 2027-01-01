@@ -14,7 +14,7 @@ describe("status-badge helpers", () => {
   });
 
   it("SB-02 รูปทรงแบดจ์กะทัดรัดและเร่งด่วนไม่ว่าง", () => {
-    assert.match(STATUS_BADGE_COMPACT, /rounded-md/);
+    assert.match(STATUS_BADGE_COMPACT, /rounded-full/);
     assert.match(URGENT_BADGE_CLASS, /red/);
   });
 });

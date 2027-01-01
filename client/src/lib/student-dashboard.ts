@@ -150,6 +150,7 @@ export function normalizePreferredChannelOptions(
 
 /** คำใบ้ช่องกรอกสถานที่ตอนเสนอนัด (ฝั่งอาจารย์) */
 export function scheduleLocationPlaceholder(channel: string): string {
+  if (channel === "PHONE") return "เช่น โทรเข้าเบอร์ที่นักศึกษาให้ไว้";
   if (channel === "ONLINE") {
     return "วางลิงก์ประชุม HTTPS จาก Teams หรือ Zoom";
   }
@@ -158,6 +159,9 @@ export function scheduleLocationPlaceholder(channel: string): string {
   }
   return "เช่น ห้องที่ปรึกษาชั้น 2";
 }
+
+/** หัวข้อของนัดที่อาจารย์เป็นคนเริ่ม ต้องตรงกับฝั่งเซิร์ฟเวอร์ */
+export const ADVISOR_APPOINTMENT_TOPIC = "อาจารย์ที่ปรึกษานัดพบ";
 
 /** นักศึกษายกเลิกได้ระหว่างรอนัด และหลังยืนยันนัดแล้วจนถึงเวลานัด */
 export function canStudentCancelConsultation(

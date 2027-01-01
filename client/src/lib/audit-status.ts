@@ -1,3 +1,4 @@
+import { UI_STATUS_DANGER, UI_STATUS_DONE, UI_STATUS_PENDING, UI_STATUS_SCHEDULED } from "./ui-classes";
 /**
  * สถานะแสดงผลบันทึกระบบ — รวมผลดำเนินการปกติกับระดับความปลอดภัย
  * — สอดคล้องกับ server/src/lib/audit-status.ts
@@ -132,17 +133,17 @@ export function getAuditDisplayStatusLabel(status: AuditDisplayStatus): string {
 export function getAuditDisplayStatusClassName(status: AuditDisplayStatus): string {
   switch (status) {
     case "Success":
-      return "bg-emerald-100 text-emerald-700";
+      return UI_STATUS_DONE;
     case "Partial":
-      return "bg-amber-100 text-amber-700";
+      return UI_STATUS_PENDING;
     case "Failed":
-      return "bg-red-100 text-red-700";
+      return UI_STATUS_DANGER;
     case "Critical":
-      return "bg-red-100 text-red-800";
+      return UI_STATUS_DANGER;
     case "High":
-      return "bg-amber-100 text-amber-900";
+      return UI_STATUS_PENDING;
     case "Watch":
-      return "bg-orange-100 text-orange-800";
+      return UI_STATUS_SCHEDULED;
     default: {
       const _exhaustive: never = status;
       return _exhaustive;

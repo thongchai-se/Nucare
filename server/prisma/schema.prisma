@@ -309,6 +309,7 @@ model User {
   studentBehaviorRecords            BehaviorRecord[]              @relation("BehaviorRecordStudent")
   learningIssues                    LearningIssue[]               @relation("LearningIssueStudent")
   reportedLearningIssues            LearningIssue[]               @relation("LearningIssueReporter")
+  instructedLearningIssues          LearningIssue[]               @relation("LearningIssueInstructor")
   resolvedLearningIssues            LearningIssue[]               @relation("LearningIssueResolver")
   receivedAlerts                    Alert[]                       @relation("AlertRecipient")
   triggeredAlerts                   Alert[]                       @relation("AlertActor")
@@ -549,22 +550,29 @@ model AssessmentAnswer {
 }
 
 model CareRecord {
-  id        String   @id @default(cuid())
-  studentId String
-  advisorId String
-  careDate  DateTime
-  careType  String
-  topic     String
-  action    String
-  outcome   String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String        @id @default(cuid())
+  studentId  String
+  advisorId  String
+  careDate   DateTime
+  careType   String
+  topic      String
+  action     String
+  outcome    String?
+  /// อาการเทียบกับการคุยครั้งก่อน ว่างเมื่อยังเทียบไม่ได้
+  progress   CareProgress?
+  /// วันที่อาจารย์เลือกว่าจะติดตามอีกครั้ง ว่างเมื่อไม่ต้องติดตาม
+  nextDueAt  DateTime?
+  /// เวลาที่ติดตามตามกำหนดแล้วหรือส่งต่อให้ทีมอื่น ว่างระหว่างที่ยังรอติดตาม
+  nextDoneAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
 
   student User @relation("CareRecordStudent", fields: [studentId], references: [id], onDelete: Cascade)
   advisor User @relation("CareRecordAdvisor", fields: [advisorId], references: [id], onDelete: Restrict)
 
   @@index([studentId, careDate])
   @@index([advisorId, createdAt])
+  @@index([nextDoneAt, nextDueAt])
 }
 
 model StudentAdvisorAssignment {
@@ -773,6 +781,8 @@ model LearningIssue {
   id               String                @id @default(cuid())
   studentId        String
   reporterId       String
+  /// อาจารย์ผู้สอนที่ที่ปรึกษาเลือกประสาน ว่างเมื่อใช้ผู้แจ้ง
+  instructorId     String?
   type             LearningIssueType
   category         LearningIssueCategory
   courseCode       String?
@@ -790,11 +800,13 @@ model LearningIssue {
 
   student    User               @relation("LearningIssueStudent", fields: [studentId], references: [id], onDelete: Cascade)
   reporter   User               @relation("LearningIssueReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  instructor User?              @relation("LearningIssueInstructor", fields: [instructorId], references: [id], onDelete: SetNull)
   resolvedBy User?              @relation("LearningIssueResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
   steps      LearningPlanStep[]
 
   @@index([studentId, resolvedAt, createdAt])
   @@index([reporterId, createdAt])
+  @@index([instructorId, createdAt])
   @@index([resolvedByUserId])
   @@index([occurredAt])
 }

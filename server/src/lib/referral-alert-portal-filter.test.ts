@@ -82,16 +82,19 @@ describe("referral-alert-portal-filter", () => {
   });
 });
 
-it("redacts historic welfare notification text even after its referral was deleted", async () => {
+it("replaces welfare notification text with the student name, and only the label once the referral was deleted", async () => {
   const base = { type: AlertType.REFERRAL_RECEIVED, sourceType: "CaseReferral", message: "Old private reason" };
-  const db = { caseReferral: { findMany: async () => [{ id: "counseling" }] } } as unknown as
+  const db = { caseReferral: { findMany: async () => [
+    { id: "counseling", target: ReferralTarget.COUNSELING_CENTER, student: { name: "ก", studentId: null } },
+    { id: "welfare", target: ReferralTarget.STUDENT_DEVELOPMENT, student: { name: "นักศึกษา ตัวอย่าง", studentId: "1234567890" } },
+  ] } } as unknown as
     NonNullable<Parameters<typeof redactWelfareReferralAlerts>[1]>;
   const alerts = await redactWelfareReferralAlerts([
     { ...base, sourceId: "welfare" }, { ...base, sourceId: "deleted" },
     { ...base, sourceId: null }, { ...base, sourceId: "counseling", message: "Counseling alert" },
   ], db);
   assert.deepEqual(alerts.map(({ message }) => message), [
-    "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "Counseling alert",
+    "นักศึกษา ตัวอย่าง (123456789-0) · ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "ส่งต่อถึงงานพัฒนานักศึกษา", "Counseling alert",
   ]);
 });
 

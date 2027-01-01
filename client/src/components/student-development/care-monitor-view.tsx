@@ -11,6 +11,7 @@ import {
   RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput, RosterTable, RosterTableCard, RosterTd,
   RosterToolbarEnd, RosterWideFallback,
 } from "@/components/ui/roster-table";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import type { CareLevel, StudentCareStatus } from "@/lib/care-level";
@@ -22,7 +23,6 @@ import { CareStatusFilter } from "./care-status-filter";
 
 export const MONITOR_PATH = "/api/student-development/care-monitor";
 export type MonitorScope = "all" | "mine";
-const UNREACHED = "ยังติดต่อไม่ได้";
 
 type MonitoredCase = {
   id: string;
@@ -52,9 +52,10 @@ function CaseDate({ item }: { item: MonitoredCase }) {
 }
 
 function Carer({ item }: { item: MonitoredCase }) {
+  const nameOrYou = useNameOrYou();
   return (
     <>
-      <span className="block text-slate-900 [overflow-wrap:anywhere]">{item.carerName ?? "ยังไม่มีผู้รับเคส"}</span>
+      <span className="block text-slate-900 [overflow-wrap:anywhere]">{nameOrYou(item.carerName) ?? "ยังไม่มีผู้รับเคส"}</span>
       <span className="block text-xs text-slate-600">{REFERRAL_TARGET_LABEL[item.target]}</span>
     </>
   );
@@ -67,10 +68,14 @@ function LatestText({ children }: { children: string | null | undefined }) {
     : <span className="text-slate-600">ยังไม่มีบันทึก</span>;
 }
 
-const symptomsOf = (latest: FollowUpRecord | null) => latest?.contactType === UNREACHED ? UNREACHED : latest?.symptoms;
+/** ครั้งที่ติดต่อไม่ได้และครั้งที่พบผู้เชี่ยวชาญไม่มีอาการแยกไว้ จึงบอกประเภทของครั้งนั้นแทน */
+const symptomsOf = (latest: FollowUpRecord | null) => latest?.symptoms ?? latest?.contactType;
+
+const issueOf = (latest: FollowUpRecord | null) => latest?.issue ?? (latest ? "–" : null);
 
 /** ประวัติการติดตามของเคสเดียว เฉพาะช่องที่แบ่งให้งานพัฒนานักศึกษา */
 export function MonitorHistory({ referralId }: { referralId: string }) {
+  const nameOrYou = useNameOrYou();
   const [detail, setDetail] = useState<MonitorDetail | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -108,7 +113,7 @@ export function MonitorHistory({ referralId }: { referralId: string }) {
           <h3 className="text-sm font-bold text-slate-900">บันทึกการดูแลของผู้เชี่ยวชาญ</h3>
           <p className="mt-1 text-xs text-slate-600">เนื้อหาเห็นเฉพาะผู้เชี่ยวชาญเจ้าของเคส</p>
           <ul className="mt-2 space-y-1 text-sm text-slate-900">
-            {detail.sessions.map(({ id, date, carerName }) => <li key={id}>{formatThaiDate(date)} โดย {carerName}</li>)}
+            {detail.sessions.map(({ id, date, carerName }) => <li key={id}>{formatThaiDate(date)} โดย {nameOrYou(carerName)}</li>)}
           </ul>
         </section>
       ) : null}
@@ -144,6 +149,7 @@ export function CareMonitorView({ closed, scope, onScopeChange, revision, onOpen
   /** คืน true เมื่อหน้าหลักเปิดหน้าต่างเคสให้แล้ว */
   onOpenCase: (caseId: string) => boolean;
 }) {
+  const nameOrYou = useNameOrYou();
   const [care, setCare] = useState<StudentCareStatus>(closed ? "BLUE" : "RED");
   const [picked, setPicked] = useState(closed);
   const [search, setSearch] = useState("");
@@ -180,7 +186,7 @@ export function CareMonitorView({ closed, scope, onScopeChange, revision, onOpen
   const actions = (item: MonitorRow) => (
     <button
       type="button" aria-label={`เปิดเคส ${item.student.name}`} onClick={() => { if (!onOpenCase(item.id)) setOpened(item); }}
-      className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full justify-center sm:w-auto`}
+      className={`${UI_ACTION_SECONDARY_COMPACT} w-full justify-center sm:w-auto`}
     >
       เปิดเคส
     </button>
@@ -248,10 +254,10 @@ export function CareMonitorView({ closed, scope, onScopeChange, revision, onOpen
                     <RosterTd>
                       <RosterPersonCell name={item.student.name} meta={item.student.studentCode ?? "–"} />
                       <div className="mt-1"><CaseDate item={item} /></div>
-                      <RosterWideFallback>ผู้ดูแล: {item.carerName ?? "ยังไม่มีผู้รับเคส"}</RosterWideFallback>
+                      <RosterWideFallback>ผู้ดูแล: {nameOrYou(item.carerName) ?? "ยังไม่มีผู้รับเคส"}</RosterWideFallback>
                     </RosterTd>
                     <RosterTd><LatestText>{symptomsOf(item.latest)}</LatestText></RosterTd>
-                    <RosterTd><LatestText>{item.latest?.issue}</LatestText></RosterTd>
+                    <RosterTd><LatestText>{issueOf(item.latest)}</LatestText></RosterTd>
                     <RosterTd wideOnly><Carer item={item} /></RosterTd>
                     <RosterTd><LatestText>{item.latest?.outcome}</LatestText></RosterTd>
                     <RosterTd align="right">
@@ -269,7 +275,7 @@ export function CareMonitorView({ closed, scope, onScopeChange, revision, onOpen
                       <dt className="text-slate-600">อาการ</dt>
                       <dd><LatestText>{symptomsOf(item.latest)}</LatestText></dd>
                       <dt className="text-slate-600">ประเด็น</dt>
-                      <dd><LatestText>{item.latest?.issue}</LatestText></dd>
+                      <dd><LatestText>{issueOf(item.latest)}</LatestText></dd>
                       <dt className="text-slate-600">ผู้ดูแล</dt>
                       <dd><Carer item={item} /></dd>
                       <dt className="text-slate-600">ผลลัพธ์</dt>

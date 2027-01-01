@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { CareStatusBadge, FollowUpDueText } from "@/components/care-status-badge";
+import { CARE_CHOICE, CARE_LEGEND, CARE_RADIO, CARE_TEXTAREA, CareLevelFields, type CareRound } from "@/components/care-level-fields";
 import { FollowUpEntry, type FollowUpRecord } from "@/components/follow-up-entry";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { CARE_LEVELS, CARE_STATUS, type CareLevel } from "@/lib/care-level";
+import type { CareLevel } from "@/lib/care-level";
 import { formatThaiDate } from "@/lib/student-dashboard";
 import {
   UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY,
@@ -24,10 +25,6 @@ const contactOptions = [
   { value: "ออนไลน์", label: "ออนไลน์" },
   { value: UNREACHED, label: "ยังไม่ได้พบหรือติดต่อไม่ได้" },
 ];
-const choiceClass = "flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 px-4 py-2.5 text-sm hover:bg-slate-50 has-[:checked]:border-[#0057A8] has-[:checked]:bg-blue-50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50";
-const radioClass = "size-4 shrink-0 accent-[#0057A8]";
-const legendClass = "mb-2 text-sm font-bold text-slate-700";
-const textareaClass = "mt-1 w-full rounded-xl border border-slate-300 bg-white p-3 text-base outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500 sm:text-sm";
 
 type FollowUpCase = {
   referralId: string;
@@ -53,8 +50,8 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
   onClose: () => void;
 }) {
   const id = useId();
-  const [level, setLevel] = useState<CareLevel | null>(item.careLevel ?? null);
-  const [days, setDays] = useState<number | null>(item.followUpDays ?? null);
+  const current: CareRound = { level: item.careLevel ?? null, days: item.followUpDays ?? null };
+  const [round, setRound] = useState(current);
   const [contactType, setContactType] = useState("");
   const [symptoms, setSymptoms] = useState("");
   const [issue, setIssue] = useState(previous?.issue ?? "");
@@ -64,20 +61,10 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
   const [error, setError] = useState("");
   // ยังไม่ได้คุยกันจึงยังไม่ถามอาการและประเด็น
   const reached = contactType !== UNREACHED;
-  const rounds = CARE_LEVELS.find((option) => option.level === level)?.rounds ?? [];
-
-  const selectLevel = (next: (typeof CARE_LEVELS)[number]) => {
-    setLevel(next.level);
-    // เริ่มที่รอบสั้นสุดของสี ผู้ดูแลขยายเองได้
-    setDays(next.level === item.careLevel ? item.followUpDays ?? null : next.rounds[0]?.days ?? null);
-  };
 
   const selectContact = (value: string) => {
     setContactType(value);
-    if (value === UNREACHED && level === "GREEN") {
-      setLevel(null);
-      setDays(null);
-    }
+    if (value === UNREACHED && round.level === "GREEN") setRound({ level: null, days: null });
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -87,7 +74,7 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
       : reached && !symptoms.trim() ? "กรุณาบันทึกอาการ"
         : reached && !issue.trim() ? "กรุณาบันทึกประเด็นติดตาม"
           : !outcome.trim() ? "กรุณาบันทึกผลลัพธ์"
-            : !level ? "กรุณาเลือกสี" : "";
+            : !round.level ? "กรุณาเลือกสี" : "";
     if (missing) {
       setError(missing);
       return;
@@ -96,7 +83,7 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
     setError("");
     try {
       await api.post(followUpsPath(basePath, item.referralId), {
-        careLevel: level, followUpDays: days, contactType, outcome: outcome.trim(),
+        careLevel: round.level, followUpDays: round.days, contactType, outcome: outcome.trim(),
         ...(reached ? { symptoms: symptoms.trim(), issue: issue.trim() } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       });
@@ -122,13 +109,13 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
             </div>
           ) : null}
           <fieldset>
-            <legend className={legendClass}>วิธีติดตาม</legend>
+            <legend className={CARE_LEGEND}>วิธีติดตาม</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {contactOptions.map(({ value, label }) => (
-                <label key={value} className={choiceClass}>
+                <label key={value} className={CARE_CHOICE}>
                   <input
                     type="radio" name={`${id}-contact`} checked={contactType === value}
-                    onChange={() => selectContact(value)} className={radioClass}
+                    onChange={() => selectContact(value)} className={CARE_RADIO}
                   />
                   <span className="font-semibold text-slate-900">{label}</span>
                 </label>
@@ -153,7 +140,7 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
                 <label htmlFor={`${id}-${key}`} className="text-sm font-bold text-slate-700">{label}</label>
                 <textarea
                   id={`${id}-${key}`} rows={2} maxLength={DETAIL_LIMIT} value={value} required
-                  onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-shared`} className={textareaClass}
+                  onChange={(event) => onChange(event.target.value)} aria-describedby={`${id}-shared`} className={CARE_TEXTAREA}
                 />
               </div>
             ))}
@@ -161,48 +148,12 @@ function FollowUpDialog({ basePath, item, previous, onClose, onSaved }: PanelPro
               <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-700">เพิ่มบันทึกส่วนตัว (ไม่บังคับ)</summary>
               <textarea
                 aria-label="บันทึกส่วนตัว" rows={2} maxLength={NOTE_LIMIT} value={note} onChange={(event) => setNote(event.target.value)}
-                aria-describedby={`${id}-note-hint`} className={textareaClass}
+                aria-describedby={`${id}-note-hint`} className={CARE_TEXTAREA}
               />
-              <p id={`${id}-note-hint`} className="text-xs text-slate-600">เห็นเฉพาะผู้ดูแลเคส</p>
+              <p id={`${id}-note-hint`} className="text-xs text-slate-600">เห็นเฉพาะคุณ และคนที่รับช่วงเคสนี้ต่อ</p>
             </details>
           </div>
-          <fieldset>
-            <legend className={legendClass}>สีการติดตาม</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {CARE_LEVELS.map((option) => (
-                <label key={option.level} className={choiceClass}>
-                  <input
-                    type="radio" name={`${id}-level`} checked={level === option.level} className={radioClass}
-                    disabled={option.level === "GREEN" && contactType === UNREACHED} onChange={() => selectLevel(option)}
-                  />
-                  <span className={`size-3 shrink-0 rounded-full ${CARE_STATUS[option.level].dot}`} aria-hidden />
-                  <span>
-                    <span className="block font-semibold text-slate-900">{CARE_STATUS[option.level].label}</span>
-                    <span className="block text-xs text-slate-600">{option.hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {rounds.length > 1 ? (
-            <fieldset>
-              <legend className={legendClass}>ติดตามอีกครั้งใน</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {rounds.map((round) => (
-                  <label key={round.days} className={choiceClass}>
-                    <input
-                      type="radio" name={`${id}-round`} checked={days === round.days}
-                      onChange={() => setDays(round.days)} className={radioClass}
-                    />
-                    <span className="font-semibold text-slate-900">{round.label}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-          {level === "GREEN" ? (
-            <p className="text-sm text-slate-700">ระบบจะไม่เตือนตามรอบ หากไม่ต้องดูแลต่อให้ปิดเคส</p>
-          ) : null}
+          <CareLevelFields name={id} value={round} current={current} unreached={!reached} onChange={setRound} />
           {error ? <InlineAlert>{error}</InlineAlert> : null}
         </div>
         <div className="flex flex-col-reverse justify-center gap-3 border-t border-slate-100 bg-slate-50 p-5 sm:flex-row">

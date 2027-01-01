@@ -8,6 +8,7 @@ import { InlineLoader } from "@/components/ui/page-loader";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
+import { assessmentScoreText } from "@/lib/assessment-score";
 import { downloadCsv, pushCsvSection, pushRetainedAnswerRows } from "@/lib/csv-export";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
@@ -26,6 +27,8 @@ export type AssessmentTimelineEntry = {
   totalScore: number | null;
   maxScore: number | null;
   scorePercent?: number | null;
+  /** คะแนน GHQ-28 เต็ม 28 ที่เทียบกับเกณฑ์ 6 ได้ */
+  symptomScore?: number | null;
   riskLevel: "NORMAL" | "MEDIUM" | "HIGH" | null;
   submittedAt: string | null;
   scheduledAt: string;
@@ -146,15 +149,13 @@ export function AssessmentTimelineList({ entries, formatThaiDate, answerAccess, 
               <div className="min-w-0 flex-1 basis-32 [overflow-wrap:anywhere]">
                 <p className="text-sm font-semibold text-slate-900">{row.surveyTitle}</p>
                 <p className="text-[11px] text-slate-600">
-                  {row.waveLabel} · {formatThaiDate(row.submittedAt ?? row.scheduledAt)}
+                  {row.waveLabel} · {formatThaiDate(row.submittedAt ?? row.scheduledAt)}{row.symptomScore != null ? " · 6 คะแนนขึ้นไปควรติดตาม" : ""}
                 </p>
               </div>
               {row.status === "COMPLETED" ? (
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-bold tabular-nums text-slate-900">
-                    {row.totalScore === null
-                      ? "—"
-                      : `${row.totalScore}${row.maxScore ? `/${row.maxScore}` : ""}`}
+                    {assessmentScoreText(row)}
                   </p>
                   <p className="text-[11px] font-semibold text-slate-700">
                     {row.riskLevel === "HIGH"

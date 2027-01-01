@@ -8,7 +8,8 @@ import { MultiSeriesLineChart } from "@/components/executive/multi-series-line-c
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
-import { RosterMobileCard, RosterMobileList } from "@/components/ui/roster-table";
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import api from "@/lib/axios";
 import { downloadCsv, pushCsvSection, pushKeyValueRows } from "@/lib/csv-export";
@@ -388,74 +389,23 @@ export function ExecutiveScreeningComparison({ yearFilter }: ExecutiveScreeningC
             </div>
           ) : (
             <div className="overflow-clip rounded-2xl border border-slate-100">
-              <RosterMobileList>
-                {pagination.pageItems.map((row) => (
-                  <RosterMobileCard key={row.studentCode}>
-                    <div>
-                      <p className="font-mono text-sm font-semibold text-slate-900">{row.studentCode}</p>
-                      <p className="mt-1 text-xs text-slate-600">
-                        ชั้นปี {row.studyYear ?? "—"} · ตอน {row.section ?? "—"}
-                      </p>
-                    </div>
-                    <dl className="grid grid-cols-3 gap-2 text-sm text-slate-700">
-                      <div><dt className="text-xs">รอบ 1</dt><dd className="font-semibold tabular-nums">{row.round1.score}</dd></div>
-                      <div><dt className="text-xs">รอบ 2</dt><dd className="font-semibold tabular-nums">{row.round2.score}</dd></div>
-                      <div><dt className="text-xs">เปลี่ยนแปลง</dt><dd className="font-semibold tabular-nums">{formatDelta(row.deltaScore)}</dd></div>
-                    </dl>
-                    <p className="text-xs text-slate-600">ระดับความทุกข์ {row.distressChange ?? row.round2.distressLabel}</p>
-                  </RosterMobileCard>
-                ))}
-              </RosterMobileList>
-              <div role="region" aria-label="ตารางเปรียบเทียบผลคัดกรอง" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
-              <table className="min-w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-600">
-                  <tr>
-                    <th className="px-4 py-3">รหัสนักศึกษา</th>
-                    <th className="px-4 py-3">ชั้นปี</th>
-                    <th className="px-4 py-3">ตอน</th>
-                    <th className="px-4 py-3">รอบ 1</th>
-                    <th className="px-4 py-3">รอบ 2</th>
-                    <th className="px-4 py-3">เปลี่ยนแปลง</th>
-                    <th className="px-4 py-3">ระดับความทุกข์</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {pagination.pageItems.map((row) => {
-                    const deltaClassName =
-                      row.deltaScore < 0
-                        ? "text-emerald-700"
-                        : row.deltaScore > 0
-                          ? "text-rose-700"
-                          : "text-slate-600";
-                    const DeltaIcon =
-                      row.deltaScore < 0 ? ArrowDownRight : row.deltaScore > 0 ? ArrowUpRight : ArrowRight;
-
+              <RecordTable
+                label="เปรียบเทียบผลคัดกรองสองรอบ" items={pagination.pageItems} rowKey={({ studentCode }) => studentCode} emptyMessage="ไม่พบนักศึกษาที่ทำครบทั้งสองรอบ"
+                columns={[
+                  { key: "student", label: "นักศึกษา", width: "28%", render: (row) => <RosterPersonCell name={row.studentCode} meta={`ปี ${row.studyYear ?? "—"} · ตอน ${row.section ?? "—"}`} /> },
+                  { key: "round1", label: "รอบ 1", width: "12%", render: (row) => <span className="tabular-nums">{row.round1.score}</span> },
+                  { key: "round2", label: "รอบ 2", width: "12%", render: (row) => <span className="tabular-nums">{row.round2.score}</span> },
+                  { key: "delta", label: "เปลี่ยนแปลง", width: "18%", render: (row) => {
+                    const DeltaIcon = row.deltaScore < 0 ? ArrowDownRight : row.deltaScore > 0 ? ArrowUpRight : ArrowRight;
                     return (
-                      <tr key={row.studentCode} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-3 font-mono text-xs font-bold text-slate-800 sm:text-sm">
-                          {row.studentCode}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">
-                          {row.studyYear === null ? "—" : `ปี ${row.studyYear}`}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">{row.section ?? "—"}</td>
-                        <td className="px-4 py-3 font-bold text-slate-800">{row.round1.score}</td>
-                        <td className="px-4 py-3 font-bold text-slate-800">{row.round2.score}</td>
-                        <td className={`px-4 py-3 font-bold ${deltaClassName}`}>
-                          <span className="inline-flex items-center gap-1">
-                            <DeltaIcon size={14} />
-                            {formatDelta(row.deltaScore)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {row.distressChange ?? row.round2.distressLabel}
-                        </td>
-                      </tr>
+                      <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${row.deltaScore < 0 ? "text-emerald-700" : row.deltaScore > 0 ? "text-red-700" : "text-slate-600"}`}>
+                        <DeltaIcon size={14} aria-hidden /> {formatDelta(row.deltaScore)}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-              </div>
+                  } },
+                  { key: "distress", label: "ระดับความทุกข์", width: "30%", render: (row) => row.distressChange ?? row.round2.distressLabel },
+                ]}
+              />
               {pagination.total > 0 ? (
                 <ListPaginationFooter
                   total={pagination.total}

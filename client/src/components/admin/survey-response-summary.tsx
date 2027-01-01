@@ -1,3 +1,4 @@
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { useMemo, useState } from "react";
 import { SurveyRetainedAnswersDialog } from "@/components/assessment/survey-retained-answers-dialog";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
@@ -62,7 +63,7 @@ export function SurveyResponseSummary({
   const pagination = useListPagination(responses, survey.id, { fixedRowsPerPage: 10 });
   const showAnswersColumn = useMemo(() => responses.some((response) => response.hasRetainedAnswers), [responses]);
   const answerAction = (response: SurveyResponseRow) => response.hasRetainedAnswers ? (
-    <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} whitespace-nowrap max-xl:min-h-11`} onClick={() => setSelectedResponse(response)}
+    <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT}`} onClick={() => setSelectedResponse(response)}
       aria-label={`ดูคำตอบของ ${response.student.name}`}>
       ดูคำตอบ
     </button>
@@ -142,7 +143,7 @@ export function SurveyResponseSummary({
                     {response.student.section ? ` · ${response.student.section}` : ""}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className={`rounded-lg border px-2 py-0.5 font-semibold ${result.className}`}>{result.label}</span>
+                    <span className={`${STATUS_BADGE_COMPACT} ${result.className}`}>{result.label}</span>
                     <span className="font-semibold tabular-nums text-slate-700">
                       {formatSurveyScore(response)} · {formatSurveyPercent(response)}{symptomText(response, " · ")}
                     </span>
@@ -157,17 +158,17 @@ export function SurveyResponseSummary({
 
         <div role="region" aria-label="ตารางรายชื่อผู้ตอบ" tabIndex={0} className="hidden overflow-x-auto focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-blue-700 md:block">
           <table className="w-full text-left text-sm [overflow-wrap:anywhere]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 shadow-[0_1px_0_rgba(148,163,184,0.2)]">
+            <thead className="border-b border-slate-200 bg-slate-50 text-left text-sm font-medium text-slate-600">
               <tr>
                 <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
-                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">ส่งเมื่อ</th>
-                <th className="whitespace-nowrap px-4 py-3">นักศึกษา</th>
-                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">ชั้นปี/เซค</th>
-                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">แบบประเมิน</th>
-                <th className="whitespace-nowrap px-4 py-3">คะแนน</th>
-                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-3">เปอร์เซ็นต์</th>
-                <th className="whitespace-nowrap px-4 py-3">ผลตามเกณฑ์</th>
-                {showAnswersColumn ? <th scope="col" className="px-4 py-3">คำตอบ</th> : null}
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-4 font-medium">ส่งเมื่อ</th>
+                <th className="whitespace-nowrap px-4 py-4 font-medium">นักศึกษา</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-4 font-medium">ชั้นปี/เซค</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-4 font-medium">แบบประเมิน</th>
+                <th className="whitespace-nowrap px-4 py-4 font-medium">คะแนน</th>
+                <th className="whitespace-nowrap hidden 2xl:table-cell px-4 py-4 font-medium">เปอร์เซ็นต์</th>
+                <th className="whitespace-nowrap px-4 py-4 font-medium">ผลตามเกณฑ์</th>
+                {showAnswersColumn ? <th scope="col" className="px-4 py-4 text-right font-medium">จัดการ</th> : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -182,7 +183,7 @@ export function SurveyResponseSummary({
                     <td className="px-4 py-4">{checkbox(response, selected)}</td>
                     <td className="hidden 2xl:table-cell min-w-28 px-4 py-4 text-slate-600">{formatThaiDateTime(response.submittedAt)}</td>
                     <td className="px-4 py-4">
-                      <p className="min-w-40 font-bold text-slate-900">{response.student.name}</p>
+                      <p className="min-w-40 font-medium text-slate-900">{response.student.name}</p>
                       <p className="mt-1 text-xs text-slate-600">{response.student.studentId || "-"}</p>
                       <p className="mt-1 text-xs text-slate-600 2xl:hidden">
                         ปี {response.student.studyYear || "-"}{response.student.section ? ` · ${response.student.section}` : ""} · ส่ง {formatThaiDateTime(response.submittedAt)}
@@ -192,7 +193,7 @@ export function SurveyResponseSummary({
                       ปี {response.student.studyYear || "-"} · {response.student.section || "-"}
                     </td>
                     <td className="hidden 2xl:table-cell px-4 py-4 text-slate-600">{response.instrument || "-"}</td>
-                    <td className="whitespace-nowrap px-4 py-4 font-bold text-slate-900">
+                    <td className="whitespace-nowrap px-4 py-4 font-medium tabular-nums text-slate-900">
                       {formatSurveyScore(response)}
                       <span className="block text-xs font-normal text-slate-600 2xl:hidden">{formatSurveyPercent(response)}</span>
                       <span className="block text-xs font-normal text-slate-600">{symptomText(response)}</span>
@@ -200,16 +201,16 @@ export function SurveyResponseSummary({
                     <td className="hidden px-4 py-4 text-slate-600 2xl:table-cell">{formatSurveyPercent(response)}</td>
                     <td className="px-4 py-4">
                       {isGhq28 && distressMeta ? (
-                        <span className={`inline-block max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold ${distressMeta.className}`}>
+                        <span className={`${STATUS_BADGE_COMPACT} ${distressMeta.className}`}>
                           {response.distressLabel ?? distressMeta.label}
                         </span>
                       ) : (
-                        <span className={`inline-block max-w-full rounded-lg border px-2.5 py-1 text-xs font-semibold ${riskMeta.className}`}>
+                        <span className={`${STATUS_BADGE_COMPACT} ${riskMeta.className}`}>
                           {response.resultLabel ?? riskMeta.label}
                         </span>
                       )}
                     </td>
-                    {showAnswersColumn ? <td className="px-4 py-4">{answerAction(response)}</td> : null}
+                    {showAnswersColumn ? <td className="px-4 py-4 text-right">{answerAction(response)}</td> : null}
                   </RosterRow>
                 );
               })}

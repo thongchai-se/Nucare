@@ -141,7 +141,7 @@ export async function listExecutiveStudentRoster(
           year: inferStudyYear(row.studentId, row.studyYear),
           riskLevel,
           lastAssessment: survey?.assessedAt ?? assessment?.assessedAt ?? null,
-          latestScore: survey?.totalScore ?? assessment?.totalScore ?? null,
+          latestScore: survey?.shownScore ?? assessment?.totalScore ?? null,
           latestInstrument: survey?.instrument ?? assessment?.instrument ?? null,
           needsContact,
         };
@@ -194,7 +194,7 @@ export const loadSensitiveStudentCardById = async (
     lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
     careRecordCount: student._count.studentCareRecords,
     behaviorRecordCount: student._count.studentBehaviorRecords,
-    latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
+    latestScore: latestSurvey?.shownScore ?? latestAssessment?.totalScore ?? null,
     latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
     wellnessSignals,
     hasCrisisWellnessSignal: crisisSignal,

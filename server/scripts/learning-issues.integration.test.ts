@@ -99,7 +99,7 @@ test("แจ้งปัญหาการเรียน วางแผนช�
   const issuesPath = "/api/advisor/learning-issues";
   const secret = `ความลับ ${randomUUID()}`;
   const report = {
-    type: "PRACTICE", studentId: student.id, category: "ABSENCE", absenceCount: 3, courseCode: "NU 111", courseName: "ฝึกปฏิบัติตัวอย่าง",
+    type: "PRACTICE", students: [{ studentId: student.id, absenceCount: 3 }], category: "ABSENCE", courseCode: "NU 111", courseName: "ฝึกปฏิบัติตัวอย่าง",
     practiceSite: "หอผู้ป่วยตัวอย่าง", occurredAt: "2026-07-01", details: secret,
   };
   let issueId = "";
@@ -109,7 +109,7 @@ test("แจ้งปัญหาการเรียน วางแผนช�
   await t.test("LI-IT-01 อาจารย์ผู้สอนแจ้งแล้วที่ปรึกษาเห็นเรื่อง และอีเมลไม่มีข้อมูลนักศึกษา", async () => {
     const created = await call(teacher.cookie, "POST", issuesPath, report);
     assert.equal(created.status, 201);
-    issueId = created.data.id;
+    issueId = created.data.ids[0];
     const own = issueOf(created.data);
     assert.deepEqual([own?.isReporter, own?.isAdvisee, own?.isResponsible], [true, false, false]);
 
@@ -133,20 +133,23 @@ test("แจ้งปัญหาการเรียน วางแผนช�
   await t.test("LI-IT-03 คนที่ไม่เกี่ยวข้องและนักศึกษาเข้าถึงหรือแก้ไม่ได้", async () => {
     assert.equal(issueOf((await call(outsider.cookie, "GET", issuesPath)).data), undefined);
     const step = { title: "นัดคุย", owner: "ADVISOR" };
-    assert.equal((await call(outsider.cookie, "POST", `${issuesPath}/${issueId}/steps`, step)).status, 404);
+    assert.equal((await call(outsider.cookie, "POST", `${issuesPath}/${issueId}/steps`, { steps: [step] })).status, 404);
     assert.equal((await call(outsider.cookie, "POST", `${issuesPath}/${issueId}/resolve`, { note: "ปิด" })).status, 404);
     for (const actor of [student, admin, executive]) assert.equal((await call(actor.cookie, "GET", issuesPath)).status, 403);
     assert.equal((await call("", "GET", issuesPath)).status, 401);
     assert.equal((await call(teacher.cookie, "POST", issuesPath, { ...report, reporterId: advisor.id })).status, 400);
-    assert.equal((await call(teacher.cookie, "POST", issuesPath, { ...report, studentId: advisor.id })).status, 404);
+    assert.equal((await call(teacher.cookie, "POST", issuesPath, { ...report, students: [{ studentId: advisor.id, absenceCount: 1 }] })).status, 404);
   });
 
   await t.test("LI-IT-04 นักศึกษาเห็นเฉพาะแผน และได้รับแจ้งครั้งเดียวจนกว่าจะอ่าน", async () => {
     const dashboard = async () => (await call(student.cookie, "GET", "/api/student/dashboard")).data;
     assert.deepEqual((await dashboard()).learningPlans, []);
     const steps = `${issuesPath}/${issueId}/steps`;
-    assert.equal((await call(advisor.cookie, "POST", steps, { title: "ฝึกชดเชย", owner: "STUDENT", dueAt: "2099-01-01" })).status, 201);
-    const added = await call(teacher.cookie, "POST", steps, { title: "ส่งเอกสารขอฝึกชดเชย", owner: "REGISTRAR" });
+    const added = await call(advisor.cookie, "POST", steps, { steps: [
+      { title: "ฝึกชดเชย", owner: "STUDENT", dueAt: "2099-01-01" }, { title: "ส่งเอกสารขอฝึกชดเชย", owner: "REGISTRAR" },
+    ] });
+    assert.equal(added.status, 201);
+    assert.deepEqual(issueOf(added.data)?.advisorNames, [advisor.name]);
     assert.equal(issueOf(added.data)?.steps.length, 2);
 
     const data = await dashboard();
@@ -158,34 +161,103 @@ test("แจ้งปัญหาการเรียน วางแผนช�
     assert.equal((await inbox(student.email, 1)).length, 1);
   });
 
+  await t.test("LI-IT-08 นักศึกษากดว่าทำแล้วได้เฉพาะขั้นตอนของตน และที่ปรึกษาเห็นทันที", async () => {
+    const [own, registrar] = issueOf((await call(advisor.cookie, "GET", issuesPath)).data)!.steps;
+    const donePath = (id: string) => `/api/student/learning-plans/${issueId}/steps/${id}/done`;
+    assert.equal((await call(orphan.cookie, "POST", donePath(own.id))).status, 409);
+    assert.equal((await call(advisor.cookie, "POST", donePath(own.id))).status, 403);
+    assert.equal((await call(student.cookie, "POST", donePath(registrar.id))).status, 409);
+    // ที่ปรึกษาและผู้แจ้งกดแทนนักศึกษาไม่ได้ ผู้แจ้งลบขั้นตอนไม่ได้
+    for (const person of [advisor, teacher]) assert.equal((await call(person.cookie, "PATCH", `${issuesPath}/${issueId}/steps/${own.id}`, { done: true })).status, 409);
+    assert.equal((await call(teacher.cookie, "DELETE", `${issuesPath}/${issueId}/steps/${registrar.id}`)).status, 409);
+    const done = await call(student.cookie, "POST", donePath(own.id));
+    assert.equal(done.status, 200);
+    assert.ok(done.data.learningPlans[0].steps[0].doneAt);
+    assert.ok(issueOf((await call(advisor.cookie, "GET", issuesPath)).data)!.steps[0].doneAt);
+    assert.equal((await call(student.cookie, "POST", donePath(own.id))).status, 409);
+    assert.equal((await call(advisor.cookie, "PATCH", `${issuesPath}/${issueId}/steps/${own.id}`, { done: false })).status, 200);
+  });
+
   await t.test("LI-IT-05 บันทึกผล เปิดกลับ ลบได้เฉพาะขั้นที่ยังไม่ทำ แล้วปิดเรื่อง", async () => {
-    const [first, second] = issueOf((await call(advisor.cookie, "GET", issuesPath)).data)!.steps;
+    const [, second] = issueOf((await call(advisor.cookie, "GET", issuesPath)).data)!.steps;
     const stepPath = (id: string) => `${issuesPath}/${issueId}/steps/${id}`;
-    const done = await call(advisor.cookie, "PATCH", stepPath(first.id), { done: true, result: "ฝึกครบแล้ว" });
-    assert.equal(issueOf(done.data)?.steps[0].result, "ฝึกครบแล้ว");
-    assert.equal((await call(advisor.cookie, "PATCH", stepPath(first.id), { done: true })).status, 409);
-    assert.equal((await call(advisor.cookie, "DELETE", stepPath(first.id))).status, 409);
-    const reopened = await call(advisor.cookie, "PATCH", stepPath(first.id), { done: false });
-    assert.deepEqual([issueOf(reopened.data)?.steps[0].doneAt, issueOf(reopened.data)?.steps[0].result], [null, null]);
+    const done = await call(advisor.cookie, "PATCH", stepPath(second.id), { done: true, result: "ยื่นเอกสารแล้ว" });
+    assert.equal(issueOf(done.data)?.steps[1].result, "ยื่นเอกสารแล้ว");
+    assert.equal((await call(advisor.cookie, "PATCH", stepPath(second.id), { done: true })).status, 409);
+    assert.equal((await call(advisor.cookie, "DELETE", stepPath(second.id))).status, 409);
+    const reopened = await call(advisor.cookie, "PATCH", stepPath(second.id), { done: false });
+    assert.deepEqual([issueOf(reopened.data)?.steps[1].doneAt, issueOf(reopened.data)?.steps[1].result], [null, null]);
     assert.equal(issueOf((await call(advisor.cookie, "DELETE", stepPath(second.id))).data)?.steps.length, 1);
 
     const resolved = await Promise.all([1, 2].map(() => call(advisor.cookie, "POST", `${issuesPath}/${issueId}/resolve`, { note: "ฝึกชดเชยครบ" })));
     assert.deepEqual(resolved.map(({ status }) => status).sort(), [200, 409]);
     const closed = issueOf((await call(teacher.cookie, "GET", issuesPath)).data);
     assert.deepEqual([closed?.resolvedByName, closed?.resolutionNote], [advisor.name, "ฝึกชดเชยครบ"]);
-    assert.equal((await call(advisor.cookie, "POST", `${issuesPath}/${issueId}/steps`, { title: "เพิ่ม", owner: "STUDENT" })).status, 409);
+    assert.equal((await call(advisor.cookie, "POST", `${issuesPath}/${issueId}/steps`, { steps: [{ title: "เพิ่ม", owner: "STUDENT" }] })).status, 409);
+    assert.match((await inbox(teacher.email, 1))[0].subject, /ปิดแล้ว/);
     assert.deepEqual((await call(student.cookie, "GET", "/api/student/dashboard")).data.learningPlans, []);
   });
 
   await t.test("LI-IT-06 เปลี่ยนที่ปรึกษาแล้วคนใหม่เห็นเรื่องที่ยังไม่จบ คนเดิมไม่เห็น", async () => {
-    const created = await call(teacher.cookie, "POST", issuesPath, { ...report, studentId: orphan.id, type: "COURSE", practiceSite: undefined });
+    const created = await call(teacher.cookie, "POST", issuesPath, { ...report, students: [{ studentId: orphan.id, absenceCount: 2 }], type: "COURSE", practiceSite: undefined });
     assert.match(created.data.message, /ยังไม่มีอาจารย์ที่ปรึกษา/);
-    assert.equal(issueOf(created.data, created.data.id)?.isResponsible, true);
-    assert.equal(issueOf((await call(advisor.cookie, "GET", issuesPath)).data, created.data.id), undefined);
+    assert.equal(issueOf(created.data, created.data.ids[0])?.isResponsible, true);
+    assert.equal(issueOf((await call(advisor.cookie, "GET", issuesPath)).data, created.data.ids[0]), undefined);
     const assignment = await prisma.studentAdvisorAssignment.create({ data: { studentId: orphan.id, advisorId: outsider.id } });
-    assert.ok(issueOf((await call(outsider.cookie, "GET", issuesPath)).data, created.data.id));
+    assert.ok(issueOf((await call(outsider.cookie, "GET", issuesPath)).data, created.data.ids[0]));
     await prisma.studentAdvisorAssignment.update({ where: { id: assignment.id }, data: { isActive: false } });
-    assert.equal(issueOf((await call(outsider.cookie, "GET", issuesPath)).data, created.data.id), undefined);
+    assert.equal(issueOf((await call(outsider.cookie, "GET", issuesPath)).data, created.data.ids[0]), undefined);
+  });
+
+  await t.test("LI-IT-09 ที่ปรึกษาบันทึกเองแล้วเลือกอาจารย์ผู้สอน คนนั้นเห็นและทำได้เฉพาะส่วนของตน", async () => {
+    const created = await call(advisor.cookie, "POST", issuesPath, { ...report, type: "COURSE", practiceSite: undefined });
+    const id = created.data.ids[0] as string;
+    assert.deepEqual([issueOf(created.data, id)?.instructorName, issueOf(created.data, id)?.isInstructor], [null, true]);
+    const found = await call(advisor.cookie, "GET", `${issuesPath}/teachers?search=${encodeURIComponent(`${fixtureKey} Outsider`)}`);
+    assert.deepEqual(found.data.teachers.map((row: { id: string }) => row.id), [outsider.id]);
+    assert.equal((await call(student.cookie, "GET", `${issuesPath}/teachers?search=a`)).status, 403);
+
+    const before = (await inbox(outsider.email, 0)).length;
+    const planned = await call(advisor.cookie, "POST", `${issuesPath}/${id}/steps`, {
+      instructorId: outsider.id, steps: [{ title: "นัดทบทวน", owner: "INSTRUCTOR" }, { title: "คุยกัน", owner: "ADVISOR" }],
+    });
+    assert.equal(planned.status, 201);
+    assert.deepEqual([issueOf(planned.data, id)?.instructorName, issueOf(planned.data, id)?.isInstructor], [outsider.name, false]);
+    assert.doesNotMatch(JSON.stringify((await inbox(outsider.email, before + 1)).at(-1)), new RegExp(`${fixtureKey} Student|ความลับ|NU 111`));
+
+    const seen = issueOf((await call(outsider.cookie, "GET", issuesPath)).data, id);
+    assert.deepEqual([seen?.isInstructor, seen?.isReporter, seen?.isAdvisee, seen?.isResponsible], [true, false, false, false]);
+    const [teach, talk] = seen!.steps;
+    const stepPath = (stepId: string) => `${issuesPath}/${id}/steps/${stepId}`;
+    assert.equal((await call(outsider.cookie, "PATCH", stepPath(talk.id), { done: true })).status, 409);
+    assert.equal((await call(advisor.cookie, "PATCH", stepPath(teach.id), { done: true })).status, 409);
+    assert.equal((await call(outsider.cookie, "PATCH", stepPath(teach.id), { done: true, result: "ทบทวนแล้ว" })).status, 200);
+    assert.equal((await call(outsider.cookie, "POST", `${issuesPath}/${id}/steps`, { steps: [{ title: "เพิ่ม", owner: "STUDENT" }] })).status, 403);
+    assert.equal((await call(outsider.cookie, "POST", `${issuesPath}/${id}/resolve`, { note: "ปิด" })).status, 403);
+    assert.equal((await call(outsider.cookie, "PUT", `${issuesPath}/${id}/instructor`, { instructorId: teacher.id })).status, 403);
+
+    // เปลี่ยนคนแล้วคนเดิมไม่เห็นเรื่องนี้อีก
+    for (const [instructorId, status] of [[advisor.id, 200], [student.id, 404], [teacher.id, 200]] as const) {
+      assert.equal((await call(advisor.cookie, "PUT", `${issuesPath}/${id}/instructor`, { instructorId })).status, status);
+    }
+    assert.equal(issueOf((await call(outsider.cookie, "GET", issuesPath)).data, id), undefined);
+    assert.equal(issueOf((await call(teacher.cookie, "GET", issuesPath)).data, id)?.isInstructor, true);
+    assert.equal((await call(advisor.cookie, "PUT", `${issuesPath}/${id}/instructor`, { instructorId: null })).status, 200);
+    assert.equal(issueOf((await call(teacher.cookie, "GET", issuesPath)).data, id), undefined);
+  });
+
+  await t.test("LI-IT-10 แจ้งหลายคนพร้อมกัน ได้คนละเรื่องพร้อมจำนวนครั้งของตน และไม่บันทึกเลยถ้ามีคนที่ไม่พบ", async () => {
+    const before = (await call(teacher.cookie, "GET", issuesPath)).data.issues.length;
+    const many = (students: unknown[]) => call(teacher.cookie, "POST", issuesPath, { ...report, students });
+    assert.equal((await many([{ studentId: student.id, absenceCount: 4 }, { studentId: advisor.id, absenceCount: 4 }])).status, 404);
+    assert.equal((await call(teacher.cookie, "GET", issuesPath)).data.issues.length, before);
+    const created = await many([{ studentId: student.id, absenceCount: 4 }, { studentId: orphan.id, absenceCount: 6 }]);
+    assert.equal(created.status, 201);
+    assert.match(created.data.message, /2 คน.*1 คนที่ยังไม่มีอาจารย์ที่ปรึกษา/);
+    assert.deepEqual(created.data.ids.map((id: string) => issueOf(created.data, id)?.absenceCount), [4, 6]);
+    const seen = (await call(advisor.cookie, "GET", issuesPath)).data;
+    assert.ok(issueOf(seen, created.data.ids[0]));
+    assert.equal(issueOf(seen, created.data.ids[1]), undefined);
   });
 
   await t.test("LI-IT-07 รายงานตามช่วงเวลานับคนที่มีปัญหาการเรียนโดยไม่มีข้อมูลรายบุคคล", async () => {

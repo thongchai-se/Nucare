@@ -1,3 +1,4 @@
+import type { TalkProgress } from "@/lib/advisor-follow-up";
 import type { CrisisContactSummary } from "@/lib/crisis-contact";
 import type { CareLevel } from "@/lib/care-level";
 export type StudentRiskLevel = "high" | "medium" | "normal" | "none";
@@ -57,6 +58,10 @@ export type AdvisorStudent = {
   crisisContact?: CrisisContactSummary | null;
   otherActiveReferrals?: OtherActiveReferral[];
   openLearningIssueCount?: number;
+  /** วันติดตามครั้งต่อไปที่ตั้งไว้ตอนบันทึกการพูดคุย */
+  nextFollowUpDueAt?: string | null;
+  lastTalkedAt?: string | null;
+  lastProgress?: TalkProgress | null;
 };
 
 export type ReferralRoadmapStep = {
@@ -109,7 +114,7 @@ export type ConsultationScheduleOfferItem = {
   waitingOn: "ADVISOR" | "STUDENT" | null;
 };
 
-export type ConsultationTab = "awaiting" | "pending" | "accepted" | "scheduled" | "closed";
+export type ConsultationTab = "awaiting" | "pending" | "scheduled" | "closed";
 
 export type AdvisorConsultationRequestItem = {
   id: string;

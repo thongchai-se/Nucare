@@ -3,6 +3,7 @@
 import { useAppointmentDay } from "@/hooks/use-appointment-day";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ADVISOR_APPOINTMENT_TOPIC } from "@/lib/student-dashboard";
 import { ConsultationTeacherCardRow } from "@/components/consultation-teacher-card";
 import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConsultationImageChoice } from "@/components/student/consultation-image-choice";
@@ -294,6 +295,8 @@ function StudentAdvisorContent() {
 
   const hasOpenConsultation = hasOpenStudentConsultation(openAdvisorConsultation ? [openAdvisorConsultation, ...consultationRequests] : consultationRequests);
   const consultationBlocked = hasOpenConsultation || Boolean(specialistRequest);
+  // นัดที่อาจารย์เป็นคนเริ่มไม่กั้นการขอพบผู้เชี่ยวชาญ
+  const specialistBlocked = Boolean(specialistRequest) || hasOpenStudentConsultation(consultationRequests.filter(({ topic }) => topic !== ADVISOR_APPOINTMENT_TOPIC));
   const specialistAccepted = specialistRequest?.status === "ACCEPTED";
   const specialistName = specialistRequest?.provider?.name;
 
@@ -333,9 +336,9 @@ function StudentAdvisorContent() {
     setConsultationNote("");
     setConsultationError("");
     if (channel === "instructor") setInstructorSearchState("loading");
-    setConsultationDialog({ channel, directoryOnly: consultationBlocked });
+    setConsultationDialog({ channel, directoryOnly: channel === "specialist" ? specialistBlocked : consultationBlocked });
     setServerError("");
-  }, [consultationBlocked, consultationTopics]);
+  }, [consultationBlocked, specialistBlocked, consultationTopics]);
 
   useEffect(() => {
     if (loadingData || loadingProviders || providerError || didAutoOpenTeacher || !teacherFromQuery) return;
@@ -355,7 +358,8 @@ function StudentAdvisorContent() {
   const isSpecialistRequest = consultationDialog?.channel === "specialist";
   const isInstructorRequest = consultationDialog?.channel === "instructor";
   const providerLabel = isSpecialistRequest ? "ผู้เชี่ยวชาญ" : isInstructorRequest ? "อาจารย์ผู้สอน" : "อาจารย์ที่ปรึกษา";
-  const directoryOnly = Boolean(consultationDialog?.directoryOnly) || consultationBlocked;
+  const requestBlocked = isSpecialistRequest ? specialistBlocked : consultationBlocked;
+  const directoryOnly = Boolean(consultationDialog?.directoryOnly) || requestBlocked;
   const searchLabel = `ค้นหา${providerLabel}`;
   const consultationNoteLimit = isSpecialistRequest ? 2000 : 1200;
   useEffect(() => {
@@ -417,7 +421,7 @@ function StudentAdvisorContent() {
 
   const handleSubmitConsultationRequest = async () => {
     if (isSubmittingConsultation || !consultationDialog || consultationDialog.directoryOnly || !selectedProvider) return;
-    if (consultationBlocked) {
+    if (requestBlocked) {
       setConsultationError("กรุณาจบหรือยกเลิกคำขอปรึกษาเดิมก่อนส่งคำขอใหม่");
       return;
     }
@@ -638,7 +642,7 @@ function StudentAdvisorContent() {
               <div className="grid grid-cols-2 gap-3 sm:gap-5">
                 <ConsultationProviderOption channel="advisor" providers={careTeam} directoryOnly={consultationBlocked}
                   onChoose={(providerId, trigger) => openConsultationRequestModal("advisor", providerId, trigger)} />
-                <ConsultationProviderOption channel="specialist" providers={specialists} directoryOnly={consultationBlocked}
+                <ConsultationProviderOption channel="specialist" providers={specialists} directoryOnly={specialistBlocked}
                   onChoose={(providerId, trigger) => openConsultationRequestModal("specialist", providerId, trigger)} />
                 <button type="button" className={`col-span-2 ${styles.secondaryAction} min-h-11 justify-self-start rounded-full px-4 py-2 text-sm font-semibold`}
                   aria-haspopup="dialog" onClick={(event) => openConsultationRequestModal("instructor", "", event.currentTarget)}>
@@ -664,7 +668,7 @@ function StudentAdvisorContent() {
               </span>
               <div className="min-w-0">
                 <h3 className="break-words font-display text-base font-medium leading-snug sm:text-lg">
-                  {specialistRequest ? "คำขอปรึกษาสุขภาพจิต" : "มีคำขอปรึกษาที่กำลังดำเนินการ"}
+                  {specialistRequest ? "คำขอปรึกษาสุขภาพจิต" : specialistBlocked ? "มีคำขอปรึกษาที่กำลังดำเนินการ" : ADVISOR_APPOINTMENT_TOPIC}
                 </h3>
                 {specialistRequest ? specialistName && (
                   <p className={`${styles.muted} mt-1 text-sm leading-6 [overflow-wrap:anywhere]`}>
@@ -672,7 +676,7 @@ function StudentAdvisorContent() {
                     <span className="font-semibold text-slate-900">{specialistName}</span>
                   </p>
                 ) : (
-                  <p className={`${styles.muted} mt-1 text-sm leading-6`}>ส่งคำขอใหม่ได้เมื่อการปรึกษาครั้งนี้สิ้นสุดหรือถูกยกเลิก</p>
+                  <p className={`${styles.muted} mt-1 text-sm leading-6`}>{specialistBlocked ? "ส่งคำขอใหม่ได้เมื่อการปรึกษาครั้งนี้สิ้นสุดหรือถูกยกเลิก" : "ดูวันเวลาได้ด้านล่าง ระหว่างนี้ยังขอพบผู้เชี่ยวชาญได้"}</p>
                 )}
                 {specialistRequest?.preferredChannel ? (
                   <p className={`${styles.muted} mt-1 text-sm leading-6`}>รูปแบบที่ขอ · {resolvePreferredChannelLabel(specialistRequest.preferredChannel)}</p>
@@ -821,7 +825,7 @@ function StudentAdvisorContent() {
                         </p>
                       ) : null}
                       <div className={`${styles.muted} mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs leading-5`}>
-                        <p>ส่งคำขอ: {formatThaiDateTime(request.createdAt)}</p>
+                        <p>{request.topic === ADVISOR_APPOINTMENT_TOPIC ? "อาจารย์นัดเมื่อ" : "ส่งคำขอ"}: {formatThaiDateTime(request.createdAt)}</p>
                         <p>อัปเดตล่าสุด: {formatThaiDateTime(request.updatedAt)}</p>
                         {closeNoteLabel ? (
                           <p className="line-clamp-2 min-w-0 basis-full break-words">
@@ -1021,7 +1025,7 @@ function StudentAdvisorContent() {
                   type="button"
                   onClick={handleSubmitConsultationRequest}
                   aria-describedby={isSpecialistRequest ? "specialist-team-notice" : undefined}
-                  disabled={isSubmittingConsultation || consultationBlocked || !selectedProvider || !preferredConsultationChannel || (isSpecialistRequest && !escalationHours)}
+                  disabled={isSubmittingConsultation || requestBlocked || !selectedProvider || !preferredConsultationChannel || (isSpecialistRequest && !escalationHours)}
                   className={`${styles.filledButton} flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-60 sm:w-2/3`}
                 >
                   {isSubmittingConsultation ? (

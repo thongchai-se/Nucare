@@ -109,7 +109,7 @@ export function TrackingView({
             { key: "student", label: "นักศึกษา", width: "28%" },
             { key: "rounds", label: "แบบที่ยังไม่ทำ", width: "30%" },
             { key: "reminder", label: "แจ้งเตือน", width: "24%" },
-            { key: "actions", label: "จัดการ", align: "center", width: "18%" },
+            { key: "actions", label: "จัดการ", align: "right", width: "18%" },
           ]}
           emptyMessage="ไม่พบรายชื่อที่ตรงกับคำค้น"
         >
@@ -128,7 +128,7 @@ export function TrackingView({
               <RosterTd>
                 <p className="text-sm text-slate-600 [overflow-wrap:anywhere]">{student.lastActive}</p>
               </RosterTd>
-              <RosterTd align="center">
+              <RosterTd align="right">
                 <button
                   type="button"
                   onClick={() => onOpenReminder(student)}

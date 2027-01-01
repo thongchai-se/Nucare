@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { decideTakeover } from "./case-takeover";
-import { HOSPITAL_OUTCOME_LABEL, HOSPITAL_PENDING_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "./hospital-outcome";
+import { HOSPITAL_OUTCOME_LABEL, HOSPITAL_PENDING_LABEL, hospitalDueAt, hospitalOutcomeOf, needsHospitalFollowUp } from "./hospital-outcome";
 import { buildReferralRoadmap } from "./referral-roadmap";
 
 const open = { status: "ACCEPTED", acceptedByUserId: "old", hospitalReferredAt: null, closedReason: null } as const;
@@ -19,7 +19,7 @@ describe("taking over a colleague's case", () => {
     assert.equal(decideTakeover({ ...open, status: "PENDING", acceptedByUserId: null }, null, "new").ok, false);
     assert.equal(decideTakeover({ ...open, status: "CLOSED" }, "old", "new").ok, false);
     assert.equal(decideTakeover({
-      ...open, status: "CLOSED", hospitalReferredAt: new Date(), closedReason: HOSPITAL_OUTCOME_LABEL.ARRIVED,
+      ...open, status: "CLOSED", hospitalReferredAt: new Date(), closedReason: HOSPITAL_OUTCOME_LABEL.STOPPED,
     }, "old", "new").ok, false);
     assert.equal(decideTakeover(open, "old", "old").ok, false);
     assert.equal(decideTakeover({ ...open, acceptedByUserId: "third" }, "old", "new").ok, false);
@@ -27,15 +27,23 @@ describe("taking over a colleague's case", () => {
 });
 
 describe("hospital result", () => {
-  it("keeps the case on the list until the student arrived or follow-up was stopped", () => {
+  it("keeps the case on the list after arrival until follow-up was stopped", () => {
     assert.equal(hospitalOutcomeOf(HOSPITAL_PENDING_LABEL), null);
     assert.equal(hospitalOutcomeOf(HOSPITAL_OUTCOME_LABEL.UNREACHABLE), "UNREACHABLE");
-    for (const label of [null, HOSPITAL_PENDING_LABEL, HOSPITAL_OUTCOME_LABEL.NOT_ARRIVED, HOSPITAL_OUTCOME_LABEL.UNREACHABLE]) {
+    for (const label of [null, HOSPITAL_PENDING_LABEL, HOSPITAL_OUTCOME_LABEL.NOT_ARRIVED, HOSPITAL_OUTCOME_LABEL.UNREACHABLE, HOSPITAL_OUTCOME_LABEL.ARRIVED]) {
       assert.equal(needsHospitalFollowUp(label), true);
     }
-    for (const label of [HOSPITAL_OUTCOME_LABEL.ARRIVED, HOSPITAL_OUTCOME_LABEL.STOPPED]) {
-      assert.equal(needsHospitalFollowUp(label), false);
-    }
+    assert.equal(needsHospitalFollowUp(HOSPITAL_OUTCOME_LABEL.STOPPED), false);
+  });
+
+  it("is due seven Thai days after arrival and never later than that", () => {
+    const row = { closedReason: HOSPITAL_OUTCOME_LABEL.ARRIVED, followUpDueAt: null, updatedAt: new Date("2027-01-01T05:00:00Z") };
+    const due = new Date("2027-01-07T17:00:00Z");
+    assert.deepEqual(hospitalDueAt(row), due);
+    assert.deepEqual(hospitalDueAt({ ...row, followUpDueAt: new Date("2027-03-01T00:00:00Z") }), due, "กำหนดเดิมของเคสไม่เลื่อนการติดตามออกไป");
+    const earlier = new Date("2027-01-03T17:00:00Z");
+    assert.deepEqual(hospitalDueAt({ ...row, followUpDueAt: earlier }), earlier);
+    assert.equal(hospitalDueAt({ ...row, closedReason: HOSPITAL_OUTCOME_LABEL.UNREACHABLE }), null, "ติดต่อไม่ได้ต้องตามทันที");
   });
 
   it("adds the recorded result to the advisor's timeline", () => {

@@ -102,7 +102,7 @@ export function StudentUpdatesSection({ className }: { className: string }) {
           </span>
           การแจ้งเตือน
         </h2>
-        <button type="button" disabled={busy} onClick={() => void run(markAllRead)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
+        <button type="button" disabled={busy} onClick={() => void run(markAllRead)} className={`${UI_ACTION_SECONDARY_COMPACT}`}>
           อ่านแล้วทั้งหมด
         </button>
       </div>
@@ -120,12 +120,12 @@ export function StudentUpdatesSection({ className }: { className: string }) {
               <div className="flex shrink-0 gap-2">
                 {href ? (
                   <Link href={href} aria-label={`ดูรายละเอียด ${update.title}`} onClick={() => void markRead(update.id).catch(() => undefined)}
-                    className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
+                    className={`${UI_ACTION_SECONDARY_COMPACT}`}>
                     ดูรายละเอียด
                   </Link>
                 ) : null}
                 <button type="button" disabled={busy} aria-label={`อ่านแล้ว ${update.title}`} onClick={() => void run(() => markRead(update.id))}
-                  className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11`}>
+                  className={`${UI_ACTION_SECONDARY_COMPACT}`}>
                   อ่านแล้ว
                 </button>
               </div>

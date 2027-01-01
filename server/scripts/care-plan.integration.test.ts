@@ -116,6 +116,23 @@ test("แผนการดูแลรายบุคคลเป็นขอ�
     assert.doesNotMatch(JSON.stringify(data), /โทรติดตามเรื่องการนอน|นอนได้ 6 ชั่วโมง/);
   });
 
+  await t.test("กดเสร็จแทนกันไม่ได้ นักศึกษากดขั้นของตนเอง และผู้ดูแลขอให้ทำอีกครั้งได้", async () => {
+    const { steps } = await read();
+    const mine = steps.find(({ owner }) => owner === "STUDENT")!;
+    const carer = steps.find(({ owner }) => owner === "CARER")!;
+    const press = (person: typeof student, id: string) => call(person.cookie, "POST", `/api/student/care-plan-steps/${id}/done`);
+    assert.equal((await call(developer.cookie, "PATCH", `${path}/steps/${mine.id}`, { done: true })).status, 409);
+    assert.equal((await press(student, carer.id)).status, 409);
+    assert.equal((await press(developer, mine.id)).status, 403);
+    const done = await press(student, mine.id);
+    assert.equal(done.status, 200);
+    assert.ok(done.data.carePlanSteps[0].doneAt);
+    assert.equal((await press(student, mine.id)).status, 409);
+    assert.ok((await read()).steps.find(({ id }) => id === mine.id)?.doneAt);
+    assert.equal((await call(developer.cookie, "PATCH", `${path}/steps/${mine.id}`, { done: false })).status, 200);
+    assert.ok(await prisma.alert.count({ where: { recipientUserId: student.id, sourceType: "CarePlan", sourceId: referral.id } }) >= 1);
+  });
+
   await t.test("ผู้รับช่วงเห็นแผนต่อ และปิดเคสแล้วอ่านได้แต่แก้ไม่ได้", async () => {
     assert.equal((await call(teammate.cookie, "POST", `/api/student-development/referrals/${referral.id}/claim`, {})).status, 200);
     assert.equal((await call(developer.cookie, "GET", path)).status, 404);
@@ -124,6 +141,6 @@ test("แผนการดูแลรายบุคคลเป็นขอ�
     assert.equal((await read(teammate)).goal, "ใหม่");
     assert.equal((await call(teammate.cookie, "PUT", path, plan)).status, 409);
     assert.deepEqual((await call(student.cookie, "GET", "/api/student/dashboard")).data.carePlanSteps, []);
-    assert.equal(await prisma.auditLog.count({ where: { entityId: referral.id, action: { in: ["care-plan.save", "care-plan.step"] } } }), 3);
+    assert.equal(await prisma.auditLog.count({ where: { entityId: referral.id, action: { in: ["care-plan.save", "care-plan.step"] } } }), 4);
   });
 });

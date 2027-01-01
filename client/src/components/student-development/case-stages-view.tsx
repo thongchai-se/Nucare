@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ReferralUpdates } from "@/components/referral-updates";
 import { ScreeningReviewQueue } from "@/components/screening-review/screening-review-queue";
-import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
+import { FILTER_CHIP_GROUP, FilterSummaryChip } from "@/components/ui/filter-summary-chip";
 import api from "@/lib/axios";
 import type { StudentCareStatus } from "@/lib/care-level";
 import { CASE_STAGES, monitorStageCounts, type CaseStage } from "@/lib/case-stages";
@@ -52,16 +52,16 @@ export function CaseStagesView({ stage, contactCount, pendingCount, revision, on
         <h1 className={UI_PAGE_TITLE}>ติดตามเคส</h1>
         <p className={UI_PAGE_DESCRIPTION}>{STAGE_META[stage].hint}</p>
       </div>
-      <div role="tablist" aria-label="ขั้นของการติดตาม" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div role="tablist" aria-label="ขั้นของการติดตาม" className={FILTER_CHIP_GROUP}>
         {CASE_STAGES.map((item) => (
-          <FilterSummaryChip key={item} hideIcon label={STAGE_META[item].label} value={counts[item]}
+          <FilterSummaryChip key={item} label={STAGE_META[item].label} value={counts[item]}
             selected={stage === item} onClick={() => onStageChange(item)} />
         ))}
       </div>
 
       {stage === "contact" ? (
         <div className="space-y-5">
-          <ReferralUpdates viewer="staff" onCaseOpened={onCaseOpened} />
+          <ReferralUpdates onCaseOpened={onCaseOpened} />
           <ScreeningReviewQueue basePath="/api/student-development/screening-reviews" viewer="staff" showAdvisorName onChanged={onReviewsChanged} />
         </div>
       ) : stage === "accept" ? children : (

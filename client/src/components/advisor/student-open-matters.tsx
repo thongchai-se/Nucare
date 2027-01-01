@@ -1,11 +1,13 @@
 import { BookOpen, MessageCircle, Send } from "lucide-react";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { waitingLabel } from "@/lib/advisor-today";
 import { incomingSource, incomingSourceText } from "@/lib/incoming-alerts";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { LEARNING_STATUS, courseTitle, learningNextAction, learningProblem, learningStatus, type LearningIssue } from "@/lib/learning-issues";
+import { courseTitle, learningNow, learningProblem, type LearningIssue } from "@/lib/learning-issues";
 import { REFERRAL_TARGET_LABEL } from "@/lib/referral-labels";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import { SOURCE_ICON } from "./incoming-source-icon";
+import { referralStatusLabel } from "./referral-active";
 import type {
   AdvisorAlertItem, AdvisorConsultationRequestItem, AdvisorReferralItem, AdvisorStudent, ReferralStatus,
 } from "./types";
@@ -28,7 +30,7 @@ type StudentOpenMattersProps = {
 };
 
 const CONSULTATION_STEP: Record<string, { text: string; action?: string }> = {
-  PENDING: { text: "คำขอปรึกษา รอรับเรื่อง", action: "ดูคำขอ" },
+  PENDING: { text: "คำขอปรึกษา รอนัดเวลา", action: "ดูคำขอ" },
   ACCEPTED: { text: "รับเรื่องแล้ว รอนัดเวลา", action: "ไปนัดเวลา" },
   SCHEDULED: { text: "นัดหมายแล้ว", action: "ดูนัด" },
   AWAITING_OUTCOME: { text: "นัดผ่านไปแล้ว รอบันทึก" },
@@ -39,15 +41,16 @@ export function StudentOpenMatters({
   alerts, consultations, learningIssues, referral, otherReferrals, referralStatusMap, updatingAlertId, formatThaiDateTime,
   onAcknowledgeAlert, onOpenConsultation, onOpenReferrals, onOpenLearningIssue,
 }: StudentOpenMattersProps) {
+  const nameOrYou = useNameOrYou();
   const now = new Date();
-  const actionClass = `${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:min-h-9`;
+  const actionClass = `${UI_ACTION_SECONDARY_COMPACT} sm:min-h-9`;
   const rows = [
     ...alerts.map((alert) => {
       const source = incomingSource(alert) ?? "teacher";
       return {
         key: alert.id, icon: SOURCE_ICON[source],
         text: stripSeedMarkers(alert.message) || alert.message,
-        meta: `${incomingSourceText(source, alert.reporterName)} · ${alert.status === "OPEN" ? "รอรับเรื่อง" : "รับเรื่องแล้ว"} · ${waitingLabel(alert.createdAt, now)}`,
+        meta: `${incomingSourceText(source, nameOrYou(alert.reporterName))} · ${alert.status === "OPEN" ? "รอรับเรื่อง" : "รับเรื่องแล้ว"} · ${waitingLabel(alert.createdAt, now)}`,
         action: alert.status === "OPEN" ? (
           <button type="button" disabled={updatingAlertId === alert.id} onClick={() => onAcknowledgeAlert(alert.id)} className={actionClass}>รับเรื่อง</button>
         ) : null,
@@ -65,19 +68,19 @@ export function StudentOpenMatters({
     ...learningIssues.map((issue) => ({
       key: issue.id, icon: BookOpen,
       text: `${learningProblem(issue)} · ${courseTitle(issue)}`,
-      meta: `${learningNextAction(issue, now)?.text ?? LEARNING_STATUS[learningStatus(issue)].label} · ${waitingLabel(issue.createdAt, now)}`,
+      meta: `${learningNow(issue, now)} · ${waitingLabel(issue.createdAt, now)}`,
       action: <button type="button" onClick={() => onOpenLearningIssue(issue.id)} className={actionClass}>ดูแผน</button>,
     })),
     ...(referral ? [{
       key: referral.id, icon: Send,
       text: `ส่งต่อ${REFERRAL_TARGET_LABEL[referral.target]}`,
-      meta: `${referralStatusMap[referral.status].label} · ${waitingLabel(referral.createdAt, now)}`,
+      meta: `${referralStatusLabel(referral, referralStatusMap)} · ${waitingLabel(referral.createdAt, now)}`,
       action: <button type="button" onClick={onOpenReferrals} className={actionClass}>ดูการส่งต่อ</button>,
     }] : []),
     ...otherReferrals.map((item) => ({
       key: item.id, icon: Send,
       text: `ส่งต่อ${REFERRAL_TARGET_LABEL[item.target]}`,
-      meta: `${referralStatusMap[item.status].label} · ส่งโดย ${item.senderName}`,
+      meta: `${referralStatusMap[item.status].label} · ส่งโดย ${nameOrYou(item.senderName)}`,
       action: null,
     })),
   ];

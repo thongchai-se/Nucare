@@ -1,26 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, CalendarDays, ClipboardList, MapPin, Mail, Phone, Users } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRightLeft, CalendarClock, ClipboardList, Mail, Phone, Users, type LucideIcon } from "lucide-react";
+import { UpcomingAgenda } from "@/components/advisor/upcoming-agenda";
 import { DashboardAlert } from "@/components/ui/dashboard-alert";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
-import { MetricCard } from "@/components/ui/metric-card";
+import { WorkRow } from "@/components/ui/work-row";
+import { WorkTabs } from "@/components/ui/work-tabs";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
+import { studentLine } from "@/lib/student-id";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { crisisContactText, crisisCountText } from "@/lib/crisis-contact";
 import { describeFollowUpDue } from "@/lib/care-level";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING, UI_TEXT_LINK } from "@/lib/ui-classes";
-import { getUnlistedAlerts } from "./case-appointments";
-import { AppointmentRow } from "./cases-view";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_PENDING, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { formatAppointmentWhen, getUnlistedAlerts } from "./case-appointments";
+import { OutcomeButtons } from "./cases-view";
+import { hospitalActionLabel } from "./team-cases";
 import type {
   MentalHealthAlert,
   MentalHealthAppointment,
   MentalHealthAppointmentOutcome,
   MentalHealthCase,
   CrisisSignal,
+  HospitalFollowUp,
   MentalHealthEmergencyCase,
   MentalHealthReferral,
   RiskClasses,
@@ -29,33 +36,36 @@ import type {
 type DashboardViewProps = {
   /** เคสที่ผู้ดูแลเดิมใช้งานระบบไม่ได้แล้ว */
   unattendedCaseCount: number;
-  /** เคสที่ถึงหรือเลยกำหนดติดตาม */
-  dueFollowUpCount: number;
-  hospitalFollowUpCount: number;
+  /** เคสที่ถึงหรือเลยกำหนดติดตาม ไม่รวมเคสที่รอบันทึกผลนัดอยู่แล้ว */
+  dueFollowUps: MentalHealthCase[];
+  /** รอผล หรือไปถึงแล้วและถึงกำหนดติดตาม */
+  hospitalFollowUps: HospitalFollowUp[];
   pendingReferrals: MentalHealthReferral[];
-  activeCases: MentalHealthCase[];
-  todayAppointments: MentalHealthAppointment[];
+  /** นัดที่ยืนยันแล้วใน 7 วัน */
+  weekAppointments: MentalHealthAppointment[];
   awaitingAppointments: MentalHealthAppointment[];
   emergencyCases: MentalHealthEmergencyCase[];
   alerts: MentalHealthAlert[];
   crisisSignals: CrisisSignal[];
   onRecordCrisisContact: (signal: CrisisSignal) => void;
+  onRecordHospital: (item: HospitalFollowUp) => void;
   today: string;
   busyEmergencyCaseId?: string | null;
   updatingAppointment: boolean;
-  navigateTo: (view: "queue" | "cases", referralId?: string) => void;
+  navigateTo: (view: "queue" | "cases", referralId?: string, tab?: "team") => void;
   getAppointmentReferralId: (appointment: MentalHealthAppointment) => string | undefined;
   handleAcknowledgeAlert: (alertId: string) => void | Promise<void>;
-  onUpdateEmergencyCase: (caseId: string, status: MentalHealthEmergencyCase["status"]) => void | Promise<void>;
+  onAcceptEmergency: (caseId: string) => void;
+  /** เปิดเรื่องที่คุณรับแล้ว closing = เปิดมาเพื่อปิดเรื่อง */
+  onOpenEmergency: (caseId: string, closing?: boolean) => void;
   onUpdateAppointmentStatus: (appointment: MentalHealthAppointment, status: MentalHealthAppointmentOutcome) => void;
-  getCaseStatusLabel: (item: MentalHealthCase) => string;
+  formatThaiDate: (value: string) => string;
   formatThaiDateTime: (value: string) => string;
-  getRiskClasses: (riskLevel: MentalHealthCase["riskLevel"] | MentalHealthReferral["student"]["riskLevel"]) => RiskClasses;
+  getRiskClasses: (riskLevel: MentalHealthCase["riskLevel"]) => RiskClasses;
 };
 
 const ALERT_PREVIEW_COUNT = 4;
-const rowButtonClass =
-  "flex w-full items-start justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3.5 text-left transition-colors hover:bg-slate-100";
+const THAI_DATE = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 const alertPriority: Record<MentalHealthAlert["priority"], { label: string; className: string }> = {
   CRITICAL: { label: "วิกฤต", className: URGENT_BADGE_CLASS },
@@ -64,10 +74,10 @@ const alertPriority: Record<MentalHealthAlert["priority"], { label: string; clas
   LOW: { label: "ทั่วไป", className: UI_STATUS_NEUTRAL },
 };
 
-function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; guardianPhone?: string | null; email?: string }) {
+function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; guardianPhone?: string | null; email?: string | null }) {
   const phones = [
-    { label: "โทรหานักศึกษา", value: phone },
-    { label: "โทรหาผู้ปกครอง", value: guardianPhone },
+    { label: "นักศึกษา", value: phone },
+    { label: "ผู้ปกครอง", value: guardianPhone },
   ].filter((entry) => phoneTelHref(entry.value));
   if (!phones.length) {
     return (
@@ -83,9 +93,9 @@ function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; 
     );
   }
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
       {phones.map((entry) => (
-        <a key={entry.label} href={phoneTelHref(entry.value) ?? undefined} className={UI_ACTION_SECONDARY_COMPACT}>
+        <a key={entry.label} href={phoneTelHref(entry.value) ?? undefined} className="inline-flex min-h-6 items-center gap-1.5 text-xs font-semibold text-[#0057A8] hover:underline">
           <Phone className="size-3.5" aria-hidden="true" />
           {entry.label} {formatThaiPhoneDisplay(entry.value)}
         </a>
@@ -94,314 +104,183 @@ function ContactLinks({ phone, guardianPhone, email }: { phone?: string | null; 
   );
 }
 
-/** หน้าหลักของผู้เชี่ยวชาญ เรียงงานตามความเร่งด่วน: คำขอด่วน ผลนัดที่ค้าง คิวและนัดวันนี้ แล้วจึงเคสที่ดูแล */
+type TabId = "urgent" | "outcome" | "due" | "queue";
+
+/** เรียงตามลำดับที่ควรทำ */
+const TABS: { id: TabId; label: string; hint: string; icon: LucideIcon; tone: string }[] = [
+  { id: "urgent", label: "ต้องช่วยด่วน", hint: "ติดต่อนักศึกษาก่อนทำงานอื่น ถ้าอันตรายต่อชีวิตให้โทร 1669", icon: AlertTriangle, tone: "bg-rose-600" },
+  { id: "outcome", label: "รอบันทึกผล", hint: "นัดที่ผ่านไปแล้ว และนักศึกษาที่ส่งไปโรงพยาบาล", icon: ClipboardList, tone: "bg-amber-700" },
+  { id: "due", label: "ถึงกำหนดติดตาม", hint: "ติดต่อหรือนัดนักศึกษา แล้วบันทึกการดูแล", icon: CalendarClock, tone: "bg-amber-700" },
+  { id: "queue", label: "รอรับเคส", hint: "อ่านเหตุผลก่อน แล้วกดรับเคสที่คุณจะดูแล", icon: ArrowRightLeft, tone: "bg-[#0057A8]" },
+];
+const QUEUE_ROWS = 5;
+
+/** หน้าแรกของผู้เชี่ยวชาญ งานที่ต้องทำอยู่ในรายการเดียวแบ่งตามสิ่งที่ต้องทำ นัดและการแจ้งเตือนเป็นข้อมูลประกอบ */
 export function DashboardView({
-  unattendedCaseCount,
-  dueFollowUpCount,
-  hospitalFollowUpCount,
-  pendingReferrals,
-  activeCases,
-  todayAppointments,
-  awaitingAppointments,
-  emergencyCases,
-  alerts,
-  crisisSignals,
-  onRecordCrisisContact,
-  today,
-  busyEmergencyCaseId = null,
-  updatingAppointment,
-  navigateTo,
-  getAppointmentReferralId,
-  handleAcknowledgeAlert,
-  onUpdateEmergencyCase,
-  onUpdateAppointmentStatus,
-  getCaseStatusLabel,
-  formatThaiDateTime,
-  getRiskClasses,
+  unattendedCaseCount, dueFollowUps, hospitalFollowUps, pendingReferrals, weekAppointments, awaitingAppointments, emergencyCases, alerts, crisisSignals,
+  onRecordCrisisContact, onRecordHospital, today, busyEmergencyCaseId = null, updatingAppointment, navigateTo, getAppointmentReferralId,
+  handleAcknowledgeAlert, onAcceptEmergency, onOpenEmergency, onUpdateAppointmentStatus, formatThaiDate, formatThaiDateTime, getRiskClasses,
 }: DashboardViewProps) {
+  const nameOrYou = useNameOrYou();
+  const [picked, setPicked] = useState<TabId | null>(null);
   const [showAllAlerts, setShowAllAlerts] = useState(false);
   const otherAlerts = getUnlistedAlerts(alerts, pendingReferrals);
   const visibleAlerts = showAllAlerts ? otherAlerts : otherAlerts.slice(0, ALERT_PREVIEW_COUNT);
-  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+  const waitingHospital = hospitalFollowUps.filter(({ arrived }) => !arrived);
+  const dueHospital = hospitalFollowUps.filter(({ arrived }) => arrived);
+  const counts: Record<TabId, number> = {
+    urgent: crisisSignals.length + emergencyCases.length,
+    outcome: awaitingAppointments.length + waitingHospital.length,
+    due: dueFollowUps.length + dueHospital.length,
+    queue: pendingReferrals.length,
+  };
+  // ทำกลุ่มที่เลือกหมดแล้ว เลื่อนไปกลุ่มถัดไปที่ยังมีงาน
+  const active = picked && counts[picked] ? picked : TABS.find(({ id }) => counts[id])?.id ?? null;
+  const activeTab = TABS.find(({ id }) => id === active);
 
   return (
     <div className="space-y-6">
-      <h1 className={UI_PAGE_TITLE}>งานของคุณ</h1>
+      <WorkspaceHeading title="งานวันนี้" description={THAI_DATE.format(new Date(`${today}T05:00:00Z`))} />
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
+        <div className="min-w-0 space-y-4">
+          <WorkTabs tabs={TABS.map((tab) => ({ ...tab, count: counts[tab.id] }))} active={active} unit="เรื่อง" label="งานของคุณ" idPrefix="mh" onSelect={setPicked} />
 
-      {crisisSignals.length > 0 ? (
-        <DashboardPanel
-          title={`ติดต่อโดยเร็ว (${crisisSignals.length})`}
-          description="แชทเพื่อน AI พบข้อความที่อาจหมายถึงการทำร้ายตนเอง ระบบไม่เก็บข้อความแชท"
-          icon={AlertTriangle}
-        >
-          <ul className="divide-y divide-slate-100">
-            {crisisSignals.map((item) => (
-              <li key={item.id} className="flex flex-wrap items-start gap-3 py-4 first:pt-0 last:pb-0">
-                <div className="min-w-0 flex-[1_1_14rem]">
-                  <p className="break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year ?? "-"}
-                  </p>
-                  <p className="mt-2 text-sm text-slate-800">{crisisCountText(item, formatThaiDateTime)}</p>
-                  {item.contact?.outcome === "UNREACHABLE" ? (
-                    <p className="mt-1 text-sm text-slate-800">{crisisContactText(item.contact, formatThaiDateTime)}</p>
-                  ) : null}
-                  {item.hasOpenCase ? (
-                    <p className="mt-2 text-sm text-slate-700">
-                      {item.caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${item.caseOwnerName}` : "มีเคสอยู่ในคิวรอรับ"}
-                    </p>
-                  ) : null}
-                  {item.acknowledgedBy.length > 0 ? (
-                    <p className="mt-2 text-sm text-slate-700">{item.acknowledgedBy.join(", ")} รับทราบแล้ว</p>
-                  ) : null}
-                  <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} email={item.student.email} />
-                </div>
-                <button type="button" onClick={() => onRecordCrisisContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>
-                  บันทึกผลการติดต่อ
-                </button>
-              </li>
-            ))}
-          </ul>
-        </DashboardPanel>
-      ) : null}
+          {unattendedCaseCount > 0 ? (
+            <DashboardAlert
+              tone="red"
+              icon={Users}
+              title={`${unattendedCaseCount} เคสไม่มีผู้ดูแล`}
+              description="ผู้ดูแลเดิมไม่อยู่ในทีมแล้ว"
+              action={<button type="button" onClick={() => navigateTo("cases", undefined, "team")} className={UI_ACTION_PRIMARY_COMPACT}>ไปรับช่วงเคส</button>}
+            />
+          ) : null}
 
-      <div className={`grid gap-3 xl:gap-4 ${emergencyCases.length > 0 ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-3"}`}>
-        {/* ระบบไม่รับเรื่องใหม่ทางนี้แล้ว จึงแสดงเฉพาะเมื่อยังมีเรื่องเดิมค้างอยู่ */}
-        {emergencyCases.length > 0 ? (
-          <MetricCard
-            tone="rose"
-            icon={AlertTriangle}
-            label="ขอความช่วยเหลือด่วน"
-            value={emergencyCases.length}
-            emphasized
-            onClick={() => scrollTo("mh-sos")}
-          />
-        ) : null}
-        <MetricCard
-          tone="amber"
-          icon={ClipboardList}
-          label="นัดที่รอบันทึกผล"
-          value={awaitingAppointments.length}
-          onClick={awaitingAppointments.length > 0 ? () => scrollTo("mh-awaiting") : undefined}
-        />
-        <MetricCard
-          tone="blue"
-          icon={ArrowRightLeft}
-          label="คิวรอรับเคส"
-          value={pendingReferrals.length}
-          onClick={() => navigateTo("queue")}
-        />
-        <MetricCard
-          tone="emerald"
-          icon={Users}
-          label="เคสที่ดูแล"
-          value={activeCases.length}
-          onClick={() => navigateTo("cases")}
-        />
-      </div>
-
-      {emergencyCases.length > 0 ? (
-        <div id="mh-sos" className="scroll-mt-20">
-          <DashboardPanel
-            title="ขอความช่วยเหลือด่วน"
-            description="รับเรื่องเพื่อดูรายละเอียดและเบอร์ติดต่อ หากฉุกเฉินนอกระบบให้แนะนำโทร 1323"
-            icon={AlertTriangle}
-          >
-            <div className="divide-y divide-slate-100">
-              {emergencyCases.map((item) => {
-                const owned = !item.detailRestricted;
-                return (
-                  <div key={item.id} className="flex flex-wrap items-start gap-3 py-4 first:pt-0 last:pb-0">
-                    <div className="min-w-0 flex-[1_1_14rem]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="min-w-0 break-words text-sm font-semibold text-slate-900">{item.student.name}</p>
-                        <span className={`${STATUS_BADGE_COMPACT} ${owned ? UI_STATUS_ACTIVE : URGENT_BADGE_CLASS}`}>
-                          {owned ? "คุณกำลังดูแล" : "รอผู้รับเรื่อง"}
-                        </span>
-                        {owned ? null : (
-                          <span className="text-xs font-semibold text-red-700">{formatQueueWait(item.openedAt)}</span>
+          {activeTab ? (
+            <div role="tabpanel" id="mh-panel" aria-labelledby={`mh-tab-${activeTab.id}`}>
+              <DashboardPanel title={activeTab.label} description={activeTab.hint} flush>
+                <ul className="divide-y divide-slate-100">
+                  {active === "urgent" ? <>
+                    {/* เรื่องที่รับไว้แล้วขึ้นก่อน ให้ทำต่อจนจบก่อนรับเรื่องใหม่ */}
+                    {emergencyCases.filter(({ detailRestricted }) => !detailRestricted).map((item) => (
+                      <WorkRow
+                        key={item.id} name={item.student.name} onOpen={() => onOpenEmergency(item.id)} code={studentLine(item.student.studentId, item.student.year)}
+                        badges={<span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_ACTIVE}`}>คุณกำลังดูแล</span>}
+                        text={item.summary ? stripSeedMarkers(item.summary) || item.summary : "ขอความช่วยเหลือด่วน"} meta={formatThaiDateTime(item.openedAt)}
+                        actions={<>
+                          <button type="button" disabled={Boolean(busyEmergencyCaseId)} onClick={() => onOpenEmergency(item.id, true)} className={UI_ACTION_SECONDARY_COMPACT}>ช่วยเหลือแล้ว ปิดเรื่อง</button>
+                          <button type="button" onClick={() => onOpenEmergency(item.id)} className={UI_ACTION_PRIMARY_COMPACT}>ดูวิธีช่วย</button>
+                        </>}
+                      >
+                        <ContactLinks phone={item.contact?.phone} guardianPhone={item.contact?.guardianPhone} email={item.contact?.email} />
+                      </WorkRow>
+                    ))}
+                    {crisisSignals.map((item) => (
+                      <WorkRow
+                        key={item.id} name={item.student.name} code={studentLine(item.student.studentId, item.student.year)}
+                        badges={<span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span>}
+                        text={crisisCountText(item, formatThaiDateTime)}
+                        meta={[
+                          item.contact?.outcome === "UNREACHABLE" ? crisisContactText(item.contact, formatThaiDateTime, nameOrYou) : "",
+                          item.hasOpenCase ? item.caseOwnerName ? `มีเคสอยู่แล้ว ผู้ดูแลคือ ${nameOrYou(item.caseOwnerName)}` : "มีเคสอยู่ในคิวรอรับ" : "",
+                          item.acknowledgedBy.length ? `${item.acknowledgedBy.map((name) => nameOrYou(name)).join(", ")} รับทราบแล้ว` : "",
+                        ].filter(Boolean).join(" · ")}
+                        actions={<button type="button" onClick={() => onRecordCrisisContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>บันทึกผลการติดต่อ</button>}
+                      >
+                        <ContactLinks phone={item.student.phone} guardianPhone={item.student.guardianPhone} email={item.student.email} />
+                      </WorkRow>
+                    ))}
+                    {emergencyCases.filter(({ detailRestricted }) => detailRestricted).map((item) => (
+                      <WorkRow
+                        key={item.id} name={item.student.name} code={studentLine(item.student.studentId, item.student.year)}
+                        badges={<span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>รอผู้รับเรื่อง</span>}
+                        text="ขอความช่วยเหลือด่วน"
+                        meta={<>{formatThaiDateTime(item.openedAt)} · <span className="font-semibold text-red-700">{formatQueueWait(item.openedAt)}</span></>}
+                        actions={(
+                          <button type="button" disabled={Boolean(busyEmergencyCaseId)} onClick={() => onAcceptEmergency(item.id)} className={UI_ACTION_PRIMARY_COMPACT}>
+                            {busyEmergencyCaseId === item.id ? "กำลังรับเรื่อง" : "รับเรื่อง"}
+                          </button>
                         )}
-                      </div>
-                      <p className="mt-1 text-xs text-slate-600">
-                        {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year} · {formatThaiDateTime(item.openedAt)}
-                      </p>
-                      {item.summary ? (
-                        <p className="mt-2 text-sm text-slate-700">{stripSeedMarkers(item.summary) || item.summary}</p>
-                      ) : null}
-                      {owned ? <ContactLinks phone={item.contact?.phone} guardianPhone={item.contact?.guardianPhone} /> : null}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busyEmergencyCaseId === item.id}
-                      onClick={() => void onUpdateEmergencyCase(item.id, owned ? "RESOLVED" : "IN_PROGRESS")}
-                      className={UI_ACTION_PRIMARY_COMPACT}
+                      />
+                    ))}
+                  </> : null}
+                  {active === "outcome" ? <>
+                    {awaitingAppointments.map((appointment) => {
+                      const referralId = getAppointmentReferralId(appointment);
+                      return (
+                        <WorkRow
+                          key={appointment.id} name={appointment.studentName} onOpen={referralId ? () => navigateTo("cases", referralId) : undefined}
+                          text="นักศึกษามาตามนัดหรือไม่" meta={`${formatAppointmentWhen(appointment)} · ${appointment.location || "ยังไม่ระบุสถานที่"}`}
+                          actions={<OutcomeButtons appointment={appointment} today={today} disabled={updatingAppointment} onSelect={onUpdateAppointmentStatus} />}
+                        />
+                      );
+                    })}
+                    {waitingHospital.map((item) => (
+                      <WorkRow
+                        key={item.referralId} name={item.studentName} code={studentLine(item.studentCode, item.year)}
+                        text="ไปโรงพยาบาลแล้วหรือยัง" meta={`ส่งต่อ ${formatThaiDate(item.hospitalReferredAt)}${item.latest ? ` · ${item.latest}` : ""}`}
+                        actions={<button type="button" onClick={() => onRecordHospital(item)} className={UI_ACTION_PRIMARY_COMPACT}>บันทึกผล</button>}
+                      >
+                        <ContactLinks phone={item.phone} guardianPhone={item.guardianPhone} />
+                      </WorkRow>
+                    ))}
+                  </> : null}
+                  {active === "due" ? dueHospital.map((item) => (
+                    <WorkRow
+                      key={item.referralId} name={item.studentName} code={studentLine(item.studentCode, item.year)}
+                      text="ติดตามหลังไปโรงพยาบาล" meta={<span className="font-semibold text-red-700">{describeFollowUpDue(item.dueAt)?.text}</span>}
+                      actions={<button type="button" onClick={() => onRecordHospital(item)} className={UI_ACTION_PRIMARY_COMPACT}>{hospitalActionLabel(item)}</button>}
                     >
-                      {owned ? "ช่วยเหลือแล้ว ปิดเรื่อง" : "รับเรื่อง"}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </DashboardPanel>
-        </div>
-      ) : null}
-
-      {unattendedCaseCount > 0 ? (
-        <DashboardAlert
-          tone="red"
-          icon={Users}
-          title={`${unattendedCaseCount} เคสไม่มีผู้ดูแล`}
-          description="ผู้ดูแลเดิมไม่อยู่ในทีมแล้ว"
-          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_PRIMARY_COMPACT}>ไปรับช่วงเคส</button>}
-        />
-      ) : null}
-      {dueFollowUpCount > 0 ? (
-        <DashboardAlert
-          tone="amber"
-          icon={CalendarClock}
-          title={`ถึงกำหนดติดตาม ${dueFollowUpCount} คน`}
-          description="ติดต่อหรือนัดนักศึกษา แล้วบันทึกการติดตาม"
-          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_PRIMARY_COMPACT}>ไปติดตามเคส</button>}
-        />
-      ) : null}
-      {hospitalFollowUpCount > 0 ? (
-        <DashboardAlert
-          tone="amber"
-          icon={ClipboardList}
-          title={`รอผลจากโรงพยาบาล ${hospitalFollowUpCount} คน`}
-          description="ติดต่อนักศึกษาหรือผู้ปกครอง แล้วบันทึกผล"
-          action={<button type="button" onClick={() => navigateTo("cases")} className={UI_ACTION_SECONDARY_COMPACT}>ไปบันทึกผล</button>}
-        />
-      ) : null}
-
-      {awaitingAppointments.length > 0 ? (
-        <div id="mh-awaiting" className="scroll-mt-20">
-          <DashboardPanel title="นัดที่รอบันทึกผล" icon={ClipboardList}>
-            <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
-              {awaitingAppointments.map((appointment) => {
-                const referralId = getAppointmentReferralId(appointment);
-                return (
-                  <li key={appointment.id} className="py-4 first:pt-0 last:pb-0">
-                    <AppointmentRow
-                      title={appointment.studentName}
-                      appointment={appointment}
-                      today={today}
-                      disabled={updatingAppointment}
-                      onSelect={onUpdateAppointmentStatus}
-                      onOpen={referralId ? () => navigateTo("cases", referralId) : undefined}
+                      <ContactLinks phone={item.phone} guardianPhone={item.guardianPhone} />
+                    </WorkRow>
+                  )) : null}
+                  {active === "due" ? dueFollowUps.map((item) => (
+                    <WorkRow
+                      key={item.referralId} name={item.name} onOpen={() => navigateTo("cases", item.referralId)} code={studentLine(item.maskedStudentId, item.year)}
+                      text={stripSeedMarkers(item.reason) || item.reason}
+                      meta={<span className="font-semibold text-red-700">{describeFollowUpDue(item.followUpDueAt)?.text}</span>}
+                      actions={<button type="button" onClick={() => navigateTo("cases", item.referralId)} className={UI_ACTION_PRIMARY_COMPACT}>เปิดเคส</button>}
                     />
-                  </li>
-                );
-              })}
-            </ul>
-          </DashboardPanel>
+                  )) : null}
+                  {active === "queue" ? pendingReferrals.slice(0, QUEUE_ROWS).map((item) => {
+                    const risk = getRiskClasses(item.student.riskLevel);
+                    return (
+                      <WorkRow
+                        key={item.id} name={item.student.name} onOpen={() => navigateTo("queue", item.id)} code={studentLine(item.student.studentId, item.student.year)}
+                        badges={<>
+                          {item.isUrgent ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span> : null}
+                          <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>{risk.label}</span>
+                        </>}
+                        text={stripSeedMarkers(item.reason) || item.reason} meta={formatQueueWait(item.createdAt)}
+                        actions={<button type="button" onClick={() => navigateTo("queue", item.id)} className={UI_ACTION_PRIMARY_COMPACT}>อ่านและรับเคส</button>}
+                      />
+                    );
+                  }) : null}
+                </ul>
+                {active === "queue" && pendingReferrals.length > QUEUE_ROWS ? (
+                  <button type="button" onClick={() => navigateTo("queue")} className={`${UI_TEXT_LINK} min-h-12 w-full border-t border-slate-100`}>
+                    ดูคิวทั้งหมด {pendingReferrals.length.toLocaleString("th-TH")} เรื่อง
+                  </button>
+                ) : null}
+              </DashboardPanel>
+            </div>
+          ) : (
+            <DashboardPanel>
+              <EmptyState icon={ClipboardList} title="ไม่มีงานค้าง" description="เคสใหม่ นัดที่ผ่านไป และกำหนดติดตามจะแสดงที่นี่" />
+            </DashboardPanel>
+          )}
         </div>
-      ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <DashboardPanel
-          title="คิวรอรับเคส"
-          icon={ArrowRightLeft}
-          action={pendingReferrals.length > 0 ? (
-            <button type="button" onClick={() => navigateTo("queue")} className={UI_TEXT_LINK}>ดูทั้งหมด</button>
-          ) : null}
-        >
-          {pendingReferrals.length > 0 ? (
-            <div className="space-y-3">
-              {pendingReferrals.slice(0, 3).map((item) => {
-                const risk = getRiskClasses(item.student.riskLevel);
-                return (
-                  <button key={item.id} type="button" onClick={() => navigateTo("queue", item.id)} className={rowButtonClass}>
-                    <span className="min-w-0">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900">{item.student.name}</span>
-                        {item.isUrgent ? (
-                          <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
-                        ) : null}
-                      </span>
-                      <span className="mt-1 block text-xs text-slate-600">
-                        {item.student.studentId || "ไม่ระบุรหัส"} · ปี {item.student.year} · ส่งต่อโดย {item.advisorName}
-                      </span>
-                      <span className="mt-2 line-clamp-2 text-sm text-slate-600">{stripSeedMarkers(item.reason) || item.reason}</span>
-                    </span>
-                    <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>{risk.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState icon={ArrowRightLeft} title="ยังไม่มีคิวรอรับเคส" description="เคสที่ส่งต่อเข้ามาใหม่จะแสดงที่นี่" className="py-6" />
-          )}
-        </DashboardPanel>
-
-        <DashboardPanel title={todayAppointments.length > 0 ? `นัดวันนี้ (${todayAppointments.length})` : "นัดวันนี้"} icon={CalendarDays}>
-          {todayAppointments.length > 0 ? (
-            <ul className="max-h-96 space-y-3 overflow-y-auto">
-              {todayAppointments.map((item) => {
-                const referralId = getAppointmentReferralId(item);
-                const content = (
-                  <span className="flex min-w-0 gap-4">
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-[#0057A8]">
-                      {item.time ? `${item.time} น.` : "ไม่ระบุเวลา"}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-slate-900">{item.studentName}</span>
-                      <span className="mt-1 flex items-center gap-1 text-xs text-slate-600 [overflow-wrap:anywhere]">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                        {item.location || "ยังไม่ระบุสถานที่"}
-                      </span>
-                    </span>
-                  </span>
-                );
-                return (
-                  <li key={item.id}>
-                    {referralId ? (
-                      <button type="button" onClick={() => navigateTo("cases", referralId)} className={rowButtonClass}>{content}</button>
-                    ) : (
-                      <div className="rounded-xl bg-slate-50 px-4 py-3.5">{content}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <EmptyState icon={CalendarDays} title="วันนี้ไม่มีนัด" description="นัดหมายใหม่ได้จากหน้าเคสที่ดูแล" className="py-6" />
-          )}
-        </DashboardPanel>
-      </div>
-
-      <div className={`grid items-start gap-6 ${otherAlerts.length > 0 ? "xl:grid-cols-2" : ""}`}>
-        <DashboardPanel
-          title="เคสที่ดูแล"
-          icon={Users}
-          action={activeCases.length > 0 ? (
-            <button type="button" onClick={() => navigateTo("cases")} className={UI_TEXT_LINK}>ดูทั้งหมด</button>
-          ) : null}
-        >
-          {activeCases.length > 0 ? (
-            <div className="space-y-3">
-              {activeCases.slice(0, 4).map((item) => {
-                const risk = getRiskClasses(item.riskLevel);
-                const followUp = describeFollowUpDue(item.followUpDueAt);
-                return (
-                  <button key={item.referralId} type="button" onClick={() => navigateTo("cases", item.referralId)} className={rowButtonClass}>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-slate-900">{item.name}</span>
-                      <span className="mt-1 block text-xs text-slate-600">
-                        {item.maskedStudentId} · ปี {item.year} · {getCaseStatusLabel(item)}
-                      </span>
-                      {followUp?.due ? <span className="mt-1 block text-xs font-semibold text-amber-800">{followUp.text}</span> : null}
-                    </span>
-                    <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>{risk.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <EmptyState icon={Users} title="ยังไม่มีเคสที่ดูแล" description="เคสที่คุณรับจากคิวจะแสดงที่นี่" className="py-6" />
-          )}
-        </DashboardPanel>
-
+        <div className="grid min-w-0 items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
+          <UpcomingAgenda
+            appointments={weekAppointments.map(({ id, studentName, location, date, time }) => ({
+              id, studentName, topic: "", location: location || "ยังไม่ระบุสถานที่", scheduledAt: `${date}T${time || "00:00"}:00+07:00`, scheduledAtLabel: "",
+            }))}
+            openOf={(id) => {
+              const appointment = weekAppointments.find((item) => item.id === id);
+              const referralId = appointment && getAppointmentReferralId(appointment);
+              return referralId ? () => navigateTo("cases", referralId) : undefined;
+            }}
+          />
         {otherAlerts.length > 0 ? (
           <DashboardPanel title={`การแจ้งเตือนอื่น (${otherAlerts.length})`} icon={Activity}>
             <div className="space-y-3">
@@ -438,6 +317,7 @@ export function DashboardView({
             ) : null}
           </DashboardPanel>
         ) : null}
+        </div>
       </div>
     </div>
   );

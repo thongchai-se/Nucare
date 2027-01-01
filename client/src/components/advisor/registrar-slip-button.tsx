@@ -27,7 +27,7 @@ export function RegistrarSlipButton({ issue }: { issue: LearningIssue }) {
 
   return (
     <>
-      <button type="button" onClick={print} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:min-h-10`}>
+      <button type="button" onClick={print} className={`${UI_ACTION_SECONDARY_COMPACT}`}>
         <Printer className="size-4 shrink-0" aria-hidden /> พิมพ์ใบประสานงานทะเบียน
       </button>
       {printing ? createPortal(

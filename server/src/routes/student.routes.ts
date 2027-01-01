@@ -24,6 +24,8 @@ import {
   startSelfAssessment,
   submitStudentSurveyResponse,
 } from "../controllers/survey.controller";
+import { completeMyCarePlanStep } from "../controllers/care-plan.controller";
+import { completeStudentLearningStep } from "../controllers/learning-issues.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import { requirePilotFeature } from "../lib/pilot-features";
 import { openConsultationRoutes } from "./open-consultation.routes";
@@ -50,6 +52,8 @@ router.get("/me/privacy-requests", getMyPrivacyRequests);
 router.post("/me/privacy-requests", privacyRequestRateLimit, submitMyPrivacyRequest);
 router.use("/consultation-room", openConsultationRoutes("STUDENT"));
 router.get("/dashboard", getStudentDashboard);
+router.post("/care-plan-steps/:stepId/done", completeMyCarePlanStep);
+router.post("/learning-plans/:issueId/steps/:stepId/done", completeStudentLearningStep);
 router.get("/consultation-teachers", listConsultationTeachers);
 router.get("/consultation-requests", listConsultationRequests);
 router.get("/surveys/active", getActiveStudentSurvey);

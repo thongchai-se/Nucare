@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { roomIntakeSchema, specialistIntakeSchema, staffIntakeSchema } from "./case-intake";
 
-const base = { studentId: "s1", channel: "โทรศัพท์", reason: " เรื่องสมมติ " };
+const base = { studentId: "s1", channel: "นักศึกษาโทรมา", reason: " เรื่องสมมติ " };
 
 test("accepts a known channel and trims the reason", () => {
   assert.deepEqual(specialistIntakeSchema.parse(base), { ...base, reason: "เรื่องสมมติ" });
+  assert.equal(specialistIntakeSchema.safeParse({ ...base, channel: "ขอความช่วยเหลือด่วนในระบบ" }).success, true);
   assert.equal(specialistIntakeSchema.safeParse({ ...base, channel: "อื่น" }).success, false);
   assert.equal(specialistIntakeSchema.safeParse({ ...base, reason: "  " }).success, false);
 });

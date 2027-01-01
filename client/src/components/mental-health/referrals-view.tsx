@@ -1,5 +1,7 @@
 "use client";
 
+import { useNameOrYou } from "@/hooks/use-name-or-you";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { useMemo, useState } from "react";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
@@ -110,6 +112,7 @@ export function ReferralsView({
   handleUpdateReferral,
   openCareModal,
 }: ReferralsViewProps) {
+  const nameOrYou = useNameOrYou();
   const [statusFilter, setStatusFilter] = useState<"ALL" | MentalHealthReferral["status"]>("ALL");
 
   const statusFilteredReferrals = useMemo(
@@ -162,7 +165,7 @@ export function ReferralsView({
             { key: "risk", label: "ความเสี่ยง", width: "14%" },
             { key: "advisor", label: "ผู้ส่งต่อ", width: "20%" },
             { key: "date", label: "วันที่ส่งเรื่อง", width: "14%", wideOnly: true },
-            { key: "actions", label: "จัดการ", align: "center", width: "22%" },
+            { key: "actions", label: "จัดการ", align: "right", width: "22%" },
           ]}
           emptyMessage="ไม่พบรายการส่งต่อที่ตรงกับคำค้นหา"
         >
@@ -180,21 +183,21 @@ export function ReferralsView({
                   />
                 </RosterTd>
                 <RosterTd>
-                  <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold ${risk.badge}`}>
+                  <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>
                     {risk.label}
                   </span>
                 </RosterTd>
                 <RosterTd className="text-slate-600">
-                  <p className="truncate">{item.advisorName}</p>
+                  <p className="truncate">{nameOrYou(item.advisorName)}</p>
                   {item.currentOwnerName ? (
-                    <p className="mt-1 truncate text-xs text-slate-600">ผู้รับเคส: {item.currentOwnerName}</p>
+                    <p className="mt-1 truncate text-xs text-slate-600">ผู้รับเคส: {nameOrYou(item.currentOwnerName)}</p>
                   ) : null}
                   <RosterWideFallback>{formatThaiDateTime(item.createdAt)}</RosterWideFallback>
                 </RosterTd>
                 <RosterTd wideOnly className="whitespace-nowrap text-slate-600">
                   {formatThaiDateTime(item.createdAt)}
                 </RosterTd>
-                <RosterTd align="center">
+                <RosterTd align="right">
                   <ReferralActions
                     item={item}
                     activeCaseByReferralId={activeCaseByReferralId}
@@ -218,10 +221,10 @@ export function ReferralsView({
                 <div className="flex items-start justify-between gap-3">
                   <RosterPersonCell
                     name={item.student.name}
-                    meta={`${item.student.studentId || "ไม่ระบุรหัส"} · ปี ${item.student.year} · ${statusLabel} · ${item.advisorName}`}
+                    meta={`${item.student.studentId || "ไม่ระบุรหัส"} · ปี ${item.student.year} · ${statusLabel} · ${nameOrYou(item.advisorName)}`}
                     avatarText={item.student.name}
                   />
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${risk.badge}`}>
+                  <span className={`${STATUS_BADGE_COMPACT} ${risk.badge}`}>
                     {risk.label}
                   </span>
                 </div>
@@ -229,7 +232,7 @@ export function ReferralsView({
                   {stripSeedMarkers(item.reason) || item.reason}
                 </p>
                 {item.currentOwnerName ? (
-                  <p className="mt-2 text-xs text-slate-600">ผู้รับเคส: {item.currentOwnerName}</p>
+                  <p className="mt-2 text-xs text-slate-600">ผู้รับเคส: {nameOrYou(item.currentOwnerName)}</p>
                 ) : null}
                 <div className="mt-4">
                   <ReferralActions

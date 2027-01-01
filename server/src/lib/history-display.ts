@@ -69,7 +69,7 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
       return "นศขอยกเลิก";
     case ConsultationRequestStatus.CLOSED:
     case "CLOSED":
-      return "ปิดเรื่องแล้ว";
+      return "จบแล้ว";
     case ConsultationRequestStatus.CANCELLED:
     case "CANCELLED":
       return "ยกเลิก";
@@ -81,7 +81,7 @@ export function consultationHistoryStatusLabel(status: ConsultationRequestStatus
 const ADVISOR_REFERRAL_STATUS_LABEL: Record<string, string> = {
   PENDING: "รอรับเรื่อง",
   ACCEPTED: "กำลังดูแล",
-  CLOSED: "ปิดเรื่องแล้ว",
+  CLOSED: "จบแล้ว",
 };
 
 /** ป้ายสถานะส่งต่อที่ผู้บริหารเห็น */
@@ -157,7 +157,7 @@ export function formatBehaviorHistoryOutcome(severity: BehaviorSeverity | string
   return `ความเร่งด่วน: ${behaviorSeverityLabel(severity)}`;
 }
 
-/** สร้างข้อความ outcome ของการส่งต่อในประวัติที่ที่ปรึกษาเห็น */
-export function formatReferralHistoryOutcome(status: ReferralStatus | string): string {
-  return `สถานะ: ${ADVISOR_REFERRAL_STATUS_LABEL[status] ?? "ไม่ทราบสถานะ"}`;
+/** สร้างข้อความ outcome ของการส่งต่อในประวัติที่ที่ปรึกษาเห็น hospitalLabel แทนคำว่าปิดเรื่องของเคสที่ส่งโรงพยาบาล */
+export function formatReferralHistoryOutcome(status: ReferralStatus | string, hospitalLabel?: string | null): string {
+  return `สถานะ: ${hospitalLabel ?? ADVISOR_REFERRAL_STATUS_LABEL[status] ?? "ไม่ทราบสถานะ"}`;
 }

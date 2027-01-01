@@ -97,6 +97,7 @@ type EmergencyFeedItem = {
     studyYear: number | null;
     phone: string | null;
     guardianPhone: string | null;
+    email: string | null;
   };
 };
 
@@ -124,7 +125,7 @@ export function serializeEmergencyCaseForStaff(
     summary: access === "owner" ? item.summary : null,
     detailRestricted: access !== "owner",
     contact: access === "owner"
-      ? { phone: item.student.phone, guardianPhone: item.student.guardianPhone }
+      ? { phone: item.student.phone, guardianPhone: item.student.guardianPhone, email: item.student.email }
       : null,
     student: formatStudent(item.student),
   };

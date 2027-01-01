@@ -10,9 +10,10 @@ import { InlineAlert } from "@/components/ui/inline-alert";
 import { useAuth } from "@/context/auth.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import { isEvaluationSnoozed, snoozeEvaluation } from "@/lib/evaluation-snooze";
 import { hasRole } from "@/lib/roles";
 import { canPromptEvaluation, evaluationResponseSchema, evaluationScoreLabels, getEvaluationPortalRole, type EvaluationRole, type PendingEvaluation } from "@/lib/service-evaluation";
-import { UI_DIALOG_CLOSE, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
+import { UI_DIALOG_CANCEL, UI_DIALOG_CLOSE, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 
 const EvaluationPopupContext = createContext(false);
 
@@ -32,7 +33,7 @@ type EvaluationPromptProps = {
   onAdvance: (unavailable: boolean) => void;
 };
 
-/** การกดปิดมีผลเฉพาะการเปิดหน้านี้ ส่วนการตอบแล้วใช้สถานะจากเซิร์ฟเวอร์ */
+/** กดปิดแล้วไม่ถามแบบเดิมอีก 7 วันในเบราว์เซอร์นี้ ส่วนการตอบแล้วใช้สถานะจากเซิร์ฟเวอร์ */
 export function ServiceEvaluationPopup({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const pathname = usePathname();
@@ -57,7 +58,9 @@ export function ServiceEvaluationPopup({ children }: { children: ReactNode }) {
     const request = new AbortController();
     void api.get<{ evaluation: PendingEvaluation | null }>(`${endpoint}/pending`, { params: { role }, signal: request.signal })
       .then(({ data }) => {
-        if (!request.signal.aborted) setResult({ scope, attempt, evaluation: data.evaluation });
+        if (request.signal.aborted) return;
+        const snoozed = data.evaluation && isEvaluationSnoozed(scope, data.evaluation.id);
+        setResult({ scope, attempt, evaluation: snoozed ? null : data.evaluation });
       })
       .catch(() => {
         if (!request.signal.aborted) setResult({ scope, attempt, evaluation: null });
@@ -77,7 +80,7 @@ export function ServiceEvaluationPopup({ children }: { children: ReactNode }) {
       {children}
       {evaluation && scope && role ? (
         <EvaluationPrompt key={`${scope}:${evaluation.id}`} evaluation={evaluation} role={role}
-          onDismiss={() => setVisit({ scope, dismissed: true })} onAdvance={advance} />
+          onDismiss={() => { snoozeEvaluation(scope, evaluation.id); setVisit({ scope, dismissed: true }); }} onAdvance={advance} />
       ) : null}
       <RoleToast open={Boolean(notice) && checked && !evaluation} title={notice?.title ?? ""} tone={notice?.tone} onClose={() => setNotice(undefined)} />
     </EvaluationPopupContext.Provider>
@@ -110,7 +113,8 @@ function EvaluationPrompt(props: EvaluationPromptProps) {
           </div>
         </div>
       </div>
-      <div className="flex shrink-0 justify-center px-5 pb-5 pt-4 sm:px-7 sm:pb-7">
+      <div className="flex shrink-0 flex-col-reverse justify-center gap-3 px-5 pb-5 pt-4 sm:flex-row sm:px-7 sm:pb-7">
+        <button type="button" className={UI_DIALOG_CANCEL} onClick={onDismiss}>ไว้ทีหลัง</button>
         <button type="button" data-dialog-initial-focus className={UI_DIALOG_PRIMARY} onClick={() => setStarted(true)}>
           ทำแบบประเมิน
         </button>

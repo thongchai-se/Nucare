@@ -9,6 +9,7 @@ import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shel
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { caseCareStatus } from "@/lib/care-level";
 import { formatQueueWait } from "@/lib/format-queue-wait";
 import { referralStatusBadgeClass, STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
@@ -102,6 +103,7 @@ type CaseDialogProps = {
 
 /** หน้าต่างเคสเดียวของงานพัฒนานักศึกษา รับเคส ติดตาม แผนดูแล และปิดเคสอยู่ที่เดียว */
 export function CaseDialog({ task, currentUserId, busy, onClose, onUpdateStatus, onClaim, onFollowUpSaved }: CaseDialogProps) {
+  const nameOrYou = useNameOrYou();
   const id = useId();
   const [action, setAction] = useState<"close" | "claim" | "meeting" | null>(null);
   const { byStudent, reload } = useStudentMeetings(true);
@@ -125,7 +127,7 @@ export function CaseDialog({ task, currentUserId, busy, onClose, onUpdateStatus,
               {status === "PENDING" ? null : <CareStatusBadge status={caseCareStatus(status, task.careLevel)} />}
             </p>
             <p className="mt-2 text-sm text-slate-700 [overflow-wrap:anywhere]">
-              ส่งต่อโดย {task.owner}{task.acceptedByName ? ` · ผู้รับเคส ${task.acceptedByName}` : ""}
+              ส่งต่อโดย {nameOrYou(task.owner)}{mine ? " · คุณดูแลเคสนี้" : task.acceptedByName ? ` · ผู้ดูแล ${task.acceptedByName}` : ""}
             </p>
             <p className="mt-0.5 text-xs text-slate-600">
               {ORIGIN_LABEL[task.origin]} · {status === "PENDING" ? formatQueueWait(task.createdAt) : task.updatedAt}

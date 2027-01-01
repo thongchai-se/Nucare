@@ -6,6 +6,7 @@ import {
   calculateSurveyResponseScore,
   getGhq28DistressLevel,
   getGhq28RiskLevel,
+  ghq28SymptomScore,
   getSurveyInstrumentLabel,
   getSurveyRiskLevel,
   hasSurveyRiskResult,
@@ -28,6 +29,10 @@ export type LatestSurveyResult = {
   /** มีคำตอบที่ต้องติดต่อโดยเร็ว */
   urgent: boolean;
   totalScore: number | null;
+  /** ผล GHQ-28 ครั้งล่าสุด แม้ผลที่ใช้จัดกลุ่มมาจากแบบที่ทำต่อ */
+  ghq28: { totalScore: number; /** เต็ม 28 ว่างเมื่อผลเก่ามีแต่คะแนนรวม */ symptomScore: number | null; riskLevel: RiskLevel } | null;
+  /** คะแนนที่แสดงให้บุคลากร GHQ-28 ใช้แบบเต็ม 28 */
+  shownScore: number | null;
   distressLevel: Ghq28DistressLevel | null;
   distressLabel: string | null;
   waveId?: string;
@@ -86,6 +91,13 @@ export const getLatestSurveyResultsForStudents = async (
   }
   const responses = [...rowsByStudent.values()].flatMap((rows) =>
     selectGroupResult(rows.map((row) => ({ ...row, instrumentCode: row.survey.instrumentCode }))) ?? []);
+  const storedGhq28Of = (studentId: string): LatestSurveyResult["ghq28"] => {
+    for (const row of rowsByStudent.get(studentId) ?? []) {
+      if (row.totalScore === null || needsLegacySurveyScore(row)) continue;
+      if (row.instrument === "GHQ-28" || isGhq28SurveyTitle(row.survey.title)) return { totalScore: row.totalScore, symptomScore: ghq28SymptomScore(row), riskLevel: row.riskLevel };
+    }
+    return null;
+  };
 
   const needsRescoreIds = responses
     .filter(needsLegacySurveyScore)
@@ -146,6 +158,7 @@ export const getLatestSurveyResultsForStudents = async (
 
     const resultLabel = readSurveyResultLabel(response.scoringSnapshot);
     const isGhq28 = response.instrument === "GHQ-28" || isGhq28SurveyTitle(surveyTitle);
+    const symptomScore = ghq28SymptomScore({ ...response, totalScore });
     const distress = !resultLabel && isGhq28
       ? getGhq28DistressLevel(totalScore, riskLevel)
       : null;
@@ -158,6 +171,8 @@ export const getLatestSurveyResultsForStudents = async (
       riskLevel,
       urgent: isUrgentSurveyResult(response.scoringSnapshot),
       totalScore,
+      ghq28: !isGhq28 ? storedGhq28Of(response.studentId) : totalScore === null ? null : { totalScore, symptomScore, riskLevel },
+      shownScore: (isGhq28 ? symptomScore : null) ?? totalScore,
       distressLevel: distress?.level ?? null,
       distressLabel: resultLabel ?? distress?.labelTh ?? null,
       waveId: response.waveId,

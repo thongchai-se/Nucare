@@ -1,7 +1,9 @@
-import { AlertStatus, ConsultationOfferStatus, ConsultationPreferredChannel, ConsultationRequestStatus, type Prisma } from "@prisma/client";
+import { AlertStatus, ConsultationOfferStatus, ConsultationPreferredChannel, ConsultationRequestStatus, CareProgress, type Prisma } from "@prisma/client";
 import { z } from "zod";
+import { ADVISOR_FOLLOW_UP_DAYS, closeAdvisorFollowUps } from "./advisor-follow-up";
 import { writeAuditLog } from "./audit-log";
 import { formatAuditMetadata } from "./audit-metadata";
+import { followUpDueFrom } from "./case-follow-up";
 import { closeIncomingAlerts, CONVERSATION_CLOSE_NOTE, MatterChangedError } from "./incoming-alerts";
 import { prisma } from "./prisma";
 import { HELP_REQUEST_SOURCE_TYPE, SCREENING_ALERT_TYPES, SCREENING_CONTACT_TYPES, UNREACHED_CONTACT } from "./screening-follow-up";
@@ -22,11 +24,18 @@ export const createCareRecordSchema = z
     closeConsultationIds: matterIds,
     reporterNote: z.string().trim().max(2000).optional(),
     studentNote: z.string().trim().max(2000).optional(),
+    /** อาการเทียบกับการคุยครั้งก่อน */
+    progress: z.enum(CareProgress).optional(),
+    /** ติดตามอีกครั้งในกี่วัน ไม่ส่งมาเมื่อไม่ต้องติดตามแล้ว */
+    nextFollowUpDays: z.literal(ADVISOR_FOLLOW_UP_DAYS).optional(),
   })
   .refine(
     (input) => input.contactType !== UNREACHED_CONTACT || !(input.closeAlertIds.length || input.closeConsultationIds.length),
     { message: "ยังติดต่อไม่ได้ จึงปิดเรื่องไม่ได้" },
-  );
+  )
+  .refine((input) => input.contactType !== UNREACHED_CONTACT || (input.progress === undefined && input.nextFollowUpDays === undefined), {
+    message: "ยังติดต่อไม่ได้ วันติดตามเดิมจึงไม่เปลี่ยน",
+  });
 
 type Actor = { actorUserId: string; studentId: string; ipAddress?: string | null };
 
@@ -100,17 +109,23 @@ async function settleScreeningAlerts(tx: Prisma.TransactionClient, input: Actor 
 export async function recordConversation(input: Actor & z.infer<typeof createCareRecordSchema>) {
   const now = new Date();
   const unreached = input.contactType === UNREACHED_CONTACT;
+  const careDate = input.careDate ? new Date(input.careDate) : now;
   return prisma.$transaction(async (tx) => {
+    // ได้คุยแล้วถือว่าติดตามตามกำหนดแล้ว ส่วนครั้งที่ติดต่อไม่ได้ วันติดตามเดิมยังอยู่
+    if (!unreached) await closeAdvisorFollowUps(tx, input.studentId, now);
     const record = await tx.careRecord.create({
       data: {
         studentId: input.studentId,
         advisorId: input.actorUserId,
-        careDate: input.careDate ? new Date(input.careDate) : now,
+        careDate,
         careType: input.contactType,
         topic: CONVERSATION_TOPIC,
         action: input.note,
+        progress: input.progress ?? null,
+        // นับจากวันที่บันทึก เพราะบันทึกย้อนหลังแล้วนับจากวันคุย กำหนดอาจผ่านไปแล้ว
+        nextDueAt: input.nextFollowUpDays ? followUpDueFrom(now, input.nextFollowUpDays) : null,
       },
-      select: { id: true, careDate: true, careType: true, topic: true, action: true, outcome: true },
+      select: { id: true, careDate: true, careType: true, topic: true, action: true, outcome: true, nextDueAt: true },
     });
     await settleScreeningAlerts(tx, { ...input, unreached, now });
     await closeIncomingAlerts(tx, {
@@ -122,7 +137,7 @@ export async function recordConversation(input: Actor & z.infer<typeof createCar
     await writeAuditLog({
       actorUserId: input.actorUserId, action: "advisor.care-record.create", entityType: "CareRecord", entityId: record.id,
       description: formatAuditMetadata({
-        op: "create_care_record", alerts: input.closeAlertIds.length, consultations: closedConsultations.length,
+        op: "create_care_record", followUpDays: input.nextFollowUpDays ?? null, alerts: input.closeAlertIds.length, consultations: closedConsultations.length,
       }),
       ipAddress: input.ipAddress,
     }, tx);

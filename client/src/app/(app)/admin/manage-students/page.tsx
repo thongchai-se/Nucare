@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -26,7 +27,7 @@ import {
   RosterSelectFilter,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
-import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_BUTTON_DANGER, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL, UI_DIALOG_PRIMARY, UI_DIALOG_CANCEL } from "@/lib/ui-classes";
 import {
   MAX_STUDY_YEAR,
   normalizeStudyYear,
@@ -542,14 +543,14 @@ export default function ManageStudentsPage() {
             <button
               type="button"
               onClick={() => setBulkModalOpen(true)}
-              className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+              className={UI_BUTTON_SECONDARY}
             >
               เลื่อนชั้นปี
             </button>
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-slate-900 px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-slate-800"
+              className={UI_BUTTON_PRIMARY}
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden />
               เพิ่มนักศึกษาใหม่
@@ -612,16 +613,13 @@ export default function ManageStudentsPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-slate-900">{managedUser.name}</p>
                     <p className="mt-0.5 truncate text-xs text-slate-600">
-                      <span className="font-mono">{managedUser.studentId || "-"}</span>
+                      <span className="tabular-nums">{managedUser.studentId || "-"}</span>
                       {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
                       {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
                     </p>
                     <p className="mt-0.5 truncate text-xs text-slate-600">ที่ปรึกษา: {managedUser.advisorName || "ยังไม่มี"}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                        <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                        {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
-                      </span>
+                      <span className={`${STATUS_BADGE_COMPACT} ${managedUser.status === "active" ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}</span>
                       <DeletionDate value={managedUser.deletionDate} />
                     </div>
                   </div>
@@ -637,13 +635,13 @@ export default function ManageStudentsPage() {
               <table className="w-full table-fixed text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                   <tr>
-                    <th className="hidden xl:table-cell w-16 px-3 py-4 text-center font-medium">ลำดับ</th>
+                    <th className="hidden xl:table-cell w-16 px-4 py-4 text-center font-medium">ลำดับ</th>
                     <th className="w-[45%] px-4 py-4 font-medium xl:w-[23%]">ชื่อ-นามสกุล</th>
-                    <th className="hidden xl:table-cell w-[12%] px-3 py-4 font-medium">รหัสนักศึกษา</th>
-                    <th className="hidden xl:table-cell w-[6%] px-3 py-4 text-center font-medium">ชั้นปี</th>
-                    <th className="hidden xl:table-cell w-[7%] px-3 py-4 text-center font-medium">เซค</th>
+                    <th className="hidden xl:table-cell w-[12%] px-4 py-4 font-medium">รหัสนักศึกษา</th>
+                    <th className="hidden xl:table-cell w-[6%] px-4 py-4 text-center font-medium">ชั้นปี</th>
+                    <th className="hidden xl:table-cell w-[7%] px-4 py-4 text-center font-medium">เซค</th>
                     <th className="hidden xl:table-cell w-[20%] px-4 py-4 font-medium">อีเมล</th>
-                    <th className="w-[25%] px-3 py-4 text-center font-medium xl:w-[12%]">สถานะ</th>
+                    <th className="w-[25%] px-4 py-4 text-center font-medium xl:w-[12%]">สถานะ</th>
                     <th className="w-[30%] px-4 py-4 text-right font-medium xl:w-28">จัดการ</th>
                   </tr>
                 </thead>
@@ -651,11 +649,11 @@ export default function ManageStudentsPage() {
                   {paginatedUsers.map((managedUser, index) => {
                     return (
                       <tr key={managedUser.id} className="transition-colors hover:bg-slate-50">
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-center text-slate-600">{startItemIndex + index + 1}</td>
                         <td className="px-4 py-4 font-medium text-slate-900">
                           <p className="truncate">{managedUser.name}</p>
                           <p className="mt-1 truncate text-xs font-normal text-slate-600 xl:hidden">
-                            <span className="font-mono">{managedUser.studentId || "-"}</span>
+                            <span className="tabular-nums">{managedUser.studentId || "-"}</span>
                             {managedUser.studyYear ? ` · ปี ${managedUser.studyYear}` : ""}
                             {managedUser.section ? ` · เซค ${managedUser.section}` : ""}
                           </p>
@@ -664,19 +662,16 @@ export default function ManageStudentsPage() {
                             {managedUser.instructorNames?.length ? ` · ผู้สอน: ${managedUser.instructorNames.join(", ")}` : ""}
                           </p>
                         </td>
-                        <td className="hidden xl:table-cell px-3 py-4 font-mono text-sm text-slate-700 whitespace-nowrap">{managedUser.studentId || "-"}</td>
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-700">{managedUser.studyYear || "-"}</td>
-                        <td className="hidden xl:table-cell px-3 py-4 text-center text-slate-600">
+                        <td className="hidden xl:table-cell px-4 py-4 text-sm tabular-nums text-slate-700 whitespace-nowrap">{managedUser.studentId || "-"}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-center text-slate-700">{managedUser.studyYear || "-"}</td>
+                        <td className="hidden xl:table-cell px-4 py-4 text-center text-slate-600">
                           <p className="truncate">{managedUser.section || "-"}</p>
                         </td>
                         <td className="hidden xl:table-cell px-4 py-4 text-slate-600">
                           <p className="truncate">{managedUser.email || "-"}</p>
                         </td>
-                        <td className="px-3 py-4 text-center">
-                          <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${managedUser.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>
-                            <span className={`mr-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${managedUser.status === "active" ? "bg-emerald-500" : "bg-slate-400"}`} />
-                            {managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}
-                          </span>
+                        <td className="px-4 py-4 text-center">
+                          <span className={`${STATUS_BADGE_COMPACT} ${managedUser.status === "active" ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{managedUser.status === "active" ? "ใช้งาน" : "ระงับ"}</span>
                           <DeletionDate value={managedUser.deletionDate} />
                         </td>
                         <td className="whitespace-nowrap px-4 py-4 text-right">
@@ -919,14 +914,14 @@ export default function ManageStudentsPage() {
               <button
                 type="button"
                 onClick={closeModal}
-                className="rounded-xl border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50"
+                className={UI_DIALOG_CANCEL}
               >
                 ยกเลิก
               </button>
               <button
                 type="submit"
                 disabled={submitting || !canSubmit}
-                className="inline-flex min-w-[124px] items-center justify-center gap-2 rounded-xl bg-slate-900 px-6 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60"
+                className={UI_DIALOG_PRIMARY}
               >
                 <ConfirmSubmitLabel busy={submitting}>
                   {submitting ? "กำลังบันทึก..." : "บันทึกข้อมูล"}

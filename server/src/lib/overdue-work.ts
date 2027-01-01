@@ -1,11 +1,11 @@
 import {
-  AlertPriority, AlertStatus, AlertType, type CareLevel, ConsultationRequestStatus, MentalHealthAppointmentStatus, ReferralStatus,
+  AlertPriority, AlertStatus, AlertType, type CareLevel, CareTeacherKind, ConsultationRequestStatus, MentalHealthAppointmentStatus, ReferralStatus,
   ReferralTarget, Role, type Prisma,
 } from "@prisma/client";
 import { getAsiaBangkokDayStart } from "./appointment-lifecycle";
 import { DAY_MS, HOUR_MS, WEEKLY_REMINDER_MS } from "./escalation-config";
 import { activeRecipientWhere, emailRecipients, findFollowUpStaff, recordFollowUp, type Recipient } from "./follow-up-notification";
-import { hospitalReferredWhere, needsHospitalFollowUp } from "./hospital-outcome";
+import { hospitalDueAt, hospitalReferredWhere, needsHospitalFollowUp, withoutResumedCare } from "./hospital-outcome";
 import { logger } from "./logger";
 import { prisma } from "./prisma";
 import { hasAssignedRole } from "./roles";
@@ -30,6 +30,10 @@ export const OVERDUE_RULES = {
   /** ใช้กำหนดที่ผู้ดูแลเลือกตามสี ไม่ใช่จำนวนวันคงที่ */
   FOLLOW_UP_DUE: { days: 0, label: "ถึงรอบติดตามแล้ว" },
   HOSPITAL_OUTCOME: { days: 7, label: "ส่งโรงพยาบาลแล้วยังไม่ทราบผล" },
+  /** ติดตามรายสัปดาห์หลังไปถึงโรงพยาบาล */
+  HOSPITAL_FOLLOW_UP: { days: 0, label: "ถึงรอบติดตามหลังไปโรงพยาบาล" },
+  /** ใช้วันที่อาจารย์เลือกตอนบันทึกการพูดคุย */
+  ADVISOR_FOLLOW_UP_DUE: { days: 0, label: "ถึงวันติดตามนักศึกษาแล้ว" },
   ADVISOR_REQUEST_UNACCEPTED: { days: 3, label: "ขอให้อาจารย์ติดตามแล้วยังไม่รับเรื่อง" },
   ADVISOR_REQUEST_UNRECORDED: { days: 7, label: "อาจารย์รับเรื่องแล้วยังไม่บันทึกผล" },
 } as const;
@@ -94,10 +98,37 @@ async function listOverdueAdvisorRequests(
   });
 }
 
+/** วันติดตามที่อาจารย์ตั้งไว้ครบกำหนดแล้ว ผู้รับผิดชอบคืออาจารย์ที่ปรึกษาคนปัจจุบัน ไม่ใช่คนที่ตั้งวันไว้ */
+async function listDueAdvisorFollowUps(now: Date): Promise<OverdueItem[]> {
+  const rows = await prisma.careRecord.findMany({
+    where: {
+      nextDueAt: { lte: now }, nextDoneAt: null,
+      student: {
+        ...activeCareStudentWhere,
+        // มีนัดกับอาจารย์รออยู่ หรือรอบันทึกผลนัด ถือว่ากำลังติดตามอยู่ ตรงกับ buildAdvisorToday ฝั่งหน้าเว็บ
+        studentConsultationRequests: { none: {
+          teacherKind: CareTeacherKind.ADVISOR, status: { in: [ConsultationRequestStatus.SCHEDULED, ConsultationRequestStatus.AWAITING_OUTCOME] },
+        } },
+      },
+    },
+    select: {
+      id: true, nextDueAt: true,
+      student: { select: {
+        ...studentSelect.select,
+        studentAssignments: { ...careAdvisorAssignment, select: { advisor: ownerSelect } },
+      } },
+    },
+  });
+  return rows.map(({ id, nextDueAt, student: { studentAssignments, ...student } }): OverdueItem => ({
+    kind: "ADVISOR_FOLLOW_UP_DUE", id, student, since: nextDueAt!, owner: studentAssignments[0]?.advisor ?? null,
+    team: Role.STUDENT_DEVELOPMENT, remind: true,
+  }));
+}
+
 /** รวมเรื่องที่ค้างเกินเวลาจากข้อมูลจริง ไม่ขึ้นกับว่าใครกดรับทราบแจ้งเตือนไปแล้วหรือยัง เรียงค้างนานก่อน */
 export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> {
   const before = (kind: OverdueKind) => ({ lt: new Date(now.getTime() - OVERDUE_RULES[kind].days * DAY_MS) });
-  const [referrals, consultations, appointments, hospital, advisorRequests] = await Promise.all([
+  const [referrals, consultations, appointments, hospital, advisorRequests, advisorFollowUps] = await Promise.all([
     prisma.caseReferral.findMany({
       where: {
         student: activeStudent,
@@ -157,10 +188,17 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
       select: { id: true, scheduledAt: true, student: studentSelect, mentalHealthUser: ownerSelect },
     }),
     prisma.caseReferral.findMany({
-      where: { ...hospitalReferredWhere, student: activeStudent, updatedAt: before("HOSPITAL_OUTCOME") },
-      select: { id: true, closedReason: true, updatedAt: true, student: studentSelect, acceptedBy: ownerSelect },
+      where: {
+        ...hospitalReferredWhere, student: activeStudent,
+        OR: [{ updatedAt: before("HOSPITAL_OUTCOME") }, { followUpDueAt: { lte: now } }],
+      },
+      select: {
+        id: true, studentId: true, closedReason: true, updatedAt: true, followUpDueAt: true, hospitalReferredAt: true,
+        student: studentSelect, acceptedBy: ownerSelect,
+      },
     }),
     listOverdueAdvisorRequests(before),
+    listDueAdvisorFollowUps(now),
   ]);
 
   const items: OverdueItem[] = [
@@ -191,11 +229,14 @@ export async function listOverdueWork(now = new Date()): Promise<OverdueItem[]> 
     ...appointments.map(({ id, scheduledAt, student, mentalHealthUser }): OverdueItem => ({
       kind: "APPOINTMENT_OUTCOME", id, student, owner: mentalHealthUser, since: scheduledAt, team: Role.MENTAL_HEALTH, remind: true,
     })),
-    ...hospital.filter(({ closedReason }) => needsHospitalFollowUp(closedReason))
-      .map(({ id, updatedAt, student, acceptedBy }): OverdueItem => ({
-        kind: "HOSPITAL_OUTCOME", id, student, owner: acceptedBy, since: updatedAt, team: Role.MENTAL_HEALTH, remind: true,
-      })),
+    ...(await withoutResumedCare(hospital.filter(({ closedReason }) => needsHospitalFollowUp(closedReason)))).flatMap((row): OverdueItem[] => {
+      const base = { id: row.id, student: row.student, owner: row.acceptedBy, team: Role.MENTAL_HEALTH, remind: true };
+      const due = hospitalDueAt(row);
+      if (due) return due <= now ? [{ ...base, kind: "HOSPITAL_FOLLOW_UP", since: due }] : [];
+      return row.updatedAt < before("HOSPITAL_OUTCOME").lt ? [{ ...base, kind: "HOSPITAL_OUTCOME", since: row.updatedAt }] : [];
+    }),
     ...advisorRequests,
+    ...advisorFollowUps,
   ];
   return items.sort((left, right) => left.since.getTime() - right.since.getTime());
 }
@@ -252,17 +293,20 @@ export async function claimOverdueReminder(tx: Prisma.TransactionClient, item: O
   await tx.alert.updateMany({
     where: { ...group, status: { not: AlertStatus.CLOSED } }, data: { status: AlertStatus.CLOSED, closedAt: now },
   });
-  await recordFollowUp(tx, users, {
+  const notice = {
     ...group,
     studentId: item.student.id,
     type: AlertType.ADVISOR_FOLLOW_UP,
     priority: AlertPriority.HIGH,
     title: `${item.student.name} · ${OVERDUE_RULES[item.kind].label}`,
-    message: owner ? `ผู้ดูแล: ${owner.name}` : "ยังไม่มีผู้ดูแล",
     escalationCount: count,
     lastEscalatedAt: now,
     isEscalation: true,
-  });
+  };
+  const mine = users.filter(({ id }) => id === owner?.id);
+  const others = users.filter(({ id }) => id !== owner?.id);
+  if (mine.length) await recordFollowUp(tx, mine, { ...notice, message: "คุณเป็นผู้ดูแล" });
+  if (others.length) await recordFollowUp(tx, others, { ...notice, message: owner ? `ผู้ดูแล: ${owner.name}` : "ยังไม่มีผู้ดูแล" });
   return users;
 }
 

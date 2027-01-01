@@ -25,10 +25,12 @@ import {
 } from "../lib/behavior-observation";
 import { notifyStudent } from "../lib/student-notification";
 import { observationSavedMessage } from "../lib/observation-notify";
+import { ADVISOR_APPOINTMENT_TOPIC, advisorAppointmentSchema, createAdvisorAppointment } from "../lib/advisor-appointment";
+import { closeAdvisorFollowUps, advisorCareOutcome, loadAdvisorCare } from "../lib/advisor-follow-up";
 import { closeConsultations, createCareRecordSchema, recordConversation } from "../lib/conversation-record";
 import { closeIncomingAlerts, CONVERSATION_CLOSE_NOTE, INCOMING_FOLLOW_UP_TYPE, incomingAlertWhere, MatterChangedError } from "../lib/incoming-alerts";
 import { prisma } from "../lib/prisma";
-import { HOSPITAL_OUTCOME_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
+import { HOSPITAL_OUTCOME_LABEL, HOSPITAL_PENDING_LABEL, hospitalOutcomeOf, needsHospitalFollowUp } from "../lib/hospital-outcome";
 import { notifyReferralReceived } from "../lib/referral-reminder";
 import { visibleWelfareReferralReason, WELFARE_REFERRAL_LABEL } from "../lib/student-development-case-view";
 import { ensureAppointmentDayCurrent } from "../lib/appointment-lifecycle";
@@ -127,6 +129,9 @@ export const updateConsultationRequestStatusSchema = z
   })
   .strict();
 
+
+/** บอกเฉพาะนักศึกษา อาจารย์ต้องไม่รู้ว่านักศึกษามีนัดกับใครอีก */
+const OVERLAPPING_APPOINTMENT_NOTE = " · เวลานี้ใกล้กับนัดอื่นของคุณ หากไม่สะดวก ยกเลิกแล้วขอเวลาใหม่ได้";
 
 const normalizeSearch = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim();
@@ -413,11 +418,12 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
       take: ADVISOR_STUDENT_LIST_MAX_RESULTS,
     });
     const studentIds = students.map((student) => student.id);
-    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId, careOf] = await Promise.all([
       getLatestSurveyResultsForStudents(studentIds),
       loadWellnessSignalsByStudentId(prisma, studentIds),
       loadCrisisContacts(prisma, studentIds),
       loadOtherActiveReferrals(studentIds, userId),
+      loadAdvisorCare(prisma, studentIds),
     ]);
 
     res.status(200).json({
@@ -441,12 +447,13 @@ export const listAdvisorStudents = async (req: Request, res: Response): Promise<
           careRecordCount: student._count.studentCareRecords,
           behaviorRecordCount: student._count.studentBehaviorRecords,
           openLearningIssueCount: student._count.learningIssues,
-          latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
+          latestScore: latestSurvey?.shownScore ?? latestAssessment?.totalScore ?? null,
           latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
           wellnessSignals,
           hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
           crisisContact: crisisContacts.get(student.id) ?? null,
           otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
+          ...careOf(student.id),
         };
       }),
       total: students.length,
@@ -964,10 +971,7 @@ export const updateAdvisorConsultationRequest = async (req: Request, res: Respon
       return;
     }
 
-    // บอกเฉพาะนักศึกษา อาจารย์ต้องไม่รู้ว่านักศึกษามีนัดกับใครอีก
-    const overlapNote = studentHasOtherAppointment
-      ? " · เวลานี้ใกล้กับนัดอื่นของคุณ หากไม่สะดวก ยกเลิกแล้วขอเวลาใหม่ได้"
-      : "";
+    const overlapNote = studentHasOtherAppointment ? OVERLAPPING_APPOINTMENT_NOTE : "";
     if (reschedule && existingRequest.scheduledAt && updatedRequest.scheduledAt) {
       const notice = buildConsultationRescheduleNotice({
         topic: updatedRequest.topic,
@@ -1065,6 +1069,9 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           topic: true,
           action: true,
           outcome: true,
+          progress: true,
+          nextDueAt: true,
+          nextDoneAt: true,
           advisor: {
             select: {
               name: true,
@@ -1088,6 +1095,9 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           acceptedByUserId: true,
           isUrgent: true,
           status: true,
+          advisorId: true,
+          closedReason: true,
+          hospitalReferredAt: true,
           createdAt: true,
           advisor: {
             select: {
@@ -1231,7 +1241,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           type: record.careType,
           topic: stripSeedMarkers(record.topic) || record.topic,
           action: stripSeedMarkers(record.action) || record.action,
-          outcome: record.outcome ? stripSeedMarkers(record.outcome) || null : null,
+          outcome: [record.outcome ? stripSeedMarkers(record.outcome) : "", advisorCareOutcome(record)].filter(Boolean).join("\n") || null,
           actorName: record.advisor.name,
           isUrgent: false,
         })
@@ -1252,6 +1262,11 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       ),
       ...referrals.map((record) => {
         const reason = visibleWelfareReferralReason(record, userId);
+        // ผลโรงพยาบาลเห็นเฉพาะอาจารย์ผู้ส่งต่อ เหมือนหน้าเรื่องที่ฉันส่งไป
+        const hospitalOutcome = hospitalOutcomeOf(record.closedReason);
+        const hospitalLabel = record.advisorId === userId && record.hospitalReferredAt
+          ? hospitalOutcome ? HOSPITAL_OUTCOME_LABEL[hospitalOutcome] : HOSPITAL_PENDING_LABEL
+          : null;
         return mapHistoryEntry({
           id: record.id,
           kind: "REFERRAL",
@@ -1259,7 +1274,7 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
           type: "ส่งต่อ",
           topic: `ส่งต่อไปยัง ${mapReferralTargetLabel(record.target)}`,
           action: stripSeedMarkers(reason) || reason,
-          outcome: formatReferralHistoryOutcome(record.status),
+          outcome: formatReferralHistoryOutcome(record.status, hospitalLabel),
           actorName: record.advisor?.name ?? "นักศึกษาขอปรึกษาโดยตรง",
           isUrgent: record.isUrgent,
         });
@@ -1315,11 +1330,12 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
       .sort((left, right) => right.date.getTime() - left.date.getTime())
       .slice(0, 20);
 
-    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId] = await Promise.all([
+    const [latestSurveyByStudentId, wellnessByStudentId, crisisContacts, otherReferralsByStudentId, careOf] = await Promise.all([
       getLatestSurveyResultsForStudents([student.id]),
       loadWellnessSignalsByStudentId(prisma, [student.id]),
       loadCrisisContacts(prisma, [student.id]),
       loadOtherActiveReferrals([student.id], userId),
+      loadAdvisorCare(prisma, [student.id]),
     ]);
     const latestSurvey = latestSurveyByStudentId.get(student.id);
     const latestAssessment = student.studentAssessments[0] ?? null;
@@ -1349,12 +1365,13 @@ export const getStudentHistory = async (req: Request, res: Response): Promise<vo
         lastAssessment: latestSurvey?.assessedAt ?? latestAssessment?.assessedAt ?? null,
         careRecordCount: student._count.studentCareRecords,
         behaviorRecordCount: student._count.studentBehaviorRecords,
-        latestScore: latestSurvey?.totalScore ?? latestAssessment?.totalScore ?? null,
+        latestScore: latestSurvey?.shownScore ?? latestAssessment?.totalScore ?? null,
         latestInstrument: latestSurvey?.instrument ?? latestAssessment?.instrument ?? null,
         wellnessSignals,
         hasCrisisWellnessSignal: hasCrisisWellnessSignal(wellnessSignals),
         crisisContact: crisisContacts.get(student.id) ?? null,
-          otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
+        otherActiveReferrals: otherReferralsByStudentId.get(student.id) ?? [],
+        ...careOf(student.id),
       },
       history,
     });
@@ -1445,6 +1462,54 @@ export const createCareRecord = async (req: Request, res: Response): Promise<voi
     }
 
     res.status(500).json({ message: "Failed to create care record" });
+  }
+};
+
+/** อาจารย์ที่ปรึกษานัดนักศึกษาในความดูแลก่อน โดยไม่ต้องรอคำขอ */
+export const createAppointment = async (req: Request, res: Response): Promise<void> => {
+  const advisorId = req.user?.userId;
+  const roles = req.user?.roles ?? (req.user?.role ? [req.user.role] : []);
+  if (!advisorId || !isAdvisorRole(roles)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const params = studentParamSchema.safeParse(req.params);
+  const body = advisorAppointmentSchema.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ message: "กรุณาระบุวันเวลา สถานที่ และวิธีพบ" });
+    return;
+  }
+  try {
+    const { studentUserId } = params.data;
+    if (!await canAccessStudent(Role.ADVISOR, advisorId, studentUserId)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    const student = await resolveStudent(studentUserId);
+    if (!student) {
+      res.status(404).json({ message: "ไม่พบข้อมูลนักศึกษา" });
+      return;
+    }
+    await ensureAppointmentDayCurrent();
+    const result = await createAdvisorAppointment(prisma, {
+      ...body.data, advisorId, studentId: student.id, ipAddress: getRequestIpAddress(req),
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ message: result.message });
+      return;
+    }
+    const when = body.data.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });
+    await notifyStudent({ id: student.id, email: student.email }, {
+      actorUserId: advisorId,
+      title: ADVISOR_APPOINTMENT_TOPIC,
+      message: `${when} · ${body.data.scheduleLocation}${result.overlapsOther ? OVERLAPPING_APPOINTMENT_NOTE : ""}`,
+      sourceType: "ConsultationRequest",
+      sourceId: result.requestId,
+    });
+    res.status(201).json({ message: "นัดแล้ว ระบบแจ้งนักศึกษาให้แล้ว", requestId: result.requestId });
+  } catch (error) {
+    logger.error("Create advisor appointment error:", error);
+    res.status(500).json({ message: "บันทึกนัดไม่สำเร็จ กรุณาลองใหม่" });
   }
 };
 
@@ -1565,6 +1630,8 @@ export const createReferral = async (req: Request, res: Response): Promise<void>
             },
           });
           const now = new Date();
+          // ทีมที่รับเรื่องเป็นผู้ติดตามต่อ อาจารย์จึงไม่ถูกเตือนตามวันเดิม
+          if (!eligibleConsultation) await closeAdvisorFollowUps(tx, student.id, now);
           const closing = { actorUserId: advisorId, studentId: student.id, now, ipAddress: getRequestIpAddress(req) };
           await closeIncomingAlerts(tx, {
             ...closing, ids: parsedBody.data.closeAlertIds ?? [], note: `ส่งต่อให้${mapReferralTargetLabel(created.target)}แล้ว`,

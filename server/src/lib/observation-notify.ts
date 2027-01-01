@@ -20,18 +20,27 @@ const reminderEmail = {
   text: "กรุณาเข้าสู่ระบบ NUCare เพื่อดูและรับเรื่อง",
 };
 
+const activeAdvisorWhere = {
+  isActive: true,
+  AND: [
+    { OR: [buildUserHasRoleWhere(Role.ADVISOR), buildUserHasRoleWhere(Role.INSTRUCTOR)] },
+    { NOT: buildUserHasRoleWhere(Role.EXECUTIVE) },
+  ],
+} satisfies Prisma.UserWhereInput;
+
 /** ที่ปรึกษาที่ยังใช้งานได้ของนิสิต */
 export function findActiveAdvisors(tx: Prisma.TransactionClient, studentId: string) {
   return tx.user.findMany({
-    where: {
-      isActive: true,
-      advisorAssignments: { some: { studentId, isActive: true } },
-      AND: [
-        { OR: [buildUserHasRoleWhere(Role.ADVISOR), buildUserHasRoleWhere(Role.INSTRUCTOR)] },
-        { NOT: buildUserHasRoleWhere(Role.EXECUTIVE) },
-      ],
-    },
+    where: { ...activeAdvisorWhere, advisorAssignments: { some: { studentId, isActive: true } } },
     select: selectRecipient,
+  });
+}
+
+/** ที่ปรึกษาปัจจุบันของนักศึกษาหลายคนในคำสั่งเดียว */
+export function findActiveAdvisorsOf(tx: Prisma.TransactionClient, studentIds: string[]) {
+  return tx.studentAdvisorAssignment.findMany({
+    where: { studentId: { in: studentIds }, isActive: true, advisor: activeAdvisorWhere },
+    select: { studentId: true, advisor: { select: selectRecipient } },
   });
 }
 

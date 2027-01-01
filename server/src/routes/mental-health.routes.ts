@@ -7,6 +7,7 @@ import {
   createMentalHealthAppointment,
   createSpecializedCareRecord,
   getMentalHealthDashboard,
+  rescheduleMentalHealthAppointment,
   getMentalHealthReferralHistoryDetail,
   getMentalHealthStudentHistoryDetail,
   updateEmergencyCaseStatus,
@@ -46,6 +47,7 @@ router.get("/intake-students", searchIntakeStudents);
 router.post("/case-intakes", createSpecialistIntake);
 router.post("/care-records", createSpecializedCareRecord);
 router.post("/appointments", consultationRequestRateLimit, createMentalHealthAppointment);
+router.patch("/appointments/:appointmentId/schedule", consultationRequestRateLimit, rescheduleMentalHealthAppointment);
 router.patch("/appointments/:appointmentId/cancel", consultationRequestRateLimit, cancelMentalHealthAppointment);
 router.patch(
   "/appointments/:appointmentId/status",

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { StudentContactPanel } from "@/components/student-contact-panel";
 import { EmptyState } from "@/components/ui/empty-state";
-import { FilterSummaryChip } from "@/components/ui/filter-summary-chip";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
@@ -30,6 +29,7 @@ import {
   RosterWideFallback,
   RosterToolbarEnd,
 } from "@/components/ui/roster-table";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import api from "@/lib/axios";
 import {
   activityStatusBadgeClass,
@@ -39,7 +39,6 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { getNameInitials } from "@/lib/name-prefix";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { formatStudentIdDisplay } from "@/lib/student-dashboard";
-import { STUDY_YEAR_OPTIONS } from "@/lib/study-year";
 import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
 import { formatLastAssessed, RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
@@ -176,7 +175,6 @@ const formatShortDate = (value: string | null | undefined): string => {
 
 type ExecutiveStudentLookupProps = {
   yearFilter?: ExecutiveYearFilter;
-  onYearFilterChange?: (value: ExecutiveYearFilter) => void;
   selectedStudentId?: string | null;
   onSelectStudent?: (studentId: string | null) => void;
 };
@@ -184,7 +182,6 @@ type ExecutiveStudentLookupProps = {
 /** รายชื่อนิสิตทั้งคณะแบบตาราง — กดเข้าดูรายละเอียดแบบหน้าที่ปรึกษา */
 export function ExecutiveStudentLookup({
   yearFilter = "ALL",
-  onYearFilterChange,
   selectedStudentId = null,
   onSelectStudent,
 }: ExecutiveStudentLookupProps) {
@@ -268,7 +265,7 @@ export function ExecutiveStudentLookup({
   }, [selectedId]);
 
   const riskFilters: Array<{ id: RiskFilter; label: string }> = [
-    { id: "all", label: "ทั้งหมด" },
+    { id: "all", label: "ทุกผลประเมิน" },
     { id: "high", label: RISK_LABELS.high },
     { id: "medium", label: RISK_LABELS.medium },
     { id: "normal", label: RISK_LABELS.normal },
@@ -289,19 +286,6 @@ export function ExecutiveStudentLookup({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="กรองความเสี่ยง">
-        {riskFilters.map((filter) => (
-          <FilterSummaryChip
-            key={filter.id}
-            density="compact"
-            label={filter.label}
-            value={(roster?.counts ?? emptyRiskCounts)[filter.id]}
-            selected={riskFilter === filter.id}
-            onClick={() => setRiskFilter(filter.id)}
-          />
-        ))}
-      </div>
-
       <RosterTableCard
         toolbar={
           <>
@@ -312,15 +296,8 @@ export function ExecutiveStudentLookup({
               aria-label="ค้นหานักศึกษา"
             />
             <RosterToolbarEnd>
-              <RosterSelectFilter
-                value={yearFilter}
-                onChange={(value) => onYearFilterChange?.(value as ExecutiveYearFilter)}
-                aria-label="กรองชั้นปี"
-              >
-                <option value="ALL">ทุกชั้นปี</option>
-                {STUDY_YEAR_OPTIONS.map((year) => (
-                  <option key={year} value={year}>ชั้นปี {year}</option>
-                ))}
+              <RosterSelectFilter value={riskFilter} onChange={(value) => setRiskFilter(value as RiskFilter)} aria-label="กรองผลประเมิน">
+                {riskFilters.map(({ id, label }) => <option key={id} value={id}>{`${label} (${(roster?.counts ?? emptyRiskCounts)[id]})`}</option>)}
               </RosterSelectFilter>
             </RosterToolbarEnd>
           </>
@@ -342,9 +319,9 @@ export function ExecutiveStudentLookup({
                 scrollLabel="ตารางรายชื่อนักศึกษา"
                 columns={[
                   { key: "student", label: "นักศึกษา", width: "32%" },
-                  { key: "risk", label: "ความเสี่ยง", width: "24%" },
-                  { key: "summary", label: "ประเมินล่าสุด", width: "24%", wideOnly: true },
-                  { key: "actions", label: "จัดการ", align: "center", width: "20%" },
+                  { key: "risk", label: "ผลประเมิน", width: "24%" },
+                  { key: "summary", label: "ประเมินเมื่อ", width: "24%", wideOnly: true },
+                  { key: "actions", label: "จัดการ", align: "right", width: "20%" },
                 ]}
                 emptyMessage={
                   search.trim() || riskFilter !== "all" || yearFilter !== "ALL" ? (
@@ -371,7 +348,7 @@ export function ExecutiveStudentLookup({
                     <RosterTd>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                          className={`${STATUS_BADGE_COMPACT} ${riskBadgeClass[student.riskLevel]}`}
                         >
                           {riskLabel[student.riskLevel]}
                         </span>
@@ -392,7 +369,7 @@ export function ExecutiveStudentLookup({
                         {formatLastAssessed(student.lastAssessment)}
                       </p>
                     </RosterTd>
-                    <RosterTd align="center">
+                    <RosterTd align="right">
                       <button
                         type="button"
                         onClick={(event) => {
@@ -426,7 +403,7 @@ export function ExecutiveStudentLookup({
                     </button>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <span
-                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${riskBadgeClass[student.riskLevel]}`}
+                        className={`${STATUS_BADGE_COMPACT} ${riskBadgeClass[student.riskLevel]}`}
                       >
                         {riskLabel[student.riskLevel]}
                       </span>
@@ -484,6 +461,7 @@ function ExecutiveStudentDetail({
   error: string;
   onBack: () => void;
 }) {
+  const nameOrYou = useNameOrYou();
   const detail = dossier?.student ?? null;
 
   return (
@@ -519,7 +497,7 @@ function ExecutiveStudentDetail({
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${riskBadgeClass[detail.riskLevel]}`}
+                    className={`${STATUS_BADGE_COMPACT} ${riskBadgeClass[detail.riskLevel]}`}
                   >
                     {riskLabel[detail.riskLevel]}
                   </span>
@@ -583,7 +561,7 @@ function ExecutiveStudentDetail({
                         className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-800">{row.teacherName}</p>
+                          <p className="truncate text-sm font-semibold text-slate-800">{nameOrYou(row.teacherName)}</p>
                           <p className="text-[11px] text-slate-600">
                             ล่าสุด {formatShortDate(row.lastRequestedAt)} · เปิด {row.openCount} · ปิด{" "}
                             {row.closedCount}
@@ -652,7 +630,7 @@ function ExecutiveStudentDetail({
                           ) : null}
                         </p>
                         <p className="text-[11px] text-slate-600">
-                          {row.advisorName} ·{" "}
+                          {nameOrYou(row.advisorName)} ·{" "}
                           {presentActivityStatus("REFERRAL", row.status)?.label ?? row.status} ·{" "}
                           {formatShortDate(row.createdAt)}
                         </p>
@@ -715,7 +693,7 @@ function ExecutiveStudentDetail({
                   {dossier.specializedCareNotes.map((note) => (
                     <li key={note.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2">
                       <p className="text-[11px] text-slate-600">
-                        {formatShortDate(note.sessionDate)} · {note.providerName}
+                        {formatShortDate(note.sessionDate)} · {nameOrYou(note.providerName)}
                       </p>
                       <p className="mt-1 text-sm leading-6 text-slate-800">{note.summary}</p>
                       {note.interventionPlan?.trim() ? (
@@ -745,7 +723,7 @@ function ExecutiveStudentDetail({
                         </div>
                         <p className="mt-0.5 text-sm text-slate-700">{item.topic}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
-                          <span>{item.actorName}</span>
+                          <span>{nameOrYou(item.actorName)}</span>
                           {item.isUrgent ? (
                             <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>เร่งด่วน</span>
                           ) : null}

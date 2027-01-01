@@ -16,6 +16,8 @@ export type StaffConsultation = {
   closedAt: string | null;
   student: { id: string; name: string; studentCode: string | null };
   teacher: { id: string; name: string };
+  /** มีเฉพาะในรายการ */
+  lastMessage?: { side: ConsultationSide; body: string } | null;
 };
 export type StaffConsultationThread = StaffConsultation & {
   messages: { id: string; side: ConsultationSide; body: string; createdAt: string; authorName: string | null }[];

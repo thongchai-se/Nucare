@@ -69,7 +69,7 @@ export function DashboardView({
   const [reportOpen, setReportOpen] = useState(false);
   return (
     <div className="space-y-6">
-      <WorkspaceHeading title="งานของฉันวันนี้" description={THAI_DATE.format(new Date())} />
+      <WorkspaceHeading title="งานวันนี้" description={THAI_DATE.format(new Date())} />
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
         <div className="min-w-0 space-y-4">
           <WaitingConsultationNotice side="STUDENT_DEVELOPMENT" waiting={waitingConsultations} onOpen={onOpenConsultations} />

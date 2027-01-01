@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import { useFakePrisma } from "../test-support/fake-prisma";
-import { recordConversation } from "./conversation-record";
+import { followUpDueFrom } from "./case-follow-up";
+import { createCareRecordSchema, recordConversation } from "./conversation-record";
 import { MatterChangedError } from "./incoming-alerts";
 
 const base = { actorUserId: "advisor", studentId: "student", contactType: "พบตัว" as const, note: "สรุปสมมติ", closeAlertIds: [] as string[], closeConsultationIds: [] as string[] };
@@ -11,8 +12,12 @@ function setup(t: TestContext, options: { closed?: number } = {}) {
   const alertWrites: any[] = [];
   const audits: any[] = [];
   const consultations: any[] = [];
+  const closedFollowUps: any[] = [];
   useFakePrisma(t, {
-    careRecord: { create: async ({ data }) => { records.push(data); return { id: "record", ...data }; } },
+    careRecord: {
+      create: async ({ data }) => { records.push(data); return { id: "record", ...data }; },
+      updateMany: async (args) => { closedFollowUps.push(args); return { count: 1 }; },
+    },
     alert: {
       findMany: async () => [{ sourceId: "result" }, { sourceId: null }],
       updateMany: async (args) => { alertWrites.push(args); return { count: options.closed ?? 1 }; },
@@ -24,7 +29,7 @@ function setup(t: TestContext, options: { closed?: number } = {}) {
     consultationScheduleOffer: { updateMany: async () => ({ count: 0 }) },
     auditLog: { create: async ({ data }) => { audits.push(data); return {}; } },
   });
-  return { records, alertWrites, audits, consultations };
+  return { records, alertWrites, audits, consultations, closedFollowUps };
 }
 
 describe("record conversation", () => {
@@ -50,6 +55,21 @@ describe("record conversation", () => {
     assert.equal(state.alertWrites[0].where.recipientUserId, "advisor");
     assert.equal(state.alertWrites[0].data.status, "ACKNOWLEDGED");
     assert.equal(state.consultations.length, 0);
+  });
+
+  it("CR-04 ตั้งวันติดตามจากวันที่คุย และปิดวันเดิมเฉพาะเมื่อได้คุยจริง", async (t) => {
+    const state = setup(t);
+    await recordConversation({ ...base, careDate: "2026-12-01", progress: "BETTER", nextFollowUpDays: 14 });
+    assert.deepEqual([state.records[0].progress, state.records[0].nextDueAt.toISOString()], ["BETTER", followUpDueFrom(new Date(), 14).toISOString()]);
+    assert.deepEqual(state.closedFollowUps[0].where, { studentId: "student", nextDueAt: { not: null }, nextDoneAt: null });
+    await recordConversation({ ...base, contactType: "ยังติดต่อไม่ได้" });
+    assert.deepEqual([state.closedFollowUps.length, state.records[1].nextDueAt], [1, null]);
+  });
+
+  it("CR-05 รับเฉพาะระยะที่กำหนด และครั้งที่ติดต่อไม่ได้ตั้งวันใหม่ไม่ได้", () => {
+    const body = { contactType: "พบตัว", note: "สรุป" };
+    const accepts = (changed: object) => createCareRecordSchema.safeParse({ ...body, ...changed }).success;
+    assert.deepEqual([{}, { nextFollowUpDays: 30 }, { nextFollowUpDays: 3 }, { contactType: "ยังติดต่อไม่ได้" }, { contactType: "ยังติดต่อไม่ได้", nextFollowUpDays: 7 }].map(accepts), [true, true, false, true, false]);
   });
 
   it("CR-03 เรื่องที่เลือกถูกปิดไปแล้วจะล้มทั้งรายการ", async (t) => {

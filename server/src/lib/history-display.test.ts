@@ -38,6 +38,7 @@ describe("history-display", () => {
     assert.equal(behaviorSeverityLabel(BehaviorSeverity.MEDIUM), "ปานกลาง");
     assert.equal(formatBehaviorHistoryOutcome("HIGH"), "ความเร่งด่วน: สูง");
     assert.equal(formatReferralHistoryOutcome("PENDING"), "สถานะ: รอรับเรื่อง");
+    assert.equal(formatReferralHistoryOutcome("CLOSED", "ไปโรงพยาบาลแล้ว"), "สถานะ: ไปโรงพยาบาลแล้ว");
   });
 
   it("HD-03 จัดรูปคำขอปรึกษาให้อ่านง่าย ไม่โชว์ ISO", () => {

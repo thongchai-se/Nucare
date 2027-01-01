@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CareStatusBadge } from "@/components/care-status-badge";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import type { CareLevel } from "@/lib/care-level";
@@ -40,7 +41,8 @@ export function OverdueWorkRow({
   onOpenCase: (caseId: string) => void;
   onFindStudent: (name: string) => void;
 }) {
-  const ownerText = formatOverdueOwnerText(item.ownerName);
+  const nameOrYou = useNameOrYou();
+  const ownerText = formatOverdueOwnerText(nameOrYou(item.ownerName));
 
   return (
     <li className="flex items-start justify-between gap-3 px-5 py-3.5 sm:px-6">

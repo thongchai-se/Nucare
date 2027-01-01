@@ -15,7 +15,7 @@ export function WaitingConsultationNotice({ side, waiting, onOpen }: { side: Con
           {CONSULTATION_SIDES[side].peer}รอคุณตอบ {waiting.toLocaleString("th-TH")} เรื่อง
         </p>
       </div>
-      <button type="button" onClick={onOpen} className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11 sm:min-h-10 sm:w-36`}>เปิดอ่าน</button>
+      <button type="button" onClick={onOpen} className={`${UI_ACTION_PRIMARY_COMPACT} sm:w-36`}>เปิดอ่าน</button>
     </section>
   );
 }

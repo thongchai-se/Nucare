@@ -67,52 +67,52 @@ export function SurveyResultsOverview({
       >
         <table className="w-full min-w-[34rem] text-left text-sm [overflow-wrap:anywhere]">
           <caption className="sr-only">จำนวนการส่งคำตอบและคะแนนเฉลี่ยของแต่ละแบบสอบถาม</caption>
-          <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700">
+          <thead className="border-b border-slate-200 bg-slate-50 text-left text-sm font-medium text-slate-600">
             <tr>
-              <th scope="col" className="min-w-48 px-4 py-3">แบบสอบถาม</th>
-              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">ส่งแล้ว (ครั้ง)</th>
-              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-3 text-right">มีคะแนน (ครั้ง)</th>
-              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">คะแนนเฉลี่ย</th>
-              <th scope="col" className="whitespace-nowrap px-4 py-3 text-right">เฉลี่ย (%)</th>
-              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-3">ส่งล่าสุด</th>
+              <th scope="col" className="min-w-48 px-4 py-4 font-medium">แบบสอบถาม</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-4 text-right font-medium">ส่งแล้ว (ครั้ง)</th>
+              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-4 text-right font-medium">มีคะแนน (ครั้ง)</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-4 text-right font-medium">คะแนนเฉลี่ย</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-4 text-right font-medium">เฉลี่ย (%)</th>
+              <th scope="col" className="hidden xl:table-cell whitespace-nowrap px-4 py-4 font-medium">ส่งล่าสุด</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {overview.rows.map((row) => (
               <tr key={row.survey.id} className="align-top">
-                <th scope="row" className="max-w-md px-4 py-3 font-semibold text-slate-900">
+                <th scope="row" className="max-w-md px-4 py-4 font-medium text-slate-900">
                   {row.survey.title}
                   {row.survey.status === "ARCHIVED" ? (
                     <span className="mt-1 block text-xs font-normal text-slate-600">เก็บถาวร</span>
                   ) : null}
                 </th>
-                <td className="px-4 py-3 text-right tabular-nums text-slate-800">{countFormat.format(row.responseCount)}</td>
-                <td className="hidden xl:table-cell px-4 py-3 text-right tabular-nums text-slate-800">{countFormat.format(row.scoredCount)}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-800">
+                <td className="px-4 py-4 text-right tabular-nums text-slate-800">{countFormat.format(row.responseCount)}</td>
+                <td className="hidden xl:table-cell px-4 py-4 text-right tabular-nums text-slate-800">{countFormat.format(row.scoredCount)}</td>
+                <td className="whitespace-nowrap px-4 py-4 text-right tabular-nums text-slate-800">
                   {row.averageScore !== null && row.maxScore !== null
                     ? `${averageFormat.format(row.averageScore)} / ${countFormat.format(row.maxScore)}`
                     : row.scoredCount > 0 ? "หลายคะแนนเต็ม" : "—"}
                 </td>
-                <td className="px-4 py-3 text-right font-semibold tabular-nums text-slate-900">
+                <td className="px-4 py-4 text-right font-semibold tabular-nums text-slate-900">
                   {formatPercent(row.averagePercent)}
                 </td>
-                <td className="hidden xl:table-cell whitespace-nowrap px-4 py-3 text-slate-600">{formatDateTime(row.latestSubmittedAt)}</td>
+                <td className="hidden xl:table-cell whitespace-nowrap px-4 py-4 text-slate-600">{formatDateTime(row.latestSubmittedAt)}</td>
               </tr>
             ))}
           </tbody>
           <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
             <tr>
-              <th scope="row" className="px-4 py-3">รวมทุกแบบสอบถาม</th>
-              <td className="px-4 py-3 text-right tabular-nums">{countFormat.format(overview.responseCount)}</td>
-              <td className="hidden xl:table-cell px-4 py-3 text-right tabular-nums">{countFormat.format(overview.scoredCount)}</td>
-              <td className="px-4 py-3 text-right">—</td>
-              <td className="px-4 py-3 text-right tabular-nums">{formatPercent(overview.averagePercent)}</td>
-              <td className="hidden xl:table-cell whitespace-nowrap px-4 py-3">{formatDateTime(overview.latestSubmittedAt)}</td>
+              <th scope="row" className="px-4 py-4">รวมทุกแบบสอบถาม</th>
+              <td className="px-4 py-4 text-right tabular-nums">{countFormat.format(overview.responseCount)}</td>
+              <td className="hidden xl:table-cell px-4 py-4 text-right tabular-nums">{countFormat.format(overview.scoredCount)}</td>
+              <td className="px-4 py-4 text-right">—</td>
+              <td className="px-4 py-4 text-right tabular-nums">{formatPercent(overview.averagePercent)}</td>
+              <td className="hidden xl:table-cell whitespace-nowrap px-4 py-4">{formatDateTime(overview.latestSubmittedAt)}</td>
             </tr>
           </tfoot>
         </table>
       </div>
-      <p className="border-t border-slate-200 px-4 py-3 text-xs leading-5 text-slate-600">
+      <p className="border-t border-slate-200 px-4 py-4 text-xs leading-5 text-slate-600">
         เปอร์เซ็นต์เฉลี่ยคิดจากผลตอบที่มีคะแนนบันทึกไว้ โดยให้น้ำหนักเท่ากันทุกผลตอบ
       </p>
     </div>

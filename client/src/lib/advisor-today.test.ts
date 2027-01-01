@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { activeTodayTab, buildAdvisorToday, groupAgendaByDay, isContactFirst, isOverdue, nextStep, waitingLabel } from "./advisor-today";
+import { activeTodayTab, buildAdvisorToday, groupAgendaByDay, groupTodayByAction, isContactFirst, isOverdue, waitingLabel } from "./advisor-today";
 import type { LearningIssue } from "./learning-issues";
 
 const student = (id: string, riskLevel: "high" | "none" = "none") => ({ id, name: `นศ ${id}`, studentId: id, year: "1", riskLevel });
@@ -21,7 +21,7 @@ const build = (input: Partial<Parameters<typeof buildAdvisorToday>[0]>) =>
 const learning = (id: string, studentId: string, changed: Partial<LearningIssue> = {}): LearningIssue => ({
   id, type: "COURSE", category: "PERFORMANCE", courseCode: null, courseName: "วิชา ก", practiceSite: null, absenceCount: null,
   occurredAt: "2026-12-20T17:00:00Z", createdAt: "2026-12-30T01:00:00Z", details: "คะแนนต่ำ", resolvedAt: null, resolutionNote: null,
-  resolvedByName: null, reporterName: "อาจารย์ ก", isReporter: false, isAdvisee: true, isResponsible: true,
+  resolvedByName: null, reporterName: "อาจารย์ ก", advisorNames: ["อาจารย์ ข"], reporterIsAdvisor: false, isReporter: false, instructorName: "อาจารย์ ก", isInstructor: false, isAdvisee: true, isResponsible: true,
   student: { id: studentId, name: `นศ ${studentId}`, studentId, studyYear: 1, section: null }, steps: [], ...changed,
 });
 const planStep = (changed: Partial<LearningIssue["steps"][number]> = {}) =>
@@ -80,11 +80,13 @@ it("gives each student one next step and keeps the rest as a count", () => {
     alerts: [alert("x", "a"), alert("y", "a")],
     consultations: [consult("1", "a", "AWAITING_OUTCOME"), consult("2", "b", "AWAITING_OUTCOME"), consult("3", "b", "PENDING"), consult("4", "c", "ACCEPTED")],
   });
-  const steps = Object.fromEntries(people.map((person) => {
-    const { action, main, others } = nextStep(person);
-    return [person.key, [action, main.id, others.length]];
-  }));
-  assert.deepEqual(steps, { a: ["contact", "x", 2], b: ["outcome", "2", 1], c: ["schedule", "4", 0] });
+  const groups = groupTodayByAction(people);
+  const rows = (action: keyof typeof groups) => groups[action].map(({ person, main, others }) => [person.key, main.id, others.length]).sort();
+  assert.deepEqual(rows("contact"), [["a", "x", 2]]);
+  // จำนวนในกลุ่มนัดและผลนัดเท่ากับจำนวนคำขอ แม้คนนั้นมีเรื่องอื่นด้วย
+  assert.equal(rows("outcome").length + rows("schedule").length, 4);
+  assert.ok(rows("outcome").some(([key]) => key === "b") && rows("schedule").some(([key]) => key === "b"));
+  assert.deepEqual(rows("schedule").filter(([key]) => key === "c"), [["c", "4", 0]]);
 });
 
 it("lists learning problems only while this advisor has something to do", () => {
@@ -98,7 +100,7 @@ it("lists learning problems only while this advisor has something to do", () => 
   });
   assert.deepEqual(people.map(({ key }) => key).sort(), ["a", "both", "d", "e"]);
   assert.deepEqual(people.find(({ key }) => key === "both")!.tasks.map(({ kind }) => kind), ["alert", "learning"]);
-  assert.equal(nextStep(people.find(({ key }) => key === "a")!).action, "contact");
+  assert.equal(groupTodayByAction(people).contact.length, 4);
   const now = new Date("2026-12-31T05:00:00Z");
   const overdue = Object.fromEntries(people.map(({ key, tasks }) => [key, tasks.some((task) => task.kind === "learning" && isOverdue(task, now))]));
   assert.deepEqual(overdue, { a: false, both: false, d: true, e: false });
@@ -130,4 +132,24 @@ it("counts waiting time and groups appointments by Bangkok day", () => {
   assert.equal(waitingLabel("2026-12-28T10:00:00Z", now), "3 วันแล้ว");
   const days = groupAgendaByDay([{ scheduledAt: "2027-01-01T02:00:00Z" }, { scheduledAt: "2026-12-31T07:30:00Z" }, { scheduledAt: "2026-12-31T02:00:00Z" }, { scheduledAt: "" }], now);
   assert.deepEqual(days.map(({ isToday, items }) => [isToday, items.map(({ time }) => time)]), [[true, ["09:00", "14:30"]], [false, ["09:00"]]]);
+});
+
+it("brings a student back on the chosen follow-up day unless a visit is already booked", () => {
+  const due = (id: string, nextFollowUpDueAt: string) => ({ ...student(id), nextFollowUpDueAt });
+  const { people } = build({
+    students: [due("today", "2026-12-30T17:00:00Z"), due("late", "2026-12-27T17:00:00Z"), due("later", "2027-01-05T17:00:00Z"), due("booked", "2026-12-28T17:00:00Z")],
+    consultations: [{ ...consult("1", "booked", "SCHEDULED"), scheduledAt: "2027-01-20T03:00:00Z" }],
+  });
+  assert.deepEqual(people.map(({ key, tasks }) => [key, tasks[0].kind]), [["late", "followUp"], ["today", "followUp"]]);
+  const now = new Date("2026-12-31T05:00:00Z");
+  assert.deepEqual(people.map(({ tasks }) => isOverdue(tasks[0] as never, now)), [true, false]);
+});
+
+it("waits for a visit booked within a week, but never for an urgent result", () => {
+  const visit = (studentId: string, scheduledAt: string) => ({ ...consult(`c-${studentId}`, studentId, "SCHEDULED"), scheduledAt });
+  const { people } = build({
+    reviews: [review("soon", "WAITING"), review("urgent", "WAITING", { urgent: true }), review("far", "WAITING")],
+    consultations: [visit("soon", "2027-01-04T03:00:00Z"), visit("urgent", "2027-01-04T03:00:00Z"), visit("far", "2027-01-20T03:00:00Z")],
+  });
+  assert.deepEqual(people.map(({ key }) => key), ["urgent", "far"]);
 });

@@ -1,3 +1,4 @@
+import { ADVISOR_APPOINTMENT_TOPIC } from "./advisor-appointment";
 import { ReferralStatus, ReferralTarget, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import { ACTIVE_CONSULTATION_STATUSES, activeConsultationConflictMessage } from "./active-consultation";
@@ -102,7 +103,13 @@ export async function findStudentConsultationConflict(
   studentId: string,
   requestedChannel: "advisor" | "specialist"
 ) {
-  const advisor = await findOpenAdvisorConsultation(db, studentId);
+  // นัดที่อาจารย์เป็นคนเริ่มต้องไม่กั้นนักศึกษาจากการขอพบผู้เชี่ยวชาญ
+  const advisor = requestedChannel === "specialist"
+    ? (await db.consultationRequest.findMany({
+      where: { studentId, status: { in: ACTIVE_CONSULTATION_STATUSES } }, orderBy: { updatedAt: "desc" }, select: { id: true, status: true, topic: true },
+      // หัวข้อถูกเข้ารหัส จึงเทียบหลังอ่าน ไม่ใช่ในเงื่อนไขของฐานข้อมูล
+    })).find(({ topic }) => topic !== ADVISOR_APPOINTMENT_TOPIC)
+    : await findOpenAdvisorConsultation(db, studentId);
   if (advisor) {
     return {
       message: requestedChannel === "advisor"

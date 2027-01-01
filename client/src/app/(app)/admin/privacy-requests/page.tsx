@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell } from "@/components/ui/roster-table";
 import { useEffect, useState } from "react";
 import { AdminPage, AdminViewChips } from "@/components/admin/admin-page";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -138,43 +140,40 @@ function RequestList({ query, onQuery, onPending }: {
             <InlineAlert>{error}</InlineAlert>
             <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setAttempt((value) => value + 1)}>ลองใหม่</button>
           </div>
-        ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดคำขอ" /> : !data.requests.length ? (
-          <p className="px-4 py-12 text-center text-sm text-slate-600">{status === "PENDING" ? "ไม่มีคำขอที่รอดำเนินการ" : "ไม่มีคำขอในสถานะนี้"}</p>
-        ) : (
+        ) : !data ? <InlineLoader variant="table" flush label="กำลังโหลดคำขอ" /> : (
           <>
-            <ul className={`divide-y divide-slate-100 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-              {data.requests.map((request) => (
-                <li key={request.id} className="grid gap-x-6 gap-y-3 px-4 py-5 lg:grid-cols-[14rem_minmax(0,1fr)_auto] xl:px-6">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold text-slate-950 [overflow-wrap:anywhere]">{request.student?.name ?? "ลบบัญชีแล้ว"}</h2>
-                    {request.student?.studentId ? <p className="mt-0.5 text-sm tabular-nums text-slate-700">{request.student.studentId}</p> : null}
-                    <p className="mt-0.5 text-sm text-slate-600">ส่งเมื่อ {formatThaiDate(request.createdAt)}</p>
-                  </div>
-                  <div className="min-w-0 space-y-1.5 text-sm leading-6 text-slate-800">
-                    {request.reason ? <p className="max-w-[70ch] whitespace-pre-wrap [overflow-wrap:anywhere]">{request.reason}</p> : null}
-                    {request.reviewReason ? <p className="max-w-[70ch] whitespace-pre-wrap text-slate-700 [overflow-wrap:anywhere]">เหตุผลที่ไม่อนุมัติ: {request.reviewReason}</p> : null}
-                    {request.filesPending ? <p className="text-slate-700">กำลังรอลบไฟล์รูปโปรไฟล์</p> : null}
-                  </div>
-                  {status === "PENDING" ? (
-                    <div className="flex flex-wrap gap-2 self-start lg:flex-nowrap">
-                      <button type="button" className={`${UI_ACTION_SECONDARY_COMPACT} min-h-10`} onClick={() => decide(request, "REJECTED")}>ไม่อนุมัติ</button>
-                      <button type="button" className={`${kind === "erasure" ? UI_ACTION_DANGER_COMPACT : UI_ACTION_PRIMARY_COMPACT} min-h-10`} onClick={() => decide(request, "APPROVED")}>
-                        {kind === "erasure" ? "อนุมัติการลบ" : "ดำเนินการแล้ว"}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-1 text-sm text-slate-600 lg:text-right">
-                      <span className={`${STATUS_BADGE_COMPACT} ${PRIVACY_STATUS_STYLES[request.status]}`}>{privacyStatusLabel(kind, request.status)}</span>
-                      {request.reviewedAt ? <p>{formatThaiDate(request.reviewedAt)}</p> : null}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <ListPaginationFooter total={data.total} currentPage={data.page} pending={loading}
+            <RecordTable
+              label="คำขอข้อมูลส่วนบุคคล" items={data.requests} rowKey={({ id }) => id} busy={loading} actionsWidth="26%"
+              emptyMessage={status === "PENDING" ? "ไม่มีคำขอที่รอดำเนินการ" : "ไม่มีคำขอในสถานะนี้"}
+              columns={[
+                { key: "student", label: "นักศึกษา", width: "24%", render: (request) => <RosterPersonCell name={request.student?.name ?? "ลบบัญชีแล้ว"} meta={request.student?.studentId ?? undefined} /> },
+                { key: "reason", label: "รายละเอียด", width: "32%", render: (request) => (
+                  <>
+                    <p className="whitespace-pre-wrap">{request.reason || "-"}</p>
+                    {request.reviewReason ? <p className="mt-1 whitespace-pre-wrap text-xs">เหตุผลที่ไม่อนุมัติ: {request.reviewReason}</p> : null}
+                    {request.filesPending ? <p className="mt-1 text-xs">กำลังรอลบไฟล์รูปโปรไฟล์</p> : null}
+                  </>
+                ) },
+                { key: "status", label: "สถานะ", width: "18%", render: (request) => (
+                  <>
+                    <span className={`${STATUS_BADGE_COMPACT} ${PRIVACY_STATUS_STYLES[request.status]}`}>{privacyStatusLabel(kind, request.status)}</span>
+                    <p className="mt-1 text-xs text-slate-600">{request.reviewedAt ? `พิจารณา ${formatThaiDate(request.reviewedAt)}` : `ส่งเมื่อ ${formatThaiDate(request.createdAt)}`}</p>
+                  </>
+                ) },
+              ]}
+              actions={(request) => status !== "PENDING" ? null : (
+                <>
+                  <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => decide(request, "REJECTED")}>ไม่อนุมัติ</button>
+                  <button type="button" className={kind === "erasure" ? UI_ACTION_DANGER_COMPACT : UI_ACTION_PRIMARY_COMPACT} onClick={() => decide(request, "APPROVED")}>
+                    {kind === "erasure" ? "อนุมัติการลบ" : "ดำเนินการแล้ว"}
+                  </button>
+                </>
+              )}
+            />
+            {data.total ? <ListPaginationFooter total={data.total} currentPage={data.page} pending={loading}
               rangeStart={(data.page - 1) * data.pageSize + 1} rangeEnd={(data.page - 1) * data.pageSize + data.requests.length}
               canGoPrev={data.page > 1} canGoNext={data.page * data.pageSize < data.total}
-              onPrev={() => onQuery({ ...query, page: page - 1 })} onNext={() => onQuery({ ...query, page: page + 1 })} />
+              onPrev={() => onQuery({ ...query, page: page - 1 })} onNext={() => onQuery({ ...query, page: page + 1 })} /> : null}
           </>
         )}
       </RosterTableCard>

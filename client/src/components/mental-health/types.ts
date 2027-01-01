@@ -68,7 +68,7 @@ export type MentalHealthEmergencyCase = {
   summary: string | null;
   detailRestricted: boolean;
   /** เบอร์ติดต่อที่เซิร์ฟเวอร์ส่งให้เฉพาะผู้รับเรื่อง */
-  contact?: { phone: string | null; guardianPhone: string | null } | null;
+  contact?: { phone: string | null; guardianPhone: string | null; email: string | null } | null;
   status: "OPEN" | "IN_PROGRESS" | "RESOLVED";
   openedAt: string;
   student: {
@@ -147,6 +147,9 @@ export type HospitalFollowUp = {
   guardianPhone: string | null;
   hospitalReferredAt: string;
   latest: string | null;
+  /** ไปถึงโรงพยาบาลแล้ว เหลือการติดตามทุก 7 วันตาม dueAt */
+  arrived: boolean;
+  dueAt: string | null;
   note: string | null;
 };
 

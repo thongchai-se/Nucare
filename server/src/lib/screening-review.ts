@@ -8,6 +8,7 @@ import {
   SurveyQuestionType,
 } from "@prisma/client";
 import { canAccessStudent } from "./access-control";
+import { closeAdvisorFollowUps } from "./advisor-follow-up";
 import {
   ACTIVE_REFERRAL_STATUSES,
   activeReferralConflictMessage,
@@ -641,6 +642,7 @@ export async function recordScreeningFollowUp(input: {
   const now = new Date();
   const unreached = input.contactType === UNREACHED_CONTACT;
   await prisma.$transaction(async (tx) => {
+    if (!unreached && input.viewer === "advisor") await closeAdvisorFollowUps(tx, loaded.response.studentId, now);
     await tx.careRecord.create({
       data: {
         studentId: loaded.response.studentId,
@@ -824,6 +826,7 @@ export async function createReferralFromScreening(input: {
           throw error;
         }
 
+        if (input.viewer === "advisor") await closeAdvisorFollowUps(tx, studentId, new Date());
         return tx.caseReferral.create({
           data: {
             studentId,

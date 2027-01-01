@@ -7,25 +7,30 @@ import { CrisisContactDialog } from "@/components/crisis-contact-dialog";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
+import type { IntakeOrigin } from "@/lib/case-intake";
 import { crisisContactText, crisisCountText } from "@/lib/crisis-contact";
 import { isConsultationNotice, isObservation, selectReferralUpdates, type ReferralUpdateAlert } from "@/lib/referral-updates";
-import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
 
 const PREVIEW_COUNT = 5;
 
 const formatWhen = (value: string) =>
   new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
-/** เรื่องที่ผู้ใช้ต้องรู้หรือติดตามต่อ ซ่อนทั้งส่วนเมื่อไม่มีรายการใหม่ */
-export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpened, onAcknowledged }: {
-  viewer?: "advisor" | "staff";
-  onOpenReferrals?: () => void;
-  onCaseOpened?: () => void;
-  onAcknowledged?: () => void;
-}) {
-  const heading = viewer === "staff" ? "เรื่องใหม่ที่ส่งถึงทีม" : "แจ้งเตือนเรื่องส่งต่อ";
+/** ที่มาของเคสตามชนิดของเรื่องที่แจ้งเข้ามา ไม่รู้ชนิดให้ผู้เปิดเคสเลือกเอง */
+const intakeOrigin = (item: ReferralUpdateAlert): IntakeOrigin | undefined => {
+  if (isObservation(item)) return "OBSERVATION";
+  if (item.sourceType === "StudentWellnessTrend") return "AI_CHAT";
+  return item.sourceType === "ConsultationFollowUp" ? "CONSULTATION" : undefined;
+};
+
+/** เรื่องใหม่ที่เจ้าหน้าที่ต้องรู้หรือติดตามต่อ ซ่อนทั้งส่วนเมื่อไม่มีรายการใหม่ */
+export function ReferralUpdates({ onCaseOpened }: { onCaseOpened?: () => void }) {
+  const nameOrYou = useNameOrYou();
+  const heading = "เรื่องใหม่ที่ส่งถึงทีม";
   const { pushToast } = useDashboardToast();
   const [contact, setContact] = useState<ReferralUpdateAlert | null>(null);
   const [intake, setIntake] = useState<ReferralUpdateAlert | null>(null);
@@ -36,11 +41,11 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
   const load = useCallback(async (signal: AbortSignal) => {
     try {
       const { data } = await api.get<{ alerts: ReferralUpdateAlert[] }>("/api/alerts/me", { signal });
-      if (!signal.aborted) setUpdates(selectReferralUpdates(data.alerts, viewer));
+      if (!signal.aborted) setUpdates(selectReferralUpdates(data.alerts));
     } catch (loadError) {
       if (!signal.aborted) setError(getApiErrorMessage(loadError, "โหลดรายการไม่สำเร็จ"));
     }
-  }, [viewer]);
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -61,7 +66,6 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
     try {
       await api.patch(`/api/alerts/${id}/acknowledge`);
       setUpdates((current) => current.filter((item) => item.id !== id));
-      onAcknowledged?.();
     } catch (saveError) {
       setError(getApiErrorMessage(saveError, "บันทึกไม่สำเร็จ กรุณาลองใหม่"));
     } finally {
@@ -75,9 +79,6 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
     <DashboardPanel
       title={updates.length ? `${heading} (${updates.length})` : heading}
       icon={Send}
-      action={onOpenReferrals ? (
-        <button type="button" onClick={onOpenReferrals} className={UI_TEXT_LINK}>ดูการส่งต่อ</button>
-      ) : null}
     >
       {error ? <InlineAlert>{error}</InlineAlert> : null}
       <ul className="divide-y divide-slate-100">
@@ -89,14 +90,14 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
               {item.crisisSignal ? (
                 <p className="mt-1 text-sm text-slate-800">
                   {crisisCountText(item.crisisSignal, formatWhen)}
-                  {item.crisisSignal.contact?.outcome === "UNREACHABLE" ? ` · ${crisisContactText(item.crisisSignal.contact, formatWhen)}` : ""}
+                  {item.crisisSignal.contact?.outcome === "UNREACHABLE" ? ` · ${crisisContactText(item.crisisSignal.contact, formatWhen, nameOrYou)}` : ""}
                 </p>
               ) : <p className="mt-1 text-xs text-slate-600">{formatWhen(item.createdAt)}</p>}
             </div>
             {item.crisisSignal ? (
               <button type="button" onClick={() => setContact(item)} className={UI_ACTION_PRIMARY_COMPACT}>บันทึกผลการติดต่อ</button>
             ) : <div className="flex flex-wrap gap-2">
-              {item.studentId && viewer === "staff" && item.sourceType !== "CaseReferral" && !isConsultationNotice(item) ? (
+              {item.studentId && item.sourceType !== "CaseReferral" && !isConsultationNotice(item) ? (
                 <button type="button" disabled={busyId !== null} onClick={() => setIntake(item)} className={UI_ACTION_PRIMARY_COMPACT}>
                   เปิดเคส
                 </button>
@@ -107,7 +108,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
                 onClick={() => void acknowledge(item.id)}
                 className={UI_ACTION_SECONDARY_COMPACT}
               >
-                {viewer === "advisor" ? "อ่านแล้ว" : "รับทราบ"}
+                รับทราบ
               </button>
             </div>}
           </li>
@@ -127,7 +128,7 @@ export function ReferralUpdates({ viewer = "advisor", onOpenReferrals, onCaseOpe
       ) : null}
       {intake?.studentId ? (
         <CaseIntakeDialog
-          source={{ kind: "staff", studentId: intake.studentId }}
+          source={{ kind: "staff", studentId: intake.studentId, origin: intakeOrigin(intake) }}
           studentName={intake.title}
           onClose={() => setIntake(null)}
           onCreated={() => {

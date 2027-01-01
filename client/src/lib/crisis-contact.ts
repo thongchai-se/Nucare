@@ -31,9 +31,9 @@ const OUTCOME_TEXT = {
 } as const;
 
 /** ผลการติดต่อล่าสุด ใครบันทึก และเมื่อไร */
-export function crisisContactText(contact: CrisisContactSummary, formatDateTime: (value: string) => string): string {
+export function crisisContactText(contact: CrisisContactSummary, formatDateTime: (value: string) => string, showName = (name: string): string => name): string {
   const result = contact.outcome === "UNREACHABLE"
     ? `ติดต่อไม่ได้ ${contact.unreachableCount.toLocaleString("th-TH")} ครั้ง ล่าสุด`
     : OUTCOME_TEXT[contact.outcome];
-  return [result, contact.by ? `โดย ${contact.by}` : "", formatDateTime(contact.at)].filter(Boolean).join(" ");
+  return [result, contact.by ? `โดย ${showName(contact.by)}` : "", formatDateTime(contact.at)].filter(Boolean).join(" ");
 }

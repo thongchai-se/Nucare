@@ -15,6 +15,7 @@ import {
   RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput, RosterSelectFilter,
   RosterTable, RosterTableCard, RosterTd, RosterToolbarEnd, RosterWideFallback,
 } from "@/components/ui/roster-table";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { SHORT_TOAST_DURATION_MS } from "@/lib/expandable-toast";
 import api from "@/lib/axios";
@@ -103,7 +104,7 @@ function CareReminderButton({ student, onOpen }: { student: CareStudent; onOpen:
     <button
       type="button"
       aria-label={`แจ้งอาจารย์ให้ติดตาม ${student.name}`}
-      className={`${UI_ACTION_PRIMARY_COMPACT} min-h-11 w-full whitespace-nowrap sm:w-auto`}
+      className={`${UI_ACTION_PRIMARY_COMPACT} w-full whitespace-nowrap sm:w-auto`}
       onClick={() => onOpen({ ...student, advisor })}
     >
       <Send className="size-3.5" aria-hidden />
@@ -115,6 +116,7 @@ function CareReminderButton({ student, onOpen }: { student: CareStudent; onOpen:
 function CareReminderDialog({
   student, onClose, onSent, onConflict,
 }: { student: CareRecipient; onClose: () => void; onSent: () => void; onConflict: () => void }) {
+  const nameOrYou = useNameOrYou();
   const titleId = useId();
   const messageId = useId();
   const [message, setMessage] = useState("");
@@ -161,7 +163,7 @@ function CareReminderDialog({
             </div>
             <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2">
               <dt className="text-slate-600">ส่งถึง</dt>
-              <dd className="font-semibold text-slate-900">{student.advisor.name}</dd>
+              <dd className="font-semibold text-slate-900">{nameOrYou(student.advisor.name)}</dd>
             </div>
           </dl>
           <div>
@@ -201,7 +203,7 @@ function OpenCaseButton({ student, onOpen }: { student: CareStudent; onOpen: (st
     <button
       type="button"
       aria-label={`เปิดเคสให้ ${student.name}`}
-      className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 w-full whitespace-nowrap sm:w-auto`}
+      className={`${UI_ACTION_SECONDARY_COMPACT} w-full whitespace-nowrap sm:w-auto`}
       onClick={() => onOpen(student)}
     >
       เปิดเคส
@@ -215,6 +217,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
   initialSearch?: string;
   onRiskChange: (risk: RiskGroup | null) => void;
 }) {
+  const nameOrYou = useNameOrYou();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState(initialSearch.slice(0, 100));
   const [careFilter, setCareFilter] = useState<StudentCareStatus | null>(null);
@@ -319,7 +322,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
                   columns={[
                   { key: "student", label: "นักศึกษา", width: "24%" },
                   { key: "advisor", label: "อาจารย์ที่ปรึกษา", width: "18%", wideOnly: true },
-                  { key: "screening", label: "ผลคัดกรองล่าสุด", width: "16%" },
+                  { key: "screening", label: "ผลประเมิน", width: "16%" },
                   { key: "care", label: "สีการติดตาม", width: "14%" },
                   { key: "action", label: "จัดการ", align: "right", width: "28%" },
                 ]}
@@ -330,12 +333,12 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
                     <RosterTd>
                       <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />
                       <RosterWideFallback>
-                        ที่ปรึกษา: {student.advisor?.name ?? "ยังไม่มี"}
+                        ที่ปรึกษา: {nameOrYou(student.advisor?.name) ?? "ยังไม่มี"}
                         {student.reminder ? <div className="mt-1.5"><AdvisorFollowUp reminder={student.reminder} /></div> : null}
                       </RosterWideFallback>
                     </RosterTd>
                     <RosterTd wideOnly className="[overflow-wrap:anywhere]">
-                      {student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}
+                      {nameOrYou(student.advisor?.name) ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}
                       {student.reminder ? <div className="mt-1.5"><AdvisorFollowUp reminder={student.reminder} /></div> : null}
                     </RosterTd>
                     <RosterTd>
@@ -357,7 +360,7 @@ export function StudentCareView({ risk, initialSearch = "", onRiskChange }: {
                     <RosterPersonCell name={student.name} meta={student.studentCode ?? "–"} />
                     <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-sm [overflow-wrap:anywhere]">
                       <dt className="text-slate-600">ที่ปรึกษา</dt>
-                      <dd>{student.advisor?.name ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}</dd>
+                      <dd>{nameOrYou(student.advisor?.name) ?? "ยังไม่มีอาจารย์ที่ปรึกษา"}</dd>
                       <dt className="text-slate-600">คัดกรองล่าสุด</dt>
                       <dd><CareStatus status={student.screening ? screeningStatus[student.screening.level] : noScreening} date={student.screening?.date} /></dd>
                       <dt className="text-slate-600">สีการติดตาม</dt>

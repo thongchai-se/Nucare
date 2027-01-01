@@ -59,7 +59,7 @@ import {
 } from "../lib/mental-health-student-history";
 import { openSpecialistRequest, specialistRoleWhere } from "../lib/specialist-request-escalation";
 import { OVERDUE_WORK_SOURCE } from "../lib/overdue-work";
-import { advanceFollowUpAfterSession } from "../lib/case-follow-up";
+import { recordVisitFollowUp, visitFollowUpSchema } from "../lib/case-follow-up";
 import { closeReferralReceivedAlerts } from "../lib/close-referral-alerts";
 import { DEFAULT_ADVISOR_MESSAGE } from "../lib/referral-roadmap";
 import { shouldRequireClosedReason } from "../lib/student-development-welfare-note";
@@ -92,6 +92,9 @@ export const updateReferralStatusSchema = z
   })
   .strict();
 
+/** เคสถูกปิดหรือเปลี่ยนผู้ดูแลระหว่างบันทึก */
+class CaseChangedError extends Error {}
+
 const createSpecializedCareRecordSchema = z
   .object({
     studentId: z.string().trim().min(1),
@@ -102,6 +105,7 @@ const createSpecializedCareRecordSchema = z
     summary: z.string().trim().min(1).max(4000),
     interventionPlan: z.string().trim().min(1).max(4000),
     confidentialNotes: z.string().trim().max(4000).optional(),
+    followUp: visitFollowUpSchema,
   })
   .strict();
 
@@ -115,6 +119,9 @@ const createAppointmentSchema = z
     note: z.string().trim().max(1200).optional(),
   })
   .strict();
+
+/** เลื่อนนัดเปลี่ยนได้เฉพาะเวลา สถานที่ และข้อความถึงนักศึกษา */
+export const rescheduleAppointmentSchema = createAppointmentSchema.omit({ studentId: true, referralId: true });
 
 const appointmentParamSchema = z.object({
   appointmentId: z.string().trim().min(1),
@@ -270,8 +277,8 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
           status: { in: [EmergencyCaseStatus.OPEN, EmergencyCaseStatus.IN_PROGRESS] },
           OR: [{ ownerUserId: null }, { ownerUserId: userId }],
         },
-        // เรื่องที่ยังไม่มีผู้รับและรอนานที่สุดขึ้นก่อน
-        orderBy: [{ ownerUserId: { sort: "asc", nulls: "first" } }, { openedAt: "asc" }],
+        // เรื่องที่ผู้ใช้รับไว้ขึ้นก่อน แล้วตามด้วยเรื่องที่รอนานที่สุด
+        orderBy: [{ ownerUserId: { sort: "asc", nulls: "last" } }, { openedAt: "asc" }],
         take: MENTAL_HEALTH_DASHBOARD_FEED_MAX_RESULTS,
         include: {
           student: {
@@ -282,6 +289,7 @@ export const getMentalHealthDashboard = async (req: Request, res: Response): Pro
               studyYear: true,
               phone: true,
               guardianPhone: true,
+              email: true,
             },
           },
         },
@@ -814,6 +822,83 @@ export const createMentalHealthAppointment = async (req: Request, res: Response)
   }
 };
 
+/** เลื่อนนัดที่ยังไม่ถึงของตนเองโดยไม่ต้องยกเลิกแล้วนัดใหม่ */
+export const rescheduleMentalHealthAppointment = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user?.userId;
+  if (!userId || !hasAssignedRole(req.user, Role.MENTAL_HEALTH)) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  const parsedParams = appointmentParamSchema.safeParse(req.params);
+  const parsed = rescheduleAppointmentSchema.safeParse(req.body);
+  const scheduledAt = parsed.success ? buildScheduledAt(parsed.data.date, parsed.data.time) : null;
+  if (!parsedParams.success || !parsed.success || !scheduledAt) {
+    res.status(400).json({ message: "กรุณาตรวจสอบวัน เวลา และสถานที่" });
+    return;
+  }
+  if (!parseFutureMentalHealthSchedule(scheduledAt.toISOString())) {
+    res.status(400).json({ message: "วันเวลานัดหมายต้องเป็นเวลาปัจจุบันหรืออนาคต" });
+    return;
+  }
+
+  try {
+    await ensureAppointmentDayCurrent();
+    const { appointmentId } = parsedParams.data;
+    const moved = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(1314210627, hashtext(${userId}))`;
+      const current = await tx.mentalHealthAppointment.findFirst({
+        where: { id: appointmentId, mentalHealthUserId: userId, status: MentalHealthAppointmentStatus.SCHEDULED },
+        select: { studentId: true },
+      });
+      if (!current) return "changed" as const;
+      const ownerBusy = await tx.mentalHealthAppointment.findFirst({
+        where: { id: { not: appointmentId }, mentalHealthUserId: userId, scheduledAt, status: MentalHealthAppointmentStatus.SCHEDULED },
+        select: { id: true },
+      });
+      if (ownerBusy) return "owner_busy" as const;
+      if (await studentHasOverlappingAppointment(tx, current.studentId, scheduledAt, undefined, appointmentId)) return "student_busy" as const;
+      const appointment = await tx.mentalHealthAppointment.update({
+        where: { id: appointmentId, status: MentalHealthAppointmentStatus.SCHEDULED },
+        data: { scheduledAt, location: parsed.data.location, note: parsed.data.note || null },
+        include: { student: { select: { id: true, name: true, email: true } }, mentalHealthUser: { select: { name: true } } },
+      });
+      await writeAuditLog({
+        actorUserId: userId,
+        action: "mental-health.appointment.reschedule",
+        entityType: "MentalHealthAppointment",
+        entityId: appointmentId,
+        description: formatAuditMetadata({ op: "reschedule_appointment" }),
+        ipAddress: getRequestIpAddress(req),
+      }, tx);
+      return appointment;
+    }, { timeout: 15000 });
+
+    if (typeof moved === "string") {
+      res.status(409).json({
+        message: moved === "changed" ? "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด"
+          : moved === "owner_busy" ? "คุณมีนัดอื่นในเวลานี้ กรุณาเลือกเวลาอื่น"
+            : "นักศึกษามีนัดอื่นในช่วงเวลานี้ กรุณาเลือกเวลาที่ห่างกันอย่างน้อย 1 ชั่วโมง",
+      });
+      return;
+    }
+    await notifyStudent(moved.student, {
+      actorUserId: userId,
+      title: "ทีมสุขภาพจิตเลื่อนนัดของคุณ",
+      message: `วันเวลาใหม่ ${moved.scheduledAt.toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" })} · สถานที่ ${moved.location}`,
+      sourceType: "MentalHealthAppointment",
+      sourceId: moved.id,
+    });
+    res.status(200).json({ message: "เลื่อนนัดแล้ว", appointment: serializeMentalHealthAppointment(moved) });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      res.status(409).json({ message: "สถานะนัดเปลี่ยนแล้ว กรุณาโหลดข้อมูลล่าสุด" });
+      return;
+    }
+    logger.error("mental_health.appointment_reschedule_failed");
+    res.status(500).json({ message: "เลื่อนนัดไม่สำเร็จ กรุณาลองใหม่" });
+  }
+};
+
 /** ข้อความถึงนิสิตเมื่อนัดถูกยกเลิกหรือบันทึกว่าไม่มาตามนัด */
 const appointmentEndedUpdate = (actorUserId: string, sourceId: string, noShow = false) => ({
   actorUserId,
@@ -984,7 +1069,7 @@ async function notifyReferralAdvisor(
     },
     email: {
       subject: `NuCare: ${statusLabel}`,
-      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\n${nextStep ? "ดูสิ่งที่ควรทำต่อได้ที่เมนูติดตามการส่งต่อ" : `เหตุผลส่งต่อ: ${referral.reason}`}\n\nเข้าสู่ระบบเพื่อติดตาม`,
+      text: `เรียน ${advisor.name}\n\n${statusLabel}\nนักศึกษา: ${student.name} (${studentLabel})\n${nextStep ? "ดูสิ่งที่ควรทำต่อได้ที่เมนูเรื่องที่ฉันส่งไป" : `เหตุผลส่งต่อ: ${referral.reason}`}\n\nเข้าสู่ระบบเพื่อติดตาม`,
     },
   });
 }
@@ -1367,8 +1452,7 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
     }
 
     const record = await prisma.$transaction(async (tx) => {
-      await advanceFollowUpAfterSession(tx, referralId, sessionDate);
-      return tx.specializedCareRecord.create({
+      const created = await tx.specializedCareRecord.create({
         data: {
           studentId: student.id,
           mentalHealthUserId: userId,
@@ -1391,6 +1475,14 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
           createdAt: true,
         },
       });
+      const followUp = await recordVisitFollowUp(
+        tx,
+        { referralId, target: ReferralTarget.COUNSELING_CENTER, actorUserId: userId },
+        { ...parsed.data.followUp, careRecordId: created.id, sessionDate },
+      );
+      // ยกเลิกทั้งรายการ ไม่ให้เหลือบันทึกที่ไม่มีสีและรอบติดตาม
+      if (!followUp) throw new CaseChangedError();
+      return created;
     });
 
     await writeAuditLog({
@@ -1398,7 +1490,9 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
       action: "mental-health.specialized-care.create",
       entityType: "SpecializedCareRecord",
       entityId: record.id,
-      description: formatAuditMetadata({ op: "care_note" }),
+      description: formatAuditMetadata({
+        op: "care_note", careLevel: parsed.data.followUp.careLevel, followUpDays: parsed.data.followUp.followUpDays,
+      }),
       ipAddress: getRequestIpAddress(req),
     });
 
@@ -1407,6 +1501,10 @@ export const createSpecializedCareRecord = async (req: Request, res: Response): 
       record,
     });
   } catch (error) {
+    if (error instanceof CaseChangedError) {
+      res.status(409).json({ message: "บันทึกได้เฉพาะเคสที่คุณดูแลและยังไม่ปิด กรุณารีเฟรชรายการ" });
+      return;
+    }
     logger.error("Create specialized care record error:", error);
     res.status(500).json({ message: "Failed to create specialized care record" });
   }

@@ -184,6 +184,8 @@ export const mergeStudentScreeningProfile = (input: {
     riskLevel: RiskLevel;
     assessedAt: Date;
     isGhq28: boolean;
+    /** ผล GHQ-28 ล่าสุดของคนที่ทำแบบอื่นต่อ */
+    ghq28?: { totalScore: number; symptomScore: number | null; riskLevel: RiskLevel } | null;
   } | null;
   latestAssessment?: {
     riskLevel: RiskLevel;
@@ -193,9 +195,9 @@ export const mergeStudentScreeningProfile = (input: {
   const { surveyResult, latestAssessment } = input;
 
   if (surveyResult) {
-    const distress = surveyResult.isGhq28
-      ? getGhq28DistressLevel(surveyResult.totalScore, surveyResult.riskLevel)?.level ?? null
-      : null;
+    // คนที่ GHQ-28 สูงต้องทำแบบอื่นต่อ จึงใช้คะแนน GHQ-28 ของเขาด้วย ไม่เช่นนั้นค่าเฉลี่ยจะเหลือแต่คนที่คะแนนต่ำ
+    const ghq28 = surveyResult.isGhq28 ? surveyResult : surveyResult.ghq28 ?? null;
+    const distress = ghq28 ? getGhq28DistressLevel(ghq28.totalScore, ghq28.riskLevel)?.level ?? null : null;
 
     return {
       id: input.id,
@@ -204,7 +206,8 @@ export const mergeStudentScreeningProfile = (input: {
       isScreened: true,
       riskLevel: surveyResult.riskLevel,
       distressLevel: distress,
-      ghq28Score: surveyResult.isGhq28 ? surveyResult.totalScore : null,
+      // เฉลี่ยแบบเต็ม 28 ให้เทียบกับเกณฑ์ 6 ได้ ผลเก่าที่แปลงไม่ได้ไม่นำมาเฉลี่ย
+      ghq28Score: surveyResult.ghq28?.symptomScore ?? null,
       screenedAt: surveyResult.assessedAt,
     };
   }

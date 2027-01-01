@@ -4,6 +4,7 @@ import { RiskLevel, SurveyInstrumentCode, SurveyQuestionType } from "@prisma/cli
 import {
   hasHelpRequest,
   isHelpRequestAnswer,
+  ghq28SymptomScore,
   readSymptomCount,
   hasSurveyRiskResult,
   CRITICAL_ANSWER_LABEL,
@@ -134,6 +135,9 @@ describe("GHQ-28 symptom cutoff", () => {
     assert.equal(readSymptomCount({ symptomCount: 7 }), 7);
     assert.equal(readSymptomCount({}), null);
     assert.equal(readSymptomCount(null), null);
+    assert.equal(ghq28SymptomScore({ totalScore: 70, maxScore: 84, scoringSnapshot: { symptomCount: 23 } }), 23);
+    assert.equal(ghq28SymptomScore({ totalScore: 9, maxScore: 28, scoringSnapshot: null }), 9);
+    assert.equal(ghq28SymptomScore({ totalScore: 70, maxScore: 84, scoringSnapshot: null }), null, "คะแนนรวมแบบ 84 แปลงย้อนหลังไม่ได้");
     assert.equal(hasHelpRequest({ helpRequested: true }), true);
     assert.equal(hasHelpRequest({}), false);
   });

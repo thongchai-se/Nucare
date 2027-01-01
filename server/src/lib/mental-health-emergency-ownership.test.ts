@@ -9,7 +9,7 @@ import {
 } from "./mental-health-emergency-ownership";
 
 const { OPEN, IN_PROGRESS, RESOLVED } = EmergencyCaseStatus;
-const student = { id: "student", name: "Fixture", studentId: null, studyYear: 1, phone: "0800000000", guardianPhone: null };
+const student = { id: "student", name: "Fixture", studentId: null, studyYear: 1, phone: "0800000000", guardianPhone: null, email: "fixture@example.test" };
 const formatStudent = (row: { id: string; name: string; studentId: string | null; studyYear: number | null }) => ({
   id: row.id, name: row.name, studentId: row.studentId, year: String(row.studyYear),
 });
@@ -81,7 +81,7 @@ test("the SOS queue and direct close only return a summary to the owner", async 
   assert.ok(!JSON.stringify(claimable).includes(student.phone));
   assert.deepEqual(
     serializeEmergencyCaseForStaff({ ...row, student }, "owner", formatStudent)?.contact,
-    { phone: student.phone, guardianPhone: null },
+    { phone: student.phone, guardianPhone: null, email: student.email },
   );
   assert.equal((await updateOwnedEmergencyCase(tx, {
     id: row.id, status: OPEN, nextStatus: RESOLVED, actorUserId: "staff", ipAddress: null,

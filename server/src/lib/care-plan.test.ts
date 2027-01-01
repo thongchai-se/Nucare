@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Prisma } from "@prisma/client";
 import { fakeDb, type FakeTables } from "../test-support/fake-prisma";
-import { carePlanSchema, listStudentCarePlanSteps, readCarePlan, saveCarePlan, setCarePlanStepDone, type CarePlanInput } from "./care-plan";
+import { carePlanSchema, completeStudentCarePlanStep, listStudentCarePlanSteps, readCarePlan, saveCarePlan, setCarePlanStepDone, type CarePlanInput } from "./care-plan";
 
 type Tx = Prisma.TransactionClient;
 const now = new Date("2027-01-05T03:00:00Z");
@@ -91,4 +91,21 @@ test("อ่านแผนได้เฉพาะผู้ดูแล แล�
   assert.deepEqual(await readCarePlan(db, scope), { goal: "เป้าหมาย", steps: [] });
   assert.equal(await readCarePlan(db, { ...scope, actorUserId: "other" }), null);
   assert.deepEqual(await listStudentCarePlanSteps(db, "student"), [{ id: "a", title: "จดเวลานอน", dueAt: null, doneAt: null, carerName: null }]);
+});
+
+test("ผู้ดูแลกดเสร็จได้เฉพาะขั้นของตน นักศึกษากดได้เฉพาะขั้นของตนในเคสที่เปิดอยู่", async () => {
+  const wheres: Record<string, unknown>[] = [];
+  const tx = fakeDb<Tx>({
+    $queryRaw: async () => [], caseReferral: { findFirst: async () => ({ id: "case" }) },
+    carePlanStep: {
+      findFirst: async ({ where }) => { wheres.push(where); return where.id === "mine" ? { referralId: "case" } : null; },
+      updateMany: async ({ where }) => { wheres.push(where); return { count: 1 }; },
+    },
+  });
+  await setCarePlanStepDone(tx, scope, "a", { done: true }, now);
+  await setCarePlanStepDone(tx, scope, "a", { done: false }, now);
+  assert.deepEqual(wheres.map(({ owner }) => owner), ["CARER", undefined]);
+  assert.equal(await completeStudentCarePlanStep(tx, "student", "mine", now), "case");
+  assert.deepEqual(wheres[2], { id: "mine", owner: "STUDENT", doneAt: null, referral: { studentId: "student", status: "ACCEPTED" } });
+  assert.equal(await completeStudentCarePlanStep(tx, "student", "other", now), null);
 });

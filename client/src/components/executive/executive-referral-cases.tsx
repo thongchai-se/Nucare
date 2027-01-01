@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   CheckCircle2,
   ClipboardList,
@@ -8,7 +8,6 @@ import {
   Hourglass,
   MapPin,
   RefreshCw,
-  Search,
   ShieldAlert,
   Users,
   X,
@@ -22,11 +21,15 @@ import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import {
   RosterMobileCard,
   RosterMobileList,
+  RosterSearchInput,
+  RosterSelectFilter,
+  RosterToolbarEnd,
   RosterPersonCell,
   RosterRow,
   RosterTable,
   RosterTd,
 } from "@/components/ui/roster-table";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import api from "@/lib/axios";
 import {
   buildTimelineSteps,
@@ -88,6 +91,7 @@ const roadmapStepMeta = (
 
 /** ไทม์ไลน์เส้นทางเคสสำหรับผู้บริหาร */
 function ReferralCaseTimeline({ steps }: { steps: TimelineDisplayStep[] }) {
+  const nameOrYou = useNameOrYou();
   if (steps.length === 0) {
     return null;
   }
@@ -113,7 +117,7 @@ function ReferralCaseTimeline({ steps }: { steps: TimelineDisplayStep[] }) {
                 <p className="shrink-0 text-[11px] tabular-nums text-slate-600">{formatDateTime(step.at)}</p>
               </div>
               {step.actorName ? (
-                <p className="mt-1 text-xs font-medium text-slate-700">{step.actorName}</p>
+                <p className="mt-1 text-xs font-medium text-slate-700">{nameOrYou(step.actorName)}</p>
               ) : null}
               {step.detail ? <p className="mt-1 text-xs leading-5 text-slate-600">{step.detail}</p> : null}
             </div>
@@ -131,6 +135,7 @@ export function ExecutiveReferralCases({
   selectedCaseId,
   onSelectCase,
 }: ExecutiveReferralCasesProps) {
+  const nameOrYou = useNameOrYou();
   const [items, setItems] = useState<ExecutiveReferralCaseListItem[]>([]);
   const [stats, setStats] = useState<ExecutiveReferralListResponse["stats"] | null>(null);
   const [settledRequest, setSettledRequest] = useState("");
@@ -140,6 +145,7 @@ export function ExecutiveReferralCases({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [targetFilter, setTargetFilter] = useState<TargetFilter>("ALL");
   const [urgentOnly, setUrgentOnly] = useState(false);
+  const detailRef = useRef<HTMLElement>(null);
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [pageSelection, setPageSelection] = useState<{ key: string; page: number }>();
@@ -250,9 +256,19 @@ export function ExecutiveReferralCases({
     [detail, items, selectedCaseId]
   );
 
-  const applySearch = () => {
-    setAppliedSearch(searchInput.trim());
+  /** จอที่รายละเอียดอยู่ใต้ตาราง เลื่อนไปให้เห็นทันทีหลังเลือก */
+  const selectCase = (caseId: string) => {
+    onSelectCase(caseId);
+    window.requestAnimationFrame(() => {
+      if (!window.matchMedia("(min-width: 1536px)").matches) detailRef.current?.scrollIntoView({ block: "start" });
+    });
   };
+
+  // ค้นเองหลังหยุดพิมพ์ เหมือนช่องค้นหาของทุกตาราง
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(searchInput.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   return (
     <div className="space-y-6">
@@ -326,107 +342,25 @@ export function ExecutiveReferralCases({
         </ExecutiveSectionShell>
       ) : null}
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
-          <label className="min-w-0 flex-1 text-sm">
-            <span className="mb-1.5 block font-semibold text-slate-700">ค้นหา</span>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-              <input
-                value={searchInput}
-                maxLength={120}
-                onChange={(event) => setSearchInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    applySearch();
-                  }
-                }}
-                placeholder="ชื่อนักศึกษา รหัส ผู้ส่ง หรือเหตุผล (≥2 ตัวอักษร)"
-                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-800 outline-none focus:border-slate-400"
-              />
-            </div>
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={applySearch}
-              className="rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700"
-            >
-              ค้นหา
-            </button>
-            <button
-              type="button"
-              onClick={() => void fetchList()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw size={16} /> รีเฟรช
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2" role="group" aria-label="ตัวกรองสถานะ">
-          {(
-            [
-              { id: "ALL" as const, label: "ทุกสถานะ" },
-              { id: "PENDING" as const, label: "รอรับเคส" },
-              { id: "ACCEPTED" as const, label: "กำลังดูแล" },
-              { id: "CLOSED" as const, label: "ปิดเคสแล้ว" },
-            ] as const
-          ).map((option) => {
-            const selected = statusFilter === option.id;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setStatusFilter(option.id)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  selected
-                    ? "border-slate-800 bg-slate-800 text-white"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap gap-2" role="group" aria-label="ตัวกรองปลายทาง">
-          {(
-            [
-              { id: "ALL" as const, label: "ทุกปลายทาง" },
-              { id: "COUNSELING_CENTER" as const, label: "ทีมสุขภาพจิต" },
-              { id: "STUDENT_DEVELOPMENT" as const, label: "งานพัฒนานักศึกษา" },
-            ] as const
-          ).map((option) => {
-            const selected = targetFilter === option.id;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setTargetFilter(option.id)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  selected
-                    ? "border-slate-800 bg-slate-800 text-white"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setUrgentOnly((current) => !current)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              urgentOnly
-                ? "border-red-700 bg-red-700 text-white"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            <ShieldAlert size={14} /> เร่งด่วนเท่านั้น
-          </button>
-        </div>
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 shadow-sm lg:flex-row lg:items-center">
+        <RosterSearchInput value={searchInput} onChange={setSearchInput} aria-label="ค้นหาเคสส่งต่อ" placeholder="ค้นหาชื่อนักศึกษา รหัส ผู้ส่ง หรือเหตุผล" />
+        <RosterToolbarEnd>
+          <RosterSelectFilter value={statusFilter} onChange={(value) => setStatusFilter(value as typeof statusFilter)} aria-label="กรองสถานะ">
+            <option value="ALL">ทุกสถานะ</option>
+            <option value="PENDING">รอรับเคส</option>
+            <option value="ACCEPTED">กำลังดูแล</option>
+            <option value="CLOSED">ปิดเคสแล้ว</option>
+          </RosterSelectFilter>
+          <RosterSelectFilter value={targetFilter} onChange={(value) => setTargetFilter(value as typeof targetFilter)} aria-label="กรองปลายทาง">
+            <option value="ALL">ทุกปลายทาง</option>
+            <option value="COUNSELING_CENTER">ทีมสุขภาพจิต</option>
+            <option value="STUDENT_DEVELOPMENT">งานพัฒนานักศึกษา</option>
+          </RosterSelectFilter>
+          <RosterSelectFilter value={urgentOnly ? "URGENT" : "ALL"} onChange={(value) => setUrgentOnly(value === "URGENT")} aria-label="กรองความเร่งด่วน">
+            <option value="ALL">ทุกความเร่งด่วน</option>
+            <option value="URGENT">เร่งด่วนเท่านั้น</option>
+          </RosterSelectFilter>
+        </RosterToolbarEnd>
       </div>
 
       {error ? (
@@ -442,8 +376,8 @@ export function ExecutiveReferralCases({
         </InlineAlert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-        <div className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${items.length > 0 ? "xl:self-start" : ""}`}>
+      <div className="grid grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <div className={`flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${items.length > 0 ? "2xl:self-start" : ""}`}>
           <div className={`relative ${emptyTable ? "md:flex md:flex-1 md:flex-col" : ""}`}>
             {loading && !showTablePreview && <LoadingStatus />}
             {showTablePreview ? (
@@ -452,10 +386,10 @@ export function ExecutiveReferralCases({
             {!showTablePreview || items.length > 0 ? (
               <div className={emptyTable ? "md:flex md:flex-1 md:flex-col" : showTablePreview ? "invisible" : undefined}>
                 <RosterTable
-                  className={`xl:hidden 2xl:block ${emptyTable ? "md:flex-1" : ""}`}
+                  className={emptyTable ? "md:flex-1" : ""}
                   columns={[
-                    { key: "student", label: "ชื่อ-นามสกุล", width: "28%" },
-                    { key: "status", label: "สถานะ", width: "16%", align: "center" },
+                    { key: "student", label: "นักศึกษา", width: "28%" },
+                    { key: "status", label: "สถานะ", width: "16%" },
                     { key: "path", label: "เส้นทาง", width: "36%" },
                     { key: "when", label: "วัน/เวลา", width: "20%" },
                   ]}
@@ -471,13 +405,13 @@ export function ExecutiveReferralCases({
                     const selected = item.id === selectedCaseId;
                     const ownerLabel =
                       item.status === "CLOSED"
-                        ? item.currentOwnerName ?? "ปิดเคสแล้ว"
-                        : item.currentOwnerName ?? "รอผู้รับ";
+                        ? nameOrYou(item.currentOwnerName) ?? "ปิดเคสแล้ว"
+                        : nameOrYou(item.currentOwnerName) ?? "รอผู้รับ";
                     return (
                       <RosterRow
                         key={item.id}
                         selected={selected}
-                        onClick={() => onSelectCase(item.id)}
+                        onClick={() => selectCase(item.id)}
                       >
                         <RosterTd>
                           <RosterPersonCell
@@ -485,7 +419,7 @@ export function ExecutiveReferralCases({
                             meta={`${formatStudentIdDisplay(item.studentCode)} · ชั้นปี ${item.studyYear}`}
                           />
                         </RosterTd>
-                        <RosterTd align="center">
+                        <RosterTd>
                           <div className="flex flex-wrap items-center justify-center gap-1.5">
                             {item.isUrgent ? (
                               <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span>
@@ -497,7 +431,7 @@ export function ExecutiveReferralCases({
                         </RosterTd>
                         <RosterTd>
                           <p className="truncate text-slate-700">
-                            {item.advisorName}
+                            {nameOrYou(item.advisorName)}
                             <span className="mx-1 text-slate-600">→</span>
                             {item.targetLabel}
                             <span className="mx-1 text-slate-600">→</span>
@@ -512,7 +446,6 @@ export function ExecutiveReferralCases({
 
                 {/* จอ xl แบ่งครึ่งกับรายละเอียดเคส ตารางจึงแคบเกินไป ใช้การ์ดแทน */}
                 <RosterMobileList
-                  hiddenClass="md:hidden xl:block 2xl:hidden"
                   emptyMessage={
                     <span className="inline-flex flex-col items-center gap-2">
                       <GitBranch className="h-8 w-8 text-slate-300" />
@@ -524,13 +457,13 @@ export function ExecutiveReferralCases({
                     const selected = item.id === selectedCaseId;
                     const ownerLabel =
                       item.status === "CLOSED"
-                        ? item.currentOwnerName ?? "ปิดเคสแล้ว"
-                        : item.currentOwnerName ?? "รอผู้รับ";
+                        ? nameOrYou(item.currentOwnerName) ?? "ปิดเคสแล้ว"
+                        : nameOrYou(item.currentOwnerName) ?? "รอผู้รับ";
                     return (
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => onSelectCase(item.id)}
+                        onClick={() => selectCase(item.id)}
                         className={`w-full text-left ${selected ? "bg-blue-50/70" : ""}`}
                       >
                         <RosterMobileCard>
@@ -547,7 +480,7 @@ export function ExecutiveReferralCases({
                             </span>
                           </div>
                           <p className="text-xs text-slate-600">
-                            {item.advisorName} → {item.targetLabel} → {ownerLabel}
+                            {nameOrYou(item.advisorName)} → {item.targetLabel} → {ownerLabel}
                           </p>
                           <p className="text-xs text-slate-600">{formatDateTime(item.createdAt)}</p>
                         </RosterMobileCard>
@@ -572,7 +505,7 @@ export function ExecutiveReferralCases({
           />
         </div>
 
-        <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <aside ref={detailRef} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           {!selectedCaseId ? (
             <div className="flex min-h-[280px] flex-col items-center justify-center px-4 text-center">
               <ClipboardList className="mb-3 h-10 w-10 text-slate-300" />
@@ -666,7 +599,7 @@ export function ExecutiveReferralCases({
                         {detail.careNotes.map((note) => (
                           <li key={note.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
                             <p className="text-xs text-slate-600">
-                              {formatDateTime(note.sessionDate)} · {note.providerName}
+                              {formatDateTime(note.sessionDate)} · {nameOrYou(note.providerName)}
                             </p>
                             <p className="mt-2 text-sm leading-6 text-slate-700">{note.summary}</p>
                             <p className="mt-1 text-xs leading-5 text-slate-600">แผน: {note.interventionPlan}</p>

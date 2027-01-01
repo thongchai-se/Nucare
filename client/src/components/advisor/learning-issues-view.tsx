@@ -1,40 +1,42 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { useMemo, useState } from "react";
-import { BookOpen, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { InlineAlert } from "@/components/ui/inline-alert";
+import { FILTER_CHIP_GROUP, FilterSummaryChip } from "@/components/ui/filter-summary-chip";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader } from "@/components/ui/page-loader";
-import {
-  RosterMobileCard, RosterMobileList, RosterPersonCell, RosterRow, RosterSearchInput, RosterSelectFilter, RosterTable, RosterTableCard, RosterTd,
-  RosterToolbarEnd,
-} from "@/components/ui/roster-table";
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell, RosterSearchInput, RosterTableCard } from "@/components/ui/roster-table";
+import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import { useListPagination } from "@/hooks/use-list-pagination";
 import {
-  LEARNING_STATUS, courseTitle, filterLearningIssues, formatLearningDate, learningNextAction, learningProblem, learningStatus,
-  type LearningFilter, type LearningIssue,
+  LEARNING_ACTION_LABEL, LEARNING_STATUS, courseTitle, filterLearningIssues, formatLearningDate, learningNextAction, learningNow, learningProblem, learningRelation,
+  learningStatus, learningTurn, type LearningFilter, type LearningIssue,
 } from "@/lib/learning-issues";
-import { formatStudentIdDisplay } from "@/lib/student-id";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import { studentLine } from "@/lib/student-id";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { LearningIssueDetail } from "./learning-issue-detail";
 import { LearningReportDialog } from "./learning-report-dialog";
 
 type Change = { issues: LearningIssue[]; message?: string };
 
-/** ความคืบหน้าของแผนในบรรทัดเดียว */
+const STATUS_TABS: { id: LearningFilter["status"]; label: string; empty: string }[] = [
+  { id: "MINE", label: "รอคุณทำ", empty: "ไม่มีเรื่องที่รอคุณ" },
+  { id: "OTHERS", label: "รอคนอื่น", empty: "ไม่มีเรื่องที่รอคนอื่น" },
+  { id: "RESOLVED", label: "จบแล้ว", empty: "ยังไม่มีเรื่องที่จบ" },
+];
+
+/** บอกในบรรทัดเดียวว่ารอใครทำอะไร เรื่องที่จบแล้วแสดงผลสรุป */
 function PlanProgress({ issue, now }: { issue: LearningIssue; now: Date }) {
-  const status = LEARNING_STATUS[learningStatus(issue)];
-  const next = learningNextAction(issue, now);
-  const done = issue.steps.filter(({ doneAt }) => doneAt).length;
+  const { label, className } = LEARNING_STATUS[learningStatus(issue)];
+  const overdue = learningNextAction(issue, now)?.state === "DUE";
   return (
-    <div className="min-w-0">
-      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${status.className}`}>{status.label}</span>
-      {next?.state === "DUE" || next?.state === "CLOSE" ? (
-        <p className={`mt-1 line-clamp-2 text-xs ${next.state === "DUE" ? "font-semibold text-red-700" : "text-slate-600"}`}>{next.text}</p>
-      ) : issue.steps.length ? (
-        <p className="mt-1 text-xs text-slate-600">เสร็จ {done.toLocaleString("th-TH")} จาก {issue.steps.length.toLocaleString("th-TH")} ขั้นตอน</p>
-      ) : null}
-    </div>
+    <>
+      <span className={`${STATUS_BADGE_COMPACT} ${className}`}>{label}</span>
+      <p className={`mt-1 line-clamp-2 text-xs empty:hidden ${overdue ? "font-semibold text-red-700" : "text-slate-700"}`}>{issue.resolvedAt ? issue.resolutionNote : learningNow(issue, now)}</p>
+    </>
   );
 }
 
@@ -49,10 +51,18 @@ export function LearningIssuesView({ issues, loadError, openIssueId, onRetry, on
   onOpenIssue: (issueId: string | null) => void;
   studentLink: (studentId: string) => (() => void) | undefined;
 }) {
-  const [filter, setFilter] = useState<LearningFilter>({ search: "", scope: "ALL", status: "OPEN" });
+  const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState<LearningFilter["status"] | null>(null);
   const [reporting, setReporting] = useState(false);
-  const filtered = useMemo(() => filterLearningIssues(issues ?? [], filter), [issues, filter]);
-  const pagination = useListPagination(filtered, JSON.stringify(filter));
+  const counts = useMemo(() => {
+    const totals: Record<LearningFilter["status"], number> = { MINE: 0, OTHERS: 0, RESOLVED: 0 };
+    for (const issue of issues ?? []) totals[learningTurn(issue, new Date())]++;
+    return totals;
+  }, [issues]);
+  // เปิดมาเจองานของตัวเองก่อน ถ้าไม่มีจึงแสดงเรื่องที่รอคนอื่น
+  const status = picked ?? (counts.MINE || !counts.OTHERS ? "MINE" : "OTHERS");
+  const filtered = useMemo(() => filterLearningIssues(issues ?? [], { search, status }, new Date()), [issues, search, status]);
+  const pagination = useListPagination(filtered, `${status}:${search}`);
   const now = new Date();
   const opened = openIssueId ? issues?.find(({ id }) => id === openIssueId) : undefined;
 
@@ -68,76 +78,47 @@ export function LearningIssuesView({ issues, loadError, openIssueId, onRetry, on
     return <LearningIssueDetail key={opened.id} issue={opened} onBack={() => onOpenIssue(null)} onChanged={onChanged} onOpenStudent={studentLink(opened.student.id)} />;
   }
 
-  const emptyMessage = filter.search.trim()
-    ? "ไม่พบเรื่องที่ตรงกับคำค้น"
-    : filter.status === "OPEN" ? "ไม่มีเรื่องที่ยังไม่จบ" : "ไม่มีเรื่องในตัวกรองนี้";
+  const emptyMessage = search.trim() ? "ไม่พบเรื่องที่ตรงกับคำค้น" : STATUS_TABS.find(({ id }) => id === status)!.empty;
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className={UI_PAGE_TITLE}>ปัญหาการเรียนและการฝึก</h1>
-          <p className={UI_PAGE_DESCRIPTION}>เรื่องของนักศึกษาในที่ปรึกษา และเรื่องที่คุณแจ้ง</p>
-        </div>
+      <WorkspaceHeading title="ปัญหาการเรียน/ฝึก" description="อาจารย์ผู้สอนแจ้งปัญหา อาจารย์ที่ปรึกษาวางแผนช่วย แล้วทุกคนเห็นว่าตอนนี้รอใคร" actions={
         <button type="button" onClick={() => setReporting(true)} className={`${UI_BUTTON_PRIMARY} min-h-11`}>
           <Plus className="size-4 shrink-0" aria-hidden /> แจ้งปัญหา
         </button>
-      </div>
+      } />
       {openIssueId ? <InlineAlert>ไม่พบเรื่องนี้ อาจเปลี่ยนอาจารย์ที่ปรึกษาแล้ว</InlineAlert> : null}
 
-      <RosterTableCard
-        toolbar={
-          <>
-            <RosterSearchInput value={filter.search} onChange={(search) => setFilter({ ...filter, search })} placeholder="ค้นหาชื่อ รหัส หรือรายวิชา..." aria-label="ค้นหาปัญหาการเรียน" />
-            <RosterToolbarEnd>
-              <RosterSelectFilter value={filter.scope} onChange={(scope) => setFilter({ ...filter, scope: scope as LearningFilter["scope"] })} aria-label="กรองความเกี่ยวข้อง">
-                <option value="ALL">ทั้งหมด</option>
-                <option value="ADVISEE">ในที่ปรึกษา</option>
-                <option value="REPORTED">ที่ฉันแจ้ง</option>
-              </RosterSelectFilter>
-              <RosterSelectFilter value={filter.status} onChange={(status) => setFilter({ ...filter, status: status as LearningFilter["status"] })} aria-label="กรองสถานะ">
-                <option value="OPEN">ยังไม่จบ</option>
-                <option value="WAITING">{LEARNING_STATUS.WAITING.label}</option>
-                <option value="HELPING">{LEARNING_STATUS.HELPING.label}</option>
-                <option value="RESOLVED">{LEARNING_STATUS.RESOLVED.label}</option>
-                <option value="ALL">ทุกสถานะ</option>
-              </RosterSelectFilter>
-            </RosterToolbarEnd>
-          </>
-        }
-      >
-        <RosterTable
+      <div className={FILTER_CHIP_GROUP} role="tablist" aria-label="ใครต้องทำต่อ">
+        {STATUS_TABS.map(({ id, label }) => (
+          <FilterSummaryChip key={id} label={label} value={counts[id]} selected={status === id} onClick={() => setPicked(id)} />
+        ))}
+      </div>
+
+      <RosterTableCard toolbar={<RosterSearchInput value={search} onChange={setSearch} placeholder="ค้นหาชื่อ รหัส หรือรายวิชา..." aria-label="ค้นหาปัญหาการเรียน" />}>
+        <RecordTable
+          label="ปัญหาการเรียนและการฝึก" items={pagination.pageItems} rowKey={({ id }) => id} emptyMessage={emptyMessage} actionsWidth="14%"
           columns={[
-            { key: "student", label: "นักศึกษา", width: "26%" },
-            { key: "problem", label: "ปัญหา", width: "34%" },
-            { key: "plan", label: "แผนช่วยเหลือ", width: "26%" },
-            { key: "date", label: "วันที่พบ", width: "14%" },
+            { key: "student", label: "นักศึกษา", width: "21%", render: ({ id, student }) => (
+              <RosterPersonCell name={student.name} meta={studentLine(student.studentId, student.studyYear)} onClick={() => onOpenIssue(id)} />
+            ) },
+            { key: "problem", label: "ปัญหา", width: "23%", render: (issue) => (
+              <><p className="text-slate-900">{learningProblem(issue)}</p><p className="mt-1 text-xs text-slate-600">{courseTitle(issue)} · {formatLearningDate(issue.occurredAt)}</p></>
+            ) },
+            { key: "relation", label: "ใครแจ้ง", width: "19%", render: (issue) => {
+              const { text, role } = learningRelation(issue);
+              return <><p className="text-slate-900">{text}</p><p className="mt-1 text-xs text-slate-600">{role}</p></>;
+            } },
+            { key: "now", label: "ตอนนี้", width: "23%", render: (issue) => <PlanProgress issue={issue} now={now} /> },
           ]}
-          emptyMessage={emptyMessage}
-        >
-          {pagination.pageItems.map((issue) => (
-            <RosterRow key={issue.id} onClick={() => onOpenIssue(issue.id)}>
-              <RosterTd><RosterPersonCell name={issue.student.name} meta={formatStudentIdDisplay(issue.student.studentId)} onClick={() => onOpenIssue(issue.id)} /></RosterTd>
-              <RosterTd>
-                <p className="line-clamp-2 text-sm text-slate-900 [overflow-wrap:anywhere]">{learningProblem(issue)}</p>
-                <p className="mt-1 flex items-start gap-1 text-xs text-slate-600"><BookOpen className="mt-0.5 size-3 shrink-0" aria-hidden /><span className="line-clamp-2 [overflow-wrap:anywhere]">{courseTitle(issue)}</span></p>
-              </RosterTd>
-              <RosterTd><PlanProgress issue={issue} now={now} /></RosterTd>
-              <RosterTd className="text-slate-600">{formatLearningDate(issue.occurredAt)}</RosterTd>
-            </RosterRow>
-          ))}
-        </RosterTable>
-        <RosterMobileList emptyMessage={emptyMessage}>
-          {pagination.pageItems.map((issue) => (
-            <button key={issue.id} type="button" onClick={() => onOpenIssue(issue.id)} className="w-full text-left">
-              <RosterMobileCard>
-                <RosterPersonCell name={issue.student.name} meta={formatStudentIdDisplay(issue.student.studentId)} />
-                <p className="text-sm text-slate-900 [overflow-wrap:anywhere]">{learningProblem(issue)} · {courseTitle(issue)}</p>
-                <PlanProgress issue={issue} now={now} />
-                <p className="text-xs text-slate-600">พบ {formatLearningDate(issue.occurredAt)}</p>
-              </RosterMobileCard>
-            </button>
-          ))}
-        </RosterMobileList>
+          actions={(issue) => {
+            const next = learningNextAction(issue, now);
+            return (
+              <button type="button" onClick={() => onOpenIssue(issue.id)} className={next ? UI_ACTION_PRIMARY_COMPACT : UI_ACTION_SECONDARY_COMPACT}>
+                {next ? LEARNING_ACTION_LABEL[next.state] : "เปิดดู"}
+              </button>
+            );
+          }}
+        />
         {pagination.total > 0 ? (
           <ListPaginationFooter
             total={pagination.total} rangeStart={pagination.rangeStart} rangeEnd={pagination.rangeEnd} currentPage={pagination.currentPage}
@@ -149,11 +130,15 @@ export function LearningIssuesView({ issues, loadError, openIssueId, onRetry, on
 
       {reporting ? (
         <LearningReportDialog
+          isAdvisee={(studentId) => Boolean(studentLink(studentId))}
           onClose={() => setReporting(false)}
-          onSaved={({ id, issues: latest, message }) => {
+          onSaved={({ ids, issues: latest, message }) => {
             setReporting(false);
             onChanged({ issues: latest, message });
-            onOpenIssue(id);
+            if (ids.length === 1) return onOpenIssue(ids[0]);
+            // แจ้งหลายคนแล้วอยู่ที่รายการ เปิดแท็บที่มีเรื่องใหม่
+            const first = latest.find(({ id }) => id === ids[0]);
+            if (first) setPicked(learningTurn(first, new Date()));
           }}
         />
       ) : null}

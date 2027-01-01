@@ -1,5 +1,6 @@
 "use client";
 
+import { RecordTable } from "@/components/ui/record-table";
 import { useCallback, useEffect, useState } from "react";
 import { Send } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-page";
@@ -8,6 +9,7 @@ import { RoleToast } from "@/components/role-toast";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
 import { InlineLoader } from "@/components/ui/page-loader";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { useConsultationPolling } from "@/hooks/use-consultation-polling";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
@@ -31,6 +33,7 @@ export default function EmailBlastsPage() {
 }
 
 function EmailBlasts() {
+  const nameOrYou = useNameOrYou();
   const [draft, setDraft] = useState(emptyDraft);
   const [recipients, setRecipients] = useState<{ audience: string; recipients: number; withoutEmail: number } | null>(null);
   const [formError, setFormError] = useState("");
@@ -140,32 +143,26 @@ function EmailBlasts() {
         {historyError ? (
           <div className="space-y-3 p-5"><InlineAlert>{historyError}</InlineAlert><button type="button" className={UI_BUTTON_SECONDARY} onClick={() => void load()}>ลองใหม่</button></div>
         ) : null}
-        {!history ? historyError ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดประวัติการส่ง" /> : !history.blasts.length ? (
-          <p className="px-5 py-10 text-center text-sm text-slate-600">ยังไม่เคยส่งอีเมลประกาศ</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {history.blasts.map((blast) => {
-              const badge = emailBlastBadge(blast);
-              return (
-                <li key={blast.id} className="px-5 py-4 sm:px-6">
-                  <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-                    <h3 className="min-w-0 flex-[1_1_16rem] font-semibold text-slate-950 [overflow-wrap:anywhere]">{blast.subject}</h3>
-                    <span className={`${STATUS_BADGE_COMPACT} ${badge.className}`}>{badge.label}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-slate-700">
-                    {emailAudienceLabel(blast.audience)} · ส่งแล้ว {count(blast.sentCount)} จาก {count(blast.recipientCount)} คน{blast.failedCount ? ` · ไม่สำเร็จ ${count(blast.failedCount)}` : ""}
-                  </p>
-                  <p className="mt-0.5 text-sm text-slate-600">{when.format(new Date(blast.createdAt))}{blast.actorName ? ` · โดย ${blast.actorName}` : ""}</p>
-                  <details className="mt-2 text-sm">
-                    <summary className="w-fit cursor-pointer rounded font-semibold text-[#0057A8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0057A8]">ดูข้อความ</summary>
-                    <p className="mt-2 max-w-[70ch] whitespace-pre-wrap leading-6 text-slate-800 [overflow-wrap:anywhere]">{blast.body}</p>
+        {!history ? historyError ? null : <InlineLoader variant="table" flush rows={3} label="กำลังโหลดประวัติการส่ง" /> : (
+          <RecordTable
+            label="ประวัติการส่งอีเมล" items={history.blasts} rowKey={({ id }) => id} emptyMessage="ยังไม่เคยส่งอีเมลประกาศ"
+            columns={[
+              { key: "subject", label: "หัวข้อ", width: "44%", render: (blast) => (
+                <>
+                  <p className="font-medium text-slate-900">{blast.subject}</p>
+                  <details className="mt-1 text-sm">
+                    <summary className="w-fit cursor-pointer rounded text-xs font-semibold text-[#0057A8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0057A8]">ดูข้อความ</summary>
+                    <p className="mt-2 max-w-[70ch] whitespace-pre-wrap leading-6 text-slate-800">{blast.body}</p>
                   </details>
-                </li>
-              );
-            })}
-          </ul>
+                </>
+              ) },
+              { key: "audience", label: "ผู้รับ", width: "22%", render: (blast) => <>{emailAudienceLabel(blast.audience)}<p className="mt-1 text-xs text-slate-600">ส่งแล้ว {count(blast.sentCount)} จาก {count(blast.recipientCount)} คน{blast.failedCount ? ` · ไม่สำเร็จ ${count(blast.failedCount)}` : ""}</p></> },
+              { key: "status", label: "สถานะ", width: "14%", render: (blast) => { const badge = emailBlastBadge(blast); return <span className={`${STATUS_BADGE_COMPACT} ${badge.className}`}>{badge.label}</span>; } },
+              { key: "when", label: "วันเวลาที่ส่ง", width: "20%", render: (blast) => <>{when.format(new Date(blast.createdAt))}{blast.actorName ? <p className="mt-1 text-xs text-slate-600">โดย {nameOrYou(blast.actorName)}</p> : null}</> },
+            ]}
+          />
         )}
-        {history ? (
+        {history?.total ? (
           <ListPaginationFooter total={history.total} currentPage={history.page}
             rangeStart={(history.page - 1) * history.pageSize + 1} rangeEnd={(history.page - 1) * history.pageSize + history.blasts.length}
             canGoPrev={history.page > 1} canGoNext={history.page * history.pageSize < history.total}

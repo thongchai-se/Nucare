@@ -108,9 +108,13 @@ export async function findMonitoredCase(referralId: string) {
   });
   if (!row) return null;
   const { followUps, specializedCareRecords, ...referral } = row;
+  // การพบที่มีสรุปแล้วอยู่ในรายการติดตาม ไม่แสดงซ้ำ
+  const shared = new Set(followUps.map(({ id }) => id));
+  const metAt = new Map(specializedCareRecords.map(({ id, sessionDate }) => [id, sessionDate]));
   return {
     case: toCase(referral),
-    followUps: followUps.map(toFollowUp),
-    sessions: specializedCareRecords.map(({ id, sessionDate, mentalHealthUser }) => ({ id, date: sessionDate, carerName: mentalHealthUser.name })),
+    // แสดงวันที่พบจริง ไม่ใช่วันที่บันทึก
+    followUps: followUps.map((row) => toFollowUp({ ...row, createdAt: metAt.get(row.id) ?? row.createdAt })),
+    sessions: specializedCareRecords.filter(({ id }) => !shared.has(id)).map(({ id, sessionDate, mentalHealthUser }) => ({ id, date: sessionDate, carerName: mentalHealthUser.name })),
   };
 }

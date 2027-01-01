@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { CalendarPlus, CheckCircle2, ClipboardCheck, ClipboardList, Phone, type LucideIcon } from "lucide-react";
 import {
   ContactPhones,
@@ -12,34 +12,28 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
-import { activeTodayTab, buildAdvisorToday, isContactFirst, isOverdue, nextStep, waitingLabel, type TodayAction, type TodayPerson, type TodayTask } from "@/lib/advisor-today";
-import { getApiErrorMessage } from "@/lib/api-error";
+import { ADVISOR_REVIEWS_PATH, useAdvisorReviews } from "@/hooks/use-advisor-reviews";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
+import { lastTalkText } from "@/lib/advisee-next-step";
+import { activeTodayTab, buildAdvisorToday, isContactFirst, isOverdue, groupTodayByAction, waitingLabel, type TodayAction, type TodayPerson, type TodayTask } from "@/lib/advisor-today";
 import { crisisContactText, crisisCountText, openCrisisSignal } from "@/lib/crisis-contact";
-import api from "@/lib/axios";
 import type { ConversationOrigin } from "@/lib/conversation-matters";
+import { WorkRow } from "@/components/ui/work-row";
+import { WorkTabs } from "@/components/ui/work-tabs";
+import { studentLine } from "@/lib/student-id";
 import { stripSeedMarkers } from "@/lib/history-display";
 import { incomingSourceText } from "@/lib/incoming-alerts";
 import { LEARNING_ACTION_LABEL, courseTitle, learningProblem, type LearningIssue } from "@/lib/learning-issues";
-import { getNameInitials } from "@/lib/name-prefix";
 import { phoneTelHref } from "@/lib/phone-display";
 import { RISK_BADGE_CLASS, RISK_LABELS } from "@/lib/risk-labels";
-import { formatThaiDateTime } from "@/lib/student-dashboard";
+import { formatThaiDate, formatThaiDateTime } from "@/lib/student-dashboard";
 import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_TEXT_LINK } from "@/lib/ui-classes";
 import { isCrisisSignal, type AdvisorAlertItem, type AdvisorConsultationRequestItem, type AdvisorStudent } from "./types";
 
-const REVIEWS_PATH = "/api/advisor/screening-reviews";
 
 type Task = TodayTask<ScreeningReviewItem, AdvisorAlertItem, AdvisorConsultationRequestItem>;
 type Person = TodayPerson<ScreeningReviewItem, AdvisorAlertItem, AdvisorConsultationRequestItem>;
-
-function Initials({ name }: { name: string }) {
-  return (
-    <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#278ACA]/15 text-sm font-semibold text-[#0057A8]">
-      {getNameInitials(name)}
-    </span>
-  );
-}
 
 type TodayWorkListProps = {
   students: AdvisorStudent[];
@@ -65,7 +59,7 @@ type Tab = TodayAction | "done";
 /** การ์ดสรุปเป็นตัวเลือกกลุ่มด้วย เรียงตามลำดับที่ควรทำ */
 const TABS: { id: Tab; label: string; hint: string; icon: LucideIcon; tone: string }[] = [
   { id: "contact", label: "ต้องติดต่อ", hint: "คุยกับนักศึกษาแล้วบันทึกการพูดคุย หรือวางแผนช่วยเหลือการเรียน", icon: Phone, tone: "bg-rose-600" },
-  { id: "outcome", label: "รอบันทึก", hint: "ถึงเวลานัดไปแล้ว ยังไม่ได้บันทึกว่าคุยอะไร", icon: ClipboardList, tone: "bg-amber-600" },
+  { id: "outcome", label: "รอบันทึกผล", hint: "เลยเวลานัดแล้ว บันทึกว่าได้คุยหรือนักศึกษาไม่มา", icon: ClipboardList, tone: "bg-amber-600" },
   { id: "schedule", label: "รอนัดเวลา", hint: "นักศึกษาขอคุยกับคุณ เลือกวันและสถานที่ให้", icon: CalendarPlus, tone: "bg-[#0057A8]" },
   { id: "done", label: "ติดตามแล้ว", hint: "คนที่คุณติดตามผลประเมินรอบนี้แล้ว", icon: CheckCircle2, tone: "bg-emerald-600" },
 ];
@@ -76,31 +70,12 @@ export function TodayWorkList({
   students, alerts, consultations, learningIssues, updatingAlertId,
   onOpenStudent, onAcknowledgeAlert, onRecordContact, onRecordConversation, reviewsVersion, onScheduleConsultation, onOpenLearningIssue, onReviewsChanged,
 }: TodayWorkListProps) {
+  const nameOrYou = useNameOrYou();
   const { pushToast } = useDashboardToast();
-  const [reviews, setReviews] = useState<ScreeningReviewItem[] | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const { reviews, error: loadError, load } = useAdvisorReviews(reviewsVersion);
   const [referTarget, setReferTarget] = useState<ScreeningReviewItem | null>(null);
   const [picked, setPicked] = useState<Tab | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const latestRequest = useRef<AbortController | null>(null);
-
-  const load = useCallback(async () => {
-    latestRequest.current?.abort();
-    const request = new AbortController();
-    latestRequest.current = request;
-    setLoadError("");
-    try {
-      const { data } = await api.get<{ items: ScreeningReviewItem[] }>(REVIEWS_PATH, { params: { status: "OPEN" }, signal: request.signal });
-      if (!request.signal.aborted) setReviews(data.items);
-    } catch (error) {
-      if (!request.signal.aborted) setLoadError(getApiErrorMessage(error, "โหลดผลประเมินไม่สำเร็จ"));
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-    return () => latestRequest.current?.abort();
-  }, [load, reviewsVersion]);
 
   const { people, followedUp } = useMemo(
     () => buildAdvisorToday({ students, reviews: reviews ?? [], alerts, consultations, learningIssues, now: new Date() }),
@@ -125,7 +100,7 @@ export function TodayWorkList({
     return student && signal ? { student, signal } : null;
   };
 
-  const describeTask = (task: Task): { text: string; meta: string } => {
+  const describeTask = (person: Person, task: Task): { text: string; meta: string } => {
     if (task.kind === "review") {
       return {
         text: `ผลประเมิน${RISK_LABELS[task.review.riskLevel]}`,
@@ -140,15 +115,16 @@ export function TodayWorkList({
           text: stripSeedMarkers(task.alert.message) || task.alert.message,
           meta: [
             crisisCountText(signal, formatThaiDateTime),
-            crisisContact?.outcome === "UNREACHABLE" ? crisisContactText(crisisContact, formatThaiDateTime) : "",
+            crisisContact?.outcome === "UNREACHABLE" ? crisisContactText(crisisContact, formatThaiDateTime, nameOrYou) : "",
           ].filter(Boolean).join(" · "),
         };
       }
       return {
         text: stripSeedMarkers(task.alert.message) || task.alert.message,
-        meta: incomingSourceText(task.source, task.alert.reporterName),
+        meta: incomingSourceText(task.source, nameOrYou(task.alert.reporterName)),
       };
     }
+    if (task.kind === "followUp") return { text: "ถึงวันติดตามที่ตั้งไว้", meta: lastTalkText(roster.get(person.studentId ?? "") ?? {}) };
     if (task.kind === "learning") {
       return { text: `${learningProblem(task.issue)} · ${courseTitle(task.issue)}`, meta: task.next.text };
     }
@@ -160,31 +136,30 @@ export function TodayWorkList({
   };
 
   const renderAction = (person: Person, action: TodayAction, main: Task) => {
-    const base = "min-h-11 flex-1 justify-center sm:min-h-10 sm:w-36 sm:flex-none";
     if (action === "schedule") {
-      return <button type="button" onClick={() => onScheduleConsultation(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>นัดเวลา</button>;
+      return <button type="button" onClick={() => onScheduleConsultation(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT}`}>นัดเวลา</button>;
     }
     if (main.kind === "learning") {
-      return <button type="button" onClick={() => onOpenLearningIssue(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>{LEARNING_ACTION_LABEL[main.next.state]}</button>;
+      return <button type="button" onClick={() => onOpenLearningIssue(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT}`}>{LEARNING_ACTION_LABEL[main.next.state]}</button>;
     }
     // ไม่ใช่นักศึกษาในที่ปรึกษา ต้องรับเรื่องก่อนจึงปิดได้
     if (main.kind === "alert" && !isAdvisee(person) && main.alert.status === "OPEN") {
-      return <button type="button" disabled={updatingAlertId === main.id} onClick={() => onAcknowledgeAlert(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>รับเรื่อง</button>;
+      return <button type="button" disabled={updatingAlertId === main.id} onClick={() => onAcknowledgeAlert(main.id)} className={`${UI_ACTION_PRIMARY_COMPACT}`}>รับเรื่อง</button>;
     }
     const crisis = crisisOf(main);
     if (crisis) {
-      return <button type="button" onClick={() => onRecordContact(crisis.student.id)} className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}>บันทึกผลการติดต่อ</button>;
+      return <button type="button" onClick={() => onRecordContact(crisis.student.id)} className={`${UI_ACTION_PRIMARY_COMPACT}`}>บันทึกผลการติดต่อ</button>;
     }
     return (
       <button
         type="button"
-        className={`${UI_ACTION_PRIMARY_COMPACT} ${base}`}
+        className={`${UI_ACTION_PRIMARY_COMPACT}`}
         onClick={() => onRecordConversation(
           { id: person.studentId ?? "", name: person.name },
-          main.kind === "review" ? undefined : { kind: main.kind, id: main.id },
+          main.kind === "review" || main.kind === "followUp" ? undefined : { kind: main.kind, id: main.id },
         )}
       >
-        บันทึกการพูดคุย
+        {action === "outcome" ? "บันทึกผล" : "บันทึกการพูดคุย"}
       </button>
     );
   };
@@ -193,57 +168,43 @@ export function TodayWorkList({
     ? <span className="font-semibold text-red-700">ค้าง {waitingLabel(task.at, now)}</span>
     : waitingLabel(task.at, now);
 
-  const renderPerson = (person: Person) => {
-    const { action, main, others } = nextStep(person);
-    const { text, meta } = describeTask(main);
+  const renderPerson = (action: TodayAction, { person, main, others }: { person: Person; main: Task; others: Task[] }) => {
+    const { text, meta } = describeTask(person, main);
     const advisee = isAdvisee(person);
     const name = stripSeedMarkers(person.name) || person.name;
     const lateOther = others.find((task) => isOverdue(task, now));
     const review = main.kind === "review" ? main.review : null;
+    const phones = main.kind === "review" ? main.review : main.kind === "followUp" ? roster.get(person.studentId ?? "") : null;
     const more = `และอีก ${others.length.toLocaleString("th-TH")} เรื่อง`;
+    const openStudent = advisee ? () => onOpenStudent(person.studentId!) : undefined;
     return (
-      <li key={person.key} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
-        <div className="flex min-w-0 flex-1 items-start gap-3.5">
-          <Initials name={name} />
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              {advisee ? (
-                <button type="button" onClick={() => onOpenStudent(person.studentId!)} className="text-left text-base font-semibold text-slate-900 [overflow-wrap:anywhere] hover:underline">{name}</button>
-              ) : <span className="text-base font-semibold text-slate-900 [overflow-wrap:anywhere]">{name}</span>}
-              {person.urgent ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}
-            </p>
-            <p className="mt-0.5 line-clamp-2 text-sm text-slate-800 [overflow-wrap:anywhere]">{text}</p>
-            <p className="mt-1 text-xs text-slate-600">{meta ? `${meta} · ` : ""}{renderWaiting(main)}</p>
-            {others.length ? (
-              <p className="mt-1 text-xs text-slate-600">
-                {advisee ? (
-                  <button type="button" onClick={() => onOpenStudent(person.studentId!)} className="min-h-6 font-semibold text-[#0057A8] hover:underline">{more}</button>
-                ) : more}
-                {lateOther ? <> · {renderWaiting(lateOther)}</> : null}
-              </p>
-            ) : null}
-            {review && (phoneTelHref(review.phone) || phoneTelHref(review.guardianPhone)) ? <ContactPhones item={review} /> : null}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 sm:flex-row-reverse">
+      <WorkRow
+        key={person.key} name={name} onOpen={openStudent} code={studentLine(person.code, person.year)}
+        badges={person.urgent ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ติดต่อโดยเร็ว</span> : null}
+        text={text}
+        meta={<>
+          {meta ? `${meta} · ` : ""}{renderWaiting(main)}
+          {others.length ? <> · {openStudent
+            ? <button type="button" onClick={openStudent} className="min-h-6 font-semibold text-[#0057A8] hover:underline">{more}</button>
+            : more}{lateOther ? <> {renderWaiting(lateOther)}</> : null}</> : null}
+        </>}
+        actions={<>
+          {review ? <button type="button" onClick={() => setReferTarget(review)} className={UI_ACTION_SECONDARY_COMPACT}>ส่งต่อ</button> : null}
           {renderAction(person, action, main)}
-          {review ? <button type="button" onClick={() => setReferTarget(review)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 sm:min-h-10`}>ส่งต่อ</button> : null}
-        </div>
-      </li>
+        </>}
+      >
+        {phones && (phoneTelHref(phones.phone) || phoneTelHref(phones.guardianPhone)) ? <ContactPhones item={phones} /> : null}
+      </WorkRow>
     );
   };
 
-  const groups = {
-    contact: people.filter((person) => nextStep(person).action === "contact"),
-    outcome: people.filter((person) => nextStep(person).action === "outcome"),
-    schedule: people.filter((person) => nextStep(person).action === "schedule"),
-  };
+  const groups = groupTodayByAction(people);
   const countOf = (id: Tab) => (id === "done" ? followedUp : groups[id]).length;
   const active = activeTodayTab(picked, { contact: countOf("contact"), outcome: countOf("outcome"), schedule: countOf("schedule"), done: countOf("done") });
   const activeTab = TABS.find(({ id }) => id === active);
   const rows = active && active !== "done" ? groups[active] : [];
   // คนที่เร่งด่วนหรือเสี่ยงสูงต้องเห็นครบเสมอ
-  const limit = expanded ? rows.length : Math.max(VISIBLE_ROWS, rows.filter(isContactFirst).length);
+  const limit = expanded ? rows.length : Math.max(VISIBLE_ROWS, rows.filter(({ person }) => isContactFirst(person)).length);
 
   if (reviews === null && !loadError) {
     return <DashboardPanel title="สิ่งที่ต้องทำ" flush><InlineLoader variant="table" flush label="กำลังโหลดสิ่งที่ต้องทำ" /></DashboardPanel>;
@@ -258,35 +219,10 @@ export function TodayWorkList({
         </div>
       ) : null}
 
-      <div role="tablist" aria-label="งานของคุณ" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {TABS.map(({ id, label, icon: Icon, tone }) => {
-          const count = countOf(id);
-          const selected = id === active;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`today-tab-${id}`}
-              aria-selected={selected}
-              aria-controls="today-panel"
-              disabled={!count}
-              onClick={() => { setPicked(id); setExpanded(false); }}
-              className={`flex items-center gap-3 rounded-2xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0057A8]/40 sm:p-4 ${
-                selected ? "border-[#0057A8] bg-[#0057A8]/5" : count ? "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50" : "border-slate-200 bg-white"
-              }`}
-            >
-              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${count ? tone : "bg-slate-400"}`}>
-                <Icon className="h-[18px] w-[18px]" aria-hidden />
-              </span>
-              <span className="min-w-0">
-                <span className={`block text-2xl font-semibold leading-none tabular-nums ${count ? "text-slate-950" : "text-slate-600"}`}>{count.toLocaleString("th-TH")} <span className="text-sm font-medium text-slate-600">คน</span></span>
-                <span className={`mt-1 block text-xs font-medium sm:text-sm ${selected ? "text-[#0057A8]" : "text-slate-600"}`}>{label}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <WorkTabs
+        tabs={TABS.map((tab) => ({ ...tab, count: countOf(tab.id) }))} active={active} unit="คน" label="งานของคุณ" idPrefix="today"
+        onSelect={(id) => { setPicked(id); setExpanded(false); }}
+      />
 
       {activeTab ? (
         <div role="tabpanel" id="today-panel" aria-labelledby={`today-tab-${activeTab.id}`}>
@@ -294,19 +230,18 @@ export function TodayWorkList({
             {activeTab.id === "done" ? (
               <ul className="divide-y divide-slate-100">
                 {followedUp.map((item) => (
-                  <li key={item.responseId} className="flex items-center gap-3.5 px-5 py-4 sm:px-6">
-                    <Initials name={item.studentName} />
-                    <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-slate-900">
-                      {item.studentName}
-                      <span className={`${STATUS_BADGE_COMPACT} ${RISK_BADGE_CLASS[item.riskLevel]}`}>{RISK_LABELS[item.riskLevel]}</span>
-                    </p>
-                    <button type="button" onClick={() => onOpenStudent(item.studentUserId)} className={`${UI_ACTION_SECONDARY_COMPACT} min-h-11 shrink-0 sm:min-h-10`}>ดูบันทึก</button>
-                  </li>
+                  <WorkRow
+                    key={item.responseId} name={item.studentName} onOpen={() => onOpenStudent(item.studentUserId)} code={studentLine(item.studentCode, item.year)}
+                    badges={<span className={`${STATUS_BADGE_COMPACT} ${RISK_BADGE_CLASS[item.riskLevel]}`}>{RISK_LABELS[item.riskLevel]}</span>}
+                    meta={roster.get(item.studentUserId)?.nextFollowUpDueAt
+                      ? `ติดตามครั้งถัดไป ${formatThaiDate(roster.get(item.studentUserId)!.nextFollowUpDueAt!)}` : lastTalkText(roster.get(item.studentUserId) ?? {})}
+                    actions={<button type="button" onClick={() => onOpenStudent(item.studentUserId)} className={UI_ACTION_SECONDARY_COMPACT}>ดูบันทึก</button>}
+                  />
                 ))}
               </ul>
             ) : (
               <>
-                <ul className="divide-y divide-slate-100">{rows.slice(0, limit).map(renderPerson)}</ul>
+                <ul className="divide-y divide-slate-100">{rows.slice(0, limit).map((row) => renderPerson(activeTab.id as TodayAction, row))}</ul>
                 {rows.length > limit ? (
                   <button type="button" onClick={() => setExpanded(true)} className={`${UI_TEXT_LINK} min-h-12 w-full border-t border-slate-100`}>
                     ดูอีก {(rows.length - limit).toLocaleString("th-TH")} คน
@@ -324,7 +259,7 @@ export function TodayWorkList({
 
       {referTarget ? (
         <ScreeningReferralModal
-          basePath={REVIEWS_PATH} item={referTarget} allowedTargets={["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]}
+          basePath={ADVISOR_REVIEWS_PATH} item={referTarget} allowedTargets={["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"]}
           onClose={() => setReferTarget(null)} onCreated={finishReferral}
         />
       ) : null}

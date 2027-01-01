@@ -1,5 +1,7 @@
 "use client";
 
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterTableCard } from "@/components/ui/roster-table";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
@@ -12,7 +14,7 @@ import api from "@/lib/axios";
 import { roleLabelMap } from "@/lib/roles";
 import type { EvaluationListItem, EvaluationPage, EvaluationStatus } from "@/lib/service-evaluation";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
+import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_NEUTRAL, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
 import { EvaluationEditor, EvaluationPublishDialog } from "./evaluation-editor";
 import { EvaluationPagination, EvaluationResults } from "./evaluation-report";
 
@@ -128,52 +130,44 @@ export function EvaluationWorkspace({ canManage }: { canManage: boolean }) {
           {error ? <InlineAlert>{error}</InlineAlert> : null}
           {loading && !data ? <InlineLoader variant="table" label="กำลังโหลดรายการแบบประเมิน" /> : null}
           {data ? (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white" aria-busy={loading || undefined}>
-              {data.items.length ? (
-                <ul className="divide-y divide-slate-200" aria-label="รายการแบบประเมินความพึงพอใจ">
-                  {data.items.map((item) => {
+            <RosterTableCard>
+              <RecordTable
+                label="แบบประเมินความพึงพอใจ" items={data.items} rowKey={({ id }) => id} busy={loading} actionsWidth="28%"
+                emptyMessage={canManage ? "ยังไม่มีแบบประเมินความพึงพอใจ" : "ยังไม่มีแบบประเมินที่เปิดรับคำตอบแล้ว"}
+                columns={[
+                  { key: "title", label: "แบบประเมิน", width: "32%", render: (item) => <><p className="font-medium text-slate-900">{item.title}</p><p className="mt-1 text-xs text-slate-600">{item.audienceRoles.map((role) => roleLabelMap[role]).join(" · ")}</p></> },
+                  { key: "status", label: "สถานะ", width: "14%", render: (item) => <span className={`${STATUS_BADGE_COMPACT} ${states[item.status].className}`}>{states[item.status].label}</span> },
+                  { key: "count", label: "ผู้ตอบ / ช่วงเวลา", width: "26%", render: (item) => {
                     const endsAt = item.closedAt ?? item.closesAt;
                     return (
-                    <li key={item.id} className="flex flex-col gap-3 p-4 sm:px-6 xl:flex-row xl:items-center xl:justify-between">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                          <h2 className="min-w-0 break-words text-base font-semibold text-slate-950">{item.title}</h2>
-                          <span className={`${STATUS_BADGE_COMPACT} ${states[item.status].className}`}>{states[item.status].label}</span>
-                        </div>
-                        <p className="text-sm text-slate-600">{item.audienceRoles.map((role) => roleLabelMap[role]).join(" · ")}</p>
-                        <p className="text-sm tabular-nums text-slate-600">
-                          {item.questions.length} ข้อให้คะแนน · {displayCount.format(item.responseCount)} ผู้ตอบ
-                          {item.opensAt ? ` · เปิด ${displayDate.format(new Date(item.opensAt))}` : ""}
-                          {endsAt ? ` · ปิด ${displayDate.format(new Date(endsAt))}` : ""}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap gap-2">
-                        {item.status === "OPEN" || item.status === "CLOSED" ? (
-                          <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => navigateReport(item.id)} aria-label={`ดูผล ${item.title}`}>ดูผล</button>
-                        ) : null}
-                        {canManage && item.status === "DRAFT" ? (
-                          <>
-                            <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setDraft({ item })}>แก้ไข</button>
-                            <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setPublish(item)}>เผยแพร่</button>
-                          </>
-                        ) : null}
-                        {canManage && item.status === "SCHEDULED" ? (
-                          <>
-                            <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setConfirmation({ item, action: "cancelSchedule" })}>ยกเลิกกำหนดการ</button>
-                            <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setConfirmation({ item, action: "openNow" })}>เปิดรับตอนนี้</button>
-                          </>
-                        ) : null}
-                        {canManage && item.status === "OPEN" ? (
-                          <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => setConfirmation({ item, action: "close" })}>ปิดรับคำตอบ</button>
-                        ) : null}
-                      </div>
-                    </li>
+                      <>
+                        {displayCount.format(item.responseCount)} คน · {item.questions.length} ข้อ
+                        {item.opensAt || endsAt ? <p className="mt-1 text-xs text-slate-600">{[item.opensAt ? `เปิด ${displayDate.format(new Date(item.opensAt))}` : "", endsAt ? `ปิด ${displayDate.format(new Date(endsAt))}` : ""].filter(Boolean).join(" · ")}</p> : null}
+                      </>
                     );
-                  })}
-                </ul>
-              ) : <p className="p-6 text-sm text-slate-600">{canManage ? "ยังไม่มีแบบประเมินความพึงพอใจ" : "ยังไม่มีแบบประเมินที่เปิดรับคำตอบแล้ว"}</p>}
+                  } },
+                ]}
+                actions={(item) => (
+                  <>
+                    {canManage && item.status === "OPEN" ? <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => setConfirmation({ item, action: "close" })}>ปิดรับคำตอบ</button> : null}
+                    {item.status === "OPEN" || item.status === "CLOSED" ? <button type="button" className={UI_ACTION_PRIMARY_COMPACT} onClick={() => navigateReport(item.id)} aria-label={`ดูผล ${item.title}`}>ดูผล</button> : null}
+                    {canManage && item.status === "DRAFT" ? (
+                      <>
+                        <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => setDraft({ item })}>แก้ไข</button>
+                        <button type="button" className={UI_ACTION_PRIMARY_COMPACT} onClick={() => setPublish(item)}>เผยแพร่</button>
+                      </>
+                    ) : null}
+                    {canManage && item.status === "SCHEDULED" ? (
+                      <>
+                        <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => setConfirmation({ item, action: "cancelSchedule" })}>ยกเลิกกำหนดการ</button>
+                        <button type="button" className={UI_ACTION_PRIMARY_COMPACT} onClick={() => setConfirmation({ item, action: "openNow" })}>เปิดรับตอนนี้</button>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              />
               <EvaluationPagination data={data} busy={loading} onPageChange={setPage} />
-            </div>
+            </RosterTableCard>
           ) : null}
         </>
       )}

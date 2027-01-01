@@ -7,7 +7,7 @@ import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
-import { buildIntakeRequest, INTAKE_CHANNELS, type IntakeDestination, type IntakeSource } from "@/lib/case-intake";
+import { buildIntakeRequest, INTAKE_CHANNELS, INTAKE_ORIGINS, type IntakeDestination, type IntakeSource } from "@/lib/case-intake";
 import { UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY } from "@/lib/ui-classes";
 
 const MIN_SEARCH = 2;
@@ -91,10 +91,12 @@ function StudentPicker({ selected, onSelect }: { selected: StudentOption | null;
   );
 }
 
-/** เปิดเคสให้นักศึกษาที่มาหา โทรมา หรือคุยในห้องสนทนา ใช้ร่วมกันทั้งผู้เชี่ยวชาญและเจ้าหน้าที่ */
-export function CaseIntakeDialog({ source, studentName, onClose, onCreated }: {
+/** เปิดเคสให้นักศึกษาที่มาหา โทรมา คุยในห้องสนทนา หรือต่อจากเรื่องที่ระบบแจ้ง ใช้ร่วมกันทั้งผู้เชี่ยวชาญและเจ้าหน้าที่ */
+export function CaseIntakeDialog({ source, studentName, initialReason = "", onClose, onCreated }: {
   source: IntakeSource;
   studentName?: string;
+  /** ข้อความที่นักศึกษาเขียนไว้แล้ว ผู้เปิดเคสแก้ได้ */
+  initialReason?: string;
   onClose: () => void;
   onCreated: (result: { referralId: string; destination: IntakeDestination }) => void;
 }) {
@@ -103,10 +105,11 @@ export function CaseIntakeDialog({ source, studentName, onClose, onCreated }: {
   const [channel, setChannel] = useState<string | null>(null);
   const [destination, setDestination] = useState<IntakeDestination>("SELF");
   const [isUrgent, setIsUrgent] = useState(false);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(initialReason);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const staff = source.kind === "staff";
+  const origin = source.kind === "room" ? undefined : source.origin;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -133,10 +136,12 @@ export function CaseIntakeDialog({ source, studentName, onClose, onCreated }: {
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" noValidate>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 sm:p-6">
           {source.kind === "specialist" && !source.studentId ? <StudentPicker selected={student} onSelect={setStudent} /> : null}
-          {source.kind !== "room" ? (
+          {staff ? null : <p className="text-sm text-slate-700">คุณจะเป็นผู้ดูแลเคสนี้ทันที แล้วนัดพบและติดตามต่อได้</p>}
+          {origin ? <p className="text-sm text-slate-700"><span className="font-bold">ที่มา</span> {INTAKE_ORIGINS[origin]}</p> : null}
+          {source.kind !== "room" && !origin ? (
             <fieldset>
-              <legend className={`mb-2 ${labelClass}`}>ติดต่อมาทางใด</legend>
-              <div className="grid grid-cols-2 gap-2">
+              <legend className={`mb-2 ${labelClass}`}>รู้เรื่องนี้จากทางไหน</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
                 {INTAKE_CHANNELS.map((option) => (
                   <label key={option} className={choiceClass}>
                     <input type="radio" name={`${id}-channel`} value={option} checked={channel === option}

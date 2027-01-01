@@ -2,6 +2,7 @@
 
 import { Filter } from "lucide-react";
 import { YEAR_FILTER_OPTIONS } from "@/lib/executive-ui";
+import { UI_CHIP_ACTIVE, UI_CHIP_INACTIVE } from "@/lib/ui-classes";
 import type { ExecutiveYearFilter } from "@/types/executive";
 
 type ExecutiveYearFilterProps = {
@@ -34,11 +35,8 @@ export function ExecutiveYearFilter({
               key={option.value}
               type="button"
               onClick={() => onChange(option.value)}
-              className={`shrink-0 rounded-full border px-3.5 py-2 text-sm font-bold whitespace-nowrap transition-colors ${
-                isActive
-                  ? "border-blue-200 bg-blue-50 text-blue-700 shadow-sm"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50"
-              }`}
+              aria-pressed={isActive}
+              className={isActive ? UI_CHIP_ACTIVE : UI_CHIP_INACTIVE}
             >
               {option.label}
             </button>

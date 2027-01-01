@@ -389,7 +389,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
                   <p className="text-sm leading-6 text-slate-800">
                     ยังไม่มีผู้เชี่ยวชาญรับห้องสนทนา ระบบยังเก็บคิวของคุณไว้ คุณรอต่อได้หรือขอนัดหมายล่วงหน้า
                   </p>
-                  <Link href={studentAppointmentPath} className={`${UI_ACTION_PRIMARY_COMPACT} min-h-10 shrink-0`}>
+                  <Link href={studentAppointmentPath} className={`${UI_ACTION_PRIMARY_COMPACT} shrink-0`}>
                     <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
                     ขอนัดหมาย
                   </Link>
@@ -411,7 +411,7 @@ export function OpenConsultationWorkspace({ audience, exitGuardRef, initialMode 
                   type="button"
                   disabled={busy || Boolean(closing)}
                   onClick={() => setRevealRoomId(room.id)}
-                  className={`${UI_ACTION_SECONDARY_COMPACT} min-h-10 shrink-0`}
+                  className={`${UI_ACTION_SECONDARY_COMPACT} shrink-0`}
                 >
                   <UserCheck className="size-3.5 shrink-0" aria-hidden="true" />
                   เปิดเผยตัวตนกับผู้เชี่ยวชาญ

@@ -38,6 +38,7 @@ describe("getLatestSurveyResultsForStudents", () => {
     assert.deepEqual(ids, ["u1", "u2"]);
     assert.deepEqual([result.get("u1")?.urgent, result.get("u1")?.isGhq28, result.get("u1")?.waveLabel], [true, true, "รอบ 1"]);
     assert.deepEqual([result.get("u2")?.instrument, result.get("u2")?.riskLevel, result.get("u2")?.distressLabel], ["9Q", "HIGH", "ระดับปานกลาง"]);
+    assert.deepEqual(result.get("u2")?.ghq28, { totalScore: 8, symptomScore: null, riskLevel: "MEDIUM" }, "คะแนน GHQ-28 ไม่หายเมื่อทำแบบอื่นต่อ");
   });
 
   it("ผลเก่าที่ยังไม่มีคะแนนคำนวณจากคำตอบ และข้ามผลที่ไม่มีคะแนนเลย", async () => {

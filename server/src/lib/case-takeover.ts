@@ -1,6 +1,6 @@
 import { AlertPriority, AlertType, ReferralStatus, ReferralTarget, Role } from "@prisma/client";
 import { activeRecipientWhere, recordFollowUp } from "./follow-up-notification";
-import { HOSPITAL_PENDING_LABEL, hospitalReferredWhere, needsHospitalFollowUp } from "./hospital-outcome";
+import { HOSPITAL_PENDING_LABEL, hospitalDueAt, hospitalOutcomeOf, hospitalReferredWhere, needsHospitalFollowUp, withoutResumedCare } from "./hospital-outcome";
 import { prisma } from "./prisma";
 import { hasAssignedRole } from "./roles";
 import { formatStudentIdForResponse, inferStudyYear } from "./user-format";
@@ -39,18 +39,18 @@ export async function listTeamCases(actorUserId: string) {
         { OR: [{ acceptedByUserId: null }, { acceptedByUserId: { not: actorUserId } }] },
       ],
     },
-    // เคสที่กำลังดูแลมาก่อนเคสที่รอผลโรงพยาบาล
+    // เคสที่กำลังดูแลมาก่อนเคสที่ติดตามหลังส่งโรงพยาบาล
     orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
     take: 500,
     select: {
-      id: true, status: true, closedReason: true, updatedAt: true, acceptedByUserId: true, careLevel: true, followUpDueAt: true,
+      id: true, studentId: true, status: true, closedReason: true, updatedAt: true, acceptedByUserId: true, careLevel: true, followUpDueAt: true,
+      hospitalReferredAt: true,
       acceptedBy: { select: { name: true, isActive: true, role: true, additionalRoles: true } },
       student: { select: { name: true, studentId: true, studyYear: true } },
       specializedCareRecords: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
     },
   });
-  return rows
-    .filter((row) => row.status === ReferralStatus.ACCEPTED || needsHospitalFollowUp(row.closedReason))
+  return (await withoutResumedCare(rows.filter((row) => row.status === ReferralStatus.ACCEPTED || needsHospitalFollowUp(row.closedReason))))
     .map((row) => ({
       referralId: row.id,
       stage: row.status === ReferralStatus.ACCEPTED ? "CARE" as const : "HOSPITAL" as const,
@@ -61,7 +61,7 @@ export async function listTeamCases(actorUserId: string) {
       ownerName: row.acceptedBy?.name ?? null,
       ownerAvailable: Boolean(row.acceptedBy?.isActive && hasAssignedRole(row.acceptedBy, Role.MENTAL_HEALTH)),
       careLevel: row.careLevel,
-      followUpDueAt: row.followUpDueAt,
+      followUpDueAt: row.status === ReferralStatus.ACCEPTED ? row.followUpDueAt : hospitalDueAt(row),
       lastActivityAt: row.specializedCareRecords[0]?.createdAt ?? row.updatedAt,
     }))
     .sort((left, right) => Number(left.ownerAvailable) - Number(right.ownerAvailable));
@@ -71,9 +71,11 @@ export async function listTeamCases(actorUserId: string) {
 export async function notifyOrphanedCases(ownerId: string): Promise<void> {
   const owned = await prisma.caseReferral.findMany({
     where: { acceptedByUserId: ownerId, target: ReferralTarget.COUNSELING_CENTER, OR: [{ status: ReferralStatus.ACCEPTED }, hospitalReferredWhere] },
-    select: { status: true, closedReason: true },
+    select: { studentId: true, status: true, closedReason: true, hospitalReferredAt: true },
   });
-  const count = owned.filter((row) => row.status === ReferralStatus.ACCEPTED || needsHospitalFollowUp(row.closedReason)).length;
+  const count = (await withoutResumedCare(
+    owned.filter((row) => row.status === ReferralStatus.ACCEPTED || needsHospitalFollowUp(row.closedReason)),
+  )).length;
   if (!count) return;
   const team = await prisma.user.findMany({
     where: { ...activeRecipientWhere(Role.MENTAL_HEALTH), id: { not: ownerId } }, select: { id: true, email: true },
@@ -93,11 +95,11 @@ export async function listHospitalFollowUps(actorUserId: string) {
     orderBy: { hospitalReferredAt: "desc" },
     take: 500,
     select: {
-      id: true, closedReason: true, staffNote: true, hospitalReferredAt: true,
+      id: true, studentId: true, closedReason: true, staffNote: true, hospitalReferredAt: true, followUpDueAt: true, updatedAt: true,
       student: { select: { name: true, studentId: true, studyYear: true, phone: true, guardianPhone: true } },
     },
   });
-  return rows.filter((row) => needsHospitalFollowUp(row.closedReason)).map((row) => ({
+  return (await withoutResumedCare(rows.filter((row) => needsHospitalFollowUp(row.closedReason)))).map((row) => ({
     referralId: row.id,
     studentName: row.student.name,
     studentCode: formatStudentIdForResponse(row.student.studentId),
@@ -106,6 +108,8 @@ export async function listHospitalFollowUps(actorUserId: string) {
     guardianPhone: row.student.guardianPhone,
     hospitalReferredAt: row.hospitalReferredAt,
     latest: row.closedReason !== HOSPITAL_PENDING_LABEL ? row.closedReason : null,
+    arrived: hospitalOutcomeOf(row.closedReason) === "ARRIVED",
+    dueAt: hospitalDueAt(row),
     note: row.staffNote,
   }));
 }

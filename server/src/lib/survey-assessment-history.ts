@@ -6,7 +6,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "./prisma";
 import { executiveRetainedAnswerWhere } from "./survey-answer-retention";
-import { hasSurveyRiskResult, isRiskAssessed } from "./survey-scoring";
+import { ghq28SymptomScore, hasSurveyRiskResult, isGhq28SurveyTitle, isRiskAssessed } from "./survey-scoring";
 import { deriveAssignmentStatus } from "./survey-wave-lifecycle";
 
 export type AssessmentTimelineStatus = "COMPLETED" | "NOT_COMPLETED" | "OVERDUE";
@@ -24,6 +24,8 @@ export type StudentAssessmentTimelineEntry = {
   totalScore: number | null;
   maxScore: number | null;
   scorePercent: number | null;
+  /** คะแนน GHQ-28 เต็ม 28 มีเฉพาะ GHQ-28 ที่แปลงได้ */
+  symptomScore?: number | null;
   riskLevel: RiskLevel | null;
   submittedAt: string | null;
   scheduledAt: string;
@@ -120,6 +122,7 @@ export function buildAssessmentTimelineEntries(input: {
       totalScore: response.totalScore,
       maxScore: response.maxScore,
       scorePercent: response.scorePercent,
+      ...(isGhq28SurveyTitle(response.instrument ?? response.survey.title) ? { symptomScore: ghq28SymptomScore(response) } : {}),
       riskLevel: hasSurveyRiskResult({ ...response, riskAssessed: isRiskAssessed({ ...response, surveyTitle: response.survey.title }) })
         ? response.riskLevel : null,
       submittedAt: response.submittedAt.toISOString(),

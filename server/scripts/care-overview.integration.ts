@@ -184,8 +184,20 @@ async function main() {
     assert.equal((await advisorCase()).hospitalOutcome, "ติดต่อนักศึกษาไม่ได้");
     assert.equal((await advisorCase()).hospitalOpen, true);
     assert.ok(!JSON.stringify(await advisorCase()).includes("Fixture private"));
-    assert.equal((await dashboard(specialist.cookie)).hospitalFollowUps[0].note, "Fixture private");
+    assert.match((await dashboard(specialist.cookie)).hospitalFollowUps[0].note, / · Fixture private$/);
     assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 200);
+    // ไปถึงแล้วยังอยู่กับผู้เชี่ยวชาญ เตือนทุก 7 วันจนกว่าจะยุติ
+    const [tracked] = (await dashboard(specialist.cookie)).hospitalFollowUps;
+    assert.equal(tracked.arrived, true);
+    const daysLeft = (Date.parse(tracked.dueAt) - Date.now()) / 86_400_000;
+    assert.ok(daysLeft > 6 && daysLeft <= 7, `dueAt ${tracked.dueAt}`);
+    assert.equal((await advisorCase()).hospitalOpen, true);
+    const arrivalNotices = () => prisma.alert.count({ where: { recipientUserId: instructor.id, sourceId: referralId, title: "ผลการส่งต่อโรงพยาบาล" } });
+    const noticed = await arrivalNotices();
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED", note: "Fixture week two" }, "PATCH")).status, 200);
+    assert.equal(await arrivalNotices(), noticed, "ติดตามรายสัปดาห์ผลเดิมไม่แจ้งอาจารย์ซ้ำ");
+    assert.match((await dashboard(specialist.cookie)).hospitalFollowUps[0].note, /Fixture week two\n.*Fixture private$/);
+    assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "STOPPED", note: "Fixture recovered" }, "PATCH")).status, 200);
     assert.equal((await dashboard(specialist.cookie)).hospitalFollowUps.length, 0);
     assert.equal((await advisorCase()).hospitalOpen, false);
     assert.equal((await request(hospitalPath, specialist.cookie, { outcome: "ARRIVED" }, "PATCH")).status, 404);

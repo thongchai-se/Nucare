@@ -42,14 +42,14 @@ const CONSULTATION_STATUS_LABEL: Record<string, string> = {
   SCHEDULED: "นัดหมายแล้ว",
   AWAITING_OUTCOME: "รอบันทึกผล",
   CANCEL_REQUESTED: "นศขอยกเลิก",
-  CLOSED: "ปิดเรื่องแล้ว",
+  CLOSED: "จบแล้ว",
   CANCELLED: "ยกเลิก",
 };
 
 const REFERRAL_STATUS_LABEL: Record<string, string> = {
   PENDING: "รอรับเรื่อง",
   ACCEPTED: "กำลังดูแล",
-  CLOSED: "ปิดเรื่องแล้ว",
+  CLOSED: "จบแล้ว",
 };
 
 const SEVERITY_LABEL: Record<string, string> = {

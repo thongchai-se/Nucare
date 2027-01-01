@@ -116,7 +116,9 @@ export function StudentDevelopmentRequest({ statusOnly = false, onDone }: {
       {open ? (
         <AppDialogShell labelledBy="development-request-title" panelClassName="max-w-xl" fallbackFocusRef={trigger} onEscape={busy ? undefined : () => setOpen(false)}>
           <AppDialogHeader titleId="development-request-title" title="ขอนัดงานพัฒนานักศึกษา" onClose={() => { if (!busy) setOpen(false); }} />
-          <fieldset disabled={busy} className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto p-5 sm:px-6">
+          {/* fieldset เลื่อนเองไม่ได้ในกรอบ flex จึงให้ div เป็นกรอบเลื่อน */}
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-5 sm:px-6">
+          <fieldset disabled={busy} className="min-w-0 space-y-5">
             <fieldset>
               <legend className="mb-2 text-sm font-semibold text-slate-900">รูปแบบนัดหมาย</legend>
               <div className="grid grid-cols-2 gap-2">
@@ -136,6 +138,7 @@ export function StudentDevelopmentRequest({ statusOnly = false, onDone }: {
             <p className="text-sm leading-6 text-slate-700">อาจารย์ที่ปรึกษาจะทราบว่าคุณขอนัด แต่ไม่เห็นข้อความนี้</p>
             {error ? <InlineAlert>{error}</InlineAlert> : null}
           </fieldset>
+          </div>
           <div className="flex shrink-0 flex-col-reverse justify-center gap-3 border-t border-slate-200 p-5 sm:flex-row">
             <button type="button" disabled={busy} className={`${UI_BUTTON_SECONDARY} min-h-11`} onClick={() => setOpen(false)}>ยกเลิก</button>
             <button type="button" disabled={busy || !channel} className={`${UI_BUTTON_PRIMARY} min-h-11`} onClick={() => void submit()}>

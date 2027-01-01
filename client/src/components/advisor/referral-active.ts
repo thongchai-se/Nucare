@@ -5,6 +5,18 @@ export function hasActiveReferral(status: ReferralStatus | null | undefined): bo
   return status === "PENDING" || status === "ACCEPTED";
 }
 
+type Progress = Pick<AdvisorReferralItem, "status" | "hospitalOpen" | "hospitalReferredAt" | "hospitalOutcome">;
+
+/** ยังมีทีมดูแลอยู่ นับเคสที่ส่งโรงพยาบาลแล้วแต่ผู้เชี่ยวชาญยังไม่ยุติการติดตามด้วย แม้เคสในระบบปิดแล้ว */
+export const referralInProgress = ({ status, hospitalOpen }: Progress): boolean => hasActiveReferral(status) || Boolean(hospitalOpen);
+
+/** กลุ่มที่แสดงให้อาจารย์เห็น เคสที่ยังติดตามหลังส่งโรงพยาบาลอยู่ในกลุ่มกำลังดูแล */
+export const referralStage = (referral: Progress): ReferralStatus =>
+  referral.status === "CLOSED" && referral.hospitalOpen ? "ACCEPTED" : referral.status;
+
+export const referralStatusLabel = (referral: Progress, labels: Record<ReferralStatus, { label: string }>): string =>
+  referral.hospitalReferredAt ? referral.hospitalOutcome ?? "ส่งต่อโรงพยาบาล" : labels[referral.status].label;
+
 const REFERRAL_TARGETS: readonly ReferralTarget[] = ["COUNSELING_CENTER", "STUDENT_DEVELOPMENT"];
 
 /** งานพัฒนานักศึกษารับเรื่องเพิ่มได้เมื่อเรื่องก่อนมีผู้รับแล้ว หน่วยงานอื่นกันไว้จนกว่าจะปิดเคส */

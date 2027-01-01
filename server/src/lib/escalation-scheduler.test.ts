@@ -38,6 +38,7 @@ function setup(t: TestContext, options: { handOver?: object[]; due?: object[]; r
     caseReferral: { findMany: empty },
     consultationRequest: { findMany: empty },
     mentalHealthAppointment: { findMany: empty },
+    careRecord: { findMany: empty },
     alert: {
       findMany: empty, groupBy: empty,
       updateMany: async () => ({ count: 1 }),

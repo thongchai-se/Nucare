@@ -10,6 +10,7 @@ const linkBySource = new Map([
   ["ConsultationRequest", "/student/advisor"],
   ["CaseReferral", "/student/advisor"],
   ["LearningIssue", "/student#learning-plan"],
+  ["CarePlan", "/student#care-plan"],
   ["PrivacyRequest", "/student/profile"],
   ["MentalHealthAppointment", "/student/advisor#upcoming-appointments"],
   ["StudentMeeting", "/student#appointments"],

@@ -45,6 +45,7 @@ describe("executive analytics", () => {
         riskLevel: RiskLevel.MEDIUM,
         assessedAt: new Date("2026-03-01"),
         isGhq28: true,
+        ghq28: { totalScore: 20, symptomScore: 9, riskLevel: RiskLevel.MEDIUM },
       },
       latestAssessment: {
         riskLevel: RiskLevel.HIGH,
@@ -55,7 +56,23 @@ describe("executive analytics", () => {
     assert.equal(profile.isScreened, true);
     assert.equal(profile.distressLevel, "MILD");
     assert.equal(profile.riskLevel, RiskLevel.MEDIUM);
-    assert.equal(profile.ghq28Score, 20);
+    assert.equal(profile.ghq28Score, 9, "ค่าเฉลี่ยใช้คะแนนเต็ม 28");
+  });
+
+  it("EA-03b keeps the GHQ-28 score of a student whose group comes from a follow-up form", () => {
+    const profile = mergeStudentScreeningProfile({
+      id: "s1", studyYear: 2, section: "A", latestAssessment: null,
+      surveyResult: {
+        totalScore: 14, riskLevel: RiskLevel.HIGH, assessedAt: new Date("2026-03-01"), isGhq28: false,
+        ghq28: { totalScore: 60, symptomScore: 21, riskLevel: RiskLevel.HIGH },
+      },
+    });
+    assert.deepEqual([profile.ghq28Score, profile.riskLevel, profile.distressLevel], [21, RiskLevel.HIGH, "SEVERE"]);
+    const other = mergeStudentScreeningProfile({
+      id: "s2", studyYear: 2, section: "A", latestAssessment: null,
+      surveyResult: { totalScore: 14, riskLevel: RiskLevel.HIGH, assessedAt: new Date("2026-03-01"), isGhq28: false, ghq28: null },
+    });
+    assert.equal(other.ghq28Score, null, "คะแนนของแบบอื่นไม่ปนในค่าเฉลี่ย GHQ-28");
   });
 
   it("EA-04 mergeStudentScreeningProfile falls back to assessment", () => {

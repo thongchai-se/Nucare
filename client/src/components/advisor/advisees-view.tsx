@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { useMemo, useState } from "react";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -20,7 +21,7 @@ import { useListPagination } from "@/hooks/use-list-pagination";
 import { getNameInitials } from "@/lib/name-prefix";
 import { formatStudentIdDisplay } from "@/lib/student-id";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_PENDING } from "@/lib/ui-classes";
-import { hasActiveReferral } from "./referral-active";
+import { referralInProgress, referralStatusLabel } from "./referral-active";
 import type {
   AdvisorReferralItem,
   AdvisorStudent,
@@ -56,7 +57,7 @@ function StatusPills({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${meta.badgeClassName}`}>
+      <span className={`${STATUS_BADGE_COMPACT} ${meta.badgeClassName}`}>
         {meta.label}
       </span>
       {referralBadge ? (
@@ -96,19 +97,19 @@ function RowActions({
     <div className={`flex flex-nowrap gap-2 ${fill ? "" : "justify-end"}`}>
       <button
         type="button"
-        onClick={() => onRecordConversation(student)}
-        className={`${UI_ACTION_SECONDARY_COMPACT} ${sizeClass} whitespace-nowrap`}
-      >
-        บันทึกการพูดคุย
-      </button>
-      <button
-        type="button"
         onClick={() => onOpenReferral(student)}
         disabled={referralBlocked}
         title={referralBlocked ? "ทั้งสองหน่วยงานมีเรื่องของนักศึกษาคนนี้อยู่แล้ว" : "ส่งต่อ"}
-        className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
+        className={`${UI_ACTION_SECONDARY_COMPACT} ${sizeClass} whitespace-nowrap`}
       >
         ส่งต่อ
+      </button>
+      <button
+        type="button"
+        onClick={() => onRecordConversation(student)}
+        className={`${UI_ACTION_PRIMARY_COMPACT} ${sizeClass} whitespace-nowrap`}
+      >
+        บันทึกการพูดคุย
       </button>
     </div>
   );
@@ -188,7 +189,7 @@ export function AdviseesView(props: AdviseesViewProps) {
         <RosterTable
           columns={[
             { key: "student", label: "นักศึกษา", width: "36%" },
-            { key: "status", label: "สถานะ", width: "36%" },
+            { key: "status", label: "ผลประเมิน", width: "36%" },
             { key: "actions", label: "จัดการ", align: "right", width: "28%" },
           ]}
           emptyMessage={
@@ -199,9 +200,9 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = isReferralBlocked(student);
-            const shownReferral = hasActiveReferral(latestReferral?.status) ? latestReferral : student.otherActiveReferrals?.[0];
+            const shownReferral = latestReferral && referralInProgress(latestReferral) ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              shownReferral ? referralStatusMap[shownReferral.status] : null;
+              shownReferral ? { ...referralStatusMap[shownReferral.status], label: referralStatusLabel(shownReferral, referralStatusMap) } : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (
@@ -255,9 +256,9 @@ export function AdviseesView(props: AdviseesViewProps) {
             const meta = riskMeta[student.riskLevel];
             const latestReferral = latestReferralByStudent.get(student.id);
             const referralBlocked = isReferralBlocked(student);
-            const shownReferral = hasActiveReferral(latestReferral?.status) ? latestReferral : student.otherActiveReferrals?.[0];
+            const shownReferral = latestReferral && referralInProgress(latestReferral) ? latestReferral : student.otherActiveReferrals?.[0];
             const referralBadge =
-              shownReferral ? referralStatusMap[shownReferral.status] : null;
+              shownReferral ? { ...referralStatusMap[shownReferral.status], label: referralStatusLabel(shownReferral, referralStatusMap) } : null;
             const code = formatStudentIdDisplay(student.studentId);
 
             return (

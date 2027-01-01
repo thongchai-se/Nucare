@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { Filter, Search, X } from "lucide-react";
 import type { BehaviorRecordStatus, BehaviorSeverity, InstructorStudent, StudentGroup } from "./types";
 
@@ -105,7 +106,7 @@ export function CourseDetailView({
                     <td className="p-4 font-medium text-slate-600">{reportCount === 0 ? "ยังไม่เคยแจ้ง" : `${reportCount} ครั้ง`}</td>
                     <td className="p-4">
                       {highestSeverity ? (
-                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase ${severityBadgeMap[highestSeverity]}`}>
+                        <span className={`${STATUS_BADGE_COMPACT} ${severityBadgeMap[highestSeverity]}`}>
                           {severityLabelMap[highestSeverity]}
                         </span>
                       ) : (

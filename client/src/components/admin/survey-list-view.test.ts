@@ -54,7 +54,6 @@ test("SurveyListView บอกสถานะจากรอบที่เป�
       displaySurveys: all,
       loadingData: false,
       viewMode: "active",
-      openMenuSurveyId: null,
       restoringId: null,
       duplicatingId: null,
       formatThaiDateTime: (value: string | null) =>
@@ -69,7 +68,6 @@ test("SurveyListView บอกสถานะจากรอบที่เป�
       handleManageWaves: () => {},
       handleViewResults: () => {},
       setViewMode: () => {},
-      setOpenMenuSurveyId: () => {},
     })
   );
 
@@ -81,7 +79,8 @@ test("SurveyListView บอกสถานะจากรอบที่เป�
   assert.match(html, /ยังไม่เปิดรับคำตอบ/);
   assert.match(html, /ส่งให้อัตโนมัติตามผลประเมิน/);
   // ดูผลได้เฉพาะแบบที่มีคำตอบแล้ว
-  assert.equal(html.match(/ดูผล</g)?.length, 2);
+  // ตารางมาตรฐานมีทั้งแบบจอกว้างและแบบมือถือ จึงนับเป็นสองเท่า
+  assert.equal(html.match(/ดูผล</g)?.length, 4);
   assert.doesNotMatch(html, /เก็บถาวร/);
 });
 
@@ -96,7 +95,6 @@ test("SurveyListView แยกรายการเก็บถาวร มี�
       displaySurveys: [archived],
       loadingData: false,
       viewMode: "archived",
-      openMenuSurveyId: null,
       restoringId: null,
       duplicatingId: null,
       formatThaiDateTime: () => "",
@@ -110,11 +108,10 @@ test("SurveyListView แยกรายการเก็บถาวร มี�
       handleManageWaves: noop,
       handleViewResults: noop,
       setViewMode: noop,
-      setOpenMenuSurveyId: noop,
     })
   );
 
   assert.match(html, /ดึงกลับ/);
-  assert.match(html, /เก็บถาวร 1/);
+  assert.match(html, /เก็บถาวร \(1\)/);
   assert.doesNotMatch(html, /เพิ่มแบบสอบถาม|เปิดรอบ/);
 });

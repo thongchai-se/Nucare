@@ -10,7 +10,7 @@ import {
  * คู่สีต้องเป็นทึบ + text-white เท่านั้น (UI_STATUS_*) ห้าม pastel
  */
 export const STATUS_BADGE_COMPACT =
-  "inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white";
+  "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold leading-4 text-white";
 
 /** คลาสสีสถานะ referral มาตรฐาน */
 export function referralStatusBadgeClass(

@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { CircleHelp } from "lucide-react";
 import { useId } from "react";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
@@ -194,7 +195,7 @@ export function AuditLogView(props: AuditLogViewProps) {
                     onChange={(event) => download.toggleRow(log.id, event.target.checked)}
                   />
                   <p className="min-w-0 flex-1 break-words font-semibold text-slate-900">{getAuditActionLabel(log)}</p>
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${getAuditStatusClassName(status)}`}>
+                  <span className={`${STATUS_BADGE_COMPACT} ${getAuditStatusClassName(status)}`}>
                     {getAuditStatusLabel(status)}
                   </span>
                 </div>
@@ -214,14 +215,14 @@ export function AuditLogView(props: AuditLogViewProps) {
           <table className="w-full min-w-[640px] table-fixed text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50">
               <tr>
-                <th scope="col" className="w-12"><span className="sr-only">เลือกรายการ</span></th>
-                <th scope="col" className="hidden 2xl:table-cell w-[10.5rem] whitespace-nowrap p-4 font-bold text-slate-600">เลขอ้างอิง</th>
-                <th scope="col" className="w-28 whitespace-nowrap p-4 font-bold text-slate-600">วัน/เวลา</th>
-                <th scope="col" className="w-[24%] 2xl:w-[17%] whitespace-nowrap p-4 font-bold text-slate-600">ผู้ใช้งาน</th>
-                <th scope="col" className="whitespace-nowrap p-4 font-bold text-slate-600">กิจกรรม</th>
-                <th scope="col" className="hidden 2xl:table-cell w-[15%] whitespace-nowrap p-4 font-bold text-slate-600">เป้าหมาย</th>
-                <th scope="col" className="hidden 2xl:table-cell w-32 whitespace-nowrap p-4 font-bold text-slate-600">IP Address</th>
-                <th scope="col" className="w-24 whitespace-nowrap p-4 font-bold text-slate-600">สถานะ</th>
+                <th scope="col" className="w-14"><span className="sr-only">เลือกรายการ</span></th>
+                <th scope="col" className="hidden 2xl:table-cell w-[10.5rem] whitespace-nowrap px-4 py-4 font-medium text-slate-600">เลขอ้างอิง</th>
+                <th scope="col" className="w-28 whitespace-nowrap px-4 py-4 font-medium text-slate-600">วัน/เวลา</th>
+                <th scope="col" className="w-[24%] 2xl:w-[17%] whitespace-nowrap px-4 py-4 font-medium text-slate-600">ผู้ใช้งาน</th>
+                <th scope="col" className="whitespace-nowrap px-4 py-4 font-medium text-slate-600">กิจกรรม</th>
+                <th scope="col" className="hidden 2xl:table-cell w-[15%] whitespace-nowrap px-4 py-4 font-medium text-slate-600">เป้าหมาย</th>
+                <th scope="col" className="hidden 2xl:table-cell w-32 whitespace-nowrap px-4 py-4 font-medium text-slate-600">IP Address</th>
+                <th scope="col" className="w-24 whitespace-nowrap px-4 py-4 font-medium text-slate-600">สถานะ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -230,7 +231,7 @@ export function AuditLogView(props: AuditLogViewProps) {
                 const selected = download.selectedIds.has(log.id);
                 return (
                   <RosterRow key={log.id} selected={selected}>
-                    <td className="px-2 py-3 align-top">
+                    <td className="py-4 pl-4 align-top">
                       <AnimatedCheckbox
                         aria-label={`เลือกบันทึก ${getAuditLogRef(log)}`}
                         checked={selected}
@@ -238,7 +239,7 @@ export function AuditLogView(props: AuditLogViewProps) {
                       />
                     </td>
                     <td className="hidden p-4 align-top 2xl:table-cell">
-                      <p className="whitespace-nowrap font-mono text-xs font-semibold tracking-wide text-slate-700">
+                      <p className="whitespace-nowrap text-xs font-semibold tracking-wide text-slate-700">
                         {getAuditLogRef(log)}
                       </p>
                     </td>
@@ -247,13 +248,13 @@ export function AuditLogView(props: AuditLogViewProps) {
                       <p className="mt-1 text-xs text-slate-600">{formatThaiTime(log.createdAt)}</p>
                     </td>
                     <td className="p-4 align-top text-slate-800">
-                      <p className="font-bold break-words">{getAuditActorName(log)}</p>
+                      <p className="font-medium break-words">{getAuditActorName(log)}</p>
                       <p className="mt-1 text-xs text-slate-600">
                         {log.actor?.role ? roleLabelMap[log.actor.role] : "ระบบ"}
                       </p>
                     </td>
                     <td className="p-4 align-top text-slate-700">
-                      <p className="font-semibold text-slate-800">{getAuditActionLabel(log)}</p>
+                      <p className="font-medium text-slate-900">{getAuditActionLabel(log)}</p>
                       <p className="mt-1 text-xs leading-5 text-slate-600">
                         {getResolvedAuditActionDetail(log)}
                       </p>
@@ -264,7 +265,7 @@ export function AuditLogView(props: AuditLogViewProps) {
                     <td className="hidden p-4 align-top text-slate-600 2xl:table-cell">
                       <p className="font-medium text-slate-700">{getAuditTargetLabel(log)}</p>
                       {log.entityId ? (
-                        <p className="mt-1 font-mono text-[11px] leading-5 tracking-wide text-slate-600">
+                        <p className="mt-1 text-[11px] leading-5 tracking-wide text-slate-600">
                           {getAuditTargetReference(log)}
                         </p>
                       ) : null}
@@ -276,7 +277,7 @@ export function AuditLogView(props: AuditLogViewProps) {
                     </td>
                     <td className="p-4 align-top">
                       <span
-                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-bold ${getAuditStatusClassName(status)}`}
+                        className={`${STATUS_BADGE_COMPACT} ${getAuditStatusClassName(status)}`}
                       >
                         {getAuditStatusLabel(status)}
                       </span>

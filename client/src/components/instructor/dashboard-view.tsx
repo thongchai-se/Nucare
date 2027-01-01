@@ -1,5 +1,6 @@
 "use client";
 
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { AlertCircle, BookOpen, Calendar, ChevronRight, Clock, FileWarning, GraduationCap } from "lucide-react";
 import { DashboardPanel } from "@/components/ui/dashboard-panel";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -77,7 +78,7 @@ export function DashboardView({
                     <p className="text-sm font-semibold text-slate-900">
                       {record.student.name} ({record.student.studentId || "-"})
                     </p>
-                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${statusBadgeMap[record.status]}`}>
+                    <span className={`${STATUS_BADGE_COMPACT} ${statusBadgeMap[record.status]}`}>
                       {statusLabelMap[record.status]}
                     </span>
                   </div>

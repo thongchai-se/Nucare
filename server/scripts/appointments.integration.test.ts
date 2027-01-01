@@ -132,6 +132,24 @@ test("นักศึกษายกเลิกนัดผู้เชี่�
   for (const hour of [9.5, 10, 10.75]) assert.deepEqual(await schedule(at(5, hour)), [409, "นักศึกษามีนัดอื่นในช่วงเวลานี้ กรุณาเลือกเวลาที่ห่างกันอย่างน้อย 1 ชั่วโมง"]);
   assert.equal((await schedule(at(5, 11)))[0], 201);
 
+  // ผู้เชี่ยวชาญเลื่อนนัดของตนเอง: ขยับใกล้เวลาเดิมได้ แต่ทับนัดอื่นของนักศึกษาหรือเลื่อนนัดของคนอื่นไม่ได้
+  const own = await prisma.mentalHealthAppointment.findFirstOrThrow({ where: { studentId: student.id, scheduledAt: at(5, 11), status: "SCHEDULED" } });
+  const moveOwn = async (cookie: string, time: Date, id = own.id) => {
+    const response = await fetch(`${origin}/api/mental-health/appointments/${id}/schedule`, {
+      method: "PATCH", headers: { cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...splitScheduledAt(time), location: "Synthetic room 2" }),
+    });
+    return response.status;
+  };
+  assert.equal(await moveOwn(specialistCookie, at(5, 11.5)), 200);
+  const movedNotice = await prisma.alert.findFirstOrThrow({ where: { recipientUserId: student.id, sourceId: own.id, title: "ทีมสุขภาพจิตเลื่อนนัดของคุณ" } });
+  assert.match(movedNotice.message, /Synthetic room 2/);
+  assert.equal(await moveOwn(specialistCookie, at(5, 10.5)), 409);
+  assert.equal(await moveOwn(studentCookie, at(5, 12)), 403);
+  assert.equal(await moveOwn(specialistCookie, at(5, 12), tomorrow.id), 409);
+  assert.equal(await moveOwn(specialistCookie, new Date(Date.now() - 86_400_000)), 400);
+  assert.equal(await moveOwn(specialistCookie, at(5, 11)), 200);
+
   // อาจารย์เลื่อนมาทับนัดผู้เชี่ยวชาญ: บอกเฉพาะนักศึกษา อาจารย์ไม่รู้ว่ามีนัดอื่น
   const moveTeacherSlot = async (time: Date) => {
     const response = await fetch(`${origin}/api/advisor/consultation-requests/${teacherSlot.id}`, {

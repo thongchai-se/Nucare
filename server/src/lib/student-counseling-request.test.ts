@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ADVISOR_APPOINTMENT_TOPIC } from "./advisor-appointment";
 import { ConsultationRequestStatus, ReferralStatus, ReferralTarget } from "@prisma/client";
 import { createCounselingRequestSchema, findStudentConsultationConflict, planStudentCounselingRequest } from "./student-counseling-request";
 
@@ -68,15 +69,19 @@ describe("planStudentCounselingRequest", () => {
 
 describe("findStudentConsultationConflict", () => {
   function database(
-    advisor: { id: string; status: ConsultationRequestStatus } | null,
+    advisor: { id: string; status: ConsultationRequestStatus; topic?: string } | null,
     specialist: { id: string; status: ReferralStatus } | null
   ) {
+    const openRequest = ({ where }: { where: { studentId: string; status: { in: string[] } } }) => {
+      assert.equal(where.studentId, "student");
+      assert.deepEqual(where.status.in, ["PENDING", "ACCEPTED", "SCHEDULED"]);
+      return advisor;
+    };
     return {
-      consultationRequest: { findFirst: async ({ where }: { where: { studentId: string; status: { in: string[] } } }) => {
-        assert.equal(where.studentId, "student");
-        assert.deepEqual(where.status.in, ["PENDING", "ACCEPTED", "SCHEDULED"]);
-        return advisor;
-      } },
+      consultationRequest: {
+        findFirst: async (args: Parameters<typeof openRequest>[0]) => openRequest(args),
+        findMany: async (args: Parameters<typeof openRequest>[0]) => [openRequest(args)].filter(Boolean),
+      },
       caseReferral: { findFirst: async ({ where }: { where: { studentId: string; target: ReferralTarget; status: { in: string[] } } }) => {
         assert.equal(where.studentId, "student");
         assert.equal(where.target, ReferralTarget.COUNSELING_CENTER);
@@ -93,6 +98,12 @@ describe("findStudentConsultationConflict", () => {
     assert.equal(conflict?.code, "ACTIVE_CONSULTATION");
     assert.equal(conflict?.openStatus, "PENDING");
     assert.match(conflict?.message ?? "", /อาจารย์ที่ปรึกษา/);
+  });
+
+  it("นัดที่อาจารย์เป็นคนเริ่มไม่กั้นการขอพบผู้เชี่ยวชาญ", async () => {
+    const booked = database({ id: "visit", status: "SCHEDULED", topic: ADVISOR_APPOINTMENT_TOPIC }, null);
+    assert.equal(await findStudentConsultationConflict(booked, "student", "specialist"), null);
+    assert.equal((await findStudentConsultationConflict(booked, "student", "advisor"))?.code, "ACTIVE_CONSULTATION");
   });
 
   it("บล็อกอาจารย์เมื่อเคสผู้เชี่ยวชาญยังเปิดอยู่", async () => {

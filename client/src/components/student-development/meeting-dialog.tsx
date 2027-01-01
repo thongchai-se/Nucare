@@ -6,6 +6,7 @@ import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shel
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import {
@@ -49,6 +50,7 @@ export function MeetingDialog({ studentId, studentName, meeting, onClose, onChan
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const nameOrYou = useNameOrYou();
   const id = useId();
   const { pushToast } = useDashboardToast();
   const [values, setValues] = useState<MeetingFormValues>(() => ({
@@ -97,7 +99,7 @@ export function MeetingDialog({ studentId, studentName, meeting, onClose, onChan
         {locked ? (
           <div className="p-5 sm:p-6">
             <InlineAlert tone="info">
-              {meeting!.createdByName ?? "เพื่อนร่วมทีม"} นัดไว้แล้ว: {formatMeetingShort(meeting!.meetAt)} · {meeting!.place}
+              {nameOrYou(meeting!.createdByName) ?? "เพื่อนร่วมทีม"} นัดไว้แล้ว: {formatMeetingShort(meeting!.meetAt)} · {meeting!.place}
             </InlineAlert>
           </div>
         ) : (

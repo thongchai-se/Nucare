@@ -18,10 +18,11 @@ export async function studentHasOverlappingAppointment(
   studentId: string,
   at: Date,
   excludeRequestId?: string,
+  excludeAppointmentId?: string,
 ): Promise<boolean> {
   const where = { studentId, status: "SCHEDULED" as const, scheduledAt: overlappingSlot(at) };
   const consultations = await db.consultationRequest.count({ where: { ...where, NOT: { id: excludeRequestId ?? "" } } });
-  return consultations > 0 || (await db.mentalHealthAppointment.count({ where })) > 0;
+  return consultations > 0 || (await db.mentalHealthAppointment.count({ where: { ...where, NOT: { id: excludeAppointmentId ?? "" } } })) > 0;
 }
 
 export type ScheduleBusySlot = {

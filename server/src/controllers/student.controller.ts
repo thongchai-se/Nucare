@@ -19,6 +19,7 @@ import {
 } from "@prisma/client";
 import { Request, Response } from "express";
 import { z } from "zod";
+import { ADVISOR_APPOINTMENT_TOPIC } from "../lib/advisor-appointment";
 import { displayAccountImage, readAccountProfileMetadata } from "../lib/account-profile-storage";
 import { writeAuditLog, getRequestIpAddress } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
@@ -559,7 +560,10 @@ export const getStudentDashboard = async (req: Request, res: Response): Promise<
             scheduleOffers: mentalHealthScheduleOffers,
           }
         : null,
-      canRequestExpertCounseling: !openAdvisorConsultation && !openCounselingReferral,
+      // นัดที่อาจารย์เป็นคนเริ่มไม่กั้นการขอพบผู้เชี่ยวชาญ ต้องตรงกับ findStudentConsultationConflict
+      canRequestExpertCounseling: !openCounselingReferral && !consultationRequests.some(
+        ({ status, topic }) => ACTIVE_CONSULTATION_STATUSES.includes(status) && topic !== ADVISOR_APPOINTMENT_TOPIC,
+      ),
       nextRecommendedInstruments: [
         AssessmentInstrument.Q2,
         AssessmentInstrument.ST5,

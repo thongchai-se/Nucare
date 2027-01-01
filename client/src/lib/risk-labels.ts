@@ -19,7 +19,7 @@ export const RISK_BADGE_CLASS = {
 
 export type RiskLevelKey = keyof typeof RISK_LABELS;
 
-const ASSESSED_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "2-digit" });
+const ASSESSED_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric" });
 
 /**
  * ข้อความสรุปการประเมินล่าสุดในรายชื่อ แสดงแค่วันที่ ไม่แสดงรหัสแบบประเมินหรือคะแนน

@@ -8,7 +8,8 @@ export type CarePlan = { goal: string | null; steps: CarePlanStep[] };
 export type StudentCarePlanStep = { id: string; title: string; dueAt: string | null; doneAt: string | null; carerName: string | null };
 export type PlanDraftStep = { key: string; id?: string; title: string; owner: CarePlanOwner; dueAt: string; done: boolean };
 
-export const CARE_PLAN_OWNER_LABEL: Record<CarePlanOwner, string> = { CARER: "ผู้ดูแลเคส", STUDENT: "นักศึกษา" };
+/** แผนเปิดได้เฉพาะผู้ดูแลเคสนั้น ขั้นตอนของผู้ดูแลจึงเป็นของคุณเสมอ */
+export const CARE_PLAN_OWNER_LABEL: Record<CarePlanOwner, string> = { CARER: "คุณ", STUDENT: "นักศึกษา" };
 
 const dateInput = (value: string | null) => value ? localDateInputValue(new Date(value)) : "";
 

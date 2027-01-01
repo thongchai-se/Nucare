@@ -1,25 +1,17 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
-import { BookOpen, Calendar, Flag, Users, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { ListPaginationFooter } from "@/components/ui/list-pagination-footer";
-import { StaffModalOverlay } from "@/components/ui/staff-modal-overlay";
-import {
-  RosterMobileCard,
-  RosterMobileList,
-  RosterPersonCell,
-  RosterRow,
-  RosterSearchInput,
-  RosterSelectFilter,
-  RosterTable,
-  RosterTableCard,
-  RosterTd,
-  RosterToolbarEnd,
-} from "@/components/ui/roster-table";
+import { RecordTable } from "@/components/ui/record-table";
+import { RosterPersonCell, RosterSearchInput, RosterSelectFilter, RosterTableCard, RosterToolbarEnd } from "@/components/ui/roster-table";
 import { useListPagination } from "@/hooks/use-list-pagination";
+import { useNameOrYou } from "@/hooks/use-name-or-you";
 import { stripSeedMarkers } from "@/lib/history-display";
-import { UI_BUTTON_PRIMARY, UI_DIALOG_CLOSE, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_PANEL_NEUTRAL, UI_SEVERITY_HIGH, UI_SEVERITY_LOW, UI_SEVERITY_MEDIUM, UI_STATUS_SCHEDULED } from "@/lib/ui-classes";
-import { ObservationRoadmap, type ObservationRoadmapStep } from "./observation-roadmap";
+import { STATUS_BADGE_COMPACT, URGENT_BADGE_CLASS } from "@/lib/status-badge";
+import { studentLine } from "@/lib/student-id";
+import { UI_ACTION_SECONDARY_COMPACT } from "@/lib/ui-classes";
+import type { ObservationRoadmapStep } from "./observation-roadmap";
+import { SentMatterDialog } from "./sent-matter-dialog";
 
 export type ObservationSeverity = "LOW" | "MEDIUM" | "HIGH";
 export type ObservationStatus = "PENDING" | "ACKNOWLEDGED" | "COMPLETED";
@@ -49,336 +41,88 @@ type ObservationReportViewProps = {
   records: ObservationRecord[];
   search: string;
   onSearchChange: (value: string) => void;
-  onOpenCompose: () => void;
   statusBadgeMap: Record<ObservationStatus, string>;
   statusLabelMap: Record<ObservationStatus, string>;
   formatThaiDateTime: (value: string) => string;
 };
 
-const severityLabelMap: Record<ObservationSeverity, string> = {
-  LOW: "ต่ำ",
-  MEDIUM: "ปานกลาง",
-  HIGH: "เร่งด่วน",
-};
+const STAGES = ["แจ้ง", "รับเรื่อง", "ติดตาม", "จบ"] as const;
+const STAGE_INDEX: Record<ObservationStatus, number> = { PENDING: 1, ACKNOWLEDGED: 2, COMPLETED: STAGES.length };
+const STATUSES: readonly ObservationStatus[] = ["PENDING", "ACKNOWLEDGED", "COMPLETED"];
 
-function resolveRoadmap(record: ObservationRecord): ObservationRoadmapStep[] {
-  if (record.roadmap && record.roadmap.length > 0) {
-    return record.roadmap;
-  }
-  return [
-    {
-      key: `reported-${record.id}`,
-      label: "แจ้งข้อสังเกต",
-      at: record.createdAt,
-      kind: "reported" as const,
-      detail: "บันทึกข้อสังเกตและแจ้งที่ปรึกษาของนักศึกษาแล้ว",
-    },
-  ];
-}
+const roadmapOf = ({ id, createdAt, roadmap }: ObservationRecord): ObservationRoadmapStep[] =>
+  roadmap?.length ? roadmap : [{ key: `reported-${id}`, label: "แจ้งข้อสังเกต", at: createdAt, kind: "reported" }];
 
-function severityTone(severity: ObservationSeverity) {
-  if (severity === "HIGH") {
-    return UI_SEVERITY_HIGH;
-  }
-  if (severity === "MEDIUM") {
-    return UI_SEVERITY_MEDIUM;
-  }
-  return UI_SEVERITY_LOW;
-}
-
-/** หน้าแจ้งและติดตามข้อสังเกต — ผู้แจ้งกดดูเส้นทางรับเรื่อง / ปิดเรื่อง / ส่งต่อได้ */
-export function ObservationReportView({
-  records,
-  search,
-  onSearchChange,
-  onOpenCompose,
-  statusBadgeMap,
-  statusLabelMap,
-  formatThaiDateTime,
-}: ObservationReportViewProps) {
-  const detailTitleId = useId();
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | ObservationStatus>("ALL");
-
-  const normalized = search.trim().toLowerCase();
-  const filtered = useMemo(() => {
-    return records.filter((record) => {
-      if (statusFilter !== "ALL" && record.status !== statusFilter) {
-        return false;
-      }
-      if (!normalized) {
-        return true;
-      }
-      const haystack = [
-        record.student.name,
-        record.student.studentId || "",
-        record.category,
-        record.details,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(normalized);
-    });
-  }, [normalized, records, statusFilter]);
-
-  const pagination = useListPagination(filtered, `${search}:${statusFilter}`);
-  const pageItems = pagination.pageItems;
-
-  const selectedRecord =
-    selectedRecordId == null ? null : (records.find((record) => record.id === selectedRecordId) ?? null);
-
-  useEffect(() => {
-    if (!selectedRecordId) {
-      return;
-    }
-    if (!records.some((record) => record.id === selectedRecordId)) {
-      setSelectedRecordId(null);
-    }
-  }, [records, selectedRecordId]);
-
-  useEffect(() => {
-    if (!selectedRecord) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setSelectedRecordId(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedRecord]);
+/** ข้อสังเกตที่แจ้งที่ปรึกษาของนักศึกษา ผู้แจ้งดูได้ว่าใครรับเรื่องและผลเป็นอย่างไร */
+export function ObservationReportView({ records, search, onSearchChange, statusBadgeMap, statusLabelMap, formatThaiDateTime }: ObservationReportViewProps) {
+  const nameOrYou = useNameOrYou();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [status, setStatus] = useState<"ALL" | ObservationStatus>("ALL");
+  const query = search.trim().toLowerCase();
+  const filtered = useMemo(() => records.filter((record) => (status === "ALL" || record.status === status)
+    && (!query || [record.student.name, record.student.studentId, record.category, record.details].join(" ").toLowerCase().includes(query))), [query, records, status]);
+  const pagination = useListPagination(filtered, `${search}:${status}`);
+  const selected = selectedId ? records.find(({ id }) => id === selectedId) : undefined;
+  const recipientsOf = ({ advisorRecipients }: ObservationRecord) => advisorRecipients.map((name) => nameOrYou(name)).join(", ");
+  const detailsOf = ({ details }: ObservationRecord) => stripSeedMarkers(details) || details;
 
   return (
-    <div className="space-y-6">
-      <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className={UI_PAGE_TITLE}>ข้อสังเกตที่ฉันแจ้ง</h1>
-          <p className={UI_PAGE_DESCRIPTION}>
-            ใช้แจ้งที่ปรึกษาของนักศึกษาท่านอื่นเท่านั้น
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onOpenCompose} className={`${UI_BUTTON_PRIMARY} min-h-11`}>
-            <Flag className="h-4 w-4" />
-            แจ้งข้อสังเกตใหม่
-          </button>
-        </div>
-      </div>
-
+    <>
       <RosterTableCard
         toolbar={
           <>
-            <RosterSearchInput
-              value={search}
-              onChange={onSearchChange}
-              placeholder="ค้นหาประวัติที่เคยแจ้ง..."
-              aria-label="ค้นหาข้อสังเกต"
-            />
+            <RosterSearchInput value={search} onChange={onSearchChange} placeholder="ค้นหาชื่อ รหัส หรือเรื่องที่แจ้ง..." aria-label="ค้นหาข้อสังเกต" />
             <RosterToolbarEnd>
-              <RosterSelectFilter
-                value={statusFilter}
-                onChange={(value) => setStatusFilter(value as "ALL" | ObservationStatus)}
-                aria-label="กรองสถานะข้อสังเกต"
-              >
+              <RosterSelectFilter value={status} onChange={(value) => setStatus(value as "ALL" | ObservationStatus)} aria-label="กรองสถานะข้อสังเกต">
                 <option value="ALL">ทุกสถานะ</option>
-                <option value="PENDING">{statusLabelMap.PENDING}</option>
-                <option value="ACKNOWLEDGED">{statusLabelMap.ACKNOWLEDGED}</option>
-                <option value="COMPLETED">{statusLabelMap.COMPLETED}</option>
+                {STATUSES.map((value) => <option key={value} value={value}>{statusLabelMap[value]}</option>)}
               </RosterSelectFilter>
             </RosterToolbarEnd>
           </>
         }
       >
-        <RosterTable
+        <RecordTable
+          label="เรื่องที่แจ้งที่ปรึกษาท่านอื่น" items={pagination.pageItems} rowKey={({ id }) => id} actionsWidth="14%"
+          emptyMessage={query ? "ไม่พบเรื่องที่ตรงกับคำค้น" : "ยังไม่เคยแจ้งเรื่องถึงที่ปรึกษาท่านอื่น"}
           columns={[
-            { key: "student", label: "นักศึกษา", width: "26%" },
-            { key: "details", label: "รายละเอียด", width: "32%" },
-            { key: "status", label: "สถานะ", width: "26%" },
-            { key: "date", label: "วันที่", width: "16%" },
+            { key: "student", label: "นักศึกษา", width: "24%", render: ({ id, student }) => (
+              <RosterPersonCell name={student.name} meta={studentLine(student.studentId, student.studyYear)} onClick={() => setSelectedId(id)} />
+            ) },
+            { key: "details", label: "เรื่องที่แจ้ง", width: "34%", render: (record) => (
+              <><p className="line-clamp-2 text-slate-900">{detailsOf(record)}</p><p className="mt-1 text-xs text-slate-600">{record.category} · {formatThaiDateTime(record.createdAt)}</p></>
+            ) },
+            { key: "now", label: "ตอนนี้", width: "28%", render: (record) => (
+              <>
+                <span className="flex flex-wrap gap-1.5">
+                  <span className={`${STATUS_BADGE_COMPACT} ${statusBadgeMap[record.status]}`}>{statusLabelMap[record.status]}</span>
+                  {record.severity === "HIGH" && record.status !== "COMPLETED" ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span> : null}
+                </span>
+                <p className="mt-1 text-xs text-slate-600">{roadmapOf(record).some(({ kind }) => kind === "referred") ? "ส่งต่อให้ทีมอื่นแล้ว" : recipientsOf(record) ? `แจ้งถึง ${recipientsOf(record)}` : "ยังไม่มีผู้รับแจ้ง"}</p>
+              </>
+            ) },
           ]}
-          emptyMessage={search.trim() ? "ไม่พบประวัติที่ตรงกับคำค้น" : "ยังไม่มีประวัติการแจ้งข้อสังเกต"}
-        >
-          {pageItems.map((record) => {
-            const steps = resolveRoadmap(record);
-            const hasReferral = steps.some((step) => step.kind === "referred");
-            const code = record.student.studentId || "-";
-            return (
-              <RosterRow key={record.id} onClick={() => setSelectedRecordId(record.id)}>
-                <RosterTd>
-                  <RosterPersonCell name={record.student.name} meta={code} avatarText={code} />
-                </RosterTd>
-                <RosterTd>
-                  <p className="line-clamp-2 text-slate-700">
-                    {stripSeedMarkers(record.details) || record.details}
-                  </p>
-                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
-                    <span className="inline-flex items-center gap-1">
-                      <BookOpen size={12} /> {record.category}
-                    </span>
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold text-white ${severityTone(record.severity)}`}
-                    >
-                      {severityLabelMap[record.severity]}
-                    </span>
-                  </p>
-                </RosterTd>
-                <RosterTd>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
-                      {statusLabelMap[record.status]}
-                    </span>
-                    {hasReferral ? (
-                      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${UI_STATUS_SCHEDULED}`}>
-                        มีการส่งต่อ
-                      </span>
-                    ) : null}
-                  </div>
-                </RosterTd>
-                <RosterTd className="text-slate-600">{formatThaiDateTime(record.createdAt)}</RosterTd>
-              </RosterRow>
-            );
-          })}
-        </RosterTable>
-
-        <RosterMobileList emptyMessage={search.trim() ? "ไม่พบประวัติที่ตรงกับคำค้น" : "ยังไม่มีประวัติการแจ้งข้อสังเกต"}>
-          {pageItems.map((record) => {
-            const steps = resolveRoadmap(record);
-            const hasReferral = steps.some((step) => step.kind === "referred");
-            const code = record.student.studentId || "-";
-            return (
-              <button
-                key={record.id}
-                type="button"
-                onClick={() => setSelectedRecordId(record.id)}
-                className="w-full text-left"
-              >
-                <RosterMobileCard>
-                  <div className="flex items-start justify-between gap-3">
-                    <RosterPersonCell name={record.student.name} meta={code} avatarText={code} />
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${statusBadgeMap[record.status]}`}>
-                      {statusLabelMap[record.status]}
-                    </span>
-                  </div>
-                  <p className="mt-3 line-clamp-2 text-sm text-slate-700">
-                    {stripSeedMarkers(record.details) || record.details}
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
-                    <span className="inline-flex items-center gap-1">
-                      <BookOpen size={12} /> {record.category}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar size={12} /> {formatThaiDateTime(record.createdAt)}
-                    </span>
-                    {hasReferral ? <span>มีการส่งต่อ</span> : null}
-                  </div>
-                </RosterMobileCard>
-              </button>
-            );
-          })}
-        </RosterMobileList>
-
+          actions={({ id, student }) => (
+            <button type="button" onClick={() => setSelectedId(id)} aria-label={`ดูความคืบหน้าของ ${student.name}`} className={UI_ACTION_SECONDARY_COMPACT}>เปิดดู</button>
+          )}
+        />
         {pagination.total > 0 ? (
           <ListPaginationFooter
-            total={pagination.total}
-            rangeStart={pagination.rangeStart}
-            rangeEnd={pagination.rangeEnd}
-            currentPage={pagination.currentPage}
-            canGoPrev={pagination.canGoPrev}
-            canGoNext={pagination.canGoNext}
-            onPrev={() => pagination.setCurrentPage((prev) => Math.max(1, prev - 1))}
-            onNext={() => pagination.setCurrentPage((prev) => prev + 1)}
+            total={pagination.total} rangeStart={pagination.rangeStart} rangeEnd={pagination.rangeEnd} currentPage={pagination.currentPage}
+            canGoPrev={pagination.canGoPrev} canGoNext={pagination.canGoNext}
+            onPrev={() => pagination.setCurrentPage((page) => Math.max(1, page - 1))} onNext={() => pagination.setCurrentPage((page) => page + 1)}
           />
         ) : null}
       </RosterTableCard>
 
-      {selectedRecord ? (
-        <StaffModalOverlay panelClassName="max-w-2xl" labelledBy={detailTitleId} onEscape={() => setSelectedRecordId(null)}>
-          <div className="relative shrink-0 border-b border-slate-100 bg-white p-5 pr-16">
-            <div className="min-w-0">
-              <h3 id={detailTitleId} className="text-lg font-bold text-slate-800">
-                รายละเอียดข้อสังเกต
-              </h3>
-              <p className="mt-0.5 truncate text-xs text-slate-600">
-                {selectedRecord.student.name} ({selectedRecord.student.studentId || "-"})
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedRecordId(null)}
-              className={UI_DIALOG_CLOSE}
-              aria-label="ปิดรายละเอียด"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-            <div className={UI_PANEL_NEUTRAL}>
-              <p className="text-xs font-semibold text-slate-600">สถานะที่ผู้แจ้งเห็นได้</p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusBadgeMap[selectedRecord.status]}`}>
-                  {statusLabelMap[selectedRecord.status]}
-                </span>
-                <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${severityTone(selectedRecord.severity)}`}>
-                  ความเร่งด่วน: {severityLabelMap[selectedRecord.severity]}
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-slate-600">รายละเอียดที่แจ้ง</p>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
-                {stripSeedMarkers(selectedRecord.details) || selectedRecord.details}
-              </p>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-600">ประเภท</p>
-                <p className="mt-1 text-sm font-semibold text-slate-800">{selectedRecord.category}</p>
-              </div>
-              <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-600">วันที่สังเกต</p>
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {formatThaiDateTime(selectedRecord.observedAt)}
-                </p>
-              </div>
-              <div className={UI_PANEL_NEUTRAL}>
-                <p className="text-[11px] font-semibold text-slate-600">วันเวลาที่แจ้ง</p>
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {formatThaiDateTime(selectedRecord.createdAt)}
-                </p>
-              </div>
-              <div className={UI_PANEL_NEUTRAL}>
-                <p className="flex items-center gap-1 text-[11px] font-semibold text-slate-600">
-                  <Users size={12} /> ผู้ที่รับแจ้ง
-                </p>
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  {selectedRecord.advisorRecipients.join(", ") || "ยังไม่มีผู้รับแจ้ง"}
-                </p>
-              </div>
-            </div>
-
-            <div className={UI_PANEL_NEUTRAL}>
-              <p className="text-[11px] font-semibold text-slate-600">เส้นทางติดตาม</p>
-              <p className="mt-1 text-xs text-slate-600">
-                แจ้ง → รับเรื่อง → ปิดเรื่อง (พร้อมรายละเอียด) หรือส่งต่อ — กดแต่ละขั้นเพื่อดูรายละเอียด
-              </p>
-              <ObservationRoadmap
-                steps={resolveRoadmap(selectedRecord)}
-                formatThaiDateTime={formatThaiDateTime}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-center border-t border-slate-100 bg-slate-50 p-5">
-            <button type="button" onClick={() => setSelectedRecordId(null)} className={UI_BUTTON_PRIMARY}>
-              ปิด
-            </button>
-          </div>
-        </StaffModalOverlay>
+      {selected ? (
+        <SentMatterDialog
+          studentName={selected.student.name} subtitle={`${studentLine(selected.student.studentId, selected.student.studyYear)} · ${selected.category}`}
+          stages={STAGES} stage={STAGE_INDEX[selected.status]} now={statusLabelMap[selected.status]}
+          hint={recipientsOf(selected) ? `แจ้งถึง ${recipientsOf(selected)}` : "ยังไม่มีผู้รับแจ้ง"}
+          badges={selected.severity === "HIGH" ? <span className={`${STATUS_BADGE_COMPACT} ${URGENT_BADGE_CLASS}`}>ด่วน</span> : null}
+          reasonLabel="สิ่งที่คุณแจ้ง" reason={detailsOf(selected)} steps={roadmapOf(selected)} formatThaiDateTime={formatThaiDateTime} onClose={() => setSelectedId(null)}
+        />
       ) : null}
-    </div>
+    </>
   );
 }

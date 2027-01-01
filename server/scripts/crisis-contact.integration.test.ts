@@ -154,7 +154,7 @@ test("บันทึกผลการติดต่อหลังแชท A
   });
 
   await t.test("เคสเรื่องอื่นไม่เอาป้ายลง เคสของผู้เชี่ยวชาญเอาป้ายลง และข้อความใหม่ยังแจ้งทันที", async () => {
-    const intake = { studentId: student.id, channel: "โทรศัพท์", reason: "Synthetic reason" };
+    const intake = { studentId: student.id, channel: "แชท AI แจ้งเตือน", reason: "Synthetic reason" };
     // การเตือนซ้ำก่อนหน้านี้ส่งถึงเจ้าหน้าที่ด้วย แต่รอบนั้นจบไปแล้ว
     const welfare = await request("/api/student-development/case-intakes", staffCookie, "POST", { ...intake, destination: "SELF" });
     assert.equal(welfare.status, 201, await welfare.clone().text());
