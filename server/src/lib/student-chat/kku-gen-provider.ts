@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { logger } from "../logger";
+import { runtimeEnv } from "../runtime-settings";
 import { buildSystemPrompt, modelSignalCodes } from "./conversation-prompt";
 import { crisisFallbackReply, looksLikeCodeSolution, readStudentChatHints } from "./guardrails";
 import {
@@ -44,16 +45,16 @@ type OpenAiChatCompletionResponse = {
   }>;
 };
 
-/** อ่าน API key จาก env — รองรับ AI_API_KEY และ aiapikey */
+/** อ่าน API key จากหน้าตั้งค่าก่อน แล้วจึงใช้ค่าของเซิร์ฟเวอร์ — รองรับ AI_API_KEY และ aiapikey */
 export function resolveKkuGenApiKey(
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = runtimeEnv()
 ): string | null {
   const key = (env.AI_API_KEY || env.aiapikey || env.AIAPIKEY || "").trim();
   return key.length > 0 ? key : null;
 }
 
-/** อ่าน base URL จาก env */
-export function resolveKkuGenBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+/** อ่าน base URL จากหน้าตั้งค่าหรือเซิร์ฟเวอร์ */
+export function resolveKkuGenBaseUrl(env: NodeJS.ProcessEnv = runtimeEnv()): string {
   const raw = (env.KKU_GEN_BASE_URL || "").trim().replace(/\/+$/, "");
   return raw || DEFAULT_KKU_GEN_BASE_URL;
 }
@@ -70,6 +71,28 @@ function extractAssistantText(payload: OpenAiChatCompletionResponse): string {
       .trim();
   }
   return "";
+}
+
+export type KkuGenCheck = "ok" | "unauthorized" | "rejected" | "limited" | "unreachable";
+
+/** ส่งคำทักทายสั้น ๆ เพื่อตรวจที่อยู่ key และโมเดล ไม่มีข้อมูลนักศึกษา */
+export async function checkKkuGen({ apiKey, baseUrl, model }: { apiKey: string; baseUrl: string; model: KkuSafeChatModelId }): Promise<KkuGenCheck> {
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      redirect: "error",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: 256, messages: [{ role: "user", content: "สวัสดี" }] }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 401 || response.status === 403) return "unauthorized";
+    if (response.status === 429) return "limited";
+    if (!response.ok) return response.status >= 500 ? "unreachable" : "rejected";
+    const payload = (await response.json()) as OpenAiChatCompletionResponse;
+    return Array.isArray(payload?.choices) ? "ok" : "rejected";
+  } catch (error) {
+    return error instanceof SyntaxError ? "rejected" : "unreachable";
+  }
 }
 
 type RequestMessage = { role: "system" | "user" | "assistant"; content: string };

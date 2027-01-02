@@ -17,7 +17,7 @@ Faculty HTTPS reverse proxy → 127.0.0.1:89 → nucare-client:3000
 | พอร์ตที่ผู้ใช้เปิด | `443` ที่ reverse proxy |
 | พอร์ต upstream บน host | `127.0.0.1:89 → 3000` (client เท่านั้น) |
 | Backend / DB host ports | ไม่เปิด |
-| Chat | AI chat ปิดไว้สำหรับ Faculty Compose พื้นฐาน เปิดผ่าน [AI override](../docker-compose.faculty.ai.yml) หลังคณะอนุมัติ |
+| Chat | AI chat ปิดไว้สำหรับ Faculty Compose พื้นฐาน เปิดจากหน้า Admin → ตั้งค่าระบบ → แชท AI หลังคณะอนุมัติ |
 | อีเมล | ยังไม่ส่งจนกว่าจะตั้ง SMTP การแจ้งเตือนในแอปยังทำงาน |
 
 ชื่อ container / network / volume เริ่มต้นใช้คำนำหน้า `nucare` สำหรับ staging ใช้ `NUCARE_RESOURCE_PREFIX=nucare-staging` และทำตาม [เกณฑ์เปิด pilot](faculty-pilot.md)
@@ -59,7 +59,7 @@ bash scripts/deploy-faculty.sh
 
 อัปเดตครั้งต่อไปใช้ `bash scripts/deploy-faculty.sh` สคริปต์สำรองข้อมูลก่อน และหยุดถ้าสำรองไม่สำเร็จ
 
-ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน ตั้งค่า KKU SSO และอีเมลได้ที่หน้า Admin → ตั้งค่าระบบ โดยไม่ต้อง deploy ใหม่ ค่าที่ตั้งจากหน้าเว็บใช้แทนค่าใน `.env.faculty`
+ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน ตั้งค่า KKU SSO อีเมล และ key ของแชท AI ได้ที่หน้า Admin → ตั้งค่าระบบ โดยไม่ต้อง deploy ใหม่ ค่าที่ตั้งจากหน้าเว็บใช้แทนค่าใน `.env.faculty`
 
 ### อัปเดตจากรุ่นที่ยังไม่มี service `backup` (ทำครั้งเดียว)
 
@@ -112,7 +112,7 @@ bash scripts/deploy-faculty.sh
 
    แก้บรรทัดเดิมที่ชื่อซ้ำ ไม่ใช่เพิ่มอีกบรรทัด ห้ามเหลือที่อยู่ `http://` ใน `NUCARE_CLIENT_ORIGIN` เพราะระบบจะไม่เปิด และใช้รหัสผ่านฐานข้อมูลกับ JWT ชุดเดิม
 
-   แชต AI ปิดอยู่เป็นค่าเริ่มต้นในรุ่นนี้ เมื่อได้ key แล้วให้ตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=true`
+   แชต AI ปิดอยู่เป็นค่าเริ่มต้นในรุ่นนี้ เมื่อได้ key แล้วให้ใส่ที่หน้า Admin → ตั้งค่าระบบ → แชท AI
 
 4. สร้างกุญแจเข้ารหัสข้อมูลสุขภาพและรหัสไฟล์สำรองครั้งเดียว ถ้ามีไฟล์อยู่แล้วให้ใช้ไฟล์เดิม แล้วเก็บสำเนาทั้งสองไฟล์ไว้นอกเครื่อง
 
@@ -453,6 +453,10 @@ curl -ks -o /dev/null -w '%{http_code}\n' https://127.0.0.1:89/api/health/ready
 
 ### เปิด AI chat เมื่อคณะอนุมัติ
 
+เปิดหน้า Admin → ตั้งค่าระบบ → แชท AI ใส่ API key แล้วกด "บันทึกและเปิดใช้" ระบบลองเรียก KKU AI ก่อนเปิด เก็บ key แบบเข้ารหัส และมีผลทันทีโดยไม่ต้อง deploy ใหม่ ค่าที่ตั้งจากหน้าเว็บใช้แทนค่าใน `.env.faculty`
+
+ถ้าต้องการเก็บ key เป็นไฟล์บนเซิร์ฟเวอร์แทน ให้ใช้วิธีด้านล่าง
+
 สร้างไฟล์ `secrets/faculty/ai_api_key.txt` ด้วยสิทธิ์ `600` แล้วตั้ง `NUCARE_AI_API_KEY_SECRET_FILE` ให้ชี้ไปที่ไฟล์นี้ ตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=true` เพื่อให้ preflight ตรวจ secret และใช้คำสั่งด้านล่างเพื่อเปิดบริการด้วย override หากใช้ SMTP อยู่ให้คง `-f docker-compose.faculty.smtp.yml` ในคำสั่งเดียวกัน
 
 ```bash
@@ -464,7 +468,7 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -
 
 ข้อความล่าสุดและบทสนทนาในห้องย้อนหลังไม่เกิน 40 ข้อความ รวมถึงข้อความเรื่องวิกฤต จะส่งให้ผู้ให้บริการ AI เพื่อใช้ตอบ NUCare ไม่สร้างบันทึกข้อความข้ามห้องใหม่ งานล้างบันทึกเดิมยังใช้ระยะเก็บ 90 วัน เรื่องวิกฤต AI จะตอบต่อจากเรื่องที่เล่า ส่วนระบบแจ้งทีมดูแลและแสดงช่องทางติดต่อคนจริงเสมอเมื่อพบคำที่บอกอันตรายหรือ AI ประเมินว่าเสี่ยง ถ้า AI ไม่ตอบ ระบบใช้คำตอบสำรองที่มีเบอร์ 1323 และ 1669
 
-ปิด AI chat โดยตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=false` ในไฟล์ env แล้วรัน base Compose อีกครั้งพร้อม SMTP override ถ้ามี
+ปิด AI chat จากหน้าเดียวกัน หรือถ้าไม่เคยตั้งจากหน้าเว็บ ให้ตั้ง `NUCARE_STUDENT_AI_CHAT_ENABLED=false` ในไฟล์ env แล้วรัน base Compose อีกครั้งพร้อม SMTP override ถ้ามี
 
 ## 9) Rollback เฉพาะ NUCARE
 

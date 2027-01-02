@@ -4,10 +4,12 @@ import { randomBytes } from "node:crypto";
 import { Issuer } from "openid-client";
 import { callHandler } from "../test-support/fake-http";
 import { useFakePrisma } from "../test-support/fake-prisma";
-import { getIntegrations, postTestEmail, postTestSso, putEmailSettings, putLoginMethods, putSsoSettings } from "../controllers/integration-settings.controller";
+import { getIntegrations, postTestAi, postTestEmail, postTestSso, putAiSettings, putEmailSettings, putLoginMethods, putSsoSettings } from "../controllers/integration-settings.controller";
+import { getStudentChatProvider } from "./student-chat/provider";
+import { readPilotFeatures } from "./pilot-features";
 import { applyRuntimeSettings, readSetting, RUNTIME_SETTING_KEYS } from "./runtime-settings";
 
-const names = [...RUNTIME_SETTING_KEYS, "AUTH_LOGIN_MODE_FORCE", "FIELD_ENCRYPTION_KEYS", "SMTP_PASS", "SMTP_PASSWORD_FILE", "SMTP_PASS_FILE", "CLIENT_ORIGIN", "NODE_ENV"];
+const names = [...RUNTIME_SETTING_KEYS, "AUTH_LOGIN_MODE_FORCE", "FIELD_ENCRYPTION_KEYS", "SMTP_PASS", "SMTP_PASSWORD_FILE", "SMTP_PASS_FILE", "aiapikey", "AIAPIKEY", "CLIENT_ORIGIN", "NODE_ENV"];
 const original = new Map(names.map((name) => [name, process.env[name]]));
 beforeEach(() => {
   for (const name of names) delete process.env[name];
@@ -137,4 +139,59 @@ test("ปุ่มทดสอบส่งถึงผู้ดูแลที�
   assert.equal(calls[0].to, "admin@example.test");
   status = 500;
   assert.equal((await callHandler(postTestEmail, admin)).status, 502);
+});
+
+const ai = { enabled: true, apiKey: "ai-secret-1", baseUrl: "https://ai.example/v1/", model: "gemini-3.8-flash" };
+function fakeAi(t: TestContext) {
+  const state = { status: 200, calls: [] as { url: string; key: string; model: string }[] };
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    state.calls.push({ url, key: new Headers(init.headers).get("authorization")!, model: JSON.parse(String(init.body)).model });
+    return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ reply: "สวัสดี" }) } }] }, { status: state.status });
+  });
+  return state;
+}
+
+test("แชท AI เปิดได้เมื่อ KKU AI ตอบด้วยค่าชุดนั้น แล้วห้องแชทใช้ค่าใหม่ทันที", async (t) => {
+  const { rows, audits } = store(t);
+  const state = fakeAi(t);
+  process.env.NODE_ENV = "production";
+  assert.equal(readPilotFeatures().studentAiChatEnabled, false);
+  assert.equal((await callHandler(postTestAi, admin)).status, 409, "ยังไม่มี key");
+  const { apiKey: _key, ...withoutKey } = ai;
+  assert.match((await callHandler(putAiSettings, { ...admin, body: withoutKey })).body.message, /กรอก API key/);
+  for (const [status, message] of [[401, /ไม่รับ API key/], [429, /โควตา/], [404, /โมเดล/], [503, /ติดต่อ KKU AI ไม่ได้/]] as const) {
+    state.status = status;
+    const failed = await callHandler(putAiSettings, { ...admin, body: ai });
+    assert.deepEqual([failed.status, message.test(failed.body.message)], [502, true]);
+  }
+  assert.equal(rows.size, 0, "ค่าที่ใช้ไม่ได้ไม่ถูกบันทึก");
+
+  state.status = 200;
+  const saved = await callHandler(putAiSettings, { ...admin, body: ai });
+  assert.equal(saved.status, 200);
+  assert.deepEqual([saved.body.ai.enabled, saved.body.ai.apiKeySet, saved.body.ai.baseUrl], [true, true, "https://ai.example/v1"]);
+  assert.equal(readPilotFeatures().studentAiChatEnabled, true);
+  state.calls.length = 0;
+  const reply = await getStudentChatProvider().reply({ personaId: "peer-female", content: "วันนี้เหนื่อย", history: [] });
+  assert.equal(reply.content, "สวัสดี");
+  assert.deepEqual(state.calls[0], { url: "https://ai.example/v1/chat/completions", key: "Bearer ai-secret-1", model: "gemini-3.8-flash" });
+  assert.equal((await callHandler(postTestAi, admin)).status, 200);
+  assert.doesNotMatch(JSON.stringify([saved.body, audits]), /ai-secret-1/);
+});
+
+test("ที่อยู่ใหม่ต้องกรอก key ใหม่แม้ปิดอยู่ และปิดได้โดยไม่ต้องติดต่อ KKU AI", async (t) => {
+  store(t);
+  const state = fakeAi(t);
+  await callHandler(putAiSettings, { ...admin, body: ai });
+  const { apiKey: _key, ...rest } = ai;
+  for (const enabled of [true, false]) {
+    assert.match((await callHandler(putAiSettings, { ...admin, body: { ...rest, enabled, baseUrl: "https://attacker.example" } })).body.message, /API key ใหม่/);
+  }
+  state.status = 503;
+  const before = state.calls.length;
+  const off = await callHandler(putAiSettings, { ...admin, body: { ...rest, enabled: false } });
+  assert.deepEqual([off.status, off.body.ai.enabled, off.body.ai.apiKeySet, state.calls.length], [200, false, true, before]);
+  assert.equal((await callHandler(putAiSettings, { ...admin, body: { ...ai, model: "qwen3.7-plus" } })).status, 400);
+  delete process.env.FIELD_ENCRYPTION_KEYS;
+  assert.equal((await callHandler(putAiSettings, { ...admin, body: { ...ai, enabled: false } })).status, 409);
 });

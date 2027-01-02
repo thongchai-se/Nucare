@@ -12,6 +12,7 @@ export type IntegrationSettings = {
     provider: "disabled" | "smtp" | "http"; host: string; port: number; secure: boolean; user: string; from: string; passwordSet: boolean;
     url: string; httpFrom: string; tokenSet: boolean;
   };
+  ai: { enabled: boolean; apiKeySet: boolean; baseUrl: string; model: string; models: string[] };
 };
 
 export type SsoForm = Omit<IntegrationSettings["sso"], "clientSecretSet" | "redirectUri"> & { clientSecret: string };
@@ -19,6 +20,8 @@ export type EmailForm = {
   provider: IntegrationSettings["email"]["provider"]; host: string; port: string; secure: boolean; user: string; password: string; from: string;
   url: string; token: string; httpFrom: string;
 };
+
+export type AiForm = Pick<IntegrationSettings["ai"], "baseUrl" | "model"> & { apiKey: string };
 
 /** ค่าของ KKU SSO ที่เติมให้ก่อนเมื่อยังไม่เคยตั้ง เหลือให้กรอกเพียง Client ID กับ Client Secret */
 const KKU_SSO = { issuerUrl: "https://oauth.kku.ac.th", scopes: "openid email profile kku.account", studentIdClaim: "kku_cn", employeeIdClaim: "kku_cn" };
@@ -43,6 +46,13 @@ export const parseSsoForm = (form: SsoForm, clientSecretSet: boolean) => z.objec
   emailClaim: filled("กรอกชื่อฟิลด์อีเมล"), studentIdClaim: z.string().trim(), employeeIdClaim: z.string().trim(),
   allowedEmailDomains: z.string().trim(), trustEmail: z.boolean(),
 }).safeParse(form);
+
+export const toAiForm = ({ baseUrl, model }: IntegrationSettings["ai"]): AiForm => ({ baseUrl, model, apiKey: "" });
+
+/** ปิดแชทอยู่บันทึกโดยยังไม่มี key ได้ แต่เปิดต้องมี key */
+export const parseAiForm = (form: AiForm, enabled: boolean, apiKeySet: boolean) => z.object({
+  enabled: z.boolean(), apiKey: secret(apiKeySet || !enabled, "กรอก API key ก่อนเปิดใช้"), baseUrl: address, model: filled("เลือกโมเดล"),
+}).safeParse({ ...form, enabled });
 
 export function parseEmailForm(form: EmailForm, { passwordSet, tokenSet }: Pick<IntegrationSettings["email"], "passwordSet" | "tokenSet">) {
   if (form.provider === "disabled") return z.object({ provider: z.literal("disabled") }).safeParse(form);

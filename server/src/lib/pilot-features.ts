@@ -1,7 +1,8 @@
 import type { RequestHandler } from "express";
+import { runtimeEnv } from "./runtime-settings";
 
 /** ปิดฟังก์ชันข้อมูลอ่อนไหวเป็นค่าเริ่มต้นใน production จนกว่าจะเปิดอย่างชัดเจน */
-export function readPilotFeatures(env: NodeJS.ProcessEnv = process.env) {
+export function readPilotFeatures(env: NodeJS.ProcessEnv = runtimeEnv()) {
   const enabled = (value: string | undefined) =>
     value === undefined ? env.NODE_ENV !== "production" : value.trim().toLowerCase() === "true";
   return {

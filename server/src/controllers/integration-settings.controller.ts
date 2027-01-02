@@ -4,8 +4,8 @@ import { getRequestIpAddress } from "../lib/audit-log";
 import { sendAppEmail } from "../lib/email";
 import { resolveFormValidationMessage } from "../lib/http-error-message";
 import {
-  describeIntegrations, emailSettingsSchema, IntegrationError, loginMethodsSchema, saveEmailSettings, saveLoginMethods, saveSsoSettings,
-  ssoSettingsSchema, testSso,
+  aiSettingsSchema, describeIntegrations, emailSettingsSchema, IntegrationError, loginMethodsSchema, saveAiSettings, saveEmailSettings,
+  saveLoginMethods, saveSsoSettings, ssoSettingsSchema, testAi, testSso,
 } from "../lib/integration-settings";
 import { prisma } from "../lib/prisma";
 
@@ -38,10 +38,16 @@ export const getIntegrations = handle(async (_req, res) => { res.json(describeIn
 export const putLoginMethods = save(loginMethodsSchema, saveLoginMethods);
 export const putSsoSettings = save(ssoSettingsSchema, saveSsoSettings);
 export const putEmailSettings = save(emailSettingsSchema, saveEmailSettings);
+export const putAiSettings = save(aiSettingsSchema, saveAiSettings);
 
 export const postTestSso = handle(async (_req, res) => {
   await testSso();
   res.json({ message: "ติดต่อ KKU SSO ได้" });
+});
+
+export const postTestAi = handle(async (_req, res) => {
+  await testAi();
+  res.json({ message: "KKU AI ตอบกลับแล้ว" });
 });
 
 /** ส่งอีเมลทดสอบถึงผู้ดูแลที่กดเท่านั้น ไม่รับปลายทางจากคำขอ */

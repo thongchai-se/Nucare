@@ -1,5 +1,7 @@
 "use client";
 
+import { formatThaiDateTime } from "@/lib/student-dashboard";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Archive,
@@ -9,7 +11,7 @@ import {
   Server,
 } from "lucide-react";
 import { AcademicCalendarSettings } from "@/components/admin/academic-calendar-settings";
-import { EmailSettingsCard, INTEGRATIONS_URL, LoginMethodsCard, SsoSettingsCard } from "@/components/admin/integration-settings";
+import { AiSettingsCard, EmailSettingsCard, INTEGRATIONS_URL, LoginMethodsCard, SsoSettingsCard } from "@/components/admin/integration-settings";
 import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsCard } from "@/components/admin/settings-card";
 import { WebsiteSettings, type WebsiteSettingsValue } from "@/components/admin/website-settings";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
@@ -35,12 +37,13 @@ import {
 import api from "@/lib/axios";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 
-type SettingsTab = "system" | "login" | "email" | "hours" | "website";
+type SettingsTab = "system" | "login" | "email" | "ai" | "hours" | "website";
 
 const SETTINGS_TABS: Array<{ value: SettingsTab; label: string; hint: string }> = [
   { value: "system", label: "ระบบ", hint: "ดูสถานะระบบ และปิดปรับปรุงเมื่อจำเป็น" },
   { value: "login", label: "การเข้าสู่ระบบ", hint: "เลือกวิธีเข้าสู่ระบบ และตั้งค่า KKU SSO" },
   { value: "email", label: "อีเมล", hint: "ตั้งบัญชีที่ใช้ส่งอีเมล แล้วทดสอบก่อนใช้จริง" },
+  { value: "ai", label: "แชท AI", hint: "ใส่ API key ของ KKU AI แล้วเปิดแชทให้นักศึกษา" },
   { value: "hours", label: "เวลาทำการ", hint: "ตั้งเวลาแชทของผู้เชี่ยวชาญ และวันเริ่มภาคเรียน" },
   { value: "website", label: "เว็บไซต์", hint: "ข้อมูลติดต่อคณะ หน้าแรก และข้อความบน Google" },
 ];
@@ -90,7 +93,9 @@ type BrandFormState = {
 /** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง และข้อมูลคณะ */
 export function SettingsView() {
   const { pushToast } = useDashboardToast();
-  const [tab, setTab] = useState<SettingsTab>("system");
+  // ลิงก์จากหน้าอื่นเปิดแท็บที่ต้องแก้ได้เลย เช่น ?view=settings&tab=email
+  const requestedTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState<SettingsTab>(() => SETTINGS_TABS.find(({ value }) => value === requestedTab)?.value ?? "system");
   const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -390,7 +395,7 @@ export function SettingsView() {
       {/* ซ่อนแทนการถอดออก ค่าที่พิมพ์ค้างในแท็บอื่นจึงไม่หาย */}
       <div hidden={tab !== "system"} className="space-y-5">
       <SettingsCard id="settings-status" title="สถานะระบบ" error={healthError}
-        description={health?.timestamp ? `ตรวจล่าสุด ${new Date(health.timestamp).toLocaleString("th-TH")}` : undefined}
+        description={health?.timestamp ? `ตรวจล่าสุด ${formatThaiDateTime(health.timestamp)}` : undefined}
         action={
           <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => void loadHealth()} disabled={healthLoading}>
             <RefreshCw className="size-4" aria-hidden />รีเฟรช
@@ -468,6 +473,9 @@ export function SettingsView() {
           </div>
           <div hidden={tab !== "email"}>
             <EmailSettingsCard settings={integrations} onChange={(next) => { setIntegrations(next); void loadHealth(); }} />
+          </div>
+          <div hidden={tab !== "ai"}>
+            <AiSettingsCard settings={integrations} onChange={setIntegrations} />
           </div>
         </>
       ) : null}
@@ -558,7 +566,7 @@ export function SettingsView() {
 
       <div hidden={tab !== "website"} className="space-y-5">
       <SettingsCard id="settings-contact" title="ข้อมูลติดต่อคณะ" error={brandError}
-        description={settings?.updatedAt ? `แสดงท้ายเว็บไซต์ แก้ล่าสุด ${new Date(settings.updatedAt).toLocaleString("th-TH")}` : "แสดงท้ายเว็บไซต์"}
+        description={settings?.updatedAt ? `แสดงท้ายเว็บไซต์ แก้ล่าสุด ${formatThaiDateTime(settings.updatedAt)}` : "แสดงท้ายเว็บไซต์"}
         footer={
           <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => void saveBrand()} disabled={savingBrand || !brandForm}>
             {savingBrand ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}บันทึกข้อมูลคณะ

@@ -126,7 +126,7 @@ $COMPOSE logs --tail=100 server
 
 ## 6. AI API key
 
-หมุน/เพิกถอน API key ที่ผู้ให้บริการ AI ออกให้ จากนั้นแทนค่าไฟล์ที่ `NUCARE_AI_API_KEY_SECRET_FILE` ชี้อยู่ (ค่าเริ่มต้น `secrets/ai_api_key.txt`) ตั้งสิทธิ์ `600` และ recreate ด้วย AI override:
+หมุน/เพิกถอน API key ที่ผู้ให้บริการ AI ออกให้ ถ้าตั้ง key จากหน้าเว็บ ให้ใส่ key ใหม่ที่หน้า Admin → ตั้งค่าระบบ → แชท AI แล้วกด "บันทึก" มีผลทันที ถ้าใช้ไฟล์ ให้แทนค่าไฟล์ที่ `NUCARE_AI_API_KEY_SECRET_FILE` ชี้อยู่ (ค่าเริ่มต้น `secrets/ai_api_key.txt`) ตั้งสิทธิ์ `600` และ recreate ด้วย AI override:
 
 ```bash
 COMPOSE="docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -f docker-compose.faculty.ai.yml"

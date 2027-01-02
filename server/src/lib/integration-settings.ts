@@ -3,11 +3,14 @@ import { z } from "zod";
 import { writeAuditLog } from "./audit-log";
 import { resolveEmailProviderKind, parseSmtpPort, parseSmtpSecure, readSmtpPassword } from "./email";
 import { getFieldEncryption } from "./field-encryption";
+import { readPilotFeatures } from "./pilot-features";
 import { prisma } from "./prisma";
 import { getPrimaryClientOrigin } from "./request-origin";
 import { buildUserHasRoleWhere } from "./roles";
 import { readSetting, reloadRuntimeSettings, runtimeEnv, type RuntimeSettingKey } from "./runtime-settings";
 import { checkSsoProvider, getLoginMode, getLoginOptions, isHttps, isLoginModeForced, redirectUri, SsoError } from "./sso";
+import { KKU_SAFE_CHAT_MODELS, resolveKkuChatModel } from "./student-chat/kku-gen-models";
+import { checkKkuGen, resolveKkuGenApiKey, resolveKkuGenBaseUrl } from "./student-chat/kku-gen-provider";
 
 type Values = Partial<Record<RuntimeSettingKey, string>>;
 type Actor = { actorUserId: string; ipAddress: string | null };
@@ -54,9 +57,17 @@ export const emailSettingsSchema = z.discriminatedUnion("provider", [
   z.strictObject({ provider: z.literal("http"), url: webAddress, token: secret, from: z.union([z.literal(""), sender]) }),
 ]);
 
+export const aiSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  apiKey: secret,
+  baseUrl: webAddress,
+  model: z.enum(KKU_SAFE_CHAT_MODELS, { error: "เลือกโมเดลจากรายการ" }),
+});
+
 export type LoginMethodsInput = z.infer<typeof loginMethodsSchema>;
 export type SsoSettingsInput = z.infer<typeof ssoSettingsSchema>;
 export type EmailSettingsInput = z.infer<typeof emailSettingsSchema>;
+export type AiSettingsInput = z.infer<typeof aiSettingsSchema>;
 
 /** ค่าที่หน้าตั้งค่าแสดง รหัสลับบอกเพียงว่าตั้งไว้แล้วหรือยัง */
 export function describeIntegrations() {
@@ -79,6 +90,10 @@ export function describeIntegrations() {
       host: readSetting("SMTP_HOST") ?? "", port, secure: parseSmtpSecure(env.SMTP_SECURE, port),
       user: readSetting("SMTP_USER") ?? "", from: readSetting("SMTP_FROM") ?? "", passwordSet: Boolean(readSmtpPassword(env)),
       url: readSetting("EMAIL_HTTP_URL") ?? "", httpFrom: readSetting("EMAIL_HTTP_FROM") ?? "", tokenSet: Boolean(readSetting("EMAIL_HTTP_TOKEN")),
+    },
+    ai: {
+      enabled: readPilotFeatures().studentAiChatEnabled, apiKeySet: Boolean(resolveKkuGenApiKey()), baseUrl: resolveKkuGenBaseUrl(),
+      model: resolveKkuChatModel(readSetting("KKU_GEN_CHAT_MODEL")), models: KKU_SAFE_CHAT_MODELS,
     },
   };
 }
@@ -178,4 +193,35 @@ export async function saveEmailSettings(input: EmailSettingsInput, actor: Actor)
   await saveValues({
     EMAIL_PROVIDER: "http", EMAIL_HTTP_URL: input.url, EMAIL_HTTP_TOKEN: input.token, EMAIL_HTTP_FROM: input.from,
   }, ["EMAIL_HTTP_TOKEN"], { action, description: `ตั้งส่งอีเมลผ่าน HTTP API${input.token ? " และเปลี่ยนโทเคน" : ""}` }, actor);
+}
+
+const AI_PROBLEMS = {
+  unauthorized: "KKU AI ไม่รับ API key นี้ ตรวจ key แล้วลองใหม่",
+  limited: "API key นี้ใช้ครบโควตาแล้ว ลองใหม่ภายหลังหรือขอโควตาเพิ่ม",
+  rejected: "KKU AI ไม่รับคำขอ ตรวจโมเดลและที่อยู่ API",
+  unreachable: "ติดต่อ KKU AI ไม่ได้ ตรวจที่อยู่ API แล้วลองใหม่",
+} as const;
+
+/** ลองเรียก KKU AI จริงหนึ่งครั้ง ไม่ระบุค่าแปลว่าใช้ค่าที่บันทึกไว้ */
+export async function testAi(options: { apiKey?: string; baseUrl?: string; model?: AiSettingsInput["model"] } = {}): Promise<void> {
+  const apiKey = options.apiKey ?? resolveKkuGenApiKey();
+  if (!apiKey) throw new IntegrationError(409, "บันทึก API key ก่อนทดสอบ");
+  const result = await checkKkuGen({
+    apiKey, baseUrl: options.baseUrl ?? resolveKkuGenBaseUrl(), model: options.model ?? resolveKkuChatModel(readSetting("KKU_GEN_CHAT_MODEL")),
+  });
+  if (result !== "ok") throw new IntegrationError(502, AI_PROBLEMS[result]);
+}
+
+/** บันทึกค่าแชท AI จะเปิดให้นักศึกษาใช้ได้เมื่อ KKU AI ตอบกลับด้วยค่าชุดนี้แล้วเท่านั้น ส่วนการปิดทำได้เสมอ */
+export async function saveAiSettings(input: AiSettingsInput, actor: Actor): Promise<void> {
+  const baseUrl = input.baseUrl.replace(/\/+$/, "");
+  const hadKey = Boolean(resolveKkuGenApiKey());
+  // ปิดอยู่ก็ต้องตรวจ ไม่เช่นนั้น key เดิมจะถูกส่งไปที่อยู่ใหม่ตอนเปิดครั้งหน้า
+  if (input.enabled || hadKey) requireSecret(input.apiKey, hadKey, baseUrl === resolveKkuGenBaseUrl(), "API key");
+  if (input.enabled) await testAi({ apiKey: input.apiKey, baseUrl, model: input.model });
+  await saveValues({
+    STUDENT_AI_CHAT_ENABLED: String(input.enabled), CHAT_PROVIDER: "kku", AI_API_KEY: input.apiKey, KKU_GEN_BASE_URL: baseUrl, KKU_GEN_CHAT_MODEL: input.model,
+  }, ["AI_API_KEY"], {
+    action: "admin.integration.ai", description: `${input.enabled ? "เปิด" : "ปิด"}แชท AI โมเดล ${input.model}${input.apiKey ? " และเปลี่ยน API key" : ""}`,
+  }, actor);
 }

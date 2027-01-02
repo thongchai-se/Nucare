@@ -1,6 +1,7 @@
 import { createKkuGenChatProvider, resolveKkuGenApiKey, resolveKkuGenBaseUrl } from "./kku-gen-provider";
 import { resolveKkuChatModel } from "./kku-gen-models";
 import { createMockChatProvider } from "./mock-provider";
+import { readSetting } from "../runtime-settings";
 import type { ChatProvider } from "./types";
 
 /** กัน production ใช้ mock chat โดยไม่ตั้งใจ (ยกเว้น ALLOW_MOCK_CHAT=true) */
@@ -8,7 +9,7 @@ export function assertChatReadyForEnvironment(): void {
   if (process.env.NODE_ENV !== "production") {
     return;
   }
-  const providerName = process.env.CHAT_PROVIDER?.trim().toLowerCase() || "mock";
+  const providerName = readSetting("CHAT_PROVIDER")?.toLowerCase() || "mock";
   if (providerName === "mock" && process.env.ALLOW_MOCK_CHAT?.trim().toLowerCase() === "true") {
     return;
   }
@@ -28,13 +29,13 @@ export function assertChatReadyForEnvironment(): void {
  * - kku / kku-gen = KKU Gen AI (Gemini/GPT/Claude เท่านั้น)
  */
 export const getStudentChatProvider = (): ChatProvider => {
-  const providerName = (process.env.CHAT_PROVIDER || "mock").trim().toLowerCase();
+  const providerName = (readSetting("CHAT_PROVIDER") || "mock").toLowerCase();
 
   if (providerName === "kku" || providerName === "kku-gen") {
     return createKkuGenChatProvider({
       apiKey: resolveKkuGenApiKey() ?? "",
       baseUrl: resolveKkuGenBaseUrl(),
-      model: resolveKkuChatModel(process.env.KKU_GEN_CHAT_MODEL),
+      model: resolveKkuChatModel(readSetting("KKU_GEN_CHAT_MODEL")),
     });
   }
 

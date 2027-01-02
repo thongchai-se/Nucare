@@ -10,8 +10,8 @@ import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import api from "@/lib/axios";
 import {
-  parseEmailForm, parseSsoForm, toEmailForm, toSsoForm,
-  type EmailForm, type IntegrationSettings, type LoginMethods, type SsoForm,
+  parseAiForm, parseEmailForm, parseSsoForm, toAiForm, toEmailForm, toSsoForm,
+  type AiForm, type EmailForm, type IntegrationSettings, type LoginMethods, type SsoForm,
 } from "@/lib/integration-settings";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { UI_ACTION_PRIMARY_COMPACT, UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_STATUS_DONE, UI_STATUS_NEUTRAL } from "@/lib/ui-classes";
@@ -221,6 +221,59 @@ export function EmailSettingsCard({ settings, onChange }: CardProps) {
           </>
         ) : null}
       </div>
+    </SettingsCard>
+  );
+}
+
+/** เปิดปิดแชท AI ของนักศึกษา และ key ที่ใช้เรียก KKU AI */
+export function AiSettingsCard({ settings, onChange }: CardProps) {
+  const { busy, error, setError, run } = useCardAction();
+  const { ai } = settings;
+  const [form, setForm] = useState<AiForm>(() => toAiForm(ai));
+  const set = (next: Partial<AiForm>) => { setError(""); setForm((current) => ({ ...current, ...next })); };
+  const field = (key: "apiKey" | "baseUrl") => ({ id: `ai-${key}`, value: form[key], onChange: (value: string) => set({ [key]: value }) });
+
+  const save = async (action: "save" | "toggle") => {
+    const enabled = action === "toggle" ? !ai.enabled : ai.enabled;
+    const parsed = parseAiForm(form, enabled, ai.apiKeySet);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0].message);
+      return;
+    }
+    const success = action === "save" ? "บันทึกค่าแชท AI แล้ว" : enabled ? "เปิดแชท AI แล้ว" : "ปิดแชท AI แล้ว";
+    const data = await run(action, () => api.put<IntegrationSettings>(`${INTEGRATIONS_URL}/ai`, parsed.data), success, "บันทึกค่าแชท AI ไม่สำเร็จ");
+    if (data) { onChange(data); setForm(toAiForm(data.ai)); }
+  };
+
+  return (
+    <SettingsCard id="settings-ai" title="แชท AI ของนักศึกษา" description="ข้อความที่นักศึกษาพิมพ์ในแชทจะส่งไปที่ KKU AI เพื่อใช้ตอบ ระบบลองเรียก KKU AI ก่อนเปิดใช้ทุกครั้ง"
+      action={<span className={`${STATUS_BADGE_COMPACT} ${ai.enabled ? UI_STATUS_DONE : UI_STATUS_NEUTRAL}`}>{ai.enabled ? "เปิดอยู่" : "ปิดอยู่"}</span>}
+      error={error} onSubmit={() => void save(ai.enabled ? "save" : "toggle")}
+      footer={<>
+        <button type="button" className={UI_BUTTON_SECONDARY} disabled={Boolean(busy) || !ai.apiKeySet}
+          onClick={() => void run("test", () => api.post<{ message: string }>(`${INTEGRATIONS_URL}/ai/test`), ({ message }) => message, "ทดสอบการเชื่อมต่อไม่สำเร็จ")}>
+          <Spinner on={busy === "test"} />ทดสอบการเชื่อมต่อ
+        </button>
+        <button type="button" className={UI_BUTTON_SECONDARY} disabled={Boolean(busy)} onClick={() => void save(ai.enabled ? "toggle" : "save")}>
+          <Spinner on={busy === (ai.enabled ? "toggle" : "save")} />{ai.enabled ? "ปิดแชท AI" : "บันทึกโดยยังไม่เปิด"}
+        </button>
+        <button type="submit" className={UI_BUTTON_PRIMARY} disabled={Boolean(busy)}>
+          <Spinner on={busy === (ai.enabled ? "save" : "toggle")} />{ai.enabled ? "บันทึก" : "บันทึกและเปิดใช้"}
+        </button>
+      </>}>
+      <div className="grid gap-4 md:grid-cols-2">
+        <SettingsField {...field("apiKey")} label="API key ของ KKU AI" type="password" maxLength={1000} autoComplete="new-password" placeholder={secretPlaceholder(ai.apiKeySet)} hint="เก็บแบบเข้ารหัสและไม่แสดงซ้ำ" />
+        <div>
+          <label htmlFor="ai-model" className={SETTINGS_LABEL}>โมเดล</label>
+          <select id="ai-model" value={form.model} onChange={(event) => set({ model: event.target.value })} className={SETTINGS_INPUT}>
+            {ai.models.map((model) => <option key={model} value={model}>{model}</option>)}
+          </select>
+        </div>
+      </div>
+      <details className="mt-4 rounded-xl border border-slate-200 px-4 open:pb-4">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-slate-800">ตั้งค่าขั้นสูง</summary>
+        <SettingsField {...field("baseUrl")} className="pt-1" label="ที่อยู่ API" type="url" maxLength={300} autoComplete="off" hint="เปลี่ยนที่อยู่แล้วต้องกรอก API key ใหม่" />
+      </details>
     </SettingsCard>
   );
 }

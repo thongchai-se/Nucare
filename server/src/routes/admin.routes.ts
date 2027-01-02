@@ -1,5 +1,5 @@
 import {
-  getIntegrations, postTestEmail, postTestSso, putEmailSettings, putLoginMethods, putSsoSettings,
+  getIntegrations, postTestAi, postTestEmail, postTestSso, putAiSettings, putEmailSettings, putLoginMethods, putSsoSettings,
 } from "../controllers/integration-settings.controller";
 import { Role } from "@prisma/client";
 import { Router } from "express";
@@ -210,6 +210,8 @@ router.put("/system/integrations/sso", putSsoSettings);
 router.post("/system/integrations/sso/test", postTestSso);
 router.put("/system/integrations/email", putEmailSettings);
 router.post("/system/integrations/email/test", postTestEmail);
+router.put("/system/integrations/ai", putAiSettings);
+router.post("/system/integrations/ai/test", postTestAi);
 
 router.get(
   "/students/study-year-promotion",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseEmailForm, parseSsoForm, toEmailForm, toSsoForm, type IntegrationSettings } from "./integration-settings";
+import { parseAiForm, parseEmailForm, parseSsoForm, toAiForm, toEmailForm, toSsoForm, type IntegrationSettings } from "./integration-settings";
 
 const sso: IntegrationSettings["sso"] = {
   issuerUrl: "", clientId: "", clientSecretSet: false, scopes: "openid email profile", emailClaim: "email", studentIdClaim: "", employeeIdClaim: "",
@@ -29,4 +29,12 @@ test("อีเมลส่งเฉพาะค่าของวิธีท�
     { provider: "smtp", host: "smtp.example", port: 587, secure: false, user: "mailer", password: "x", from: "a@b.test" });
   assert.equal(parseEmailForm({ ...smtp, port: "70000" }, { passwordSet: true, tokenSet: false }).success, false);
   assert.deepEqual(parseEmailForm({ ...form, provider: "http", url: "https://mail.example" }, email).data, { provider: "http", url: "https://mail.example", token: undefined, from: "" });
+});
+
+test("แชท AI ต้องมี key ก่อนเปิด และเว้นว่างใช้ key เดิม", () => {
+  const form = toAiForm({ enabled: false, apiKeySet: false, baseUrl: "https://ai.example/v1", model: "m1", models: ["m1"] });
+  assert.match(parseAiForm(form, true, false).error!.issues[0].message, /API key/);
+  assert.deepEqual(parseAiForm(form, true, true).data, { enabled: true, apiKey: undefined, baseUrl: "https://ai.example/v1", model: "m1" });
+  assert.equal(parseAiForm(form, false, false).success, true);
+  assert.equal(parseAiForm({ ...form, baseUrl: "ai.example" }, false, true).success, false);
 });
