@@ -1,15 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BrandLockup } from "@/components/brand-lockup";
 import { useAuth } from "@/context/auth.context";
 import { useSiteSettings } from "@/context/site-settings.context";
-import {
-  facultyBrandNavy,
-  facultyBrandOrange,
-  facultyEnglishBanner,
-  facultyName,
-  universityName,
-} from "@/lib/brand";
 import { hasPendingDocumentPreview } from "./document-loading-preview";
 import styles from "./heart-loader.module.css";
 
@@ -37,20 +31,7 @@ function DocumentLoader() {
             <path className={styles.point} pathLength="1" d={heartPath} filter={`url(#${glowId})`} />
           </g>
         </svg>
-        <div className="flex flex-col items-center gap-2.5 text-center sm:gap-3">
-          <span className="font-display text-[clamp(2.25rem,7vw,4rem)] font-medium leading-none tracking-tight text-[#112f55]">
-            Nu<span style={{ color: facultyBrandNavy }}>care</span>
-          </span>
-          <div className="space-y-1.5">
-            <p className="font-display text-[19px] font-bold leading-snug sm:text-[22px]">
-              <span className="inline-block" style={{ color: facultyBrandNavy }}>{facultyName}</span>{" "}
-              <span className="inline-block" style={{ color: facultyBrandOrange }}>{universityName}</span>
-            </p>
-            <p lang="en" className="text-[11px] font-semibold tracking-wide text-slate-600 sm:text-xs">
-              {facultyEnglishBanner}
-            </p>
-          </div>
-        </div>
+        <BrandLockup />
       </div>
       <span className="sr-only">กำลังโหลดหน้า</span>
     </div>
