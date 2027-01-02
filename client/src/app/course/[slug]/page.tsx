@@ -3,7 +3,7 @@ import { contentPageMetadata } from "@/lib/content-pages.server";
 
 type Props = { params: Promise<{ slug: string }> };
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 export const generateMetadata = async ({ params }: Props) => contentPageMetadata("COURSE", (await params).slug);
 
 export default async function Page({ params }: Props) {

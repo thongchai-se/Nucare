@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { type MouseEvent, useEffect, useMemo, useState } from "react";
-import LegalTopNav from "@/components/legal-top-nav";
+import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
@@ -150,7 +150,7 @@ export default function PrivacyPolicyPage() {
     <>
       <div className="fixed inset-0 -z-20 bg-[radial-gradient(circle_at_15%_20%,rgba(186,230,253,0.55),transparent_36%),radial-gradient(circle_at_82%_8%,rgba(125,211,252,0.45),transparent_32%),linear-gradient(135deg,#f8fafc_0%,#f0f9ff_40%,#eef2ff_100%)]" />
       <div className="fixed inset-0 -z-10 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.35)_40%,transparent_80%)]" />
-      <LegalTopNav active="privacy" />
+      <PublicHeader />
 
       {isMobileTopicsOpen ? (
         <div className="fixed inset-0 z-[80] lg:hidden">
@@ -245,7 +245,7 @@ export default function PrivacyPolicyPage() {
                 <p className="mb-4 text-lg text-slate-600">ระบบจัดการและดูแลสุขภาวะนักศึกษา (Wellbeing System)</p>
                 <div className="flex flex-wrap items-center gap-4 text-sm text-slate-600">
                   <span className="flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4" /> อัปเดตล่าสุด: 31 ธันวาคม 2026
+                    <Calendar className="h-4 w-4" /> อัปเดตล่าสุด: 31 ธันวาคม 2569
                   </span>
                 </div>
               </div>

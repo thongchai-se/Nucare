@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Cookie, FileText, ShieldCheck } from "lucide-react";
-import LegalTopNav from "@/components/legal-top-nav";
+import { PublicHeader } from "@/components/public-header";
 import LegalFooter from "@/components/legal-footer";
 
 export default function TermsPage() {
   return (
     <>
-      <LegalTopNav active="terms" />
+      <PublicHeader />
 
       <main className="min-h-screen bg-slate-50 pb-10 pt-28 sm:pb-14 sm:pt-32">
       <div className="mx-auto max-w-[102rem] px-3 sm:px-4 lg:px-5">

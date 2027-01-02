@@ -1,5 +1,6 @@
 "use client";
 
+import { ImageFileInput } from "@/components/ui/image-file-input";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 import { X } from "lucide-react";
@@ -21,7 +22,7 @@ import {
   type SurveyReminderFields,
 } from "@/lib/site-announcements";
 import { readFileAsDataUrl } from "@/lib/site-media-api";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_FILTER_CHIP } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_FILTER_CHIP, UI_PAGE_TITLE } from "@/lib/ui-classes";
 import type { SurveyStatus } from "@/types/survey";
 
 const endpoint = "/api/student-development/announcements";
@@ -29,7 +30,7 @@ const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2
 const labelClass = "block space-y-1 text-sm font-medium text-slate-700";
 const editorClass = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6";
 const editorTitleClass = "text-lg font-semibold text-slate-950 sm:text-xl";
-const footerClass = "flex flex-wrap gap-2 border-t border-slate-200 pt-4";
+const footerClass = "flex flex-wrap justify-center gap-3 border-t border-slate-200 pt-4";
 const settingsTabs = ["หน้าเว็บ", "หน้านักศึกษา", "แบบสอบถาม"] as const;
 const surveyReminderOptions = [
   {
@@ -176,10 +177,10 @@ function PublicAnnouncementEditor({
             <SnoozeDaysField value={value.snoozeDays} onChange={(snoozeDays) => setValue({ ...value, snoozeDays })} />
           </div>
           <div className="min-w-0 space-y-2">
-            <label className={labelClass}>
+            <div className={labelClass}>
               <span>รูปประกาศ</span>
-              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" aria-describedby={fileHintId} className={`${inputClass} file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:font-medium file:text-blue-800`} onChange={(event) => void pickImage(event)} />
-            </label>
+              <ImageFileInput ref={fileInputRef} label="เลือกรูปประกาศ" aria-describedby={fileHintId} onChange={(event) => void pickImage(event)} />
+            </div>
             <p id={fileHintId} className="text-sm text-slate-600">JPEG, PNG หรือ WebP ขนาดไม่เกิน 2 MB</p>
             {imageUrl ? (
               <div className="space-y-2">
@@ -210,8 +211,8 @@ function PublicAnnouncementEditor({
         </div>
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
         <div className={footerClass}>
-          <button type="submit" className={UI_BUTTON_PRIMARY}>{saving ? "กำลังบันทึก…" : "บันทึกหน้าเว็บ"}</button>
           <button type="button" className={UI_BUTTON_SECONDARY} disabled={!imageUrl && !value.title.trim() && !value.message.trim()} onClick={() => setPreviewOpen(true)}>ดูตัวอย่าง</button>
+          <button type="submit" className={UI_BUTTON_PRIMARY}>{saving ? "กำลังบันทึก…" : "บันทึกหน้าเว็บ"}</button>
         </div>
       </fieldset>
       {previewOpen ? <SiteAnnouncementDialog {...value} imageUrl={imageUrl} onClose={() => setPreviewOpen(false)} /> : null}
@@ -427,7 +428,7 @@ export function AnnouncementSettings() {
   return (
     <section className="space-y-4 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-xl font-medium text-slate-950 sm:text-2xl">จัดการป๊อปอัป</h1>
+        <h1 className={UI_PAGE_TITLE}>ป๊อปอัปประกาศ</h1>
         {settings || error ? (
           <button type="button" className={UI_BUTTON_SECONDARY} disabled={savingPublic || savingStudent} onClick={() => {
             setSettings(null);

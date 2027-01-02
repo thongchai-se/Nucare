@@ -1,5 +1,6 @@
 "use client";
 
+import { ImageFileInput } from "@/components/ui/image-file-input";
 import { useCallback, useEffect, useId, useState } from "react";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
@@ -62,15 +63,14 @@ export function ActivityAlbum({
   };
 
   const content = <>
-    {admin && <label className="mb-4 block text-sm font-medium text-slate-800">
-      เพิ่มภาพตามลำดับที่เลือก (JPEG, PNG หรือ WebP ไม่เกิน 2 MB ต่อภาพ)
-      <input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={busy || loading}
-        className="mt-2 block w-full text-sm" onChange={event => {
+    {admin && <div className="mb-4 space-y-2 text-sm font-medium text-slate-800">
+      <p>เพิ่มภาพตามลำดับที่เลือก (JPEG, PNG หรือ WebP ไม่เกิน 2 MB ต่อภาพ)</p>
+      <ImageFileInput multiple label="เลือกภาพเพื่อเพิ่มในอัลบั้ม" disabled={busy || loading} onChange={event => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
           if (files.length) void run(() => upload(files));
         }} />
-    </label>}
+    </div>}
     {notice && !error && <p role="status" className="mb-2 text-sm text-slate-600">{notice}</p>}
     {error && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
     {loading && <InlineLoader variant="media" label="กำลังโหลดภาพกิจกรรม" />}

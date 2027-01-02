@@ -524,7 +524,7 @@ export default function ManageStudentsPage() {
         <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <h1 className={UI_PAGE_TITLE}>จัดการนักศึกษา</h1>
-            <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีนักศึกษาโดยเฉพาะ แยกออกจากบุคลากรเพื่อให้ค้นหา แก้ไข และตรวจสอบได้ง่ายขึ้น</p>
+            <p className={UI_PAGE_DESCRIPTION}>ค้นหา เพิ่ม และแก้ไขบัญชีนักศึกษา</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <RosterExportButton filters={rosterFilters} total={total} disabled={loadingUsers} />

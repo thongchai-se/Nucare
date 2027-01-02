@@ -35,7 +35,8 @@ const isTransientSessionError = (error: unknown): boolean => {
     return true;
   }
 
-  return axiosError.response.status === 409 || axiosError.response.status >= 500;
+  // 429 คือส่งคำขอถี่เกินไป ไม่ได้แปลว่าหมดสิทธิ์เข้าใช้
+  return [409, 429].includes(axiosError.response.status) || axiosError.response.status >= 500;
 };
 
 const getSessionUser = async (): Promise<User | null> => {

@@ -18,7 +18,7 @@ export function PublicityView() {
     <SiteMediaManager
       apiBasePath="/api/student-development/site-media"
       slots={slots}
-      heading="สื่อสาธารณะและกิจกรรมหน้านักศึกษา"
+      heading="สื่อประชาสัมพันธ์"
       description="จัดการรูปและคลิป YouTube ที่แสดงบนหน้าหลักและหน้านักศึกษา"
     />
   );

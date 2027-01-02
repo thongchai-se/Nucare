@@ -1,5 +1,7 @@
 "use client";
 
+import { ImageFileInput } from "@/components/ui/image-file-input";
+import { formatThaiDate } from "@/lib/student-dashboard";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GripVertical, ImagePlus, Pencil, Trash2, Video } from "lucide-react";
@@ -15,7 +17,7 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import { getYoutubeEmbedId } from "@/lib/home-media";
 import { listEditableMediaCategories } from "@/lib/media-category";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
-import { UI_FILTER_CHIP, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_FILTER_CHIP, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE } from "@/lib/ui-classes";
 import { invalidatePublicSiteMediaCache } from "@/hooks/use-public-site-media";
 import {
   readSiteMediaArticle,
@@ -405,11 +407,8 @@ export function SiteMediaManager({
             type="button"
             disabled={!activeSlotForReorder || loadedQuery !== query || items.length < 2 || reordering || loading}
             onClick={() => setReorderMode((value) => !value)}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              reorderMode
-                ? "border-rose-300 bg-rose-600 text-white hover:bg-rose-700"
-                : "border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:text-blue-700"
-            }`}
+            aria-pressed={reorderMode}
+            className={UI_BUTTON_SECONDARY}
             title={
               activeSlotForReorder
                 ? "เปิดโหมดลากจัดเรียงในช่องที่เลือก"
@@ -423,7 +422,7 @@ export function SiteMediaManager({
             type="button"
             onClick={openCreate}
             disabled={reorderMode}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className={UI_BUTTON_PRIMARY}
           >
             {(lockedSlot ?? slotFilter) === "HOME_VIDEO" ? (
               <Video className="h-4 w-4" />
@@ -565,7 +564,7 @@ export function SiteMediaManager({
                   {item.slot === "HOME_VIDEO" && item.tag ? <p className="mt-1 text-xs text-slate-600">{item.tag}</p> : null}
                   <p className="mt-1 text-xs text-slate-600">
                     {item.slot === "HOME_GALLERY" && !reorderMode
-                      ? `เพิ่มเมื่อ ${new Date(item.createdAt).toLocaleDateString("th-TH")}`
+                      ? `เพิ่มเมื่อ ${formatThaiDate(item.createdAt)}`
                       : `ลำดับแสดง ${index + 1}`}
                   </p>
                   {item.href && item.slot !== "HOME_VIDEO" ? (
@@ -718,18 +717,13 @@ export function SiteMediaManager({
                   </span>
                 </label>
               ) : (
-                <label className="block text-sm">
+                <div className="block text-sm">
                   <span className="mb-1 block font-bold text-slate-700">
                     ไฟล์รูป {editingId ? "(เว้นว่างถ้าไม่เปลี่ยน)" : ""}
                   </span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(event) => void onPickImage(event.target.files?.[0] ?? null)}
-                    className="w-full text-sm"
-                  />
+                  <ImageFileInput label="เลือกไฟล์รูป" onChange={(event) => void onPickImage(event.target.files?.[0] ?? null)} />
                   {imageError ? <p role="alert" className="mt-2 text-sm text-red-700">{imageError}</p> : null}
-                </label>
+                </div>
               )}
 
               {(isVideoSlot || isGallerySlot) && (

@@ -4,7 +4,7 @@ import { readContentPageLinks } from "@/lib/content-pages.server";
 import { SEO_PAGES } from "@/lib/seo-pages";
 import { metadataBase } from "@/lib/site-metadata";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 /** เฉพาะหน้าสาธารณะ รวมหน้าที่แอดมินเผยแพร่ ไม่เปิดเผยเส้นทางหลังเข้าสู่ระบบ */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

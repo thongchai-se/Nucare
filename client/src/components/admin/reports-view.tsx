@@ -1,5 +1,6 @@
 "use client";
 
+import { formatThaiDateTime } from "@/lib/student-dashboard";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
 import Link from "next/link";
 import { BarChart3, FileSpreadsheet, Shield } from "lucide-react";
@@ -114,7 +115,7 @@ export function ReportsView({ loading, summary, error, onOpenAudit }: ReportsVie
                   </span>
                 </li>
               </ul>
-              <p className="mt-4 text-xs text-slate-600">อัปเดตเมื่อ {new Date(summary.generatedAt).toLocaleString("th-TH")}</p>
+              <p className="mt-4 text-xs text-slate-600">อัปเดตเมื่อ {formatThaiDateTime(summary.generatedAt)}</p>
             </section>
           </div>
         </>

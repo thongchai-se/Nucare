@@ -25,14 +25,14 @@ function useContentPageLinks() {
   return links;
 }
 
-export default function LegalFooter({ compact = false }: { compact?: boolean }) {
+export default function LegalFooter() {
   const { settings } = useSiteSettings();
   const pageLinks = useContentPageLinks();
 
   return (
-    <footer className={`mt-auto border-t-4 border-[#278ACA] bg-blue-900 pb-8 text-white ${compact ? "pt-8 sm:pt-10 lg:pt-12" : "pt-16"}`}>
-      <div className={`mx-auto ${compact ? "max-w-7xl px-4 sm:px-6 lg:px-8" : "max-w-[102rem] px-3 sm:px-4 lg:px-5"}`}>
-        <div className={`grid grid-cols-1 md:grid-cols-3 ${compact ? "mb-8 gap-7 md:gap-8" : "mb-12 gap-10"}`}>
+    <footer className="mt-auto border-t-4 border-[#278ACA] bg-blue-900 pb-8 text-white pt-8 sm:pt-10 lg:pt-12">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 mb-8 gap-7 md:gap-8">
           <div className="col-span-1">
             <div className="mb-5">
               <AppBrand size="compact" tone="onDark" />
@@ -75,7 +75,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
           </div>
 
           <div>
-            <h4 className="mb-5 inline-block border-b border-blue-700 pb-2 text-lg font-bold">{compact ? "ติดต่อเรา" : "Contact Us"}</h4>
+            <h4 className="mb-5 inline-block border-b border-blue-700 pb-2 text-lg font-bold">ติดต่อเรา</h4>
             <ul className="space-y-3 text-sm text-blue-100">
               <li>
                 โทร :{" "}
@@ -93,7 +93,7 @@ export default function LegalFooter({ compact = false }: { compact?: boolean }) 
         </div>
 
         <div className="flex flex-col items-center justify-between gap-4 border-t border-blue-800 pt-6 text-xs text-blue-200 md:flex-row">
-          <p>© 2026 {settings.facultyEnglishFullName}. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} {settings.facultyEnglishFullName}. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
             <Link href={PRIVACY_POLICY_PATH} className="transition-colors hover:text-white">
               นโยบายความเป็นส่วนตัว (Privacy)

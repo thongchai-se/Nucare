@@ -22,7 +22,7 @@ export const UI_CHIP_INACTIVE =
 
 export const UI_FILTER_CHIP = {
   base: "rounded-full px-3.5 py-1.5 text-xs font-bold ui-press disabled:opacity-60",
-  active: "bg-blue-700 text-white",
+  active: "bg-[#0057A8] text-white",
   inactive: "border border-slate-200 bg-white text-slate-600 hover:border-blue-200 hover:text-blue-700",
 };
 

@@ -11,6 +11,7 @@ export default function ActivitiesPage() {
     <>
       <PublicHeader activePath="/activities" />
       <main className="mx-auto min-h-screen max-w-7xl px-4 pb-16 pt-28 sm:px-6 sm:pt-32 lg:px-8">
+        <h1 className="mb-6 text-3xl font-semibold text-slate-900 sm:text-4xl">พื้นที่กิจกรรม</h1>
         <ActivityCollection />
       </main>
       <LegalFooter />

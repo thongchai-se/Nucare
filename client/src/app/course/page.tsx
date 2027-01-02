@@ -5,7 +5,7 @@ import { contentPageHref } from "@/lib/content-pages";
 import { readContentPageLinks } from "@/lib/content-pages.server";
 import { publicPageMetadata } from "@/lib/seo-pages";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 export const generateMetadata = () => publicPageMetadata("/course");
 
 export default async function CoursesPage() {

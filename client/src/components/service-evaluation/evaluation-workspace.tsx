@@ -108,7 +108,15 @@ export function EvaluationWorkspace({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="space-y-5">
-      <h1 className={UI_PAGE_TITLE}>แบบประเมินความพึงพอใจ</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className={UI_PAGE_TITLE}>แบบประเมินความพึงพอใจ</h1>
+        {!reportId && !draft ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className={UI_BUTTON_SECONDARY} disabled={loading} onClick={() => setAttempt((count) => count + 1)}><RefreshCw className="size-4" aria-hidden /> โหลดรายการใหม่</button>
+            {canManage ? <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setDraft({ item: null })}><Plus className="size-4" aria-hidden /> สร้างแบบประเมิน</button> : null}
+          </div>
+        ) : null}
+      </div>
       <RoleToast open={Boolean(notice)} title={notice?.title ?? ""} tone={notice?.tone} onClose={() => setNotice(undefined)} />
       {reportId && !draft ? (
         <>
@@ -123,10 +131,6 @@ export function EvaluationWorkspace({ canManage }: { canManage: boolean }) {
         }} />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            {canManage ? <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => setDraft({ item: null })}><Plus className="size-4" aria-hidden /> สร้างแบบประเมิน</button> : null}
-            <button type="button" className={UI_BUTTON_SECONDARY} disabled={loading} onClick={() => setAttempt((count) => count + 1)}><RefreshCw className="size-4" aria-hidden /> โหลดรายการใหม่</button>
-          </div>
           {error ? <InlineAlert>{error}</InlineAlert> : null}
           {loading && !data ? <InlineLoader variant="table" label="กำลังโหลดรายการแบบประเมิน" /> : null}
           {data ? (

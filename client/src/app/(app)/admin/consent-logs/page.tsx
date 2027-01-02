@@ -1,5 +1,6 @@
 "use client";
 
+import { formatThaiDate } from "@/lib/student-dashboard";
 import { useEffect, useState } from "react";
 import { AdminPage, AdminViewChips } from "@/components/admin/admin-page";
 import { InlineAlert } from "@/components/ui/inline-alert";
@@ -25,6 +26,8 @@ type ConsentLog = {
 type ConsentPage = { logs: ConsentLog[]; total: number; page: number; pageSize: number };
 
 const when = new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" });
+/** ฉบับของข้อความยินยอมตั้งชื่อด้วยวันที่ประกาศ */
+const versionLabel = (version: string) => /^\d{4}-\d{2}-\d{2}$/.test(version) ? formatThaiDate(version) : version;
 
 /** ผลความยินยอมหนึ่งครั้ง คุกกี้แบ่งตามว่ายอมให้เก็บสถิติหรือไม่ */
 function consentResult(log: ConsentLog, kind: ConsentKind) {
@@ -104,7 +107,7 @@ function ConsentLogList({ kind }: { kind: ConsentKind }) {
                   <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm text-slate-700">
                     {log.owner?.code ? <><dt>รหัส</dt><dd className="tabular-nums">{log.owner.code}</dd></> : null}
                     <dt>วันเวลา</dt><dd>{when.format(new Date(log.createdAt))}</dd>
-                    <dt>ฉบับ</dt><dd>{log.version}</dd>
+                    <dt>ฉบับ</dt><dd>{versionLabel(log.version)}</dd>
                     {kind === "cookie" ? <><dt>IP</dt><dd>{formatAuditIpAddress(log.ipAddress)}</dd></> : null}
                   </dl>
                 </RosterMobileCard>
@@ -128,7 +131,7 @@ function ConsentLogList({ kind }: { kind: ConsentKind }) {
                     {log.owner?.code ? <p className="mt-0.5 text-xs tabular-nums text-slate-600">{log.owner.code}</p> : null}
                   </RosterTd>
                   <RosterTd><span className={`${STATUS_BADGE_COMPACT} ${result.tone}`}>{result.label}</span></RosterTd>
-                  <RosterTd className="whitespace-nowrap tabular-nums">{log.version}</RosterTd>
+                  <RosterTd className="whitespace-nowrap tabular-nums">{versionLabel(log.version)}</RosterTd>
                   {kind === "cookie" ? <RosterTd className="[overflow-wrap:anywhere]">{formatAuditIpAddress(log.ipAddress)}</RosterTd> : null}
                 </RosterRow>
               );

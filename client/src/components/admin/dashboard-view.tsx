@@ -130,7 +130,8 @@ export function DashboardView(props: DashboardViewProps) {
           tone="amber"
           icon={Mail}
           title="ยังไม่ได้เปิดส่งอีเมลแจ้งเตือน"
-          description="อาจารย์และเจ้าหน้าที่จะเห็นเรื่องใหม่เมื่อเปิดเว็บเท่านั้น แจ้งผู้ดูแลเซิร์ฟเวอร์ให้ตั้งค่าอีเมลของคณะ"
+          description="อาจารย์และเจ้าหน้าที่จะเห็นเรื่องใหม่เมื่อเปิดเว็บเท่านั้น"
+          action={<Link href="/admin?view=settings&tab=email" className={UI_ACTION_PRIMARY_COMPACT}>ตั้งค่าอีเมล</Link>}
         />
       ) : null}
       {waiting.map((item) => (
@@ -216,11 +217,11 @@ export function DashboardView(props: DashboardViewProps) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <DashboardPanel title="อัปเดตฐานข้อมูลแบบกลุ่ม" icon={UploadCloud}>
-          <p className="max-w-md text-sm leading-6 text-slate-600">
+          <p className="text-sm leading-6 text-slate-600">
             นำเข้านักศึกษา บุคลากร หรืออาจารย์ที่ปรึกษาพร้อมนักศึกษาในความดูแลจากไฟล์ Excel หรือ CSV ระบบตรวจชนิดไฟล์และตรวจข้อมูลก่อนบันทึก
           </p>
-          <div className="mt-5 flex flex-col gap-3 sm:max-w-sm">
-            <Link href="/admin/import" className={`${UI_BUTTON_PRIMARY} text-center`}>
+          <div className="mt-5 flex justify-center">
+            <Link href="/admin/import" className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}>
               นำเข้าข้อมูล
             </Link>
           </div>
@@ -268,6 +269,7 @@ export function DashboardView(props: DashboardViewProps) {
                 label="อีเมลแจ้งเตือน"
                 value={systemHealth.emailEnabled ? "เปิดส่งแล้ว" : "ยังไม่ได้ตั้งค่า"}
                 ok={systemHealth.emailEnabled}
+                warn={!systemHealth.emailEnabled}
               />
             ) : null}
             <StatusRow

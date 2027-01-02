@@ -101,7 +101,7 @@ export const listPublicContentPages = async (_req: Request, res: Response, next:
       where: { isPublished: true }, orderBy: contentPageOrder, take: MAX_PAGES,
       select: { kind: true, slug: true, title: true, summary: true, updatedAt: true },
     });
-    res.set("Cache-Control", "public, max-age=30").json({ pages });
+    res.set("Cache-Control", "no-cache").json({ pages });
   } catch (error) {
     next(error);
   }
@@ -116,7 +116,7 @@ export const getPublicContentPage = async (req: Request, res: Response, next: Ne
   }
   try {
     const page = await prisma.contentPage.findFirst({ where: { ...query.data, isPublished: true }, select: publicPageSelect });
-    if (page) res.set("Cache-Control", "public, max-age=30").json({ page });
+    if (page) res.set("Cache-Control", "no-cache").json({ page });
     else res.status(404).json({ message: "ไม่พบหน้านี้" });
   } catch (error) {
     next(error);

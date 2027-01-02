@@ -1,8 +1,10 @@
 "use client";
 
 import { RecordTable } from "@/components/ui/record-table";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Send } from "lucide-react";
+import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsCard, SettingsField } from "@/components/admin/settings-card";
 import { AdminPage } from "@/components/admin/admin-page";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RoleToast } from "@/components/role-toast";
@@ -19,8 +21,6 @@ import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 const PROGRESS_POLL_MS = 3_000;
 const emptyDraft = { audience: "", subject: "", body: "" };
-const field = "mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30 disabled:bg-slate-50";
-const fieldLabel = "block text-sm font-semibold text-slate-900";
 const when = new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" });
 const count = (value: number) => value.toLocaleString("th-TH");
 
@@ -109,34 +109,34 @@ function EmailBlasts() {
 
   return (
     <>
-      <form noValidate className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" onSubmit={(event) => { event.preventDefault(); review(); }}>
-        <div className="max-w-3xl space-y-5">
-          {disabled ? <InlineAlert tone="warning">ระบบยังไม่ได้ตั้งค่าอีเมล จึงยังส่งไม่ได้</InlineAlert> : null}
+      <SettingsCard id="email-blast" title="เขียนอีเมล" error={formError} onSubmit={review}
+        footer={<button type="submit" disabled={disabled || sending} className={`${UI_BUTTON_PRIMARY} w-full sm:w-auto`}><Send className="size-4" aria-hidden />ตรวจและส่ง</button>}>
+        {disabled ? (
+          <InlineAlert tone="warning" className="mb-5">
+            ยังส่งไม่ได้เพราะยังไม่ได้ตั้งค่าอีเมล <Link href="/admin?view=settings&tab=email" className="font-semibold underline underline-offset-2">ไปตั้งค่าอีเมล</Link>
+          </InlineAlert>
+        ) : null}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-x-8">
           <div>
-            <label htmlFor="blast-audience" className={fieldLabel}>ผู้รับ</label>
-            <select id="blast-audience" value={audience} onChange={(event) => update({ audience: event.target.value })} className={`${field} min-h-11 sm:max-w-sm`}>
+            <label htmlFor="blast-audience" className={SETTINGS_LABEL}>ผู้รับ</label>
+            <select id="blast-audience" value={audience} onChange={(event) => update({ audience: event.target.value })} aria-describedby="blast-audience-count" className={SETTINGS_INPUT}>
               <option value="" disabled>เลือกกลุ่มผู้รับ</option>
               {EMAIL_AUDIENCES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
-            <p aria-live="polite" className="mt-1.5 min-h-5 text-sm text-slate-700">
-              {ready ? `ส่งได้ ${count(ready.recipients)} คน${ready.withoutEmail ? ` · อีก ${count(ready.withoutEmail)} คนไม่มีอีเมลในระบบ` : ""}` : ""}
+            <p id="blast-audience-count" aria-live="polite" className="mt-1 text-sm leading-6 text-slate-700">
+              {ready ? `ส่งได้ ${count(ready.recipients)} คน${ready.withoutEmail ? ` · อีก ${count(ready.withoutEmail)} คนไม่มีอีเมลในระบบ` : ""}` : "เลือกแล้วระบบจะนับจำนวนผู้รับให้"}
             </p>
           </div>
-          <div>
-            <label htmlFor="blast-subject" className={fieldLabel}>หัวข้อ</label>
-            <input id="blast-subject" value={draft.subject} maxLength={150} autoComplete="off" className={field} onChange={(event) => update({ subject: event.target.value })} />
-          </div>
-          <div>
-            <label htmlFor="blast-body" className={fieldLabel}>ข้อความ</label>
-            <textarea id="blast-body" value={draft.body} maxLength={5000} rows={8} aria-describedby="blast-body-hint" className={`${field} leading-6`} onChange={(event) => update({ body: event.target.value })} />
-            <p id="blast-body-hint" className="mt-1.5 text-sm text-slate-600">ระบบต่อท้ายลิงก์เข้าสู่ระบบให้ ไม่ควรใส่ข้อมูลสุขภาพหรือชื่อนักศึกษา</p>
-          </div>
-          {formError ? <InlineAlert>{formError}</InlineAlert> : null}
-          <div className="flex justify-center">
-            <button type="submit" disabled={disabled || sending} className={`${UI_BUTTON_PRIMARY} min-h-11 w-full sm:w-auto`}><Send className="size-4" aria-hidden />ตรวจและส่ง</button>
+          <div className="space-y-5">
+            <SettingsField id="blast-subject" label="หัวข้อ" value={draft.subject} maxLength={150} autoComplete="off" onChange={(subject) => update({ subject })} />
+            <div>
+              <label htmlFor="blast-body" className={SETTINGS_LABEL}>ข้อความ</label>
+              <textarea id="blast-body" value={draft.body} maxLength={5000} rows={9} aria-describedby="blast-body-hint" className={`${SETTINGS_INPUT} leading-6`} onChange={(event) => update({ body: event.target.value })} />
+              <p id="blast-body-hint" className="mt-1 text-sm leading-6 text-slate-600">ระบบต่อท้ายลิงก์เข้าสู่ระบบให้ ไม่ควรใส่ข้อมูลสุขภาพหรือชื่อนักศึกษา</p>
+            </div>
           </div>
         </div>
-      </form>
+      </SettingsCard>
 
       <section aria-labelledby="blast-history" className="rounded-2xl border border-slate-200 bg-white shadow-sm">
         <h2 id="blast-history" className="border-b border-slate-200 px-5 py-4 text-base font-semibold text-slate-950 sm:px-6">ประวัติการส่ง</h2>

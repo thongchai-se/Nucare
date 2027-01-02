@@ -553,7 +553,7 @@ export default function ManageStaffPage() {
         <div className="ui-split-row flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
             <h1 className={UI_PAGE_TITLE}>จัดการบุคลากร</h1>
-            <p className={UI_PAGE_DESCRIPTION}>ดูแลบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ แยกจากบัญชีนักศึกษาอย่างชัดเจน</p>
+            <p className={UI_PAGE_DESCRIPTION}>ค้นหา เพิ่ม และแก้ไขบัญชีอาจารย์ ผู้เชี่ยวชาญ ผู้บริหาร และผู้ดูแลระบบ</p>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
             <RosterExportButton filters={rosterFilters} total={total} disabled={loadingUsers} />

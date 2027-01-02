@@ -441,6 +441,8 @@ export function ExecutiveStudentLookup({
             canGoPrev={roster.page > 1}
             canGoNext={roster.page * roster.pageSize < roster.total}
             pending={loading}
+            totalPages={Math.ceil(roster.total / roster.pageSize)}
+            onPageChange={(page) => setPageSelection({ scope, page })}
             onPrev={() => setPageSelection({ scope, page: roster.page - 1 })}
             onNext={() => setPageSelection({ scope, page: roster.page + 1 })}
           />

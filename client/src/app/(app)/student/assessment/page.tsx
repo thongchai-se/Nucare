@@ -21,6 +21,7 @@ import {
   type ActiveStudentSurveyResponse,
   formatThaiDate,
   getApiErrorMessage,
+  formatThaiDateTime,
 } from "@/lib/student-dashboard";
 import { getPendingStudentSurveys, getStudentSurveyHref, getStudentSurveyKey, getSurveyClosesAtLabel, SURVEY_AUDIENCE_NOTICE, type StudentSurveyItem } from "@/lib/student-survey";
 import type { StudentSurveyAdvice, Survey } from "@/types/survey";
@@ -163,7 +164,7 @@ function StudentAssessmentContent() {
               <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_NEUTRAL}`}>ทำแล้ว</span>
             </div>
             <p className="mt-1 text-sm text-slate-600">
-              ส่งเมื่อ {primarySubmittedAt ? new Date(primarySubmittedAt).toLocaleString("th-TH") : "-"}
+              ส่งเมื่อ {formatThaiDateTime(primarySubmittedAt ?? null)}
             </p>
 
             <dl className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">

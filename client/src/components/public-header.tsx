@@ -130,7 +130,7 @@ export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: Publi
               </Link>
             ))}
 
-            {activePath === "/" && <HotlineLink />}
+            <HotlineLink />
             {loading && (
               <SkeletonRegion label="กำลังตรวจสอบบัญชี">
                 <SkeletonBlock className="h-10 w-28" />
@@ -161,7 +161,7 @@ export function PublicHeader({ activePath, onLogin, mobileMenuButtonRef }: Publi
           </div>
 
           <div className="flex items-center gap-1 lg:hidden">
-            {activePath === "/" && <HotlineLink mobile />}
+            <HotlineLink mobile />
             <button
               ref={menuButtonRef}
               type="button"

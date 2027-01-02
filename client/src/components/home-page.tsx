@@ -218,7 +218,7 @@ export function HomePage() {
         fallbackFocusRef={mobileMenuButtonRef}
       />
 
-      <LegalFooter compact />
+      <LegalFooter />
     </div>
   );
 }

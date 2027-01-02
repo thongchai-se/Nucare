@@ -211,7 +211,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             onClick={() => setOverlayMode("byYear")}
             className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
               overlayMode === "byYear"
-                ? "border-slate-800 bg-slate-800 text-white"
+                ? "border-[#0057A8] bg-[#0057A8] text-white"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -222,7 +222,7 @@ export function ExecutiveScreeningOverviewCharts({ yearFilter }: ExecutiveScreen
             onClick={() => setOverlayMode("metrics")}
             className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
               overlayMode === "metrics"
-                ? "border-slate-800 bg-slate-800 text-white"
+                ? "border-[#0057A8] bg-[#0057A8] text-white"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >

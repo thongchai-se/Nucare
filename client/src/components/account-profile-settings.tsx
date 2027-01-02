@@ -16,7 +16,7 @@ import { formatOfficeRoom } from "@/lib/office-room";
 import { formatThaiPhoneDisplay, phoneTelHref } from "@/lib/phone-display";
 import { canManageStaffProfile, getAssignedRoles, hasRole, roleLabelMap } from "@/lib/roles";
 import { readFileAsDataUrl } from "@/lib/site-media-api";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CARD } from "@/lib/ui-classes";
+import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_CARD, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
 
 type AccountProfile = { name: string; phone: string | null; image: string | null; officeRoom?: string | null };
 type EditableField = "contact" | "photo";
@@ -321,8 +321,8 @@ export function AccountProfileSettings({ isStudent = false }: { isStudent?: bool
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="text-2xl font-bold leading-snug text-slate-900">โปรไฟล์</h1>
-        <p className="mt-1 text-sm leading-6 text-slate-600">ข้อมูลบัญชีและช่องทางติดต่อสำหรับการให้คำปรึกษา</p>
+        <h1 className={UI_PAGE_TITLE}>โปรไฟล์</h1>
+        <p className={UI_PAGE_DESCRIPTION}>ข้อมูลบัญชีและช่องทางติดต่อสำหรับการให้คำปรึกษา</p>
       </header>
 
       {!profile ? <div className={UI_CARD + " p-5 sm:p-6"}>{loadState}</div> : (

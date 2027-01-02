@@ -63,6 +63,7 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "admin.integration.login": "เปลี่ยนวิธีเข้าสู่ระบบ",
   "admin.integration.sso": "แก้ค่า KKU SSO",
   "admin.integration.email": "แก้ค่าการส่งอีเมล",
+  "admin.integration.ai": "แก้ค่าแชท AI",
   "admin.survey.create": "สร้างแบบประเมิน",
   "admin.survey.update": "แก้ไขแบบประเมิน",
   "admin.survey.delete": "ลบแบบประเมิน",
@@ -174,6 +175,25 @@ const ACTION_LABEL_MAP: Record<string, string> = {
   "service-evaluation.update": "แก้ไขแบบประเมินความพึงพอใจ",
   "service-evaluation.status": "เปลี่ยนสถานะแบบประเมินความพึงพอใจ",
   "service-evaluation.respond": "มีผู้ตอบแบบประเมินความพึงพอใจ",
+  "admin.advisor-assignment.import": "นำเข้าการจับคู่อาจารย์ที่ปรึกษา",
+  "admin.site-settings.update": "แก้การตั้งค่าระบบ",
+  "advisor.appointment.create": "นัดพบนักศึกษา",
+  "advisor.care-record.create": "บันทึกการพูดคุย",
+  "alerts.close": "ปิดการแจ้งเตือน",
+  "backup.unhealthy": "การสำรองข้อมูลไม่สำเร็จ",
+  "crisis-contact.create": "บันทึกผลการติดต่อเรื่องเร่งด่วน",
+  "executive.assessment-history.export": "ดาวน์โหลดประวัติผลประเมิน",
+  "executive.referral-detail.view": "เปิดดูรายละเอียดเคสส่งต่อ",
+  "mental-health.referral.hospital": "ส่งต่อโรงพยาบาล",
+  "mental-health.referral.hospital-outcome": "บันทึกผลจากโรงพยาบาล",
+  "mental-health.referral.take-over": "รับช่วงเคสต่อ",
+  "student-care.reminder.send": "ส่งข้อความเตือนนักศึกษา",
+  "student-development.referral.claim": "รับเคสส่งต่อ",
+  "student-development.referral.detail-read": "เปิดดูรายละเอียดเคสส่งต่อ",
+  "student.counseling-request.cancel": "ยกเลิกคำขอปรึกษา",
+  "system.account-retention.delete": "ลบบัญชีที่พ้นกำหนดเก็บ",
+  "system.erasure.profile-cleanup": "ลบรูปโปรไฟล์ตามคำขอลบข้อมูล",
+  "system.health-data-retention.purge": "ลบข้อมูลสุขภาพที่พ้นกำหนดเก็บ",
 };
 
 const ACTION_DETAIL_MAP: Record<string, string> = {
@@ -202,6 +222,7 @@ const ACTION_DETAIL_MAP: Record<string, string> = {
   "admin.integration.login": "เปิดหรือปิดการเข้าด้วยรหัสผ่านและ KKU SSO",
   "admin.integration.sso": "เปลี่ยนค่าเชื่อมต่อ KKU SSO",
   "admin.integration.email": "เปลี่ยนวิธีหรือบัญชีที่ใช้ส่งอีเมล",
+  "admin.integration.ai": "เปิดปิดแชท AI หรือเปลี่ยน key และโมเดลของ KKU AI",
   "admin.survey.create": "สร้างแบบประเมินใหม่ในระบบ",
   "admin.survey.update": "ปรับปรุงเนื้อหาหรือการตั้งค่าแบบประเมิน",
   "admin.survey.delete": "ลบแบบประเมินออกจากระบบ",
@@ -310,6 +331,17 @@ const ENTITY_LABEL_MAP: Record<string, string> = {
   EmailBlast: "อีเมลประกาศ",
   SiteMediaItem: "สื่อหน้าเว็บ",
   ServiceEvaluation: "แบบประเมินความพึงพอใจ",
+  AccessRequest: "คำขอเข้าใช้ระบบ",
+  Backup: "การสำรองข้อมูล",
+  CareRecord: "บันทึกการดูแล",
+  ContentPage: "หน้าเว็บไซต์",
+  CrisisContact: "การติดต่อเรื่องเร่งด่วน",
+  HealthDataRetention: "การเก็บข้อมูลสุขภาพ",
+  MentalHealthAppointment: "นัดหมายผู้เชี่ยวชาญ",
+  Security: "ความปลอดภัย",
+  SiteSettings: "การตั้งค่าระบบ",
+  StudentMeeting: "นัดพบนักศึกษา",
+  SurveyVersion: "เวอร์ชันแบบประเมิน",
 };
 
 const OP_LABEL_MAP: Record<string, string> = {
@@ -338,6 +370,63 @@ const OP_LABEL_MAP: Record<string, string> = {
   IDENTIFIED: "ระบุตัวตน",
   STUDENT: "นักศึกษา",
   SPECIALIST: "ผู้เชี่ยวชาญ",
+  PENDING: "รอดำเนินการ",
+  APPROVED: "อนุมัติแล้ว",
+  REJECTED: "ไม่อนุมัติ",
+  ACCEPTED: "รับเรื่องแล้ว",
+  IN_PROGRESS: "กำลังดำเนินการ",
+  SCHEDULED: "นัดแล้ว",
+  COMPLETED: "เสร็จแล้ว",
+  CLOSED: "ปิดแล้ว",
+  CANCELLED: "ยกเลิกแล้ว",
+  DELETED: "ลบแล้ว",
+  OPEN: "เปิดอยู่",
+  DRAFT: "ฉบับร่าง",
+  ADVISOR: "อาจารย์ที่ปรึกษา",
+  INSTRUCTOR: "อาจารย์ผู้สอน",
+  STUDENT_DEVELOPMENT: "งานพัฒนานักศึกษา",
+  MENTAL_HEALTH: "ผู้เชี่ยวชาญ",
+  COUNSELING_CENTER: "ศูนย์ให้คำปรึกษา",
+  EXECUTIVE: "ผู้บริหาร",
+  ADMIN: "ผู้ดูแลระบบ",
+  true: "ใช่",
+  false: "ไม่ใช่",
+  success: "สำเร็จ",
+  failed: "ไม่สำเร็จ",
+  blocked: "ถูกระงับ",
+  replied: "ตอบแล้ว",
+  returned: "ส่งคืนแล้ว",
+  done: "เสร็จแล้ว",
+  cleared: "ล้างแล้ว",
+  hidden: "ซ่อนแล้ว",
+  inactive: "บัญชีปิดใช้งาน",
+  not_found: "ไม่พบบัญชี",
+  bad_password: "รหัสผ่านไม่ถูกต้อง",
+  revoked_all: "ออกจากระบบทุกเครื่อง",
+  safety_guidance: "ให้ช่องทางช่วยเหลือ",
+  set: "ตั้งค่า",
+  sso: "KKU SSO",
+  logout: "ออกจากระบบ",
+  view: "เปิดดู",
+  export: "ดาวน์โหลด",
+  reopen: "เปิดอีกครั้ง",
+  takeover: "รับช่วงต่อ",
+  follow_up: "ติดตามผล",
+  assign_advisor: "กำหนดอาจารย์ที่ปรึกษา",
+  advisor_assignment_import: "นำเข้าการจับคู่อาจารย์ที่ปรึกษา",
+  acknowledge_screening_review: "รับทราบผลคัดกรอง",
+  view_screening_review_detail: "เปิดดูรายละเอียดผลคัดกรอง",
+  record_screening_follow_up: "บันทึกการติดตามผลคัดกรอง",
+  refer_from_screening: "ส่งต่อจากผลคัดกรอง",
+  counseling_request: "ขอคำปรึกษา",
+  create_care_record: "บันทึกการดูแล",
+  dismiss_signal: "ปิดสัญญาณ",
+  force_delete: "ลบพร้อมคำตอบ",
+  promote_all_years: "เลื่อนชั้นปี",
+  publish_version: "เผยแพร่เวอร์ชัน",
+  read_follow_ups: "เปิดดูการติดตาม",
+  read_sensitive_detail: "เปิดดูรายละเอียดข้อมูลอ่อนไหว",
+  reschedule_appointment: "เลื่อนนัดหมาย",
 };
 
 const META_KEY_LABEL_MAP: Record<string, string> = {
@@ -381,6 +470,53 @@ const META_KEY_LABEL_MAP: Record<string, string> = {
   phone: "เบอร์โทร",
   officeRoom: "ห้องพักอาจารย์",
   image: "รูปโปรไฟล์",
+  alerts: "การแจ้งเตือน",
+  batch: "ชุดที่",
+  cancelledAppointments: "นัดที่ยกเลิก",
+  careLevel: "ระดับการติดตาม",
+  category: "หมวด",
+  changed: "ที่เปลี่ยน",
+  channel: "ช่องทาง",
+  consultations: "คำขอปรึกษา",
+  cutoff: "ก่อนวันที่",
+  declineOnly: "เฉพาะที่ไม่ยินยอม",
+  declinedCount: "ไม่ยินยอม",
+  emailFailed: "อีเมลส่งไม่สำเร็จ",
+  emailSentCount: "ส่งอีเมลแล้ว",
+  emailUnsentCount: "อีเมลที่ไม่ได้ส่ง",
+  employeeId: "รหัสบุคลากร",
+  followUpDays: "ติดตามในอีก (วัน)",
+  graduatedCount: "สำเร็จการศึกษา",
+  guardianPhone: "เบอร์ผู้ปกครอง",
+  hasNote: "มีหมายเหตุ",
+  inApp: "แจ้งในระบบ",
+  inAppSentCount: "แจ้งในระบบแล้ว",
+  instrument: "แบบประเมิน",
+  issueKinds: "ประเภทปัญหา",
+  method: "วิธี",
+  page: "หน้า",
+  path: "เส้นทาง",
+  previousAcceptedByUserId: "ผู้รับเรื่องเดิม",
+  previousOwner: "ผู้ดูแลเดิม",
+  promotedCount: "เลื่อนชั้นแล้ว",
+  published: "เผยแพร่",
+  reasonCode: "เหตุผล",
+  recipientCount: "จำนวนผู้รับ",
+  referralIds: "รายการส่งต่อ",
+  responseCount: "จำนวนคำตอบ",
+  returnedToQueue: "คืนเข้าคิว",
+  role: "บทบาท",
+  route: "เส้นทาง",
+  scope: "ขอบเขต",
+  sourceId: "ต้นทาง",
+  sourceType: "ประเภทต้นทาง",
+  studentCount: "จำนวนนักศึกษา",
+  target: "ปลายทาง",
+  teacherId: "อาจารย์",
+  type: "ประเภท",
+  unchanged: "ไม่เปลี่ยน",
+  unexpectedError: "ข้อผิดพลาด",
+  version: "เวอร์ชัน",
 };
 
 /** สร้างเลขอ้างอิงบันทึกระบบแบบทางการ (ไม่โชว์ CUID) */
@@ -503,6 +639,9 @@ const formatMetadataValue = (key: string, value: string): string =>
     ? formatOfficialRecordCode({ id: value, entityType: METADATA_REFERENCE_TYPES[key] })
     : value;
 
+/** รหัสภายในที่ใช้ไล่ log บนเซิร์ฟเวอร์ ไม่มีความหมายกับผู้อ่านหน้านี้ */
+const HIDDEN_METADATA_KEYS = new Set(["reqId", "identifierKind"]);
+
 const parseMetadataPairs = (description: string): Array<{ key: string; value: string }> => {
   const pairs: Array<{ key: string; value: string }> = [];
   for (const part of description.split(/\s+/)) {
@@ -512,7 +651,7 @@ const parseMetadataPairs = (description: string): Array<{ key: string; value: st
     }
     const key = part.slice(0, separatorIndex).trim();
     const value = part.slice(separatorIndex + 1).trim();
-    if (!key || !value) {
+    if (!key || !value || HIDDEN_METADATA_KEYS.has(key)) {
       continue;
     }
     pairs.push({ key, value });
@@ -526,7 +665,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
     return null;
   }
 
-  const text = description.trim();
+  const text = description.replace(/\s*\[req:[^\]]*\]/g, "").trim();
   if (!text || text === "ok") {
     return null;
   }
@@ -537,7 +676,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
 
   const pairs = parseMetadataPairs(text);
   if (pairs.length === 0) {
-    return text;
+    return /^reqId=\S+$/.test(text) ? null : text;
   }
 
   const opPair = pairs.find((pair) => pair.key === "op");
@@ -546,7 +685,7 @@ export function humanizeAuditMetadata(description: string | null | undefined): s
       .filter((pair) => pair.key !== "op")
       .map((pair) => {
         const keyLabel = META_KEY_LABEL_MAP[pair.key] ?? pair.key;
-        return `${keyLabel} ${formatMetadataValue(pair.key, pair.value)}`;
+        return `${keyLabel} ${OP_LABEL_MAP[pair.value] ?? formatMetadataValue(pair.key, pair.value)}`;
       });
 
     if (extras.length === 0) {
