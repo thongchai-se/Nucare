@@ -95,7 +95,7 @@ bash scripts/deploy-faculty.sh
 
    ถ้าขึ้นว่าไม่พบ `/app/uploads` แปลว่ายังไม่เคยอัปโหลดรูป ให้ข้ามได้
 
-2. เตรียมโดเมน HTTPS ที่ reverse proxy ส่งต่อมายัง `127.0.0.1:89` การเข้าด้วย `http://<IP>:89` จากเครื่องอื่นใช้ไม่ได้แล้ว
+2. เตรียมโดเมน HTTPS ที่ reverse proxy ส่งต่อมายังพอร์ต `89` ถ้า proxy อยู่คนละเครื่อง ให้เพิ่มค่าตาม [เมื่อ reverse proxy อยู่คนละเครื่อง](#เมื่อ-reverse-proxy-อยู่คนละเครื่อง) ในข้อ 3 ด้วย การเข้าด้วย `http://<IP>:89` จากเครื่องอื่นใช้ไม่ได้แล้ว
 3. ดึง commit ที่ผ่าน CI แล้วแก้ `.env.faculty`
 
    ```text
@@ -120,6 +120,13 @@ bash scripts/deploy-faculty.sh
    (umask 077; set -o noclobber; printf 'k1:%s\n' "$(openssl rand -base64 32)" > secrets/faculty/field_encryption_keys.txt)
    (umask 077; set -o noclobber; openssl rand -hex 32 > secrets/faculty/backup_passphrase.txt)
    sudo chown 1000:1000 secrets/faculty/*.txt
+   ```
+
+   ถ้าบัญชีบนเครื่องไม่มี `sudo` ให้ใช้คำสั่งนี้แทน เจ้าของไฟล์ยังเป็นบัญชีที่ deploy และ container อ่านได้ผ่าน group 1000
+
+   ```bash
+   docker run --rm -e OWNER="$(id -u)" -v "$PWD/secrets/faculty:/s" alpine:3.20 \
+     sh -c 'chown "$OWNER:1000" /s/*.txt && chmod 640 /s/*.txt'
    ```
 
 5. เปิด `backup` ก่อน เพราะสคริปต์ deploy จะหยุดถ้าพบฐานเดิมแต่ไม่มีตัวสำรอง คำสั่งนี้ใช้ volume ฐานข้อมูลเดิม ห้ามใช้ `down -v`
@@ -409,13 +416,34 @@ bash scripts/rehearse-faculty-restore.sh backups/nucare-YYYYMMDD-HHMMSS.dump \
 
 ## 8) เปิดบริการผ่าน HTTPS
 
-1. ให้ผู้ดูแลคณะตั้งโดเมน ใบรับรอง TLS และ reverse proxy ไปยัง `127.0.0.1:89` บนเครื่องเดียวกัน พร้อมเปลี่ยนเส้นทาง HTTP สาธารณะไป HTTPS หาก proxy อยู่คนละเครื่อง ให้ตั้ง bind address และ firewall เพื่อให้เฉพาะ proxy ติดต่อ upstream ได้
+1. ให้ผู้ดูแลคณะตั้งโดเมน ใบรับรอง TLS และ reverse proxy ไปยัง `127.0.0.1:89` บนเครื่องเดียวกัน พร้อมเปลี่ยนเส้นทาง HTTP สาธารณะไป HTTPS หาก proxy อยู่คนละเครื่อง ให้ทำตาม[หัวข้อด้านล่าง](#เมื่อ-reverse-proxy-อยู่คนละเครื่อง)
 2. ตั้ง `NUCARE_PUBLIC_APP_ORIGIN` เป็น HTTPS origin จริง คง `NUCARE_AUTH_COOKIE_SECURE=true` และ `NUCARE_AUTH_COOKIE_ALLOW_INSECURE=false`
 3. ให้ HTTPS proxy เขียนทับ `X-Forwarded-For` ด้วย IP ต้นทางที่เชื่อถือได้ เช่น `proxy_set_header X-Forwarded-For $remote_addr;` สำหรับ Nginx ที่รับคำขอโดยตรงจากผู้ใช้ Faculty Compose ใช้ `NUCARE_TRUST_PROXY_HOPS=1` และให้ Next ส่ง header นี้ถึง API ระบบนับการใส่รหัสผิดต่อบัญชีและ IP (`NUCARE_AUTH_RATE_LIMIT_MAX`) พร้อมเพดานรวมต่อ IP (`NUCARE_AUTH_RATE_LIMIT_IP_MAX`) ตรวจการแบ่งโควตา login จากอย่างน้อยสอง IP จริงก่อนเปิด pilot และให้ request body limit รองรับ `NUCARE_JSON_BODY_LIMIT` ซึ่งมีค่าเริ่มต้น 4 MB
 4. สร้าง image ใหม่และตรวจสุขภาพ รวมถึงทดสอบ login กับ refresh ผ่าน HTTPS:
    ```bash
    docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --build --wait
    ```
+
+### เมื่อ reverse proxy อยู่คนละเครื่อง
+
+ใช้กับ reverse proxy ส่วนกลางของมหาวิทยาลัยที่ส่งต่อมาเป็น HTTPS แก้ `.env.faculty` ดังนี้ แล้วรัน `bash scripts/deploy-faculty.sh`
+
+```text
+NUCARE_CLIENT_BIND_ADDRESS=0.0.0.0
+NUCARE_TLS_ENABLED=true
+NUCARE_TLS_PROXY_ADDRESS=<IP ของ reverse proxy>
+```
+
+- สคริปต์เพิ่ม service `tls` จาก [TLS override](../docker-compose.faculty.tls.yml) มารับพอร์ต 89 แทน `client` และสร้างใบรับรองภายในที่ `secrets/faculty/tls_certificate.pem` กับ `tls_key.pem` ให้ครั้งเดียว ผู้ใช้เห็นใบรับรองของมหาวิทยาลัย ไม่ใช่ไฟล์นี้
+- ใบรับรองภายในลงนามเอง reverse proxy จึงต้องไม่ตรวจใบรับรองปลายทาง ถ้ามหาวิทยาลัยให้ใบรับรองมา ให้ตั้ง `NUCARE_TLS_CERTIFICATE_FILE` และ `NUCARE_TLS_KEY_FILE`
+- reverse proxy ต้องส่ง IP ผู้ใช้ใน `X-Forwarded-For` ระบบรับค่านี้จาก `NUCARE_TLS_PROXY_ADDRESS` เท่านั้น ถ้าไม่ส่งมา ผู้ใช้ทุกคนจะถูกนับเป็น IP เดียวกันตอนจำกัดการใส่รหัสผิด
+- เมื่อสั่ง Compose เองด้วย `up` ให้เพิ่ม `-f docker-compose.faculty.tls.yml` ทุกครั้ง ไม่เช่นนั้น `client` จะแย่งพอร์ต 89 กับ `tls`
+
+ตรวจบนเครื่องคณะ ผลต้องเป็น `200`
+
+```bash
+curl -ks -o /dev/null -w '%{http_code}\n' https://127.0.0.1:89/api/health/ready
+```
 
 ### HTTP สำหรับสาธิตด้วยข้อมูลจำลองบนเครื่องเดียวกัน
 

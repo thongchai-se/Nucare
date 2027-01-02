@@ -1,0 +1,38 @@
+# ตัวรับ HTTPS จาก reverse proxy ของมหาวิทยาลัย ใช้โดย docker-compose.faculty.tls.yml
+map "${NUCARE_PUBLIC_APP_ORIGIN}" $public_host {
+    default $host;
+    "~^https://(?<origin_host>[^/]+)$" $origin_host;
+}
+
+server {
+    listen 8443 ssl;
+    server_tokens off;
+
+    ssl_certificate     /run/secrets/tls_certificate;
+    ssl_certificate_key /run/secrets/tls_key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # เชื่อ IP ผู้ใช้เฉพาะที่ reverse proxy เครื่องนี้บอก คนที่ต่อตรงเข้ามาปลอม IP ไม่ได้
+    set_real_ip_from ${NUCARE_TLS_PROXY_ADDRESS};
+    real_ip_header X-Forwarded-For;
+
+    # เปิดที่อยู่เดิมแบบ http:// ให้ไปที่โดเมนจริงแทนข้อความผิดพลาดของ nginx
+    error_page 497 =301 ${NUCARE_PUBLIC_APP_ORIGIN}$request_uri;
+
+    # ตรงกับ NUCARE_JSON_BODY_LIMIT=4mb และเผื่อส่วนหัวเล็กน้อย
+    client_max_body_size 5m;
+
+    # หาที่อยู่ใหม่ทุกครั้งที่ client ถูกสร้างใหม่ ไม่เช่นนั้นจะค้าง 502 จนกว่าจะเริ่ม nginx ใหม่
+    resolver 127.0.0.11 valid=10s;
+    set $client_upstream http://client:3000;
+
+    location / {
+        proxy_pass $client_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $public_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host $public_host;
+        proxy_read_timeout 120s;
+    }
+}

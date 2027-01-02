@@ -1,0 +1,46 @@
+# ใช้คู่กับ docker-compose.faculty.yml เมื่อ reverse proxy อยู่คนละเครื่องและส่งต่อมาเป็น HTTPS
+# พอร์ตของเว็บย้ายมาอยู่ที่ service tls ส่วน client เข้าถึงได้เฉพาะในเครือข่าย Docker
+x-tls-certificate-source: &tls_certificate_source ${NUCARE_TLS_CERTIFICATE_FILE:-./secrets/faculty/tls_certificate.pem}
+x-tls-key-source: &tls_key_source ${NUCARE_TLS_KEY_FILE:-./secrets/faculty/tls_key.pem}
+
+services:
+  client:
+    ports: !reset []
+
+  tls:
+    image: nginx:1.28-alpine
+    container_name: ${NUCARE_RESOURCE_PREFIX:-${COMPOSE_PROJECT_NAME:-nucare}}-tls
+    depends_on:
+      client:
+        condition: service_healthy
+    environment:
+      NUCARE_PUBLIC_APP_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
+      NUCARE_TLS_PROXY_ADDRESS: ${NUCARE_TLS_PROXY_ADDRESS:?NUCARE_TLS_PROXY_ADDRESS is required}
+    networks:
+      - edge
+    ports:
+      - "${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}:${NUCARE_CLIENT_PORT:-89}:8443"
+    volumes:
+      - ./deploy/nginx/faculty-tls.conf.template:/etc/nginx/templates/default.conf.template:ro
+    secrets:
+      - tls_certificate
+      - tls_key
+    healthcheck:
+      test: ["CMD", "curl", "-kfsS", "-m", "3", "-o", "/dev/null", "https://127.0.0.1:8443/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+    mem_limit: 64m
+
+secrets:
+  tls_certificate:
+    file: *tls_certificate_source
+  tls_key:
+    file: *tls_key_source

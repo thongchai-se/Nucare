@@ -56,6 +56,19 @@ fi
 if [[ "${NUCARE_STUDENT_AI_CHAT_ENABLED:-false}" == "true" ]]; then
   COMPOSE_ARGS+=(-f docker-compose.faculty.ai.yml)
 fi
+case "${NUCARE_TLS_ENABLED:-false}" in
+  false) ;;
+  true)
+    COMPOSE_ARGS+=(-f docker-compose.faculty.tls.yml)
+    if [[ ! "${NUCARE_TLS_PROXY_ADDRESS:-}" =~ ^[0-9a-fA-F.:]+(/[0-9]{1,3})?$ ]]; then
+      bad "NUCARE_TLS_PROXY_ADDRESS must be the IP address of the university reverse proxy"
+    fi
+    if [[ "${NUCARE_PUBLIC_APP_ORIGIN:-}" != https://* ]]; then
+      bad "NUCARE_TLS_ENABLED requires an HTTPS NUCARE_PUBLIC_APP_ORIGIN"
+    fi
+    ;;
+  *) bad "NUCARE_TLS_ENABLED must be true or false" ;;
+esac
 LOGIN_MODE="${NUCARE_AUTH_LOGIN_MODE:-password}"
 case "$LOGIN_MODE" in
   password) ;;

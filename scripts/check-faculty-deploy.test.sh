@@ -74,6 +74,13 @@ printf 'stage-oidc-synthetic-fixture\n' > "$scratch/stage-oidc.txt"
 preflight "$prod" | grep -F 'PASSED: faculty deploy checks'
 default_stage
 
+# ตัวรับ HTTPS ต้องรู้ว่า reverse proxy คือเครื่องไหน
+printf 'NUCARE_TLS_ENABLED=true\n' >> "$stage"
+reject 'NUCARE_TLS_PROXY_ADDRESS must be the IP address of the university reverse proxy'
+printf 'NUCARE_TLS_PROXY_ADDRESS=192.0.2.10\n' >> "$stage"
+preflight "$prod" | grep -F 'PASSED: faculty deploy checks'
+default_stage
+
 write_stage https://PILOT.example.test:443 189 nucare_stage nucare_stage
 reject 'different public origin, client port, database and database user'
 write_stage https://staging.example.test 89 nucare_stage nucare_stage

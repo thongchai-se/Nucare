@@ -25,12 +25,20 @@ if [[ ! -e "$passphrase_file" ]]; then
   printf 'สำคัญ: สร้างรหัสไฟล์สำรองที่ %s แล้ว เก็บสำเนาไว้นอกเครื่อง ถ้าหายจะเปิดไฟล์สำรองไม่ได้\n' "$passphrase_file"
 fi
 
+tls="$(value NUCARE_TLS_ENABLED)"
+if [[ "$tls" == true ]]; then
+  certificate="$(value NUCARE_TLS_CERTIFICATE_FILE)" key="$(value NUCARE_TLS_KEY_FILE)"
+  bash scripts/create-faculty-tls-certificate.sh "$(value NUCARE_PUBLIC_APP_ORIGIN)" \
+    "${certificate:-./secrets/faculty/tls_certificate.pem}" "${key:-./secrets/faculty/tls_key.pem}"
+fi
+
 ENV_FILE="$ENV_FILE" bash scripts/check-faculty-deploy.sh
 project="$(value NUCARE_RESOURCE_PREFIX)"
 compose=(docker compose -p "${project:-nucare}" --env-file "$ENV_FILE" -f docker-compose.faculty.yml)
 [[ "$(value NUCARE_EMAIL_PROVIDER)" != smtp ]] || compose+=(-f docker-compose.faculty.smtp.yml)
 case "$(value NUCARE_AUTH_LOGIN_MODE)" in both|sso) compose+=(-f docker-compose.faculty.sso.yml) ;; esac
 [[ "$(value NUCARE_STUDENT_AI_CHAT_ENABLED)" != true ]] || compose+=(-f docker-compose.faculty.ai.yml)
+[[ "$tls" != true ]] || compose+=(-f docker-compose.faculty.tls.yml)
 
 # หยุดก่อนแตะระบบเดิมถ้าสำรองไม่สำเร็จ เพราะ migration จะรันตอน server เริ่ม
 if [[ -n "$("${compose[@]}" ps --status running --quiet backup)" ]]; then
@@ -59,5 +67,10 @@ echo "-- encrypt existing health data --"
 
 "${compose[@]}" exec -T client node -e \
   "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>{console.log('ready',r.status);process.exitCode=r.ok?0:1}).catch(()=>{process.exitCode=1})"
+if [[ "$tls" == true ]]; then
+  # Compose ไม่สร้าง container ใหม่เมื่อแก้เฉพาะเนื้อหาไฟล์ config จึงสั่งอ่านใหม่
+  "${compose[@]}" restart tls
+  "${compose[@]}" exec -T tls curl -kfsS --retry 5 --retry-all-errors -o /dev/null -w 'https %{http_code}\n' https://127.0.0.1:8443/api/health/ready
+fi
 "${compose[@]}" ps
 echo "OK  ระบบพร้อมหลัง reverse proxy ตรวจต่อที่ $(value NUCARE_PUBLIC_APP_ORIGIN)/api/health"

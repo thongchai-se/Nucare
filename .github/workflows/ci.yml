@@ -75,6 +75,8 @@ jobs:
         run: bash scripts/setup-faculty-server.test.sh
       - name: Verify staging config isolation
         run: bash scripts/check-faculty-deploy.test.sh
+      - name: Verify the HTTPS listener for a remote reverse proxy
+        run: bash scripts/test-faculty-tls.sh
       - name: Build and smoke-test Faculty Compose
         run: bash scripts/test-faculty-compose.sh
       - run: sh scripts/verify-faculty-media.test.sh
