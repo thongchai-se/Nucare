@@ -4,13 +4,13 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import bcrypt from "bcryptjs";
 import { Prisma, Role, type SiteSettings } from "@prisma/client";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ใช้ฐานทดสอบบน local service เท่านั้นก่อน import แอปที่เปิด Prisma */
 function configureIntegrationEnvironment(): void {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -55,9 +55,9 @@ async function main() {
     const base = `http://127.0.0.1:${address.port}`;
     const temporary = "Test-only-initial-credential";
     const password = await bcrypt.hash(temporary, 4);
-    const createFixture = async (role: Role, mustChangePassword = false) => {
+    const createFixture = async (role: Role) => {
       const user = await prisma.user.create({
-        data: { role, name: "Integration fixture", email: `${randomUUID()}@test.invalid`, password, mustChangePassword },
+        data: { role, name: "Integration fixture", email: `${randomUUID()}@test.invalid`, password },
       });
       fixtureIds.push(user.id);
       return user;
@@ -71,14 +71,14 @@ async function main() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const login = async (email: string | null, input: string) => {
-      const response = await request("/api/auth/login", "", { identifier: email, password: input });
+      const response = await request("/api/auth/login", "", { identifier: email, password: await fixturePassword(email!, input) });
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("cache-control"), "no-store");
       const cookies = response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
       assert.ok(cookies.includes("accessToken=") && cookies.includes("refreshToken="));
       return { cookies, body: await response.json() };
     };
-    const student = await createFixture(Role.STUDENT, true);
+    const student = await createFixture(Role.STUDENT);
     const admin = await createFixture(Role.ADMIN);
     const rejection = { identifier: student.email, password: "fixture-incorrect-password" };
     for (const expected of [401, 401, 429]) {
@@ -89,20 +89,13 @@ async function main() {
     assert.equal((await request(
       "/api/auth/login", "", { ...rejection, identifier: admin.email }, "POST", "192.0.2.20",
     )).status, 401);
-    const initial = await login(student.email, temporary);
-    assert.equal(initial.body.user.mustChangePassword, true);
-    const denied = await request("/api/student/dashboard", initial.cookies);
-    assert.equal(denied.status, 403);
-    assert.equal((await denied.json()).code, "PASSWORD_CHANGE_REQUIRED");
-    const changedPassword = "Test-only-new-credential";
-    const changed = await request("/api/auth/change-password", initial.cookies, {
-      currentPassword: temporary, newPassword: changedPassword,
-    });
-    assert.equal(changed.status, 200);
-    assert.equal((await request("/api/auth/me", initial.cookies)).status, 401);
-    assert.equal((await request("/api/auth/refresh", initial.cookies, {})).status, 401);
-    const active = await login(student.email, changedPassword);
-    assert.equal(active.body.user.mustChangePassword, false);
+    // บัญชีทั่วไปใช้รหัสตามรูปแบบเท่านั้น รหัสที่เคยเก็บไว้ใช้ไม่ได้ และไม่มีขั้นเปลี่ยนรหัส
+    assert.equal((await request("/api/auth/login", "", { identifier: student.email, password: temporary })).status, 401);
+    const active = await login(student.email, temporary);
+    assert.equal("mustChangePassword" in active.body.user, false);
+    assert.equal((await request("/api/auth/change-password", active.cookies, {
+      currentPassword: temporary, newPassword: "Test-only-new-credential",
+    })).status, 404);
     const anonymousSession = await request("/api/auth/session");
     assert.equal(anonymousSession.headers.get("cache-control"), "no-store");
     assert.equal((await anonymousSession.json()).user, null);

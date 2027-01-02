@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { AlertType, RiskLevel, Role, SurveyInstrumentCode, SurveyStatus, SurveyWaveStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const DAY_MS = 86_400_000;
@@ -13,7 +14,7 @@ test("GHQ-28 ถึงเกณฑ์แล้วทำ ST-5, 2Q, 9Q, 8Q ต่�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   Object.assign(process.env, {
-    NODE_ENV: "test", ENABLE_DEFAULT_USER_SEED: "false", AUTH_COOKIE_SECURE: "false",
+    NODE_ENV: "test", AUTH_COOKIE_SECURE: "false",
     JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(),
   });
   const { default: app } = await import("../src/index");
@@ -56,7 +57,7 @@ test("GHQ-28 ถึงเกณฑ์แล้วทำ ST-5, 2Q, 9Q, 8Q ต่�
   };
   const session = async (email: string, method = "POST") => {
     const login = await fetch(`${origin}/api/auth/login`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifier: email, password }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifier: email, password: await fixturePassword(email, password) }),
     });
     assert.equal(login.status, 200);
     const cookie = login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");

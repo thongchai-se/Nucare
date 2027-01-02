@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Role, type Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 type Person = { id: string; name: string; email: string; cookie: string };
@@ -17,7 +18,7 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   Object.assign(process.env, {
-    NODE_ENV: "test", ENABLE_DEFAULT_USER_SEED: "false", AUTH_COOKIE_SECURE: "false", STUDENT_AI_CHAT_ENABLED: "true", CHAT_PROVIDER: "mock", API_WRITE_RATE_LIMIT_MAX: "200",
+    NODE_ENV: "test", AUTH_COOKIE_SECURE: "false", STUDENT_AI_CHAT_ENABLED: "true", CHAT_PROVIDER: "mock", API_WRITE_RATE_LIMIT_MAX: "200",
     JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(),
     FIELD_ENCRYPTION_KEYS: `test:${Buffer.alloc(32, 7).toString("base64")}`,
   });
@@ -87,7 +88,7 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
   const signUp = async (label: string, role: Role, studyYear: number | null = null): Promise<Person> => {
     const user = await prisma.user.create({ data: { role, email: `${randomUUID()}@test.invalid`, password: hash, name: `${key} ${label}`, studyYear } });
     userIds.push(user.id);
-    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password });
+    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password: await fixturePassword(user.email!, password) });
     assert.equal(login.status, 200);
     return { id: user.id, name: user.name, email: user.email!, cookie: login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
   };
@@ -293,8 +294,8 @@ test("คำขอข้อมูลส่วนบุคคล ประวั�
     const created = await prisma.user.findMany({ where: { ssoIssuer: accessIssuer } });
     userIds.push(...created.map(({ id }) => id));
     assert.equal(created.length, 1);
-    assert.deepEqual([created[0].role, created[0].additionalRoles, created[0].studentId, created[0].studyYear, created[0].email, created[0].mustChangePassword],
-      [Role.STUDENT, [], "990000001-1", 1, email, true]);
+    assert.deepEqual([created[0].role, created[0].additionalRoles, created[0].studentId, created[0].studyYear, created[0].email, created[0].password],
+      [Role.STUDENT, [], "990000001-1", 1, email, null]);
 
     // อีเมลซ้ำกับบัญชีเดิมต้องไม่สร้างบัญชี และคำขอยังรออยู่
     const duplicate = await call(admin.cookie, "PATCH", `${access}/${known}`, { status: "APPROVED", role: "ADVISOR", name: "Duplicate Person" });

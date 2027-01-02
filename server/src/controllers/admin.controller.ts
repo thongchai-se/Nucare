@@ -2,7 +2,6 @@ import { Prisma, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { Request, Response } from "express";
 import { z } from "zod";
-import { importOnboardingHint, issuedCredential } from "../lib/issued-credential";
 import { officeRoomSchema } from "../lib/account-profile";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { deleteAdminManagedAccount } from "../lib/admin-account-deletion";
@@ -32,7 +31,6 @@ import {
   studyYearPromotionSchema,
 } from "../lib/study-year-promotion";
 import { generateNextStaffEmployeeId } from "../lib/staff-employee-id";
-import { createTemporaryPassword } from "../lib/temporary-password";
 import { formatStudentIdForResponse } from "../lib/user-format";
 import {
   buildAuditLogCreatedAtFilter,
@@ -42,7 +40,6 @@ import { logger } from "../lib/logger";
 import { latestAdvisorAssignmentOrder } from "../lib/student-care";
 import { notifyOrphanedCases } from "../lib/case-takeover";
 
-const DEFAULT_IMPORT_BCRYPT_ROUNDS = 10;
 const DEFAULT_IMPORT_CONCURRENCY = 12;
 const ADMIN_LIST_MAX_RESULTS = 2500;
 const STUDENT_ID_PATTERN = /^\d{9}-\d$/;
@@ -63,10 +60,6 @@ const parsePositiveIntFromEnv = (value: string | undefined, fallback: number): n
   return parsed;
 };
 
-const IMPORT_BCRYPT_ROUNDS = parsePositiveIntFromEnv(
-  process.env.STUDENT_IMPORT_BCRYPT_ROUNDS,
-  DEFAULT_IMPORT_BCRYPT_ROUNDS
-);
 
 const IMPORT_CONCURRENCY = Math.max(
   1,
@@ -164,6 +157,8 @@ const managedUserSchema = z
     name: z.string().trim().min(2).max(120),
     email: z.union([z.string().trim().email(), z.literal(""), z.undefined()]).optional(),
     status: studentStatusSchema,
+    /** ใช้กับบัญชีที่มีสิทธิ์ผู้ดูแลระบบเท่านั้น บัญชีอื่นใช้รหัสตามรูปแบบ bcrypt อ่านได้ไม่เกิน 72 ไบต์ */
+    adminPassword: z.string().min(12).refine((value) => value === value.trim() && Buffer.byteLength(value, "utf8") <= 72).optional(),
   })
   .strict()
   .superRefine((data, context) => {
@@ -714,6 +709,10 @@ const parseManagedUserPayload = (
   };
 };
 
+/** แฮชรหัสของผู้ดูแลระบบ คืน undefined เมื่อไม่ได้ส่งมาหรือบัญชีไม่มีสิทธิ์ผู้ดูแล */
+const hashAdminPassword = async (roles: Role[], password: string | undefined): Promise<string | undefined> =>
+  password && roles.includes(Role.ADMIN) ? bcrypt.hash(password, 12) : undefined;
+
 export const listStudents = async (req: Request, res: Response): Promise<void> => {
   const parsed = listStudentsQuerySchema.safeParse(req.query);
 
@@ -1011,9 +1010,6 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const temporaryPassword = createTemporaryPassword();
-    const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-
     const created = await prisma.user.create({
       data: {
         studentId,
@@ -1022,8 +1018,6 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
         studyYear,
         section,
         role: Role.STUDENT,
-        password: passwordHash,
-        mustChangePassword: true,
         ...accountStatusData(parsed.data.status === "active"),
       },
       select: {
@@ -1058,7 +1052,6 @@ export const createStudent = async (req: Request, res: Response): Promise<void> 
     res.status(201).json({
       message: "Student created successfully",
       student: mapStudent(created),
-      ...issuedCredential(temporaryPassword),
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -1114,8 +1107,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    const temporaryPassword = createTemporaryPassword();
-    const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+    const adminPasswordHash = await hashAdminPassword(payload.roles, parsed.data.adminPassword);
     const shouldAutoGenerateEmployeeId = payload.role !== Role.STUDENT && !payload.employeeId;
     let created: Parameters<typeof mapManagedUser>[0] | null = null;
 
@@ -1140,8 +1132,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
               program: payload.program,
               officeRoom: payload.officeRoom,
               ...accountStatusData(payload.isActive),
-              password: passwordHash,
-              mustChangePassword: true,
+              password: adminPasswordHash,
             },
             select: {
               id: true,
@@ -1232,7 +1223,6 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
     res.status(201).json({
       message: "User created successfully",
       user: mapManagedUser(created),
-      ...issuedCredential(temporaryPassword),
     });
   } catch (error) {
     if (error instanceof Error && (error.message === "Advisor not found" || error.message === "Instructor not found")) {
@@ -1409,6 +1399,8 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
       Role.ADMIN
     );
 
+    const adminPasswordHash = await hashAdminPassword(payload.roles, parsed.data.adminPassword);
+
     const result = await prisma.$transaction(async (tx) => {
       await lockActiveAdminChanges(tx);
       const existing = await tx.user.findUnique({
@@ -1463,6 +1455,8 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
           officeRoom: payload.officeRoom,
           ...(identityChanged ? { ssoIssuer: null, ssoSubject: null } : {}),
           ...accountStatusData(payload.isActive, existing.isActive),
+          // รหัสใหม่ต้องทำให้เซสชันเดิมทุกเครื่องใช้ต่อไม่ได้
+          ...(adminPasswordHash ? { password: adminPasswordHash, credentialVersion: { increment: 1 } } : {}),
         },
         select: {
           id: true,
@@ -1851,7 +1845,6 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
     const failures: Array<{ studentId: string; reason: string }> = [];
     const updatedStudents: Array<{ studentId: string; reason: string }> = [];
     const skippedStudents: Array<{ studentId: string; reason: string }> = [];
-    const createdCredentials: Array<{ studentId: string; temporaryPassword?: string }> = [];
 
     await runWithConcurrency(normalizedRows, IMPORT_CONCURRENCY, async (row) => {
       try {
@@ -1898,9 +1891,6 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
           return;
         }
 
-        const temporaryPassword = createTemporaryPassword();
-        const passwordHash = await bcrypt.hash(temporaryPassword, IMPORT_BCRYPT_ROUNDS);
-
         await prisma.user.create({
           data: {
             name: row.name,
@@ -1912,17 +1902,11 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
             phone: row.phone ?? null,
             guardianPhone: row.guardianPhone ?? null,
             role: Role.STUDENT,
-            password: passwordHash,
-            mustChangePassword: true,
             isActive: true,
           },
         });
 
         created += 1;
-        createdCredentials.push({
-          studentId: row.studentId,
-          temporaryPassword: issuedCredential(temporaryPassword).temporaryPassword,
-        });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
           failures.push({
@@ -1970,8 +1954,6 @@ export const importStudents = async (req: Request, res: Response): Promise<void>
       failures,
       updatedStudents,
       skippedStudents,
-      createdCredentials,
-      onboardingHint: importOnboardingHint(),
     });
   } catch (error) {
     logger.error("Import students error:", error);
@@ -2200,7 +2182,6 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       employeeId: string;
       role: ManagedStaffRole;
       roles: ManagedStaffRole[];
-      temporaryPassword?: string;
     }> = [];
 
     for (const row of normalizedRows) {
@@ -2299,8 +2280,6 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
           continue;
         }
 
-        const temporaryPassword = createTemporaryPassword();
-        const passwordHash = await bcrypt.hash(temporaryPassword, 12);
         const createdUser = await prisma.$transaction(async (tx) => {
           const nextRoles = splitPrimaryAndAdditionalStaffRoles(row.roles);
           const employeeId = await generateNextStaffEmployeeId(tx, nextRoles.primaryRole);
@@ -2313,8 +2292,6 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
               additionalRoles: nextRoles.additionalRoles,
               employeeId,
               officeRoom: row.officeRoom,
-              password: passwordHash,
-              mustChangePassword: true,
               isActive: true,
             },
             select: {
@@ -2336,7 +2313,6 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
           employeeId: createdUser.employeeId || "-",
           role: createdUser.role as ManagedStaffRole,
           roles: getAssignedRoles(createdUser) as ManagedStaffRole[],
-          temporaryPassword: issuedCredential(temporaryPassword).temporaryPassword,
         });
         if (createdUser.email) {
           existingUsersByEmail.set(normalizeEmail(createdUser.email) as string, createdUser);
@@ -2388,7 +2364,6 @@ export const importStaffUsers = async (req: Request, res: Response): Promise<voi
       updatedUsers,
       skippedUsers,
       createdUsers,
-      onboardingHint: importOnboardingHint(),
     });
   } catch (error) {
     logger.error("Import staff users error:", error);

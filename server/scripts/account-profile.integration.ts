@@ -7,14 +7,13 @@ import path from "node:path";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { normalizePersonNameForRole } from "../src/lib/name-prefix";
-import { localTestAccounts } from "./local-test-accounts";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ทดสอบการบันทึกรูปและคำนำหน้าชื่อของบัญชีตัวอย่างผ่าน API บนฐานแยก */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -53,13 +52,16 @@ async function main() {
         data: { role, name, additionalRoles, studentId, email, password: passwordHash, phone: "020000000" },
       });
       userIds.push(user.id);
-      const session = await request(200, "/api/auth/login", "", { identifier: email, password }, "POST");
+      const session = await request(200, "/api/auth/login", "", { identifier: email, password: await fixturePassword(email, password) }, "POST");
       const cookie = session.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
       return { id: user.id, email, cookie };
     };
     const staffFixtures = [
-      ...localTestAccounts.filter(({ role, additionalRoles }) =>
-        role !== Role.STUDENT && [role, ...additionalRoles].some((assigned) => assigned !== Role.ADMIN)),
+      { name: "ที่ปรึกษาหนึ่ง", role: Role.ADVISOR, additionalRoles: [] },
+      { name: "ที่ปรึกษาสอง", role: Role.ADVISOR, additionalRoles: [] },
+      { name: "ผู้เชี่ยวชาญ", role: Role.MENTAL_HEALTH, additionalRoles: [] },
+      { name: "งานพัฒนานักศึกษา", role: Role.STUDENT_DEVELOPMENT, additionalRoles: [] },
+      { name: "ผู้บริหาร", role: Role.EXECUTIVE, additionalRoles: [Role.ADVISOR] },
       { name: "แอดมินที่เป็นที่ปรึกษา ตัวอย่าง", role: Role.ADMIN, additionalRoles: [Role.ADVISOR, Role.MENTAL_HEALTH] },
       { name: "อาจารย์ผู้สอนเดิม ตัวอย่าง", role: Role.INSTRUCTOR, additionalRoles: [] },
     ];
@@ -84,8 +86,7 @@ async function main() {
       staff.push({ ...account, role: fixture.role, ...updated });
     }
 
-    const studentFixture = localTestAccounts.find(({ studentId }) => studentId === "681100003-3");
-    assert.ok(studentFixture);
+    const studentFixture = { studentId: "681100003-3" };
     const student = await login(Role.STUDENT, "นางสาว ตัวอย่าง สาม", [], studentFixture.studentId);
     const studentProfile = await (await request(200, profilePath, student.cookie, {
       imageDataUrl: imageDataUrl(1),

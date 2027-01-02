@@ -70,6 +70,8 @@ services:
       # กุญแจเข้ารหัสข้อความสุขภาพ อ่านจากไฟล์ secret
       FIELD_ENCRYPTION_KEYS_FILE: /run/secrets/field_encryption_keys
       ADMIN_SEED_PASSWORD_FILE: /run/secrets/admin_seed_password
+      # ทางเข้าสำรองเมื่อ SSO ใช้ไม่ได้ ชนะค่าที่ตั้งจากหน้าเว็บ ปกติเว้นว่าง
+      AUTH_LOGIN_MODE_FORCE: ${NUCARE_AUTH_LOGIN_MODE_FORCE:-}
       # Browser Origin ต้องตรงรายการนี้ (คั่นด้วย comma ได้) — ไม่ใช่แค่ health check ผ่าน 127.0.0.1
       FACULTY_PUBLIC_APP_ORIGIN: ${NUCARE_PUBLIC_APP_ORIGIN:?NUCARE_PUBLIC_APP_ORIGIN is required}
       FACULTY_CLIENT_BIND_ADDRESS: ${NUCARE_CLIENT_BIND_ADDRESS:-127.0.0.1}
@@ -115,7 +117,6 @@ services:
       REFERRAL_ESCALATION_HOURS: ${NUCARE_REFERRAL_ESCALATION_HOURS:-24}
       URGENT_REFERRAL_ESCALATION_HOURS: ${NUCARE_URGENT_REFERRAL_ESCALATION_HOURS:-4}
 
-      STUDENT_IMPORT_BCRYPT_ROUNDS: ${NUCARE_STUDENT_IMPORT_BCRYPT_ROUNDS:-12}
       STUDENT_IMPORT_CONCURRENCY: ${NUCARE_STUDENT_IMPORT_CONCURRENCY:-4}
       # อ่านเวลาสำรองล่าสุดเพื่อเตือนผู้ดูแล volume นี้ไม่มีไฟล์สำรอง
       BACKUP_STATUS_DIR: /app/backup-status
@@ -135,9 +136,6 @@ services:
       STUDENT_AI_CHAT_ENABLED: "false"
       KKU_GEN_BASE_URL: ${NUCARE_KKU_GEN_BASE_URL:-https://gen.ai.kku.ac.th/api/v1}
       KKU_GEN_CHAT_MODEL: ${NUCARE_KKU_GEN_CHAT_MODEL:-gemini-3.8-flash}
-      # ห้าม seed ผู้ใช้ตัวอย่างบนเซิร์ฟเวอร์คณะ
-      ENABLE_DEFAULT_USER_SEED: "false"
-      ALLOW_DEFAULT_USER_SEED_IN_PRODUCTION: "false"
     networks:
       - edge
       - backend

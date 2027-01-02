@@ -264,9 +264,8 @@ model User {
   guardianPhone                     String?
   /// ห้องพักอาจารย์ นำเข้าจากไฟล์รายชื่อ นักศึกษาในความดูแลเห็นได้
   officeRoom                        String?
-  password                          String
-  /// บังคับเปลี่ยนรหัสผ่านหลังสร้าง/นำเข้าด้วยรหัสชั่วคราว
-  mustChangePassword                Boolean                       @default(false)
+  /// มีเฉพาะผู้ดูแลระบบ บัญชีอื่นใช้รหัสตามรูปแบบใน login-password.ts
+  password                          String?
   credentialVersion                 Int                           @default(0)
   /// ตัวตนจากระบบ SSO ผูกเมื่อเข้าสู่ระบบครั้งแรก
   ssoIssuer                         String?
@@ -1585,6 +1584,14 @@ model AcademicTermCalendar {
   summerStart  DateTime @db.Date
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+}
+
+/// ค่าเชื่อมต่อ SSO และอีเมลที่ผู้ดูแลตั้งจากหน้าเว็บ ชื่อตรงกับตัวแปรสภาพแวดล้อม ค่าทุกแถวเข้ารหัส
+model IntegrationSetting {
+  key             String   @id
+  value           String
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
 }
 
 /// การตั้งค่าระบบ/ไซต์ — แถวเดียว id = "default" (ไม่เก็บ secrets)

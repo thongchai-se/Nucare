@@ -125,17 +125,6 @@ export const loginRateLimit = createAuthLimiter(
   }
 );
 
-/** จำกัดการเดารหัสเดิมตอนเปลี่ยนรหัสผ่าน นับตามบัญชีที่ล็อกอินอยู่ */
-export const changePasswordRateLimit = createAuthLimiter(
-  parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 10),
-  LOGIN_LIMIT_MESSAGE,
-  {
-    keyGenerator: authenticatedUserKey,
-    skipSuccessfulRequests: true,
-    securityScope: "login",
-  }
-);
-
 /** จำกัดการต่ออายุเซสชันต่อบัญชี คำขอที่ token ไม่ถูกต้องนับตาม IP */
 export const refreshRateLimit = createAuthLimiter(
   60,

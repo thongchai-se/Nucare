@@ -5,14 +5,14 @@
 รันในโฟลเดอร์ของระบบบนเซิร์ฟเวอร์ โดยแทนโดเมนตัวอย่างด้วยโดเมนจริง
 \begin{terminal}
 bash scripts/setup-faculty-server.sh https://example.org
-bash scripts/deploy-faculty.sh --seed-admin
+bash scripts/deploy-faculty.sh
 \end{terminal}
-คำสั่งแรกสร้างไฟล์ตั้งค่าและรหัสลับ คำสั่งที่สองเปิดระบบ สร้างผู้ดูแลคนแรก และเพิ่มแบบประเมิน GHQ-28 จากนั้นตั้ง reverse proxy ตาม \texttt{deploy/nginx/nucare.conf.example}
+คำสั่งแรกสร้างไฟล์ตั้งค่าและรหัสลับ คำสั่งที่สองเปิดระบบ เมื่อฐานข้อมูลยังไม่มีผู้ดูแล เซิร์ฟเวอร์สร้างผู้ดูแลคนแรกและแบบประเมิน GHQ-28 ให้เอง ไม่มีข้อมูลตัวอย่างอื่น จากนั้นตั้ง reverse proxy ตาม \texttt{deploy/nginx/nucare.conf.example}
 
 \section{ตรวจหลังติดตั้ง}
 \begin{enumerate}
   \item เปิด \texttt{/api/health/ready} ของโดเมนจริง ต้องได้สถานะ \texttt{ready}
-  \item เข้าสู่ระบบด้วยบัญชีผู้ดูแลคนแรก แล้วเปลี่ยนรหัสผ่าน
+  \item เข้าสู่ระบบด้วย \texttt{adminnucare@gmail.com} กับรหัสใน \texttt{admin\_seed\_password.txt} แล้วตั้งค่า KKU SSO และอีเมลในหน้าตั้งค่าระบบ
   \item ดู \menu{แดชบอร์ดภาพรวม} ว่าไม่มีคำเตือนเรื่องการสำรองข้อมูล
   \item นำเข้ารายชื่อตามคู่มือการใช้งาน บทผู้ดูแลระบบ
 \end{enumerate}

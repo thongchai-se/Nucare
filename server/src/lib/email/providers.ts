@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import nodemailer from "nodemailer";
 import { logger } from "../logger";
+import { runtimeEnv } from "../runtime-settings";
 import type { EmailMessage, EmailProvider, EmailSendResult } from "./types";
 
 const readEnvFrom = (env: NodeJS.ProcessEnv, key: string): string | undefined => {
@@ -101,10 +102,11 @@ export class SmtpEmailProvider implements EmailProvider {
   readonly name = "smtp";
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    const host = readEnvFrom(process.env, "SMTP_HOST");
-    const user = readEnvFrom(process.env, "SMTP_USER");
-    const pass = readSmtpPassword(process.env);
-    const from = readEnvFrom(process.env, "SMTP_FROM") || user;
+    const env = runtimeEnv();
+    const host = readEnvFrom(env, "SMTP_HOST");
+    const user = readEnvFrom(env, "SMTP_USER");
+    const pass = readSmtpPassword(env);
+    const from = readEnvFrom(env, "SMTP_FROM") || user;
 
     if (!host || !user || !pass || !from) {
       return {
@@ -118,8 +120,8 @@ export class SmtpEmailProvider implements EmailProvider {
     let port: number;
     let secure: boolean;
     try {
-      port = parseSmtpPort(readEnvFrom(process.env, "SMTP_PORT"));
-      secure = parseSmtpSecure(readEnvFrom(process.env, "SMTP_SECURE"), port);
+      port = parseSmtpPort(readEnvFrom(env, "SMTP_PORT"));
+      secure = parseSmtpSecure(readEnvFrom(env, "SMTP_SECURE"), port);
     } catch (error) {
       return {
         ok: false,
@@ -165,7 +167,8 @@ export class HttpApiEmailProvider implements EmailProvider {
   readonly name = "http";
 
   async send(message: EmailMessage): Promise<EmailSendResult> {
-    const url = readEnvFrom(process.env, "EMAIL_HTTP_URL");
+    const env = runtimeEnv();
+    const url = readEnvFrom(env, "EMAIL_HTTP_URL");
     if (!url) {
       return {
         ok: false,
@@ -179,18 +182,18 @@ export class HttpApiEmailProvider implements EmailProvider {
       "Content-Type": "application/json",
       Accept: "application/json",
     };
-    const token = readEnvFrom(process.env, "EMAIL_HTTP_TOKEN");
-    const authHeader = readEnvFrom(process.env, "EMAIL_HTTP_AUTH_HEADER") || "Authorization";
+    const token = readEnvFrom(env, "EMAIL_HTTP_TOKEN");
+    const authHeader = readEnvFrom(env, "EMAIL_HTTP_AUTH_HEADER") || "Authorization";
     if (token) {
       headers[authHeader] = token.startsWith("Bearer ") ? token : `Bearer ${token}`;
     }
 
-    const toKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_TO") || "to";
-    const subjectKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_SUBJECT") || "subject";
-    const textKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_TEXT") || "text";
-    const htmlKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_HTML") || "html";
-    const fromKey = readEnvFrom(process.env, "EMAIL_HTTP_FIELD_FROM") || "from";
-    const fromValue = readEnvFrom(process.env, "EMAIL_HTTP_FROM") || readEnvFrom(process.env, "SMTP_FROM");
+    const toKey = readEnvFrom(env, "EMAIL_HTTP_FIELD_TO") || "to";
+    const subjectKey = readEnvFrom(env, "EMAIL_HTTP_FIELD_SUBJECT") || "subject";
+    const textKey = readEnvFrom(env, "EMAIL_HTTP_FIELD_TEXT") || "text";
+    const htmlKey = readEnvFrom(env, "EMAIL_HTTP_FIELD_HTML") || "html";
+    const fromKey = readEnvFrom(env, "EMAIL_HTTP_FIELD_FROM") || "from";
+    const fromValue = readEnvFrom(env, "EMAIL_HTTP_FROM") || readEnvFrom(env, "SMTP_FROM");
 
     const payload: Record<string, string | null> = {
       [toKey]: message.to,

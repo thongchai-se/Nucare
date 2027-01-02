@@ -48,7 +48,7 @@ ENV_FILE=.env.faculty.staging bash scripts/check-faculty-deploy.sh
 docker compose -p nucare-staging --env-file .env.faculty.staging -f docker-compose.faculty.yml up -d --build --wait
 ```
 
-ใช้ project และไฟล์ staging ข้างต้นทุกครั้งที่ทำงานกับ staging หลังเริ่มระบบให้สร้างแอดมินและบัญชีจำลองอย่างน้อยนักศึกษาและทีมสุขภาพจิตตาม [คู่มือคณะ](docker-faculty.md) ตั้งรหัสจริงให้บัญชีจำลองผ่าน flow รหัสชั่วคราวก่อนรัน smoke
+ใช้ project และไฟล์ staging ข้างต้นทุกครั้งที่ทำงานกับ staging หลังเริ่มระบบให้สร้างแอดมินและบัญชีจำลองอย่างน้อยนักศึกษาและทีมสุขภาพจิตตาม [คู่มือคณะ](docker-faculty.md) รหัสของบัญชีจำลองเป็นไปตามรูปแบบในหน้าตั้งค่าระบบ
 
 ## 2. พิสูจน์ flow สำคัญก่อนใช้ข้อมูลจริง
 

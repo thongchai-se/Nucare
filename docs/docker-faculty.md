@@ -47,11 +47,11 @@ git rev-parse HEAD
 
 ```bash
 bash scripts/setup-faculty-server.sh https://โดเมนจริง
-bash scripts/deploy-faculty.sh --seed-admin
+bash scripts/deploy-faculty.sh
 ```
 
 1. สคริปต์แรกสร้าง `.env.faculty` และรหัสลับแบบสุ่มใน `secrets/faculty/` ไม่เขียนทับไฟล์เดิม
-2. สคริปต์ที่สองตรวจค่า build เปิดระบบ และสร้างบัญชี Admin กับแบบประเมิน GHQ-28
+2. สคริปต์ที่สองตรวจค่า build และเปิดระบบ เซิร์ฟเวอร์สร้างบัญชี Admin กับแบบประเมิน GHQ-28 เองเมื่อฐานข้อมูลยังไม่มีผู้ดูแล
 3. ตั้ง HTTPS reverse proxy จาก [ตัวอย่าง Nginx](../deploy/nginx/nucare.conf.example) แล้วเปิด `https://โดเมนจริง/api/health`
 4. สำรอง `secrets/faculty/field_encryption_keys.txt` ไว้นอกเครื่อง ถ้าไฟล์นี้หายจะอ่านข้อความสุขภาพที่เข้ารหัสไม่ได้
 
@@ -59,7 +59,7 @@ bash scripts/deploy-faculty.sh --seed-admin
 
 อัปเดตครั้งต่อไปใช้ `bash scripts/deploy-faculty.sh` สคริปต์สำรองข้อมูลก่อน และหยุดถ้าสำรองไม่สำเร็จ
 
-ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน เปิด KKU SSO ได้ตามหัวข้อ “เปิดใช้ KKU SSO”
+ระบบเริ่มด้วยอีเมลหรือรหัสนักศึกษากับรหัสผ่าน ตั้งค่า KKU SSO และอีเมลได้ที่หน้า Admin → ตั้งค่าระบบ โดยไม่ต้อง deploy ใหม่ ค่าที่ตั้งจากหน้าเว็บใช้แทนค่าใน `.env.faculty`
 
 ### อัปเดตจากรุ่นที่ยังไม่มี service `backup` (ทำครั้งเดียว)
 
@@ -170,6 +170,8 @@ cp .env.faculty.example .env.faculty
 
 ### เปิดใช้อีเมลมหาวิทยาลัย
 
+ตั้งจากหน้า Admin → ตั้งค่าระบบ → อีเมล ได้ทันที ขั้นตอนด้านล่างใช้เมื่อต้องการเก็บค่าไว้ในไฟล์ของเซิร์ฟเวอร์
+
 กรอก `NUCARE_SMTP_HOST`, `NUCARE_SMTP_USER`, `NUCARE_SMTP_PORT`, `NUCARE_SMTP_SECURE` และ `NUCARE_SMTP_FROM` ตามค่าที่มหาวิทยาลัยให้ใน `.env.faculty` แล้วเก็บรหัสผ่านใน `./secrets/smtp_password.txt` ด้วยสิทธิ์ `600`
 
 ```bash
@@ -181,6 +183,8 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml -
 เมื่อตั้ง SMTP แล้ว การเปิดรอบแบบประเมินจะส่งอีเมลถึงนักศึกษาทุกคนในกลุ่มเป้าหมาย ถ้าต้องการแจ้งในแอปอย่างเดียว ให้ตั้ง `NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN=false` ใน `.env.faculty`
 
 ### เปิดใช้ KKU SSO
+
+ตั้งจากหน้า Admin → ตั้งค่าระบบ → การเข้าสู่ระบบ ได้ทันที การตั้ง client ใน Console ของ KKU OAuth ยังทำตามหัวข้อนี้ ส่วนค่าใน `.env.faculty` ใช้เมื่อต้องการเก็บไว้ในไฟล์ของเซิร์ฟเวอร์
 
 ระบบใช้ [KKU OAuth](https://oauth.kku.ac.th/docs) ซึ่งเป็น OpenID Connect ให้ผู้ดูแลโครงการของคณะสร้าง client ในหน้า Console ของ KKU OAuth แล้วตั้งค่าดังนี้
 
@@ -217,7 +221,7 @@ NUCARE_OIDC_EMPLOYEE_ID_CLAIM=kku_cn
 
 เมื่อเปลี่ยนเป็น `sso` ผู้ที่เข้าด้วยรหัสผ่านอยู่ต้องเข้าสู่ระบบใหม่ หากผู้ใช้เข้าไม่ได้ ให้ดูรหัสเหตุผลของ `auth.login.failed` ในบันทึกการใช้งาน การแก้อีเมลหรือรหัสประจำตัวในหน้าผู้ดูแลจะล้างการผูกเดิมและจับคู่ใหม่ครั้งถัดไป
 
-หาก SSO ขัดข้อง ตั้ง `NUCARE_AUTH_LOGIN_MODE=password` แล้ว deploy ใหม่เพื่อกลับไปใช้รหัสผ่าน เก็บรหัสผ่านของผู้ดูแลอย่างน้อยหนึ่งบัญชีไว้สำหรับกรณีนี้
+หาก SSO ขัดข้อง ตั้ง `NUCARE_AUTH_LOGIN_MODE_FORCE=password` แล้ว deploy ใหม่เพื่อกลับไปใช้รหัสผ่าน ค่านี้ชนะค่าที่ตั้งจากหน้าเว็บ แก้เสร็จแล้วให้ลบออก เก็บรหัสผ่านของผู้ดูแลอย่างน้อยหนึ่งบัญชีไว้สำหรับกรณีนี้
 
 ### เปิด Sentry/แจ้งเตือน
 
@@ -318,9 +322,9 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml b
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml up -d --wait --wait-timeout 180
 ```
 
-## 5) สร้าง Admin ครั้งแรก (explicit — ไม่รันตอน start)
+## 5) ผู้ดูแลระบบคนแรก
 
-Seed **ไม่** รันอัตโนมัติเมื่อ container เริ่ม ต้องสั่งเองหลัง image มี `dist/seed/admin-seed.js`:
+เซิร์ฟเวอร์สร้างให้เองเมื่อเริ่มครั้งแรกกับฐานข้อมูลที่ยังไม่มีผู้ดูแล พร้อมแบบประเมิน GHQ-28 และไม่เพิ่มข้อมูลตัวอย่างอื่น ถ้ายังไม่มีไฟล์รหัส log จะแสดง `seed.first_admin.failed` ให้เพิ่มไฟล์แล้วเริ่มระบบใหม่ หรือสั่งเอง:
 
 ```bash
 # สร้าง Admin ถ้ายังไม่มี (ถ้ามีแล้วจะไม่ทับรหัสผ่าน)
@@ -347,7 +351,7 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
 
 ### เพิ่มแบบประเมิน GHQ-28
 
-`deploy-faculty.sh --seed-admin` เพิ่มให้แล้ว ระบบที่ติดตั้งก่อนหน้านี้และยังไม่มีแบบประเมินให้รัน:
+เซิร์ฟเวอร์เพิ่มให้ในการติดตั้งครั้งแรก ระบบที่ติดตั้งก่อนหน้านี้และยังไม่มีแบบประเมินให้รัน:
 
 ```bash
 docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
@@ -453,5 +457,4 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml r
 
 - ห้ามใส่รหัสผ่าน / JWT / API key ใน `.env.faculty` หรือ Compose
 - ห้ามเปิดพอร์ต 5432 / 5000 ออก host
-- ห้ามเปิด seed ผู้ใช้ตัวอย่างบนเซิร์ฟเวอร์คณะ
 - เอกสารนี้ไม่มี credential จริง

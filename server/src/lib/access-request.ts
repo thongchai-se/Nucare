@@ -90,7 +90,7 @@ export type AccessReviewResult =
  * คำขอที่เคยปฏิเสธอนุมัติภายหลังได้ แต่คำขอที่อนุมัติแล้วเปลี่ยนไม่ได้
  */
 export async function reviewAccessRequest(
-  tx: Prisma.TransactionClient, requestId: string, decision: AccessDecision, passwordHash: string, reviewer: Actor,
+  tx: Prisma.TransactionClient, requestId: string, decision: AccessDecision, reviewer: Actor,
 ): Promise<AccessReviewResult> {
   const request = await tx.accessRequest.findUnique({ where: { id: requestId } });
   if (!request) return { outcome: "not-found" };
@@ -124,7 +124,7 @@ export async function reviewAccessRequest(
           ? { studentId: decision.studentId, studyYear: decision.studyYear, section: decision.section }
           : { employeeId: request.employeeId ?? await generateNextStaffEmployeeId(tx, decision.role) }),
         ssoIssuer: request.ssoIssuer, ssoSubject: request.ssoSubject,
-        password: passwordHash, mustChangePassword: true, ...accountStatusData(true),
+        ...accountStatusData(true),
       },
       select: { id: true },
     });

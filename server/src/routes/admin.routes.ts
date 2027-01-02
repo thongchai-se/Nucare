@@ -1,3 +1,6 @@
+import {
+  getIntegrations, postTestEmail, postTestSso, putEmailSettings, putLoginMethods, putSsoSettings,
+} from "../controllers/integration-settings.controller";
 import { Role } from "@prisma/client";
 import { Router } from "express";
 import {
@@ -199,6 +202,14 @@ router.patch(
   authorizeRoles(Role.ADMIN),
   patchAdminSiteSettings
 );
+
+router.use("/system/integrations", authenticateToken, authorizeRoles(Role.ADMIN));
+router.get("/system/integrations", getIntegrations);
+router.put("/system/integrations/login", putLoginMethods);
+router.put("/system/integrations/sso", putSsoSettings);
+router.post("/system/integrations/sso/test", postTestSso);
+router.put("/system/integrations/email", putEmailSettings);
+router.post("/system/integrations/email/test", postTestEmail);
 
 router.get(
   "/students/study-year-promotion",

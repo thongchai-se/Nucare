@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import bcrypt from "bcryptjs";
 import { Role } from "@prisma/client";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 import { bangkokCareDate } from "../src/lib/care-report-period";
 
@@ -13,7 +14,6 @@ async function main() {
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.EMAIL_PROVIDER = "console";
   process.env.CHAT_PROVIDER = "mock";
   process.env.API_RATE_LIMIT_MAX = "2000";
@@ -54,10 +54,10 @@ async function main() {
     const password = await bcrypt.hash(credential, 4);
     const account = async (role: Role, name: string) => {
       const user = await prisma.user.create({
-        data: { role, name, email: `${randomUUID()}@test.invalid`, password, mustChangePassword: false },
+        data: { role, name, email: `${randomUUID()}@test.invalid`, password },
       });
       users.push(user.id);
-      const login = await request("/api/auth/login", "", { identifier: user.email, password: credential });
+      const login = await request("/api/auth/login", "", { identifier: user.email, password: await fixturePassword(user.email!, credential) });
       assert.equal(login.status, 200);
       return { ...user, cookie: login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
     };

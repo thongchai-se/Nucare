@@ -72,12 +72,10 @@ ENV_FILE="$env_file" bash scripts/check-faculty-deploy.sh
 const { applyFileBackedEnvironmentVariables } = require('./dist/lib/env.js');
 applyFileBackedEnvironmentVariables();
 const { prisma } = require('./dist/lib/prisma.js');
-const bcrypt = require('bcryptjs');
-const password = bcrypt.hashSync(process.env.ADMIN_SEED_PASSWORD, 4);
 prisma.user.createMany({ data: [
-  { name: 'Compose student fixture', email: 'student@compose.test', role: 'STUDENT', password },
-  { name: 'Compose executive fixture', email: 'executive@compose.test', role: 'EXECUTIVE', password },
-  { name: 'Compose recipient fixture', email: 'recipient@compose.test', role: 'MENTAL_HEALTH', password },
+  { name: 'Compose student fixture', email: 'student@compose.test', role: 'STUDENT' },
+  { name: 'Compose executive fixture', email: 'executive@compose.test', role: 'EXECUTIVE' },
+  { name: 'Compose recipient fixture', email: 'recipient@compose.test', role: 'MENTAL_HEALTH' },
 ] }).finally(() => prisma.$disconnect()).catch((error) => {
   console.error('Failed to create synthetic Compose accounts', error.code ?? error.name);
   process.exitCode = 1;
@@ -148,7 +146,7 @@ await request("/api/auth/logout", 200, { cookie, body: {} });
 console.log("PASS Faculty Compose: migrations, proxy, secure cookies, login, refresh and retired routes");
 
 const loginFixture = async (identifier) => sessionCookies(await request("/api/auth/login", 200, {
-  body: { identifier, password: readFileSync(passwordFile, "utf8").trim() },
+  body: { identifier, password: `Nu${identifier}` },
 }));
 const student = await loginFixture("student@compose.test");
 const executive = await loginFixture("executive@compose.test");

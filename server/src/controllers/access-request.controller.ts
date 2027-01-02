@@ -1,5 +1,4 @@
 import { ErasureRequestStatus, Prisma, Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import {
   accessDecisionInput, DuplicateAccountError, reviewAccessRequest, type AccessReviewResult,
@@ -9,7 +8,6 @@ import { sendAppEmail } from "../lib/email";
 import { logger } from "../lib/logger";
 import { prisma } from "../lib/prisma";
 import { getPrimaryClientOrigin } from "../lib/request-origin";
-import { createTemporaryPassword } from "../lib/temporary-password";
 import { privacyHandler } from "./student-privacy.controller";
 
 const PAGE_SIZE = 25;
@@ -74,12 +72,10 @@ export const decideAccessRequest = privacyHandler(Role.ADMIN, async (req, res, a
     res.status(400).json({ message: "กรุณาตรวจข้อมูลที่กรอกให้ครบและถูกต้อง" });
     return;
   }
-  // บัญชีนี้เข้าด้วย KKU SSO จึงตั้งรหัสผ่านที่ไม่มีใครทราบ
-  const passwordHash = await bcrypt.hash(createTemporaryPassword(), 12);
   let result: AccessReviewResult;
   try {
     result = await prisma.$transaction((tx) => reviewAccessRequest(
-      tx, params.data.requestId, input.data, passwordHash, { actorUserId, ipAddress: getRequestIpAddress(req) },
+      tx, params.data.requestId, input.data, { actorUserId, ipAddress: getRequestIpAddress(req) },
     ));
   } catch (error) {
     const duplicate = error instanceof DuplicateAccountError ||

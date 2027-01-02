@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -12,7 +13,6 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.API_WRITE_RATE_LIMIT_MAX = "200";
   process.env.JWT_ACCESS_SECRET = randomUUID();
@@ -76,7 +76,7 @@ test("ผลเสี่ยงและเรื่องที่ค้าง�
     return student;
   };
   const login = async (email: string | null) => {
-    const response = await request("/api/auth/login", "", "POST", { identifier: email, password });
+    const response = await request("/api/auth/login", "", "POST", { identifier: email, password: await fixturePassword(email, password) });
     assert.equal(response.status, 200);
     return response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
   };

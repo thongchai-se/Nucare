@@ -57,8 +57,8 @@ ENV
 "${compose[@]}" exec -T server node < scripts/load-test-seed.cjs
 status=0
 # ยิงจากในเครือข่าย Docker เพื่อไม่ให้ตัวส่งต่อพอร์ตของเครื่องที่ทดสอบเป็นคอขวด
-LOAD_PASSWORD="$(<"$fixture/admin.txt")" docker run --rm --interactive --network "${project}_edge" \
-  --env LOAD_PASSWORD --env LOAD_USERS --env LOAD_MIX_SECONDS --entrypoint node "$project-client" \
+docker run --rm --interactive --network "${project}_edge" \
+  --env LOAD_USERS --env LOAD_MIX_SECONDS --entrypoint node "$project-client" \
   --input-type=module - client:3000 < scripts/load-test-run.mjs || status=$?
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$project-db" "$project-server" "$project-client"
 exit "$status"

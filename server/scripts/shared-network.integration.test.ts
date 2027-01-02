@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const USERS = 70;
@@ -12,7 +13,6 @@ test("ผู้ใช้หลายคนบน IP เดียวกันต�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -55,7 +55,7 @@ test("ผู้ใช้หลายคนบน IP เดียวกันต�
   })) });
   let last = "";
   for (const id of ids) {
-    const login = await post("/api/auth/login", { identifier: `${id}@example.invalid`, password });
+    const login = await post("/api/auth/login", { identifier: `${id}@example.invalid`, password: await fixturePassword(`${id}@example.invalid`, password) });
     assert.equal(login.status, 200);
     const refreshed = await post("/api/auth/refresh", {}, cookies(login));
     assert.equal(refreshed.status, 200);

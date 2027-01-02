@@ -80,7 +80,7 @@ export async function runFacultySmoke(settings: SmokeSettings, fetcher: typeof f
         maintenanceEnabled?: boolean;
         studentAiChatEnabled?: boolean;
         executiveDetailsEnabled?: boolean;
-        user?: { role?: string; mustChangePassword?: boolean } | null;
+        user?: { role?: string } | null;
       };
     } catch {
       throw new Error("Staging response was not valid JSON");
@@ -121,8 +121,8 @@ export async function runFacultySmoke(settings: SmokeSettings, fetcher: typeof f
       const sessionResponse = await request("/api/auth/session", 200, { cookie });
       assertNoStore(sessionResponse);
       const session = await readStatus(sessionResponse);
-      if (session.user?.role !== role || session.user.mustChangePassword !== false) {
-        throw new Error(`Invalid ${role} fixture role or temporary password`);
+      if (session.user?.role !== role) {
+        throw new Error(`Invalid ${role} fixture role`);
       }
       await request(portal, 200, { cookie });
       cookie = readSessionCookies(await request("/api/auth/refresh", 200, { cookie, body: {} }));

@@ -22,7 +22,7 @@ type Account = {
 const account = (id: string, fields: Partial<Account> = {}): Account => ({
   id, name: "Synthetic", email: `${id}@kkumail.example`, studentId: null, employeeId: null, isActive: true,
   ssoIssuer: null, ssoSubject: null, role: "STUDENT", additionalRoles: [], credentialVersion: 0,
-  mustChangePassword: true, password: "unused", image: null, studyYear: null, section: null,
+  password: "unused", image: null, studyYear: null, section: null,
   createdAt: new Date(), updatedAt: new Date(), ...fields,
 });
 
@@ -209,7 +209,7 @@ describe("SSO login", () => {
     ]);
   };
 
-  it("SSO-01 links one verified account and the session skips the temporary password", async () => {
+  it("SSO-01 links one verified account and starts a session", async () => {
     const response = await signIn();
     const location = new URL(response.headers.get("location")!);
     assert.equal(`${location.origin}${location.pathname}`, `${base}/`);
@@ -218,7 +218,7 @@ describe("SSO login", () => {
     assert.equal(accounts[0].ssoSubject, "subject");
     const access = cookieOf(response, "accessToken")!.split(";")[0];
     const me = await fetch(`${base}/api/auth/me`, { headers: { cookie: access } });
-    assert.equal((await me.json() as { user: { mustChangePassword: boolean } }).user.mustChangePassword, false);
+    assert.equal((await me.json() as { user: { id: string } }).user.id, accounts[0].id);
     assert.ok(!audits.join().includes("kkumail") && !audits.join().includes("subject"));
   });
 
@@ -349,12 +349,18 @@ describe("SSO login", () => {
     const token = (sso: boolean) => `accessToken=${jwt.sign(
       { userId: "student", role: "STUDENT", credentialVersion: 0, ...(sso ? { sso } : {}) }, process.env.JWT_ACCESS_SECRET!,
     )}`;
-    assert.equal((await post("change-password", token(true))).status, 403);
     const me = (cookie: string) => fetch(`${base}/api/auth/me`, { headers: { cookie } });
     assert.equal((await me(token(false))).status, 401);
     assert.equal((await me(token(true))).status, 200);
     process.env.AUTH_LOGIN_MODE = "both";
-    assert.equal((await fetch(`${base}/api/auth/profile`, { headers: { cookie: token(false) } })).status, 403);
+    assert.equal((await me(token(false))).status, 200, "เปิดรหัสผ่านอีกครั้งแล้วเซสชันเดิมใช้ต่อได้");
+    process.env.AUTH_LOGIN_MODE = "sso";
+    process.env.AUTH_LOGIN_MODE_FORCE = "password";
+    try {
+      assert.deepEqual(await (await fetch(`${base}/api/auth/login-options`)).json(), { password: true, sso: false }, "ทางเข้าสำรองของเซิร์ฟเวอร์");
+    } finally {
+      delete process.env.AUTH_LOGIN_MODE_FORCE;
+    }
   });
 
   it("SSO-12 startup reports setting names only and ignores SSO in password mode", () => {

@@ -15,7 +15,7 @@ export interface AuthTokenPayload extends JwtPayload {
   role: Role;
   roles?: Role[];
   credentialVersion?: number;
-  /** เซสชันนี้เริ่มจาก SSO จึงไม่ต้องเปลี่ยนรหัสชั่วคราว */
+  /** เซสชันนี้เริ่มจาก SSO จึงใช้ต่อได้เมื่อปิดการเข้าด้วยรหัสผ่าน */
   sso?: boolean;
 }
 
@@ -36,8 +36,8 @@ const getAccessSecret = (): KeyObject => {
   return accessKey.key;
 };
 
-/** ตรวจ session กับสถานะรหัสล่าสุด และจำกัดสิทธิ์ของรหัสชั่วคราว */
-const authenticate = (allowTemporary: boolean) => async (
+/** ตรวจ session กับสถานะบัญชีล่าสุด */
+export const authenticateToken = async (
   req: Request,
   res: Response,
   next: NextFunction
@@ -72,17 +72,11 @@ const authenticate = (allowTemporary: boolean) => async (
         additionalRoles: true,
         isActive: true,
         credentialVersion: true,
-        mustChangePassword: true,
       },
     });
 
     if (!user?.isActive || !isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
       res.status(401).json({ message: "Unauthorized" });
-      return;
-    }
-
-    if (user.mustChangePassword && !decoded.sso && !allowTemporary) {
-      res.status(403).json({ code: "PASSWORD_CHANGE_REQUIRED", message: "กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน" });
       return;
     }
 
@@ -100,9 +94,6 @@ const authenticate = (allowTemporary: boolean) => async (
     res.status(500).json({ message: "Failed to authenticate request" });
   }
 };
-
-export const authenticateToken = authenticate(false);
-export const authenticateCredentialSession = authenticate(true);
 
 export const authorizeRoles =
   (...allowedRoles: Role[]) =>

@@ -6,7 +6,9 @@ import express, { NextFunction, Request, Response } from "express";
 import { readEnv } from "./lib/env";
 import { checkDatabaseHealth } from "./lib/health";
 import { logger } from "./lib/logger";
-import { seedDefaultUsersIfMissing } from "./lib/default-users.seed";
+import { ensureFirstAdmin } from "./seed/admin-seed";
+import { ensureGhq28Survey } from "./seed/ghq28-survey";
+import { ensureRuntimeSettings } from "./lib/runtime-settings";
 import { prisma } from "./lib/prisma";
 import { resolveUnhandledHttpError } from "./lib/http-error-message";
 import { resolveSiteMediaFile } from "./lib/site-media";
@@ -78,6 +80,20 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+/** ฐานข้อมูลใหม่ได้ผู้ดูแลหนึ่งคนกับ GHQ-28 ส่วนบัญชีอื่นผู้ดูแลเพิ่มเอง ไม่มีข้อมูลตัวอย่าง */
+const prepareFirstRun = async (): Promise<void> => {
+  // ชุดทดสอบสร้างบัญชีของตัวเองและนับจำนวนผู้ดูแล
+  if (process.env.NODE_ENV === "test") return;
+  try {
+    if (!(await ensureFirstAdmin(prisma))) return;
+    await ensureGhq28Survey(prisma);
+    logger.info("seed.first_admin.created");
+  } catch (error) {
+    // ระบบเปิดได้แม้ยังไม่ตั้งรหัสผู้ดูแล จะลองใหม่เมื่อเริ่มระบบครั้งถัดไป
+    logger.error("seed.first_admin.failed", { err: error });
+  }
+};
+
 const initializeApplication = async (maxRetries: number): Promise<void> => {
   assertRequiredConfiguration();
   escalationHours();
@@ -87,13 +103,8 @@ const initializeApplication = async (maxRetries: number): Promise<void> => {
   for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      const seedSummary = await seedDefaultUsersIfMissing(prisma);
-      if (seedSummary.enabled) {
-        logger.info("seed.default_users.ready", {
-          created: seedSummary.createdCount,
-          skipped: seedSummary.skippedCount,
-        });
-      }
+      await prepareFirstRun();
+      await ensureRuntimeSettings();
       return;
     } catch (error) {
       lastError = error;
@@ -231,6 +242,9 @@ app.use(async (_req: Request, _res: Response, next: NextFunction) => {
 });
 
 app.use("/api", apiRateLimit, apiWriteRateLimit);
+app.use("/api", (_req: Request, _res: Response, next: NextFunction) => {
+  void ensureRuntimeSettings().finally(next);
+});
 app.use(maintenanceMiddleware);
 
 app.use("/api/auth", authRoutes);

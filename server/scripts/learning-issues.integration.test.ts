@@ -6,13 +6,13 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 test("แจ้งปัญหาการเรียน วางแผนช่วยเหลือ และตั้งภาคเรียนผ่าน API ตามสิทธิ์", async (t) => {
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -83,7 +83,7 @@ test("แจ้งปัญหาการเรียน วางแผนช�
       data: { role, email: `${randomUUID()}@test.invalid`, password: hash, name: `${fixtureKey} ${label}`, studyYear: role === Role.STUDENT ? 2 : null },
     });
     userIds.push(user.id);
-    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password });
+    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password: await fixturePassword(user.email!, password) });
     assert.equal(login.status, 200);
     return { ...user, email: user.email!, cookie: login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
   };

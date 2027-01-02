@@ -1,6 +1,6 @@
 \label{ch:sys-db}
 \section{ภาพรวม}
-ระบบใช้ PostgreSQL 15 ฐานเดียว มี 60 ตาราง และ 619 คอลัมน์ โครงสร้างกำหนดใน \texttt{server/prisma/schema.prisma} และปรับผ่าน migration 74 รายการใน \texttt{server/prisma/migrations/} ตารางที่ 61 ชื่อ \texttt{\_prisma\_migrations} เป็นของ Prisma ใช้จำว่ารัน migration ใดไปแล้ว
+ระบบใช้ PostgreSQL 15 ฐานเดียว มี 61 ตาราง และ 622 คอลัมน์ โครงสร้างกำหนดใน \texttt{server/prisma/schema.prisma} และปรับผ่าน migration 75 รายการใน \texttt{server/prisma/migrations/} ตารางที่ 62 ชื่อ \texttt{\_prisma\_migrations} เป็นของ Prisma ใช้จำว่ารัน migration ใดไปแล้ว
 
 \begin{warning}
 อย่าแก้โครงสร้างตารางด้วยมือ ให้แก้ \texttt{schema.prisma} แล้วสร้าง migration ใหม่ ระบบจะรัน migration ที่ค้างให้เองเมื่อเปิด \texttt{server}

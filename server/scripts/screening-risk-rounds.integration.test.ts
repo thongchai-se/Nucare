@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { RiskLevel, Role, SurveyStatus, SurveyWaveStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const DAY_MS = 86_400_000;
@@ -12,7 +13,6 @@ test("ระดับความเสี่ยงล่าสุดตรง�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.EXECUTIVE_DETAILS_ENABLED = "true";
   process.env.JWT_ACCESS_SECRET = randomUUID();
@@ -62,7 +62,7 @@ test("ระดับความเสี่ยงล่าสุดตรง�
     const response = await fetch(`${origin}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: email, password }),
+      body: JSON.stringify({ identifier: email, password: await fixturePassword(email, password) }),
     });
     assert.equal(response.status, 200);
     return response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");

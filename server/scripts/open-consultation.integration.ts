@@ -4,13 +4,13 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ทดสอบห้องสนทนาผ่าน Express และ PostgreSQL ในฐานทดสอบด้วยบัญชีจำลอง */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -51,7 +51,7 @@ async function main() {
         select: { id: true, name: true, email: true },
       });
       users.push(user.id);
-      const response = await request("/api/auth/login", "", { identifier: user.email, password: credential });
+      const response = await request("/api/auth/login", "", { identifier: user.email, password: await fixturePassword(user.email!, credential) });
       assert.equal(response.status, 200);
       const cookie = response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
       assert.ok(cookie.includes("accessToken="));

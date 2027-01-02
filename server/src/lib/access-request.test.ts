@@ -25,18 +25,18 @@ function setup(options: { found?: object | null; claimed?: number; duplicates?: 
     },
     auditLog: { create: async ({ data }) => { audits.push(data); return {}; } },
   });
-  const review = (decision: AccessDecision) => reviewAccessRequest(tx, "req", decision, "hash", reviewer);
+  const review = (decision: AccessDecision) => reviewAccessRequest(tx, "req", decision, reviewer);
   return { review, claims, users, audits, matched: () => matched };
 }
 
 describe("review access request", () => {
-  it("AQ-01 อนุมัตินักศึกษาสร้างบัญชีผูกกับบัญชีเดิมและต้องเปลี่ยนรหัสผ่าน", async () => {
+  it("AQ-01 อนุมัตินักศึกษาสร้างบัญชีผูกกับ KKU SSO โดยไม่ตั้งรหัสผ่าน", async () => {
     const state = setup();
     assert.deepEqual(await state.review(studentDecision), { outcome: "reviewed", email: request.email });
     assert.deepEqual(state.claims[0].where.status, { not: "APPROVED" });
     assert.ok(state.matched().some((m: any) => m.studentId?.in.includes("1234567890")));
     const [user] = state.users;
-    assert.deepEqual([user.role, user.ssoSubject, user.password, user.mustChangePassword], ["STUDENT", "subject", "hash", true]);
+    assert.deepEqual([user.role, user.ssoSubject, "password" in user], ["STUDENT", "subject", false]);
     assert.ok(!("employeeId" in user));
     assert.equal(state.audits[0].action, "admin.access-request.approve");
   });

@@ -1,6 +1,7 @@
 import "../src/lib/env";
 import { PrismaClient, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 
 const prisma = new PrismaClient();
 
@@ -42,7 +43,7 @@ const login = async (identifier: string): Promise<string> => {
   const response = await fetch(`${apiBaseUrl}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier, password }),
+    body: JSON.stringify({ identifier, password: await fixturePassword(identifier, password) }),
   });
 
   if (!response.ok) {

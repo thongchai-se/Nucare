@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ตรวจความต่อเนื่องของคำร้องหลังเปลี่ยนที่ปรึกษาผ่าน API และ PostgreSQL ทดสอบ */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -42,7 +42,7 @@ async function main() {
       return user;
     };
     const login = async (email: string | null) => {
-      const response = await request("/api/auth/login", "", { identifier: email, password: temporary });
+      const response = await request("/api/auth/login", "", { identifier: email, password: await fixturePassword(email, temporary) });
       assert.equal(response.status, 200);
       return { cookies: response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
     };

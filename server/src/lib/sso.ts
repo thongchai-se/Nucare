@@ -1,7 +1,8 @@
 import type { Prisma, User } from "@prisma/client";
 import { custom, errors, generators, Issuer, type Client } from "openid-client";
-import { readEnv, requireEnv } from "./env";
+import { readEnv } from "./env";
 import { getPrimaryClientOrigin } from "./request-origin";
+import { readSetting, type RuntimeSettingKey } from "./runtime-settings";
 
 export const SSO_CALLBACK_PATH = "/api/auth/sso/callback";
 const PROVIDER_TIMEOUT_MS = 10_000;
@@ -30,9 +31,18 @@ export class SsoError extends Error {
   }
 }
 
+const requireSetting = (name: RuntimeSettingKey): string => {
+  const value = readSetting(name);
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+};
+
+/** ทางเข้าสำรองของผู้ดูแลเซิร์ฟเวอร์ เมื่อ SSO ใช้ไม่ได้และไม่มีใครเข้าไปแก้หน้าตั้งค่าได้ */
+export const isLoginModeForced = (): boolean => Boolean(readEnv("AUTH_LOGIN_MODE_FORCE"));
+
 /** โหมดเข้าสู่ระบบ ค่าเริ่มต้นใช้รหัสผ่าน ค่าที่ไม่รู้จักถือเป็นการตั้งค่าผิด */
 export function getLoginMode(): LoginMode {
-  const value = (readEnv("AUTH_LOGIN_MODE") ?? "password").toLowerCase();
+  const value = (readEnv("AUTH_LOGIN_MODE_FORCE") ?? readSetting("AUTH_LOGIN_MODE") ?? "password").toLowerCase();
   const mode = LOGIN_MODES.find((candidate) => candidate === value);
   if (!mode) throw new Error("AUTH_LOGIN_MODE must be password, both or sso");
   return mode;
@@ -48,7 +58,7 @@ export function isSessionMethodAllowed(session: { sso?: boolean }): boolean {
   return session.sso === true || getLoginMode() !== "sso";
 }
 
-const isHttps = (value: string): boolean => {
+export const isHttps = (value: string): boolean => {
   try {
     return new URL(value).protocol === "https:";
   } catch {
@@ -59,14 +69,14 @@ const isHttps = (value: string): boolean => {
 /** ตรวจค่าที่จำเป็นตอนเริ่มระบบ แจ้งเฉพาะชื่อตัวแปร */
 export function assertSsoReadyForEnvironment(): void {
   if (getLoginMode() === "password") return;
-  const missing = REQUIRED_SETTINGS.filter((name) => !readEnv(name));
+  const missing = REQUIRED_SETTINGS.filter((name) => !readSetting(name));
   if (missing.length > 0) throw new Error(`SSO requires: ${missing.join(", ")}`);
   if (process.env.NODE_ENV !== "production") return;
-  if (!isHttps(requireEnv("OIDC_ISSUER_URL"))) throw new Error("OIDC_ISSUER_URL must use HTTPS");
+  if (!isHttps(requireSetting("OIDC_ISSUER_URL"))) throw new Error("OIDC_ISSUER_URL must use HTTPS");
   if (!isHttps(getPrimaryClientOrigin())) throw new Error("CLIENT_ORIGIN must use HTTPS for SSO");
 }
 
-const redirectUri = (): string => `${getPrimaryClientOrigin()}${SSO_CALLBACK_PATH}`;
+export const redirectUri = (): string => `${getPrimaryClientOrigin()}${SSO_CALLBACK_PATH}`;
 
 /** ใช้ RS256 ตามค่าเริ่มต้นของ OIDC ถ้าผู้ให้บริการไม่ประกาศให้ใช้ชนิดที่ประกาศ เช่น ES384 ของ KKU ไม่รับ none และ HS* */
 function resolveIdTokenAlg(announced: unknown): string {
@@ -75,15 +85,15 @@ function resolveIdTokenAlg(announced: unknown): string {
   return usable.length === 0 || usable.includes("RS256") ? "RS256" : usable[0];
 }
 
-let cachedClient: Promise<Client> | null = null;
+let cachedClient: { key: string; client: Promise<Client> } | null = null;
 
 async function discoverClient(): Promise<Client> {
   custom.setHttpOptionsDefaults({ timeout: PROVIDER_TIMEOUT_MS });
-  const issuer = await Issuer.discover(requireEnv("OIDC_ISSUER_URL"));
+  const issuer = await Issuer.discover(requireSetting("OIDC_ISSUER_URL"));
   const methods = issuer.metadata.token_endpoint_auth_methods_supported as string[] | undefined;
   const client = new issuer.Client({
-    client_id: requireEnv("OIDC_CLIENT_ID"),
-    client_secret: requireEnv("OIDC_CLIENT_SECRET"),
+    client_id: requireSetting("OIDC_CLIENT_ID"),
+    client_secret: requireSetting("OIDC_CLIENT_SECRET"),
     redirect_uris: [redirectUri()],
     response_types: ["code"],
     id_token_signed_response_alg: resolveIdTokenAlg(issuer.metadata.id_token_signing_alg_values_supported),
@@ -97,11 +107,24 @@ async function discoverClient(): Promise<Client> {
 
 /** ติดต่อผู้ให้บริการเมื่อใช้งานครั้งแรก หากล้มเหลวให้ลองใหม่ในคำขอถัดไป */
 async function getClient(): Promise<Client> {
-  cachedClient ??= discoverClient();
+  // ค่าที่แก้จากหน้าตั้งค่าต้องมีผลทันทีโดยไม่เริ่มระบบใหม่
+  const key = JSON.stringify([...REQUIRED_SETTINGS.map(readSetting), redirectUri()]);
+  if (cachedClient?.key !== key) cachedClient = { key, client: discoverClient() };
+  const current = cachedClient;
   try {
-    return await cachedClient;
+    return await current.client;
   } catch {
-    cachedClient = null;
+    if (cachedClient === current) cachedClient = null;
+    throw new SsoError("provider_unavailable");
+  }
+}
+
+/** ติดต่อผู้ให้บริการเพื่อทดสอบที่อยู่ก่อนใช้จริง */
+export async function checkSsoProvider(issuerUrl: string): Promise<void> {
+  custom.setHttpOptionsDefaults({ timeout: PROVIDER_TIMEOUT_MS });
+  try {
+    await Issuer.discover(issuerUrl);
+  } catch {
     throw new SsoError("provider_unavailable");
   }
 }
@@ -117,7 +140,7 @@ export async function beginSso(): Promise<{ url: string; transaction: SsoTransac
     codeVerifier: generators.codeVerifier(),
   };
   const url = client.authorizationUrl({
-    scope: readEnv("OIDC_SCOPES") ?? "openid email profile",
+    scope: readSetting("OIDC_SCOPES") ?? "openid email profile",
     state: transaction.state,
     nonce: transaction.nonce,
     code_challenge: generators.codeChallenge(transaction.codeVerifier),
@@ -135,18 +158,18 @@ const readClaim = (claims: Claims, name: string | undefined): string | null => {
 };
 
 const claimNames = () => ({
-  email: readEnv("OIDC_EMAIL_CLAIM") ?? "email",
-  studentId: readEnv("OIDC_STUDENT_ID_CLAIM"),
-  employeeId: readEnv("OIDC_EMPLOYEE_ID_CLAIM"),
+  email: readSetting("OIDC_EMAIL_CLAIM") ?? "email",
+  studentId: readSetting("OIDC_STUDENT_ID_CLAIM"),
+  employeeId: readSetting("OIDC_EMPLOYEE_ID_CLAIM"),
 });
 
 /** แปลง claim ที่ตรวจลายเซ็นแล้วเป็นตัวตนที่ใช้จับคู่บัญชี */
 export function readSsoIdentity(issuer: string, claims: Claims & { sub: string }): SsoIdentity {
   const names = claimNames();
   const verified = claims.email_verified === true || claims.email_verified === "true" ||
-    readEnv("OIDC_TRUST_EMAIL")?.toLowerCase() === "true";
+    readSetting("OIDC_TRUST_EMAIL")?.toLowerCase() === "true";
   const email = verified ? readClaim(claims, names.email)?.toLowerCase() ?? null : null;
-  const allowedDomains = (readEnv("OIDC_ALLOWED_EMAIL_DOMAINS") ?? "")
+  const allowedDomains = (readSetting("OIDC_ALLOWED_EMAIL_DOMAINS") ?? "")
     .split(",").map((domain) => domain.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
   if (allowedDomains.length > 0 && !allowedDomains.includes(email?.split("@").at(-1) ?? "")) {
     throw new SsoError("domain_not_allowed");

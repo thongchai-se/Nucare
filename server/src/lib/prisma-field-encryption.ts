@@ -25,6 +25,7 @@ export const encryptedFields = {
   OpenConsultationMessage: ["body"],
   StudentChatMemory: ["summary", "lastTopic"],
   Alert: ["message", "resolutionNote"],
+  IntegrationSetting: ["value"],
 } as const satisfies Partial<Record<Prisma.ModelName, readonly string[]>>;
 
 /**
@@ -193,10 +194,13 @@ export const fieldEncryptionExtension = Prisma.defineExtension({
         if (dataWrites.has(operation) && "data" in args) {
           args.data = encryptData(model, args.data, encryption) as typeof args.data;
         } else if (operation === "upsert") {
-          args.create = encryptData(model, args.create, encryption) as typeof args.create;
-          args.update = encryptData(model, args.update, encryption) as typeof args.update;
+          // ชนิดรวมของทุก model ใหญ่เกินที่ TypeScript แสดงได้ จึงอ่านเป็นข้อมูลทั่วไป
+          const write = args as { create: unknown; update: unknown };
+          write.create = encryptData(model, write.create, encryption);
+          write.update = encryptData(model, write.update, encryption);
         }
-        const result = await query(operation === "count" ? args : selectEncryptedNumbers(model, args as Record<string, unknown>) as typeof args);
+        const readArgs = operation === "count" ? args : selectEncryptedNumbers(model, args as Record<string, unknown>);
+        const result = await query(readArgs as never);
         decryptResult(model, result, encryption);
         return result;
       },

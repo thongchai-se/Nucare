@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ตรวจความยินยอมและการลบบัญชีที่ปิดครบกำหนดจาก Express พร้อม PostgreSQL สำหรับทดสอบเท่านั้น */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -57,7 +57,7 @@ async function main() {
         data: { role, name: "Student Privacy Fixture", email: `${randomUUID()}@test.invalid`, password },
       });
       fixtureIds.push(fixture.id);
-      const loggedIn = await request("POST", "/api/auth/login", 200, "", { identifier: fixture.email!, password: credential });
+      const loggedIn = await request("POST", "/api/auth/login", 200, "", { identifier: fixture.email!, password: await fixturePassword(fixture.email!, credential) });
       return { id: fixture.id, email: fixture.email, cookie: loggedIn.headers.getSetCookie().map((part) => part.split(";", 1)[0]).join("; ") };
     };
 

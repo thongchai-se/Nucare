@@ -10,7 +10,6 @@ test("ผู้ดูแลสร้างและนำเข้าบัญ�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -62,7 +61,6 @@ test("ผู้ดูแลสร้างและนำเข้าบัญ�
     const text = await response.text();
     assert.ok(response.ok, `${path} ${response.status} ${text}`);
     assert.doesNotMatch(text, /temporaryPassword|รหัสผ่าน/);
-    assert.match(text, /KKU SSO/);
   }
   assert.equal(await prisma.user.count({ where: { email: { endsWith: `${run}@example.invalid` } } }), 4);
 

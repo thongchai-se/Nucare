@@ -4,13 +4,13 @@ import { once } from "node:events";
 import { test } from "node:test";
 import bcrypt from "bcryptjs";
 import { Prisma, Role } from "@prisma/client";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 test("ฝ่ายพัฒนานักศึกษาจัดการแบบสอบถามและประกาศผ่าน API", async (t) => {
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -69,7 +69,7 @@ test("ฝ่ายพัฒนานักศึกษาจัดการแ�
       data: { role, additionalRoles, email, password: passwordHash, name: "Student development content fixture" },
     });
     userIds.push(user.id);
-    const response = await request("/api/auth/login", "", "POST", { identifier: email, password });
+    const response = await request("/api/auth/login", "", "POST", { identifier: email, password: await fixturePassword(email, password) });
     assert.equal(response.status, 200);
     return response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
   };

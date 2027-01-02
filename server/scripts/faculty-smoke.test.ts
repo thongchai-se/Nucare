@@ -74,7 +74,7 @@ function createFetchFixture(options: {
         return sessionReply();
       }
       case "/api/auth/session":
-        return privateJson({ user: { role, mustChangePassword: false } });
+        return privateJson({ user: { role } });
       case "/api/auth/refresh":
         return sessionReply();
       case "/api/admin/system/health":

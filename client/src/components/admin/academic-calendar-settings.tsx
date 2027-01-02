@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { CalendarRange } from "lucide-react";
+import { useEffect, useState } from "react";
+import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsCard } from "@/components/admin/settings-card";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader } from "@/components/ui/page-loader";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
@@ -16,9 +16,8 @@ const TERMS = [
   { key: "summer", label: "ภาคฤดูร้อนเริ่ม" },
 ] as const;
 
-const labelClass = "block text-xs font-semibold text-slate-600";
-const inputClass =
-  "mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm tabular-nums text-slate-800 shadow-sm focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30";
+const labelClass = SETTINGS_LABEL;
+const inputClass = `${SETTINGS_INPUT} tabular-nums`;
 
 type TermStarts = Record<(typeof TERMS)[number]["key"], string>;
 type Calendar = { currentAcademicYear: number; years: Array<TermStarts & { academicYear: number; isSet: boolean }> };
@@ -48,8 +47,7 @@ export function AcademicCalendarSettings() {
   const academicYear = selected ?? calendar?.currentAcademicYear;
   const year = calendar?.years.find((item) => item.academicYear === academicYear);
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submit = async () => {
     if (!year || saving) return;
     const starts = Object.fromEntries(TERMS.map(({ key }) => [key, draft[key] ?? year[key]])) as TermStarts;
     if (Object.values(starts).some((value) => !value)) {
@@ -71,11 +69,12 @@ export function AcademicCalendarSettings() {
   };
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center gap-2">
-        <CalendarRange className="h-5 w-5 text-[#0057A8]" aria-hidden />
-        <h3 className="font-bold text-slate-800">ภาคเรียน</h3>
-      </div>
+    <SettingsCard id="settings-calendar" title="ภาคเรียน" description="ภาคหนึ่งจบเมื่อภาคถัดไปเริ่ม ใช้แบ่งช่วงในรายงาน" error={error} onSubmit={() => void submit()}
+      footer={
+        <button type="submit" className={UI_BUTTON_PRIMARY} disabled={!year || saving || Object.keys(draft).length === 0}>
+          {saving ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}บันทึกภาคเรียน
+        </button>
+      }>
       {loadError ? (
         <InlineAlert>
           {loadError} <button type="button" className="font-semibold underline" onClick={() => setRevision((previous) => previous + 1)}>ลองใหม่</button>
@@ -83,7 +82,7 @@ export function AcademicCalendarSettings() {
       ) : null}
       {!calendar && !loadError ? <InlineLoader variant="form" rows={1} label="กำลังโหลดวันเริ่มภาคเรียน" /> : null}
       {calendar && year ? (
-        <form onSubmit={submit} noValidate>
+        <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label htmlFor="term-year" className={labelClass}>ปีการศึกษา</label>
@@ -106,17 +105,9 @@ export function AcademicCalendarSettings() {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-xs leading-5 text-slate-600">
-            {year.isSet ? "" : `ปีการศึกษา ${year.academicYear} ยังไม่ได้ตั้ง วันที่ที่เห็นเป็นค่าเริ่มต้นของระบบ `}
-            ภาคหนึ่งจบเมื่อภาคถัดไปเริ่ม ใช้แบ่งช่วงในรายงาน
-          </p>
-          <button type="submit" className={`${UI_BUTTON_PRIMARY} mt-4`} disabled={saving || Object.keys(draft).length === 0}>
-            {saving ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}
-            บันทึกภาคเรียน
-          </button>
-          {error ? <InlineAlert className="mt-3">{error}</InlineAlert> : null}
-        </form>
+          {year.isSet ? null : <p className="mt-3 text-sm leading-6 text-slate-600">ปีการศึกษา {year.academicYear} ยังไม่ได้ตั้ง วันที่ที่เห็นเป็นค่าเริ่มต้นของระบบ</p>}
+        </>
       ) : null}
-    </section>
+    </SettingsCard>
   );
 }

@@ -1,15 +1,16 @@
 import { Prisma, Role } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "crypto";
 import { CookieOptions, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { displayAccountImage } from "../lib/account-profile-storage";
-import { isCurrentCredentialVersion, replaceAccountCredential } from "../lib/account-credential";
+import { isCurrentCredentialVersion } from "../lib/account-credential";
 import { resolveAuthCookieSecure } from "../lib/auth-cookie";
 import { getRequestIpAddress, writeAuditLog } from "../lib/audit-log";
 import { formatAuditMetadata } from "../lib/audit-metadata";
 import { requireEnv } from "../lib/env";
+import { logger } from "../lib/logger";
+import { isLoginPasswordValid } from "../lib/login-password";
 import { prisma } from "../lib/prisma";
 import { getAssignedRoles } from "../lib/roles";
 import { getLoginOptions, isSessionMethodAllowed } from "../lib/sso";
@@ -29,7 +30,7 @@ const sendRefreshConflict = (res: Response): void => {
   res.status(409).json({ code: "REFRESH_IN_PROGRESS", message: "Session refresh in progress" });
 };
 const LOGIN_FAILED_MESSAGE = "Invalid credentials";
-const STUDENT_ID_PATTERN = /^\d{9}-\d$/;
+const STUDENT_ID_PATTERN = /^\d{9}-?\d$/;
 
 const loginSchema = z
   .object({
@@ -144,13 +145,12 @@ const sanitizeUser = (user: {
   program?: string | null;
   phone?: string | null;
   guardianPhone?: string | null;
-  mustChangePassword: boolean;
   role: Role;
   additionalRoles?: Role[] | null;
   image: string | null;
   createdAt: Date;
   updatedAt: Date;
-}, sso = false) => ({
+}) => ({
   id: user.id,
   name: user.name,
   studentId: formatStudentIdForResponse(user.studentId),
@@ -161,7 +161,6 @@ const sanitizeUser = (user: {
   program: user.program ?? null,
   phone: user.phone ?? null,
   guardianPhone: user.guardianPhone ?? null,
-  mustChangePassword: user.mustChangePassword && !sso,
   role: user.role,
   roles: getAssignedRoles({
     role: user.role,
@@ -191,7 +190,6 @@ const findActiveUserForSession = async (userId: string, db: Pick<Prisma.Transact
       image: true,
       isActive: true,
       credentialVersion: true,
-      mustChangePassword: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -266,7 +264,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    const isPasswordValid = await isLoginPasswordValid(user, password);
     if (!isPasswordValid) {
       await writeAuthAuditLog({
         action: "auth.login.failed",
@@ -357,7 +355,7 @@ export const me = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    res.status(200).json({ user: sanitizeUser(user, req.user.sso) });
+    res.status(200).json({ user: sanitizeUser(user) });
   } catch (error) {
     logger.error("Me error:", error);
     res.status(500).json({ message: "Failed to fetch current user" });
@@ -375,7 +373,7 @@ export const session = async (req: Request, res: Response): Promise<void> => {
         if (decoded.userId && isSessionMethodAllowed(decoded)) {
           const user = await findActiveUserForSession(decoded.userId);
           if (user?.isActive && isCurrentCredentialVersion(decoded.credentialVersion, user.credentialVersion)) {
-            res.status(200).json({ user: sanitizeUser(user, decoded.sso) });
+            res.status(200).json({ user: sanitizeUser(user) });
             return;
           }
         }
@@ -441,7 +439,7 @@ export const session = async (req: Request, res: Response): Promise<void> => {
     // calls may also hit /api/auth/refresh and racing token rotation logs users out.
     const newAccessToken = createAccessToken(user, decodedRefreshToken.sso === true);
     res.cookie(ACCESS_TOKEN_COOKIE, newAccessToken, buildCookieOptions(ACCESS_TOKEN_MAX_AGE_MS));
-    res.status(200).json({ user: sanitizeUser(user, decodedRefreshToken.sso) });
+    res.status(200).json({ user: sanitizeUser(user) });
   } catch (error) {
     logger.error("Session error:", error);
     res.status(500).json({ message: "Failed to check session" });
@@ -526,64 +524,8 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
     }
 
     setAuthCookies(res, createAccessToken(outcome.user, decoded.sso === true), outcome.nextRefreshToken);
-    res.status(200).json({ message: "Token refreshed", user: sanitizeUser(outcome.user, decoded.sso) });
+    res.status(200).json({ message: "Token refreshed", user: sanitizeUser(outcome.user) });
   } catch {
     res.status(500).json({ message: "Failed to refresh session" });
-  }
-};
-
-import { logger } from "../lib/logger";
-export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(8).max(128),
-  newPassword: z.string().min(12).max(72).refine(
-    (value) => value === value.trim() && Buffer.byteLength(value, "utf8") <= 72
-  ),
-}).strict();
-
-/** เปลี่ยนรหัสของบัญชีตนเองโดยยืนยันรหัสเดิมและยกเลิก session ทุกเครื่อง */
-export const changePassword = async (req: Request, res: Response): Promise<void> => {
-  if (rejectPasswordLogin(res)) return;
-  const userId = req.user?.userId;
-  if (!userId) {
-    res.status(401).json({ message: "Unauthorized" });
-    return;
-  }
-  const parsed = changePasswordSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: "รหัสใหม่ต้องมีอย่างน้อย 12 ตัวอักษรและไม่เกิน 72 ไบต์ โดยไม่มีช่องว่างที่ต้นหรือท้าย" });
-    return;
-  }
-  const { currentPassword, newPassword } = parsed.data;
-
-  try {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user?.isActive || !isCurrentCredentialVersion(req.user?.credentialVersion, user.credentialVersion)) {
-      res.status(401).json({ message: "กรุณาเข้าสู่ระบบอีกครั้ง" });
-      return;
-    }
-    if (!(await bcrypt.compare(currentPassword, user.password))) {
-      res.status(400).json({ message: "รหัสผ่านปัจจุบันไม่ถูกต้อง" });
-      return;
-    }
-    if (await bcrypt.compare(newPassword, user.password)) {
-      res.status(400).json({ message: "กรุณาเลือกรหัสผ่านใหม่ที่ต่างจากเดิม" });
-      return;
-    }
-
-    const passwordHash = await bcrypt.hash(newPassword, 12);
-    const changed = await prisma.$transaction((tx) => replaceAccountCredential(tx, {
-      userId,
-      expectedVersion: user.credentialVersion,
-      passwordHash,
-      ipAddress: getRequestIpAddress(req),
-    }));
-    if (!changed) {
-      res.status(409).json({ message: "สถานะบัญชีเปลี่ยนแล้ว กรุณาเข้าสู่ระบบใหม่" });
-      return;
-    }
-    clearAuthCookies(res);
-    res.status(200).json({ message: "ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบอีกครั้ง" });
-  } catch {
-    res.status(500).json({ message: "ไม่สามารถเปลี่ยนรหัสผ่านได้" });
   }
 };

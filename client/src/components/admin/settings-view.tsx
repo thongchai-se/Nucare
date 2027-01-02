@@ -2,17 +2,15 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
-  Activity,
   Archive,
-  Building2,
-  Clock,
   HardDrive,
   Mail,
   RefreshCw,
   Server,
-  ShieldAlert,
 } from "lucide-react";
 import { AcademicCalendarSettings } from "@/components/admin/academic-calendar-settings";
+import { EmailSettingsCard, INTEGRATIONS_URL, LoginMethodsCard, SsoSettingsCard } from "@/components/admin/integration-settings";
+import { SETTINGS_INPUT, SETTINGS_LABEL, SettingsCard } from "@/components/admin/settings-card";
 import { WebsiteSettings, type WebsiteSettingsValue } from "@/components/admin/website-settings";
 import { AnimatedCheckbox } from "@/components/ui/animated-checkbox";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -20,6 +18,7 @@ import { AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { InlineLoader, LoadingStatus } from "@/components/ui/page-loader";
+import { UiChipGroup } from "@/components/ui/ui-chip-group";
 import { useDashboardToast } from "@/context/dashboard-toast.context";
 import { getApiErrorMessage } from "@/lib/api-error";
 import {
@@ -27,28 +26,24 @@ import {
   chatHoursSettingsSchema,
   type ChatHoursSettings,
 } from "@/lib/open-consultation";
-import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_FILTER_CHIP, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE } from "@/lib/ui-classes";
+import type { IntegrationSettings } from "@/lib/integration-settings";
+import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
+import {
+  UI_ACTION_SECONDARY_COMPACT, UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_DIALOG_CANCEL, UI_DIALOG_DANGER, UI_FILTER_CHIP,
+  UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_DONE, UI_STATUS_PENDING,
+} from "@/lib/ui-classes";
 import api from "@/lib/axios";
 import { backupStatusText, type BackupStatus } from "@/lib/backup-status";
 
-const SETTINGS_TOPICS = [
-  { id: "settings-status", label: "สถานะระบบ" },
-  { id: "settings-maintenance", label: "ปิดปรับปรุง" },
-  { id: "settings-chat", label: "เวลาแชท" },
-  { id: "settings-calendar", label: "ภาคเรียน" },
-  { id: "settings-home", label: "หน้าแรก" },
-  { id: "settings-website", label: "การค้นหาและสถิติ" },
-  { id: "settings-contact", label: "ข้อมูลคณะ" },
-] as const;
+type SettingsTab = "system" | "login" | "email" | "hours" | "website";
 
-/** เลื่อนและย้ายโฟกัสไปที่การ์ด ผู้ใช้คีย์บอร์ดจึงทำต่อจากหัวข้อนั้นได้ */
-function openTopic(id: string) {
-  const topic = document.getElementById(id);
-  if (!topic) return;
-  topic.tabIndex = -1;
-  topic.focus({ preventScroll: true });
-  topic.scrollIntoView({ block: "start" });
-}
+const SETTINGS_TABS: Array<{ value: SettingsTab; label: string; hint: string }> = [
+  { value: "system", label: "ระบบ", hint: "ดูสถานะระบบ และปิดปรับปรุงเมื่อจำเป็น" },
+  { value: "login", label: "การเข้าสู่ระบบ", hint: "เลือกวิธีเข้าสู่ระบบ และตั้งค่า KKU SSO" },
+  { value: "email", label: "อีเมล", hint: "ตั้งบัญชีที่ใช้ส่งอีเมล แล้วทดสอบก่อนใช้จริง" },
+  { value: "hours", label: "เวลาทำการ", hint: "ตั้งเวลาแชทของผู้เชี่ยวชาญ และวันเริ่มภาคเรียน" },
+  { value: "website", label: "เว็บไซต์", hint: "ข้อมูลติดต่อคณะ หน้าแรก และข้อความบน Google" },
+];
 
 const MAINTENANCE_CONFIRM_PHRASE = "ปิดปรับปรุง";
 
@@ -92,14 +87,11 @@ type BrandFormState = {
   contactOfficeHours: string;
 };
 
-const inputClassName =
-  "mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm focus:border-[#0057A8] focus:outline-none focus:ring-2 focus:ring-[#0057A8]/30";
-
-const labelClassName = "block text-xs font-semibold text-slate-600";
-
 /** หน้าตั้งค่าระบบแอดมิน — สุขภาพระบบ โหมดปิดปรับปรุง และข้อมูลคณะ */
 export function SettingsView() {
   const { pushToast } = useDashboardToast();
+  const [tab, setTab] = useState<SettingsTab>("system");
+  const [integrations, setIntegrations] = useState<IntegrationSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [health, setHealth] = useState<SystemHealth | null>(null);
@@ -137,10 +129,12 @@ export function SettingsView() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [settingsRes, healthRes] = await Promise.all([
+      const [settingsRes, healthRes, integrationsRes] = await Promise.all([
         api.get<SiteSettingsAdmin>("/api/admin/system/settings"),
         api.get<SystemHealth>("/api/admin/system/health"),
+        api.get<IntegrationSettings>(INTEGRATIONS_URL),
       ]);
+      setIntegrations(integrationsRes.data);
 
       const nextSettings = settingsRes.data;
       setSettings(nextSettings);
@@ -385,36 +379,23 @@ export function SettingsView() {
 
       <div>
         <h1 className={UI_PAGE_TITLE}>ตั้งค่าระบบ</h1>
-        <p className={UI_PAGE_DESCRIPTION}>
-          สถานะระบบ การเปิดปิดบริการ เว็บไซต์ และข้อมูลติดต่อคณะ
-        </p>
-        <nav aria-label="หัวข้อการตั้งค่า" className="mt-4 flex flex-wrap gap-2">
-          {SETTINGS_TOPICS.map(({ id, label }) => (
-            <button key={id} type="button" className={`${UI_FILTER_CHIP.base} ${UI_FILTER_CHIP.inactive} min-h-10`} onClick={() => openTopic(id)}>{label}</button>
-          ))}
-        </nav>
+        <p className={UI_PAGE_DESCRIPTION}>{SETTINGS_TABS.find(({ value }) => value === tab)?.hint}</p>
       </div>
+      <UiChipGroup options={SETTINGS_TABS} value={tab} onChange={setTab} />
 
       {loadError ? (
         <InlineAlert tone="error">{loadError}</InlineAlert>
       ) : null}
 
-      <section id="settings-status" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Activity className="h-5 w-5 text-[#0057A8]" />
-            <h3 className="font-bold text-slate-800">สถานะระบบ</h3>
-          </div>
-          <button
-            type="button"
-            className={UI_BUTTON_SECONDARY}
-            onClick={() => void loadHealth()}
-            disabled={healthLoading}
-          >
-            <RefreshCw className="h-4 w-4" aria-hidden />
-            รีเฟรช
+      {/* ซ่อนแทนการถอดออก ค่าที่พิมพ์ค้างในแท็บอื่นจึงไม่หาย */}
+      <div hidden={tab !== "system"} className="space-y-5">
+      <SettingsCard id="settings-status" title="สถานะระบบ" error={healthError}
+        description={health?.timestamp ? `ตรวจล่าสุด ${new Date(health.timestamp).toLocaleString("th-TH")}` : undefined}
+        action={
+          <button type="button" className={UI_ACTION_SECONDARY_COMPACT} onClick={() => void loadHealth()} disabled={healthLoading}>
+            <RefreshCw className="size-4" aria-hidden />รีเฟรช
           </button>
-        </div>
+        }>
         {healthLoading && health && <LoadingStatus label="กำลังอัปเดตสถานะระบบ" />}
         {healthLoading && !health ? <InlineLoader variant="cards" rows={2} label="กำลังโหลดสถานะระบบ" /> : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -454,70 +435,50 @@ export function SettingsView() {
           ) : null}
         </div>
         )}
-        {health?.timestamp ? (
-          <p className="mt-3 text-xs text-slate-600">
-            ตรวจล่าสุด {new Date(health.timestamp).toLocaleString("th-TH")}
-          </p>
-        ) : null}
-        {healthError ? (
-          <InlineAlert tone="error" className="mt-3">{healthError}</InlineAlert>
-        ) : null}
-      </section>
+      </SettingsCard>
 
-      <section id="settings-maintenance" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center gap-2">
-          <ShieldAlert className="h-5 w-5 text-amber-700" />
-          <h3 className="font-bold text-slate-800">โหมดปิดปรับปรุง</h3>
-        </div>
-        <p className="text-sm text-slate-600">
-          สถานะ:{" "}
-          <span className={`font-semibold ${maintenanceEnabled ? "text-amber-700" : "text-emerald-700"}`}>
-            {maintenanceEnabled ? "ปิดปรับปรุงอยู่" : "เปิดใช้งานปกติ"}
-          </span>
-          {" — "}ผู้ใช้ทั่วไปเข้าไม่ได้เมื่อปิดปรับปรุง
-        </p>
-        <label className={`mt-4 ${labelClassName}`} htmlFor="maintenance-message">
+      <SettingsCard id="settings-maintenance" title="ปิดปรับปรุง" description="เมื่อปิดปรับปรุง ผู้ใช้ทั่วไปเข้าไม่ได้ ผู้ดูแลระบบยังเข้าได้" error={maintenanceError}
+        action={<span className={`${STATUS_BADGE_COMPACT} ${maintenanceEnabled ? UI_STATUS_PENDING : UI_STATUS_DONE}`}>{maintenanceEnabled ? "ปิดปรับปรุงอยู่" : "เปิดใช้งานปกติ"}</span>}
+        footer={<>
+          <button type="button" className={UI_BUTTON_SECONDARY} onClick={() => void saveMaintenanceMessage()} disabled={savingMaintenance}>บันทึกข้อความ</button>
+          <button type="button" className={UI_BUTTON_PRIMARY} onClick={requestMaintenanceToggle} disabled={savingMaintenance}>
+            {savingMaintenance ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}
+            {maintenanceEnabled ? "เปิดระบบ" : "ปิดปรับปรุง"}
+          </button>
+        </>}>
+        <label className={SETTINGS_LABEL} htmlFor="maintenance-message">
           ข้อความแจ้งผู้ใช้
         </label>
         <textarea
           id="maintenance-message"
-          className={`${inputClassName} min-h-24`}
+          className={`${SETTINGS_INPUT} min-h-24`}
           value={maintenanceMessage}
           onChange={(event) => setMaintenanceMessage(event.target.value)}
           maxLength={500}
           placeholder="ระบบกำลังปิดปรับปรุงชั่วคราว กรุณาลองใหม่ภายหลัง"
         />
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={UI_BUTTON_PRIMARY}
-            onClick={requestMaintenanceToggle}
-            disabled={savingMaintenance}
-          >
-            {savingMaintenance ? (
-              <span className="loader h-4 w-4 text-white" aria-hidden="true" />
-            ) : null}
-            {maintenanceEnabled ? "เปิดระบบ" : "ปิดปรับปรุง"}
-          </button>
-          <button
-            type="button"
-            className={UI_BUTTON_SECONDARY}
-            onClick={() => void saveMaintenanceMessage()}
-            disabled={savingMaintenance}
-          >
-            บันทึกข้อความ
-          </button>
-        </div>
-        {maintenanceError ? (
-          <InlineAlert tone="error" className="mt-3">{maintenanceError}</InlineAlert>
-        ) : null}
-      </section>
+      </SettingsCard>
+      </div>
 
-      <section id="settings-chat" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center gap-2">
-          <Clock className="h-5 w-5 text-[#0057A8]" />
-          <h3 className="font-bold text-slate-800">เวลาทำการแชทผู้เชี่ยวชาญ</h3>
-        </div>
+      {integrations ? (
+        <>
+          <div hidden={tab !== "login"} className="space-y-5">
+            <LoginMethodsCard settings={integrations} onChange={setIntegrations} />
+            <SsoSettingsCard settings={integrations} onChange={setIntegrations} />
+          </div>
+          <div hidden={tab !== "email"}>
+            <EmailSettingsCard settings={integrations} onChange={(next) => { setIntegrations(next); void loadHealth(); }} />
+          </div>
+        </>
+      ) : null}
+
+      <div hidden={tab !== "hours"} className="space-y-5">
+      <SettingsCard id="settings-chat" title="เวลาทำการแชทผู้เชี่ยวชาญ" description="ห้องสนทนาที่เปิดอยู่แล้วคุยต่อได้จนจบแม้เลยเวลาปิด" error={chatError}
+        footer={
+          <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => void saveChatHours()} disabled={savingChat || !chatForm}>
+            {savingChat ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}บันทึกเวลาทำการแชท
+          </button>
+        }>
         {chatForm ? (
           <div className="space-y-4">
             <label className="flex cursor-pointer items-center gap-3 text-sm font-medium text-slate-800">
@@ -532,7 +493,7 @@ export function SettingsView() {
             </label>
 
             <div>
-              <p className={labelClassName}>วันเปิดทำการ</p>
+              <p className={SETTINGS_LABEL}>วันเปิดทำการ</p>
               <div role="group" aria-label="วันเปิดทำการแชท" className="mt-1.5 flex flex-wrap gap-2">
                 {CHAT_DAY_OPTIONS.map((option) => {
                   const active = chatForm.chatDays.includes(option.value);
@@ -556,8 +517,8 @@ export function SettingsView() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className={labelClassName} htmlFor="chat-start-time">
-                  เวลาเริ่มเปิดรับแชท (Asia/Bangkok)
+                <label className={SETTINGS_LABEL} htmlFor="chat-start-time">
+                  เวลาเริ่มเปิดรับแชท
                 </label>
                 <input
                   id="chat-start-time"
@@ -568,12 +529,12 @@ export function SettingsView() {
                     setChatError(null);
                     setChatForm({ ...chatForm, chatStart: event.target.value });
                   }}
-                  className={`${inputClassName} tabular-nums`}
+                  className={`${SETTINGS_INPUT} tabular-nums`}
                 />
               </div>
               <div>
-                <label className={labelClassName} htmlFor="chat-end-time">
-                  เวลาปิดรับแชท (Asia/Bangkok)
+                <label className={SETTINGS_LABEL} htmlFor="chat-end-time">
+                  เวลาปิดรับแชท
                 </label>
                 <input
                   id="chat-end-time"
@@ -584,43 +545,25 @@ export function SettingsView() {
                     setChatError(null);
                     setChatForm({ ...chatForm, chatEnd: event.target.value });
                   }}
-                  className={`${inputClassName} tabular-nums`}
+                  className={`${SETTINGS_INPUT} tabular-nums`}
                 />
               </div>
             </div>
-
-            <p className="text-xs text-slate-600">
-              ห้องสนทนาที่เปิดอยู่แล้วจะคุยต่อได้จนจบแม้เลยเวลาปิดทำการ
-            </p>
           </div>
         ) : null}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={UI_BUTTON_PRIMARY}
-            onClick={() => void saveChatHours()}
-            disabled={savingChat || !chatForm}
-          >
-            {savingChat ? (
-              <span className="loader h-4 w-4 text-white" aria-hidden="true" />
-            ) : null}
-            บันทึกเวลาทำการแชท
+      </SettingsCard>
+
+      <AcademicCalendarSettings />
+      </div>
+
+      <div hidden={tab !== "website"} className="space-y-5">
+      <SettingsCard id="settings-contact" title="ข้อมูลติดต่อคณะ" error={brandError}
+        description={settings?.updatedAt ? `แสดงท้ายเว็บไซต์ แก้ล่าสุด ${new Date(settings.updatedAt).toLocaleString("th-TH")}` : "แสดงท้ายเว็บไซต์"}
+        footer={
+          <button type="button" className={UI_BUTTON_PRIMARY} onClick={() => void saveBrand()} disabled={savingBrand || !brandForm}>
+            {savingBrand ? <span className="loader h-4 w-4 text-white" aria-hidden="true" /> : null}บันทึกข้อมูลคณะ
           </button>
-        </div>
-        {chatError ? (
-          <InlineAlert tone="error" className="mt-3">{chatError}</InlineAlert>
-        ) : null}
-      </section>
-
-      <div id="settings-calendar" className="scroll-mt-4"><AcademicCalendarSettings /></div>
-
-      {settings ? <WebsiteSettings settings={settings} /> : null}
-
-      <section id="settings-contact" className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center gap-2">
-          <Building2 className="h-5 w-5 text-emerald-700" />
-          <h3 className="font-bold text-slate-800">ข้อมูลคณะ / ติดต่อ</h3>
-        </div>
+        }>
         {brandForm ? (
           <div className="grid gap-4 md:grid-cols-2">
             <Field
@@ -635,7 +578,7 @@ export function SettingsView() {
             />
             <Field
               className="md:col-span-2"
-              label="แบนเนอร์อังกฤษ"
+              label="ชื่อคณะและมหาวิทยาลัย (อังกฤษ)"
               value={brandForm.facultyEnglishBanner}
               onChange={(value) => setBrandForm({ ...brandForm, facultyEnglishBanner: value })}
             />
@@ -647,12 +590,12 @@ export function SettingsView() {
               multiline
             />
             <Field
-              label="โทรศัพท์ (แสดง)"
+              label="โทรศัพท์ที่แสดง"
               value={brandForm.contactPhoneDisplay}
               onChange={(value) => setBrandForm({ ...brandForm, contactPhoneDisplay: value })}
             />
             <Field
-              label="โทรศัพท์ (tel:)"
+              label="เบอร์ที่โทรออกเมื่อกด"
               value={brandForm.contactPhoneTel}
               onChange={(value) => setBrandForm({ ...brandForm, contactPhoneTel: value })}
             />
@@ -662,40 +605,21 @@ export function SettingsView() {
               onChange={(value) => setBrandForm({ ...brandForm, contactFaxDisplay: value })}
             />
             <Field
-              label="ป้ายชั่วโมงทำงาน"
+              label="หัวข้อเวลาทำการ"
               value={brandForm.contactOfficeHoursLabel}
               onChange={(value) => setBrandForm({ ...brandForm, contactOfficeHoursLabel: value })}
             />
             <Field
               className="md:col-span-2"
-              label="ชั่วโมงทำงาน"
+              label="เวลาทำการ"
               value={brandForm.contactOfficeHours}
               onChange={(value) => setBrandForm({ ...brandForm, contactOfficeHours: value })}
             />
           </div>
         ) : null}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={UI_BUTTON_PRIMARY}
-            onClick={() => void saveBrand()}
-            disabled={savingBrand || !brandForm}
-          >
-            {savingBrand ? (
-              <span className="loader h-4 w-4 text-white" aria-hidden="true" />
-            ) : null}
-            บันทึกข้อมูลคณะ
-          </button>
-          {settings?.updatedAt ? (
-            <p className="text-xs text-slate-600">
-              อัปเดตล่าสุด {new Date(settings.updatedAt).toLocaleString("th-TH")}
-            </p>
-          ) : null}
-        </div>
-        {brandError ? (
-          <InlineAlert tone="error" className="mt-3">{brandError}</InlineAlert>
-        ) : null}
-      </section>
+      </SettingsCard>
+      {settings ? <WebsiteSettings settings={settings} /> : null}
+      </div>
     </div>
   );
 }
@@ -738,20 +662,20 @@ function Field({
   const id = `field-${label}`;
   return (
     <div className={className}>
-      <label className={labelClassName} htmlFor={id}>
+      <label className={SETTINGS_LABEL} htmlFor={id}>
         {label}
       </label>
       {multiline ? (
         <textarea
           id={id}
-          className={`${inputClassName} min-h-24`}
+          className={`${SETTINGS_INPUT} min-h-24`}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
         <input
           id={id}
-          className={inputClassName}
+          className={SETTINGS_INPUT}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />

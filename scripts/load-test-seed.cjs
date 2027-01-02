@@ -3,7 +3,6 @@ const { applyFileBackedEnvironmentVariables } = require("./dist/lib/env.js");
 applyFileBackedEnvironmentVariables();
 const { prisma } = require("./dist/lib/prisma.js");
 const { HEALTH_DATA_CONSENT_VERSION } = require("./dist/lib/health-data-consent.js");
-const bcrypt = require("bcryptjs");
 
 const DAY = 86_400_000;
 const pad = (value) => String(value).padStart(4, "0");
@@ -11,9 +10,7 @@ const range = (length) => Array.from({ length }, (_, index) => index);
 
 async function seed() {
   if (await prisma.user.count() > 1) throw new Error("ฐานข้อมูลนี้มีผู้ใช้แล้ว ไม่เพิ่มข้อมูลทดสอบ");
-  // ผู้ใช้จริงเข้าผ่าน SSO จึงใช้รอบแฮชต่ำ ไม่ให้เวลาคำนวณรหัสผ่านกลบผลที่ต้องการวัด
-  const password = bcrypt.hashSync(process.env.ADMIN_SEED_PASSWORD, 4);
-  const user = (id, role, extra = {}) => ({ id, name: `Load ${id}`, email: `${id}@load.test`, role, password, ...extra });
+  const user = (id, role, extra = {}) => ({ id, name: `Load ${id}`, email: `${id}@load.test`, role, ...extra });
   const students = range(1000).map((i) => user(`student${pad(i)}`, "STUDENT", {
     studyYear: (i % 4) + 1, section: String((i % 5) + 1), studentId: `69900${pad(i)}0`,
   }));

@@ -14,7 +14,6 @@ import { useAdminRoster, type RosterFilters } from "@/hooks/use-admin-roster";
 import { AdminShell } from "@/components/admin-shell";
 import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { TOAST_STAY_OPEN } from "@/lib/expandable-toast";
 import { RoleToast } from "@/components/role-toast";
 import { AppDialogHeader, AppDialogShell } from "@/components/ui/app-dialog-shell";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
@@ -49,10 +48,6 @@ type ManagedUser = {
   updatedAt: string;
 };
 
-type UserMutationResponse = {
-  temporaryPassword?: string;
-};
-
 type UserFormSnapshot = {
   roles: StaffRole[];
   employeeId: string;
@@ -67,6 +62,7 @@ type FormErrors = {
   employeeId: string;
   name: string;
   roles: string;
+  adminPassword: string;
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -102,6 +98,7 @@ const emptyErrors: FormErrors = {
   employeeId: "",
   name: "",
   roles: "",
+  adminPassword: "",
 };
 
 const staffRolePriorityOrder: StaffRole[] = [
@@ -149,12 +146,12 @@ export default function ManageStaffPage() {
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formStatus, setFormStatus] = useState<UserStatus>("active");
+  const [formAdminPassword, setFormAdminPassword] = useState("");
   const [formErrors, setFormErrors] = useState<FormErrors>(emptyErrors);
   const [initialFormSnapshot, setInitialFormSnapshot] = useState<UserFormSnapshot | null>(null);
 
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
   const [successMessage, setSuccessMessage] = useState("บันทึกข้อมูลสำเร็จ");
-  const [successTemporaryPassword, setSuccessTemporaryPassword] = useState("");
   const [pendingDeleteUser, setPendingDeleteUser] = useState<ManagedUser | null>(null);
   const [pendingGrantAdmin, setPendingGrantAdmin] = useState(false);
   const [adminGrantConfirmText, setAdminGrantConfirmText] = useState("");
@@ -221,9 +218,10 @@ export default function ManageStaffPage() {
       initialFormSnapshot.officeRoom !== formOfficeRoom.trim() ||
       initialFormSnapshot.name !== trimmedName ||
       initialFormSnapshot.email !== trimmedEmail.toLowerCase() ||
-      initialFormSnapshot.status !== formStatus
+      initialFormSnapshot.status !== formStatus ||
+      (formRoles.includes("ADMIN") && Boolean(formAdminPassword))
     );
-  }, [formEmail, formEmployeeId, formName, formOfficeRoom, formRoles, formStatus, initialFormSnapshot, modalMode]);
+  }, [formAdminPassword, formEmail, formEmployeeId, formName, formOfficeRoom, formRoles, formStatus, initialFormSnapshot, modalMode]);
 
   const handleLogout = async () => {
     await logout();
@@ -237,6 +235,7 @@ export default function ManageStaffPage() {
     setFormName("");
     setFormEmail("");
     setFormStatus("active");
+    setFormAdminPassword("");
     setFormErrors(emptyErrors);
   };
 
@@ -261,6 +260,7 @@ export default function ManageStaffPage() {
     setFormName(managedUser.name);
     setFormEmail(managedUser.email || "");
     setFormStatus(managedUser.status);
+    setFormAdminPassword("");
     setFormErrors(emptyErrors);
     setInitialFormSnapshot({
       roles: normalizeStaffRoles(managedUser.roles),
@@ -283,9 +283,8 @@ export default function ManageStaffPage() {
     setFormErrors(emptyErrors);
   };
 
-  const showSuccess = (message: string, temporaryPassword = "") => {
+  const showSuccess = (message: string) => {
     setSuccessMessage(message);
-    setSuccessTemporaryPassword(temporaryPassword);
     setShowSuccessPopup(true);
   };
 
@@ -316,6 +315,11 @@ export default function ManageStaffPage() {
       nextErrors.email = "Email format is invalid";
     }
 
+    if (normalizedRoles.includes("ADMIN") && formAdminPassword
+      && (formAdminPassword.length < 12 || formAdminPassword !== formAdminPassword.trim() || new TextEncoder().encode(formAdminPassword).length > 72)) {
+      nextErrors.adminPassword = "ใช้อย่างน้อย 12 ตัวอักษร ไม่เกิน 72 ไบต์ และไม่มีช่องว่างหัวท้าย";
+    }
+
     setFormErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) {
       return null;
@@ -343,12 +347,13 @@ export default function ManageStaffPage() {
       officeRoom: formOfficeRoom.trim(),
       roles: normalizeStaffRoles(formRoles),
       status: formStatus,
+      ...(formRoles.includes("ADMIN") && formAdminPassword ? { adminPassword: formAdminPassword } : {}),
     };
 
     try {
       if (modalMode === "add") {
-        const response = await api.post<UserMutationResponse>("/api/admin/users", payload);
-        showSuccess("เพิ่มบัญชีบุคลากรแล้ว", response.data.temporaryPassword);
+        await api.post("/api/admin/users", payload);
+        showSuccess("เพิ่มบัญชีบุคลากรแล้ว");
       } else {
         if (!editingUserId) {
           setServerError("ไม่พบข้อมูลที่ต้องการแก้ไข");
@@ -460,16 +465,8 @@ export default function ManageStaffPage() {
       <RoleToast
         open={showSuccessPopup}
         title={successMessage}
-        description={
-          successTemporaryPassword ? `รหัสผ่านชั่วคราว ${successTemporaryPassword} แสดงครั้งเดียว จดไว้ก่อนปิด` : undefined
-        }
         tone="success"
-        // รหัสผ่านแสดงครั้งเดียว ต้องอยู่จนกว่าจะจดแล้วปิดเอง
-        duration={successTemporaryPassword ? TOAST_STAY_OPEN : undefined}
-        onClose={() => {
-          setShowSuccessPopup(false);
-          setSuccessTemporaryPassword("");
-        }}
+        onClose={() => setShowSuccessPopup(false)}
       />
 
       <ConfirmDialog
@@ -888,6 +885,31 @@ export default function ManageStaffPage() {
                 <option value="inactive">ระงับ</option>
               </select>
             </div>
+
+            {formRoles.includes("ADMIN") ? (
+              <div className="lg:col-span-2">
+                <label htmlFor="staff-account-admin-password" className="mb-1 block text-sm font-medium text-gray-700">รหัสผ่านผู้ดูแลระบบ</label>
+                <input
+                  id="staff-account-admin-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={formAdminPassword}
+                  maxLength={72}
+                  aria-invalid={Boolean(formErrors.adminPassword)}
+                  aria-describedby="staff-account-admin-password-hint"
+                  onChange={(event) => {
+                    setFormAdminPassword(event.target.value);
+                    setFormErrors((current) => ({ ...current, adminPassword: "" }));
+                  }}
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm outline-none transition-all focus:border-slate-900 focus:ring-2 focus:ring-slate-900"
+                />
+                <p id="staff-account-admin-password-hint" className={`mt-1 text-xs ${formErrors.adminPassword ? "text-red-600" : "text-slate-600"}`}>
+                  {formErrors.adminPassword || (modalMode === "edit" && editingManagedUser?.roles.includes("ADMIN")
+                    ? "เว้นว่างถ้าไม่เปลี่ยน ตั้งใหม่แล้วบัญชีนี้ต้องเข้าสู่ระบบอีกครั้ง"
+                    : "อย่างน้อย 12 ตัวอักษร เว้นว่างได้ถ้าเข้าด้วย KKU SSO เท่านั้น")}
+                </p>
+              </div>
+            ) : null}
 
             {modalMode === "edit" && editingManagedUser ? (
               <section aria-labelledby="delete-account-heading" className="ui-split-row flex flex-col gap-3 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between lg:col-span-2">

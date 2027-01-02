@@ -4,7 +4,8 @@ const [upstream] = process.argv.slice(2);
 const USERS = Number(process.env.LOAD_USERS || 300);
 const LIMIT_MS = 3000;
 const MIX_SECONDS = Number(process.env.LOAD_MIX_SECONDS || 45);
-const password = process.env.LOAD_PASSWORD;
+/** รหัสตามรูปแบบของระบบ รหัสนักศึกษาตรงกับที่ load-test-seed.cjs สร้าง */
+const passwordOf = (id) => id.startsWith("student") ? `Nu69900${id.slice(7)}0` : `Nu${id}@load.test`;
 const pad = (value) => String(value).padStart(4, "0");
 const range = (length) => Array.from({ length }, (_, index) => index);
 const results = new Map();
@@ -33,7 +34,7 @@ async function call(step, path, cookie = "", body) {
 }
 
 const login = async (id, step) => {
-  const { ok, response } = await call(step, "/api/auth/login", "", { identifier: `${id}@load.test`, password });
+  const { ok, response } = await call(step, "/api/auth/login", "", { identifier: `${id}@load.test`, password: passwordOf(id) });
   return ok ? response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") : null;
 };
 

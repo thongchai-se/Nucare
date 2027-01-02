@@ -14,7 +14,6 @@ import { AdminShell } from "@/components/admin-shell";
 import { RosterExportButton } from "@/components/admin/roster-export-button";
 import { StudyYearPromotionDialog } from "@/components/admin/study-year-promotion-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { TOAST_STAY_OPEN } from "@/lib/expandable-toast";
 import { RoleToast } from "@/components/role-toast";
 import { BodyPortal } from "@/components/ui/body-portal";
 import { DialogBackdrop } from "@/components/ui/dialog-backdrop";
@@ -77,10 +76,6 @@ type StaffUser = {
 
 type StaffResponse = {
   staff: StaffUser[];
-};
-
-type UserMutationResponse = {
-  temporaryPassword?: string;
 };
 
 type UserFormSnapshot = {
@@ -168,7 +163,6 @@ export default function ManageStudentsPage() {
 
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
   const [successMessage, setSuccessMessage] = useState("บันทึกข้อมูลสำเร็จ");
-  const [successTemporaryPassword, setSuccessTemporaryPassword] = useState("");
   const [pendingDeleteUser, setPendingDeleteUser] = useState<ManagedUser | null>(null);
 
   useEffect(() => {
@@ -328,9 +322,8 @@ export default function ManageStudentsPage() {
     setFormErrors(emptyErrors);
   };
 
-  const showSuccess = (message: string, temporaryPassword = "") => {
+  const showSuccess = (message: string) => {
     setSuccessMessage(message);
-    setSuccessTemporaryPassword(temporaryPassword);
     setShowSuccessPopup(true);
   };
 
@@ -413,8 +406,8 @@ export default function ManageStudentsPage() {
 
     try {
       if (modalMode === "add") {
-        const response = await api.post<UserMutationResponse>("/api/admin/users", payload);
-        showSuccess("เพิ่มนักศึกษาแล้ว", response.data.temporaryPassword);
+        await api.post("/api/admin/users", payload);
+        showSuccess("เพิ่มนักศึกษาแล้ว");
       } else {
         if (!editingUserId) {
           setServerError("ไม่พบข้อมูลที่ต้องการแก้ไข");
@@ -501,16 +494,8 @@ export default function ManageStudentsPage() {
       <RoleToast
         open={showSuccessPopup}
         title={successMessage}
-        description={
-          successTemporaryPassword ? `รหัสผ่านชั่วคราว ${successTemporaryPassword} แสดงครั้งเดียว จดไว้ก่อนปิด` : undefined
-        }
         tone="success"
-        // รหัสผ่านแสดงครั้งเดียว ต้องอยู่จนกว่าจะจดแล้วปิดเอง
-        duration={successTemporaryPassword ? TOAST_STAY_OPEN : undefined}
-        onClose={() => {
-          setShowSuccessPopup(false);
-          setSuccessTemporaryPassword("");
-        }}
+        onClose={() => setShowSuccessPopup(false)}
       />
 
       <ConfirmDialog

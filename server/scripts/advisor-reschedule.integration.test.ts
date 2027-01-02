@@ -10,13 +10,13 @@ import {
   type Prisma,
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 test("อาจารย์เลื่อนนัดคำขอปรึกษาได้อย่างปลอดภัย ปิดแจ้งเตือนเก่า และกันชนเวลา", async (t) => {
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -78,7 +78,7 @@ test("อาจารย์เลื่อนนัดคำขอปรึก�
     const response = await fetch(`${origin}/api/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: email, password }),
+      body: JSON.stringify({ identifier: email, password: await fixturePassword(email, password) }),
     });
     assert.equal(response.status, 200);
     return response.headers

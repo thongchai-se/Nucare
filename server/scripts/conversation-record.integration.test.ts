@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { AlertPriority, AlertType, CareTeacherKind, ConsultationRequestStatus, Role, type Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 const HOUR = 60 * 60 * 1000;
@@ -12,7 +13,6 @@ test("จดการพูดคุยครั้งเดียวปิด�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.AUTH_COOKIE_SECURE = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
@@ -52,7 +52,7 @@ test("จดการพูดคุยครั้งเดียวปิด�
   const account = async (name: string, role: Role) => {
     const user = await prisma.user.create({ data: { name: `Conversation ${name}`, email: `${randomUUID()}@example.invalid`, password: passwordHash, role } });
     ids.push(user.id);
-    const response = await request("/api/auth/login", "", "POST", { identifier: user.email, password });
+    const response = await request("/api/auth/login", "", "POST", { identifier: user.email, password: await fixturePassword(user.email!, password) });
     assert.equal(response.status, 200);
     return { ...user, cookie: response.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
   };

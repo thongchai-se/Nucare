@@ -89,7 +89,6 @@ services:
       SOS_RATE_LIMIT_MAX: ${NUCARE_SOS_RATE_LIMIT_MAX:-3}
       CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_WINDOW_MS:-3600000}
       CONSULTATION_REQUEST_RATE_LIMIT_MAX: ${NUCARE_CONSULTATION_REQUEST_RATE_LIMIT_MAX:-10}
-      STUDENT_IMPORT_BCRYPT_ROUNDS: ${NUCARE_STUDENT_IMPORT_BCRYPT_ROUNDS:-12}
       STUDENT_IMPORT_CONCURRENCY: ${NUCARE_STUDENT_IMPORT_CONCURRENCY:-4}
       EMAIL_PROVIDER: ${NUCARE_EMAIL_PROVIDER:-}
       EMAIL_NOTIFY_ON_WAVE_OPEN: ${NUCARE_EMAIL_NOTIFY_ON_WAVE_OPEN:-true}
@@ -108,14 +107,16 @@ services:
       SMTP_USER: ${NUCARE_SMTP_USER:-}
       SMTP_PASSWORD_FILE: /run/secrets/smtp_password
       SMTP_FROM: ${NUCARE_SMTP_FROM:-}
+      # รหัสผู้ดูแลคนแรก ใช้ครั้งเดียวเมื่อฐานข้อมูลยังไม่มีผู้ดูแล
+      ADMIN_SEED_PASSWORD: ${NUCARE_ADMIN_SEED_PASSWORD:-}
+      # ทางเข้าสำรองเมื่อ SSO ใช้ไม่ได้ ชนะค่าที่ตั้งจากหน้าเว็บ ปกติเว้นว่าง
+      AUTH_LOGIN_MODE_FORCE: ${NUCARE_AUTH_LOGIN_MODE_FORCE:-}
       CHAT_PROVIDER: kku
       EXECUTIVE_DETAILS_ENABLED: ${EXECUTIVE_DETAILS_ENABLED:-false}
       STUDENT_AI_CHAT_ENABLED: ${STUDENT_AI_CHAT_ENABLED:-false}
       AI_API_KEY_FILE: /run/secrets/ai_api_key
       KKU_GEN_BASE_URL: ${NUCARE_KKU_GEN_BASE_URL:-https://gen.ai.kku.ac.th/api/v1}
       KKU_GEN_CHAT_MODEL: ${NUCARE_KKU_GEN_CHAT_MODEL:-gemini-3.8-flash}
-      ENABLE_DEFAULT_USER_SEED: ${NUCARE_ENABLE_DEFAULT_USER_SEED:-false}
-      ALLOW_DEFAULT_USER_SEED_IN_PRODUCTION: ${NUCARE_ALLOW_DEFAULT_USER_SEED_IN_PRODUCTION:-false}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
       interval: 15s

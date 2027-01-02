@@ -11,8 +11,6 @@ const fallbackToastTitle: Record<ExpandableToastTone, string> = {
 
 /** ระยะแสดงตามสิ่งที่ผู้ใช้ต้องอ่าน ผลสำเร็จสั้น ๆ หายเร็ว ส่วนปัญหาต้องมีเวลาอ่านวิธีแก้ */
 const TOAST_DURATION_MS: Record<ExpandableToastTone, number> = { success: 5_000, info: 8_000, warning: 15_000, error: 15_000 };
-/** ใช้กับข้อมูลที่แสดงครั้งเดียว เช่น รหัสผ่านชั่วคราว ต้องให้ผู้ใช้ปิดเอง */
-export const TOAST_STAY_OPEN = 0;
 
 export const toastDurationMs = (tone: ExpandableToastTone, hasDetail: boolean): number =>
   hasDetail ? Math.max(TOAST_DURATION_MS[tone], TOAST_DURATION_MS.info) : TOAST_DURATION_MS[tone];

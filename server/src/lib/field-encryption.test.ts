@@ -230,8 +230,9 @@ test("Prisma hooks keep scores and answers out of readable columns", async (t) =
 
 test("scores stay in the original column when no key is configured", async (t) => {
   const previous = process.env.FIELD_ENCRYPTION_KEYS;
-  delete process.env.FIELD_ENCRYPTION_KEYS;
-  t.after(() => { if (previous !== undefined) process.env.FIELD_ENCRYPTION_KEYS = previous; });
+  // ค่าว่างแทนการลบ เพราะ PrismaClient อ่าน .env ของเครื่องกลับเข้ามา
+  process.env.FIELD_ENCRYPTION_KEYS = "";
+  t.after(() => { if (previous === undefined) delete process.env.FIELD_ENCRYPTION_KEYS; else process.env.FIELD_ENCRYPTION_KEYS = previous; });
   let stored: any;
   const client = new PrismaClient().$extends(fieldEncryptionExtension).$extends({
     query: { surveyResponse: { async create({ args }) { stored = args.data; return structuredClone(args.data) as any; } } },

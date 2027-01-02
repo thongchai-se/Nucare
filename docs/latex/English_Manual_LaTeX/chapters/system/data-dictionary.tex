@@ -1,4 +1,4 @@
-% ตารางในบทนี้อ่านจากฐานข้อมูลจริงหลังรัน migration 20270102100000_survey_links
+% ตารางในบทนี้อ่านจากฐานข้อมูลจริงหลังรัน migration 20270102120000_login_and_integrations
 \label{ch:sys-dict}
 แต่ละหัวข้อย่อยคือหนึ่งตาราง ช่อง ว่าง บอกว่าไม่ใส่ค่าได้ PK คือคีย์หลัก และ FK คือคอลัมน์ที่อ้างถึงอีกตาราง ชนิดข้อมูลเป็นของ PostgreSQL คอลัมน์ที่มี \encmark{} เก็บเป็นข้อความเข้ารหัส
 
@@ -18,8 +18,7 @@
 \texttt{phone} & \texttt{text} & ได้ &  & เบอร์โทรศัพท์\\
 \texttt{guardian\allowbreak{}Phone} & \texttt{text} & ได้ &  & เบอร์ผู้ปกครองหรือผู้ติดต่อฉุกเฉิน\\
 \texttt{office\allowbreak{}Room} & \texttt{text} & ได้ &  & ห้องพักอาจารย์\\
-\texttt{password} & \texttt{text} &  &  & รหัสผ่านที่แฮชด้วย bcrypt\\
-\texttt{must\allowbreak{}Change\allowbreak{}Password} & \texttt{boolean} &  &  & ต้องตั้งรหัสผ่านใหม่ก่อนใช้งาน\\
+\texttt{password} & \texttt{text} & ได้ &  & ค่าแฮช bcrypt มีเฉพาะผู้ดูแลระบบ บัญชีอื่นใช้รหัสตามรูปแบบ\\
 \texttt{credential\allowbreak{}Version} & \texttt{integer} &  &  & เพิ่มค่าเมื่อเปลี่ยนรหัสผ่าน ทำให้เซสชันเดิมใช้ไม่ได้\\
 \texttt{sso\allowbreak{}Issuer} & \texttt{text} & ได้ &  & ผู้ให้บริการ SSO ที่ผูกไว้\\
 \texttt{sso\allowbreak{}Subject} & \texttt{text} & ได้ &  & รหัสผู้ใช้จาก SSO\\
@@ -763,6 +762,14 @@ CaseReferral เป็นศูนย์กลาง แผนการดูแ
 
 \section{เนื้อหาเว็บไซต์ การตั้งค่า และแบบประเมินความพึงพอใจ}
 ผู้ดูแลระบบและงานพัฒนานักศึกษาจัดการผ่านหน้าเว็บ
+\subsection{IntegrationSetting}
+ค่าเชื่อมต่อ KKU SSO และอีเมลที่ผู้ดูแลตั้งจากหน้าเว็บ หนึ่งแถวต่อหนึ่งค่า ใช้แทนค่าในไฟล์ตั้งค่าของเซิร์ฟเวอร์
+\begin{datadict}
+\texttt{key} & \texttt{text} &  & PK & ชื่อค่า ตรงกับตัวแปรสภาพแวดล้อม\\
+\texttt{value} & \texttt{text} &  &  & ค่าที่ตั้ง \encmark\\
+\texttt{updated\allowbreak{}By\allowbreak{}User\allowbreak{}Id} & \texttt{text} & ได้ &  & ผู้แก้ไขล่าสุด\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
 \subsection{SiteSettings}
 การตั้งค่าระบบ มีแถวเดียว ไม่เก็บรหัสลับ
 \begin{datadict}

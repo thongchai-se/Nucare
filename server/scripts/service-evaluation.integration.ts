@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 /** ทดสอบสิทธิ์ ช่วงเวลา และรายงานด้วย Express และ PostgreSQL แยกจากฐานจริง */
 async function main() {
   validateTestDatabaseEnvironment(process.env);
   process.env.NODE_ENV = "test";
-  process.env.ENABLE_DEFAULT_USER_SEED = "false";
   process.env.JWT_ACCESS_SECRET = randomUUID();
   process.env.JWT_REFRESH_SECRET = randomUUID();
   process.env.AUTH_COOKIE_SECURE = "false";
@@ -45,7 +45,7 @@ async function main() {
       const email = `${randomUUID()}@evaluation.test.invalid`;
       const user = await prisma.user.create({ data: { role, additionalRoles, name: "Synthetic evaluation user", email, password: passwordHash } });
       userIds.push(user.id);
-      const login = await request(200, "/api/auth/login", "", { identifier: email, password });
+      const login = await request(200, "/api/auth/login", "", { identifier: email, password: await fixturePassword(email, password) });
       return login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
     };
     const manager = await account(Role.STUDENT_DEVELOPMENT);

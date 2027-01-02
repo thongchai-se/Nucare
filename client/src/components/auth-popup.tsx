@@ -153,6 +153,8 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
   }
 
   const errorMessage = loginError || getSsoErrorMessage(ssoStatus);
+  /** เหลือปุ่มเดียว จัดกึ่งกลางแทนการชิดบนแบบฟอร์มรหัสผ่าน */
+  const ssoOnly = options !== null && !options.password;
 
   return (
     <div className="fixed inset-0 z-[220] flex items-center justify-center overflow-hidden p-4 sm:p-6">
@@ -201,12 +203,12 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
           </div>
         </div>
 
-        <div className="relative flex w-full flex-col justify-center p-6 sm:p-8 md:w-1/2 md:justify-start md:p-12">
+        <div className={`relative flex w-full flex-col justify-center p-6 sm:p-8 md:w-1/2 md:p-12 ${ssoOnly ? "" : "md:justify-start"}`}>
           <div className="mb-8 flex justify-center md:hidden">
             <AppBrand size="compact" />
           </div>
 
-          <div className="mb-8 text-center md:text-left">
+          <div className={`mb-8 text-center ${ssoOnly ? "" : "md:text-left"}`}>
             <h3 id={`${id}-title`} className="mb-2 text-3xl font-bold text-slate-800">เข้าสู่ระบบ</h3>
             <p className="text-sm text-slate-600">ระบบดูแลสุขภาพนักศึกษา {facultyFullName}</p>
           </div>
@@ -283,6 +285,7 @@ export default function AuthPopup({ isOpen, nextPath, ssoStatus, onClose, fallba
             <div className={options.password ? "mt-5 border-t border-slate-200 pt-5" : ""}>
               <button
                 type="button"
+                data-dialog-initial-focus={ssoOnly ? "" : undefined}
                 onClick={startSso}
                 disabled={isSsoLoading || isLoginLoading}
                 className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold ui-press disabled:cursor-not-allowed disabled:opacity-60 ${

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { fixturePassword } from "./fixture-password";
 import { validateTestDatabaseEnvironment } from "./test-database-env";
 
 type Person = { id: string; name: string; cookie: string };
@@ -13,7 +14,7 @@ test("แผนการดูแลรายบุคคลเป็นขอ�
   if (!process.env.DATABASE_URL) await import("./load-test-env");
   validateTestDatabaseEnvironment(process.env);
   Object.assign(process.env, {
-    NODE_ENV: "test", ENABLE_DEFAULT_USER_SEED: "false", AUTH_COOKIE_SECURE: "false", EMAIL_PROVIDER: "disabled", API_WRITE_RATE_LIMIT_MAX: "200",
+    NODE_ENV: "test", AUTH_COOKIE_SECURE: "false", EMAIL_PROVIDER: "disabled", API_WRITE_RATE_LIMIT_MAX: "200",
     JWT_ACCESS_SECRET: randomUUID(), JWT_REFRESH_SECRET: randomUUID(),
     FIELD_ENCRYPTION_KEYS: `test:${Buffer.alloc(32, 7).toString("base64")}`,
   });
@@ -49,7 +50,7 @@ test("แผนการดูแลรายบุคคลเป็นขอ�
   const signUp = async (label: string, role: Role): Promise<Person> => {
     const user = await prisma.user.create({ data: { role, email: `${randomUUID()}@test.invalid`, password: hash, name: `${key} ${label}` } });
     userIds.push(user.id);
-    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password });
+    const login = await call("", "POST", "/api/auth/login", { identifier: user.email, password: await fixturePassword(user.email!, password) });
     assert.equal(login.status, 200);
     return { id: user.id, name: user.name, cookie: login.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ") };
   };

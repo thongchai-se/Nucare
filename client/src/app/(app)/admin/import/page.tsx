@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import api from "@/lib/axios";
 import { getApiErrorMessage } from "@/lib/api-error";
-import { downloadCsv } from "@/lib/csv-export";
 import { UNAUTHENTICATED_PATH } from "@/lib/auth-routes";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { UI_BUTTON_PRIMARY, UI_BUTTON_SECONDARY, UI_PAGE_DESCRIPTION, UI_PAGE_TITLE, UI_STATUS_ACTIVE, UI_STATUS_DONE, UI_STATUS_PENDING } from "@/lib/ui-classes";
@@ -74,13 +73,6 @@ import { hasRole } from "@/lib/roles";
 
 /* ---------- ชนิดข้อมูลจาก API ---------- */
 
-type Credential = {
-  kind: "staff" | "student";
-  login: string;
-  name: string;
-  temporaryPassword: string;
-};
-
 type BatchSummary = {
   created: number;
   updated: number;
@@ -116,7 +108,6 @@ type PairResponse = {
 type ImportedResult = {
   ok: boolean;
   summary: string;
-  credentials: Credential[];
   failures: string[];
 };
 
@@ -573,7 +564,6 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
   const handleImport = async () => {
     if (!plan) return;
     setImporting(true);
-    const credentials: Credential[] = [];
     const failures: string[] = [];
     const totals: BatchSummary = {
       created: 0,
@@ -587,24 +577,12 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
         const { data } = await api.post<{
           summary: BatchSummary;
           failures: Array<{ email: string; reason: string }>;
-          createdUsers: Array<{ email: string; temporaryPassword?: string }>;
         }>("/api/admin/staff/import", {
           rows: batch.map(({ name, email, roles, officeRoom }) => ({ name, email, roles, officeRoom })),
         });
         totals.created += data.summary.created;
         totals.updated += data.summary.updated;
         totals.failed += data.summary.failed;
-        const names = new Map(batch.map((row) => [row.email, row.name]));
-        for (const item of data.createdUsers) {
-          // โหมด SSO อย่างเดียวไม่มีรหัสผ่านให้ส่งต่อ
-          if (!item.temporaryPassword) continue;
-          credentials.push({
-            kind: "staff",
-            login: item.email,
-            name: names.get(item.email) ?? "",
-            temporaryPassword: item.temporaryPassword,
-          });
-        }
         failures.push(
           ...data.failures.map((item) => `${item.email}: ${item.reason}`),
         );
@@ -614,7 +592,6 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: true,
         summary: `อาจารย์ใหม่ ${totals.created} คน อัปเดต ${totals.updated} คน${totals.failed ? ` ไม่สำเร็จ ${totals.failed} คน` : ""}`,
-        credentials,
         failures,
       });
       step.reset();
@@ -622,7 +599,6 @@ function StaffStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: false,
         summary: getApiErrorMessage(error, "นำเข้าอาจารย์ไม่สำเร็จ"),
-        credentials,
         failures: [
           ...failures,
           "นำเข้าหยุดกลางคัน ตรวจรายการแล้วอัปโหลดไฟล์เดิมอีกครั้งได้",
@@ -801,7 +777,6 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
   const handleImport = async () => {
     if (!plan) return;
     setImporting(true);
-    const credentials: Credential[] = [];
     const failures: string[] = [];
     const totals: BatchSummary = {
       created: 0,
@@ -815,24 +790,10 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
         const { data } = await api.post<{
           summary: BatchSummary;
           failures: Array<{ studentId: string; reason: string }>;
-          createdCredentials?: Array<{
-            studentId: string;
-            temporaryPassword?: string;
-          }>;
         }>("/api/admin/students/import", { rows: batch });
         totals.created += data.summary.created;
         totals.updated += data.summary.updated;
         totals.failed += data.summary.failed;
-        const names = new Map(batch.map((row) => [row.studentId, row.name]));
-        for (const item of data.createdCredentials ?? []) {
-          if (!item.temporaryPassword) continue;
-          credentials.push({
-            kind: "student",
-            login: item.studentId,
-            name: names.get(item.studentId) ?? "",
-            temporaryPassword: item.temporaryPassword,
-          });
-        }
         failures.push(
           ...data.failures.map((item) => `${item.studentId}: ${item.reason}`),
         );
@@ -842,7 +803,6 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: true,
         summary: `นักศึกษาใหม่ ${totals.created} คน อัปเดต ${totals.updated} คน${totals.failed ? ` ไม่สำเร็จ ${totals.failed} คน` : ""}`,
-        credentials,
         failures,
       });
       step.reset();
@@ -850,7 +810,6 @@ function StudentStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: false,
         summary: getApiErrorMessage(error, "นำเข้านักศึกษาไม่สำเร็จ"),
-        credentials,
         failures: [
           ...failures,
           "นำเข้าหยุดกลางคัน ตรวจรายการแล้วอัปโหลดไฟล์เดิมอีกครั้งได้",
@@ -1039,7 +998,6 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: true,
         summary: `จับคู่ใหม่ ${data.summary.create} คน เปลี่ยนที่ปรึกษา ${data.summary.change} คน`,
-        credentials: [],
         failures: [],
       });
       step.reset();
@@ -1047,7 +1005,6 @@ function PairStepPanel({ onImported, footer }: StepPanelProps) {
       onImported({
         ok: false,
         summary: getApiErrorMessage(error, "จับคู่ไม่สำเร็จ"),
-        credentials: [],
         failures: [],
       });
     } finally {
@@ -1168,7 +1125,6 @@ export default function DataImportPage() {
     students: "",
     pairs: "",
   });
-  const [credentials, setCredentials] = useState<Credential[]>([]);
   const [failures, setFailures] = useState<string[]>([]);
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [toast, setToast] = useState<{
@@ -1183,7 +1139,6 @@ export default function DataImportPage() {
 
   const handleImported = (key: ImportStepKey) => (result: ImportedResult) => {
     const failed = !result.ok || result.failures.length > 0;
-    setCredentials((previous) => [...previous, ...result.credentials]);
     setFailures(result.failures);
     if (result.ok)
       setCompleted((previous) => ({ ...previous, [key]: result.summary }));
@@ -1207,18 +1162,6 @@ export default function DataImportPage() {
     } finally {
       setDownloadingTemplate(false);
     }
-  };
-
-  const downloadCredentials = () => {
-    downloadCsv("รหัสผ่านชั่วคราว.csv", [
-      ["ประเภท", "ชื่อเข้าสู่ระบบ", "ชื่อ", "รหัสผ่านชั่วคราว"],
-      ...credentials.map((item) => [
-        item.kind === "staff" ? "อาจารย์/บุคลากร" : "นักศึกษา",
-        item.login,
-        item.name,
-        item.temporaryPassword,
-      ]),
-    ]);
   };
 
   if (loading) return <PageLoader />;
@@ -1346,24 +1289,6 @@ export default function DataImportPage() {
             })}
           </ol>
         </nav>
-
-        {credentials.length > 0 && (
-          <InlineAlert tone="success" className="p-4">
-            <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                สร้างบัญชีใหม่ {credentials.length} บัญชี ดาวน์โหลดรหัสผ่านชั่วคราวเก็บไว้
-                ระบบจะไม่แสดงซ้ำหลังออกจากหน้านี้
-              </p>
-              <button
-                type="button"
-                onClick={downloadCredentials}
-                className={UI_BUTTON_SECONDARY}
-              >
-                ดาวน์โหลดรหัสผ่าน (CSV)
-              </button>
-            </div>
-          </InlineAlert>
-        )}
 
         {failures.length > 0 && (
           <IssueList lines={failures} title="รายการที่นำเข้าไม่สำเร็จ" />

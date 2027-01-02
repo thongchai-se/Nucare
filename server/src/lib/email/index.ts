@@ -1,5 +1,6 @@
 import { logger } from "../logger";
 import { getPrimaryClientOrigin } from "../request-origin";
+import { runtimeEnv } from "../runtime-settings";
 import {
   ConsoleEmailProvider,
   DisabledEmailProvider,
@@ -26,7 +27,7 @@ let loggedDisabledStartupWarning = false;
  * - โหมด console ใช้ได้เฉพาะเมื่อ NODE_ENV != production และตั้ง EMAIL_PROVIDER=console หรือ ALLOW_CONSOLE_EMAIL=true
  * - กรณีอื่นทั้งหมดปิดการส่งอีเมล (disabled) เพื่อไม่ให้แสร้งว่าส่งสำเร็จ
  */
-export function resolveEmailProviderKind(env: NodeJS.ProcessEnv = process.env): EmailProviderKind {
+export function resolveEmailProviderKind(env: NodeJS.ProcessEnv = runtimeEnv()): EmailProviderKind {
   const isProd = env.NODE_ENV === "production";
   const raw = env.EMAIL_PROVIDER?.trim().toLowerCase();
 
@@ -123,12 +124,13 @@ export function createEmailProvider(kind: EmailProviderKind = resolveEmailProvid
   return new DisabledEmailProvider();
 }
 
-/** คืน provider แบบ cache ต่อ process */
+/** คืน provider เดิมจนกว่าผู้ดูแลจะเปลี่ยนวิธีส่ง */
 export function getEmailProvider(): EmailProvider {
-  if (!cachedProvider) {
-    cachedProvider = createEmailProvider();
+  const kind = resolveEmailProviderKind();
+  if (cachedProvider?.name !== kind) {
+    cachedProvider = createEmailProvider(kind);
   }
-  return cachedProvider;
+  return cachedProvider!;
 }
 
 /** ใช้ในเทสเท่านั้น — รีเซ็ต cache ของ provider และสถานะคำเตือนตอนเริ่มระบบ */
