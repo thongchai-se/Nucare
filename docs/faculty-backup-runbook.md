@@ -203,6 +203,8 @@ docker compose -p nucare --env-file .env.faculty -f docker-compose.faculty.yml \
 curl -fsS http://127.0.0.1:89/api/health
 ```
 
+ถ้าเปิด `NUCARE_TLS_ENABLED=true` ให้เพิ่ม `-f docker-compose.faculty.tls.yml` ในคำสั่ง `up` และตรวจด้วย `curl -fksS https://127.0.0.1:89/api/health` แทน
+
 6. ตรวจหน้าเว็บจริง (แบนเนอร์/สื่อหน้าแรก รูปโปรไฟล์ อัลบั้มกิจกรรม และข้อมูลหลัก) จากนั้นปิดโหมดปิดปรับปรุงในหน้าตั้งค่าแอดมินเมื่อพร้อม
 
 ## 4) สำรองแบบสอบถาม (ทางเลือก)

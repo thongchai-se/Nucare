@@ -6,6 +6,7 @@ Deploy NUCARE บนเซิร์ฟเวอร์คณะแบบโปร
 
 ```
 Faculty HTTPS reverse proxy → 127.0.0.1:89 → nucare-client:3000
+  (proxy คนละเครื่อง: HTTPS → :89 → nucare-tls:8443 → nucare-client:3000)
               └─ /api/* rewrite → nucare-server:5000 (Docker network)
                                    └─ nucare-db:5432 (internal network + named volume)
 ```

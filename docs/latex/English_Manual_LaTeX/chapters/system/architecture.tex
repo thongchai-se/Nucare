@@ -1,13 +1,14 @@
 \label{ch:sys-arch}
 \section{ภาพรวมโครงสร้าง}
-ระบบแบ่งเป็นสามชั้น คือหน้าเว็บ API และฐานข้อมูล มีตัวสำรองข้อมูลทำงานแยกอีกหนึ่งตัว ทั้งหมดรันเป็น container บนเครื่องเดียวกัน ผู้ใช้ติดต่อได้เฉพาะหน้าเว็บผ่าน HTTPS ส่วน API และฐานข้อมูลอยู่ในเครือข่ายภายในของ Docker
+ระบบแบ่งเป็นสามชั้น คือหน้าเว็บ API และฐานข้อมูล มีตัวสำรองข้อมูลกับตัวรับ HTTPS ทำงานแยกอีกอย่างละหนึ่งตัว ทั้งหมดรันเป็น container บนเครื่องเดียวกัน ผู้ใช้เข้าผ่าน HTTPS ที่ reverse proxy ของมหาวิทยาลัย ซึ่งอยู่อีกเครื่องและส่งต่อมาเป็น HTTPS ส่วน API และฐานข้อมูลอยู่ในเครือข่ายภายในของ Docker
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[node distance=1.0cm and 1.5cm]
   \node[sysext] (user) {เบราว์เซอร์ผู้ใช้};
-  \node[sysbox, below=of user] (proxy) {HTTPS reverse proxy\\ของคณะ};
-  \node[sysbox, below=of proxy] (client) {\textbf{client}\\Next.js พอร์ต 3000};
+  \node[sysbox, below=of user] (proxy) {HTTPS reverse proxy\\ของมหาวิทยาลัย};
+  \node[sysbox, below=of proxy] (tls) {\textbf{tls}\\Nginx รับ HTTPS พอร์ต 89};
+  \node[sysbox, below=of tls] (client) {\textbf{client}\\Next.js พอร์ต 3000};
   \node[sysbox, below=of client] (server) {\textbf{server}\\Express API พอร์ต 5000};
   \node[sysbox, below=of server] (db) {\textbf{db}\\PostgreSQL พอร์ต 5432};
   \node[sysbox, left=of server] (files) {Volume ไฟล์อัปโหลด};
@@ -16,7 +17,8 @@
   \node[sysext, right=of server] (mail) {อีเมล (SMTP)};
   \node[sysext, right=of db] (ai) {KKU Gen AI};
   \draw[sysline] (user) -- node[syslabel]{HTTPS 443} (proxy);
-  \draw[sysline] (proxy) -- node[syslabel]{127.0.0.1:89} (client);
+  \draw[sysline] (proxy) -- node[syslabel]{HTTPS 89} (tls);
+  \draw[sysline] (tls) -- node[syslabel]{เครือข่าย Docker} (client);
   \draw[sysline] (client) -- node[syslabel]{\texttt{/api/*}} (server);
   \draw[sysline] (server) -- node[syslabel]{Prisma} (db);
   \draw[sysline] (server) -- (files);
@@ -26,7 +28,7 @@
   \draw[sysline] (server) -- (mail);
   \draw[sysline] (server.south east) -- (ai.north west);
   \begin{scope}[on background layer]
-    \node[sysgroup, fit=(client)(server)(db)(files)(backup)] {};
+    \node[sysgroup, fit=(tls)(client)(server)(db)(files)(backup)] {};
   \end{scope}
 \end{tikzpicture}
 \caption{โครงสร้างระบบบนเซิร์ฟเวอร์ กรอบใหญ่คือส่วนที่รันด้วย Docker และกรอบเส้นประคือสิ่งที่อยู่นอกระบบ}
@@ -41,6 +43,7 @@
 \toprule
 ส่วนประกอบ & หน้าที่ & โฟลเดอร์ \\
 \midrule
+\texttt{tls} & รับ HTTPS จาก reverse proxy และรับ IP ผู้ใช้เฉพาะจากเครื่องนั้น & \texttt{deploy/nginx/} \\
 \texttt{client} & แสดงหน้าเว็บ และส่งคำขอ \texttt{/api/*} ต่อให้ API & \texttt{client/} \\
 \texttt{server} & ตรวจสิทธิ์ ประมวลผล แจ้งเตือน และงานตามเวลา & \texttt{server/} \\
 \texttt{db} & เก็บข้อมูลทั้งหมดของระบบ & \texttt{server/prisma/} \\
@@ -48,6 +51,8 @@
 \bottomrule
 \end{tabularx}
 \end{table}
+
+ถ้า reverse proxy อยู่บนเครื่องเดียวกัน ไม่ต้องใช้ \texttt{tls} ให้ส่งต่อมาที่ \texttt{client} ทาง \texttt{127.0.0.1:89} ได้โดยตรง
 
 \section{ลำดับการทำงานเมื่อผู้ใช้กดปุ่ม}
 \begin{enumerate}

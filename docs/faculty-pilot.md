@@ -37,7 +37,7 @@ Docker ใช้ Node.js 22 ให้ตรงกับ CI และ workflow �
 | `NUCARE_EMAIL_PROVIDER` | เริ่มที่ `console` หากทดสอบ SMTP ให้ใช้ [SMTP override](docker-faculty.md#เมื่อ-smtp-ของคณะพร้อม) และกล่องทดสอบ |
 | `NUCARE_TRUST_PROXY_HOPS` | ค่าเริ่มต้น `1` สำหรับ Next ที่ส่งต่อ IP จาก HTTPS proxy ตาม [คู่มือคณะ](docker-faculty.md#8-เปิดบริการผ่าน-https) ตรวจว่าแต่ละ IP มีโควตาเข้าสู่ระบบแยกกัน |
 | `NUCARE_EXECUTIVE_DETAILS_ENABLED` | ใช้ `false` สำหรับ pilot พื้นฐาน เปิดข้อมูลรายบุคคลหลังคณะอนุมัติขอบเขตและบทบาท |
-| `NUCARE_STUDENT_AI_CHAT_ENABLED` | ใช้ `false` สำหรับ pilot พื้นฐาน ให้คณะยืนยันการส่งข้อความและบริบทที่จำเป็นไปยังผู้ให้บริการก่อนใช้ [AI override](../docker-compose.faculty.ai.yml) |
+| `NUCARE_STUDENT_AI_CHAT_ENABLED` | ใช้ `false` สำหรับ pilot พื้นฐาน ให้คณะยืนยันการส่งข้อความและบริบทที่จำเป็นไปยังผู้ให้บริการก่อนเปิดจากหน้า Admin → ตั้งค่าระบบ → แชท AI ค่าที่ตั้งจากหน้าเว็บใช้แทนค่านี้ |
 
 ตั้ง public origin, พอร์ต และ secrets ให้ครบก่อนรัน
 

@@ -11,6 +11,7 @@
 \midrule
 Node.js & 22 & ตัวรันหน้าเว็บและ API (\texttt{node:22-alpine}) \\
 PostgreSQL & 15 & ฐานข้อมูล (\texttt{postgres:15-alpine}) \\
+Nginx & 1.28 & ตัวรับ HTTPS (\texttt{nginx:1.28-alpine}) \\
 TypeScript & 5.9.3 & ภาษาที่ใช้พัฒนาทั้งสองฝั่ง \\
 Next.js & 15.5.29 & หน้าเว็บ \\
 React & 18.3.1 & ส่วนประกอบหน้าจอ \\
@@ -58,7 +59,7 @@ server & dotenv 16.6.1, @sentry/node 11.30.0 & ค่าตั้งระบบ
 ระบบปฏิบัติการ & Linux เช่น Ubuntu Server ที่รัน Docker ได้ \\
 โปรแกรมที่ต้องมี & Docker Engine, Docker Compose v2, Git, OpenSSL และ reverse proxy เช่น Nginx \\
 CPU & 2 คอร์ขึ้นไป \\
-หน่วยความจำ & 4 GB ขึ้นไป ทั้งสี่ container ใช้รวมกันได้ไม่เกิน 1,664 MB \\
+หน่วยความจำ & 4 GB ขึ้นไป ทั้งห้า container ใช้รวมกันได้ไม่เกิน 1,728 MB \\
 พื้นที่ดิสก์ & แนะนำให้ว่างอย่างน้อย 20 GB สำหรับ image ฐานข้อมูล ไฟล์อัปโหลด และชุดสำรอง 14 วัน \\
 โดเมน & โดเมนของมหาวิทยาลัยพร้อมใบรับรอง TLS \\
 \bottomrule
@@ -77,7 +78,7 @@ CPU & 2 คอร์ขึ้นไป \\
 \midrule
 443 & ผู้ใช้ในเครือข่ายมหาวิทยาลัย & HTTPS ที่ reverse proxy \\
 80 & ผู้ใช้ในเครือข่ายมหาวิทยาลัย & เปลี่ยนเส้นทางไป 443 เท่านั้น \\
-89 & เฉพาะเครื่องเดียวกัน & reverse proxy ส่งต่อให้ \texttt{client} \\
+89 & reverse proxy ของมหาวิทยาลัย & HTTPS ที่ \texttt{tls} รับต่อ เปิดด้วย HTTP จะถูกพาไปโดเมนจริง \\
 5000, 5432 & ไม่เปิดออกนอก Docker & API และฐานข้อมูล \\
 \bottomrule
 \end{tabularx}
@@ -115,6 +116,8 @@ Staging และ Production ใช้ \texttt{docker-compose.faculty.yml} ไ�
 \midrule
 \texttt{NUCARE\_\allowbreak{}PUBLIC\_\allowbreak{}APP\_\allowbreak{}ORIGIN} & โดเมนจริงที่ขึ้นต้นด้วย \texttt{https://} \\
 \texttt{NUCARE\_\allowbreak{}POSTGRES\_\allowbreak{}DB}, \texttt{NUCARE\_\allowbreak{}POSTGRES\_\allowbreak{}USER} & ชื่อฐานข้อมูลและผู้ใช้ฐานข้อมูล \\
+\texttt{NUCARE\_\allowbreak{}TLS\_\allowbreak{}ENABLED} & ตั้งเป็น \texttt{true} เมื่อ reverse proxy อยู่คนละเครื่องและส่งต่อเป็น HTTPS \\
+\texttt{NUCARE\_\allowbreak{}TLS\_\allowbreak{}PROXY\_\allowbreak{}ADDRESS} & IP ของ reverse proxy ที่ระบบเชื่อถือ \\
 \texttt{NUCARE\_\allowbreak{}SMTP\_\allowbreak{}*} & เครื่องส่งอีเมลของมหาวิทยาลัย ไม่บังคับ ตั้งในหน้าตั้งค่าระบบได้ \\
 \texttt{NUCARE\_\allowbreak{}OIDC\_\allowbreak{}*} & ค่าจากผู้ดูแล KKU SSO ไม่บังคับ ตั้งในหน้าตั้งค่าระบบได้ \\
 \texttt{NUCARE\_\allowbreak{}AI\_\allowbreak{}API\_\allowbreak{}KEY\_\allowbreak{}SECRET\_\allowbreak{}FILE} & ไฟล์ API key ของ KKU AI ไม่บังคับ ตั้งในหน้าตั้งค่าระบบได้ \\
@@ -125,7 +128,7 @@ Staging และ Production ใช้ \texttt{docker-compose.faculty.yml} ไ�
 \end{tabularx}
 \end{table}
 
-รหัสลับทุกตัวเก็บเป็นไฟล์แยกใน \texttt{secrets/} และไม่อยู่ใน Git ได้แก่ รหัสผ่านและที่อยู่ฐานข้อมูล กุญแจเซสชันสองชุด กุญแจเข้ารหัสข้อความสุขภาพ รหัสผู้ดูแลคนแรก และรหัสเข้ารหัสชุดสำรอง
+รหัสลับทุกตัวเก็บเป็นไฟล์แยกใน \texttt{secrets/} และไม่อยู่ใน Git ได้แก่ รหัสผ่านและที่อยู่ฐานข้อมูล กุญแจเซสชันสองชุด กุญแจเข้ารหัสข้อความสุขภาพ รหัสผู้ดูแลคนแรก และรหัสเข้ารหัสชุดสำรอง ส่วนค่าเชื่อมต่อ KKU SSO อีเมล และ KKU AI กรอกจากหน้าตั้งค่าระบบได้ ระบบเก็บแบบเข้ารหัสในฐานข้อมูล
 
 \section{เบราว์เซอร์และหน้าจอ}
 ใช้ Chrome, Edge หรือ Safari รุ่นปัจจุบัน รองรับหน้าจอกว้างตั้งแต่ 375 พิกเซล ผู้พัฒนาทดสอบบน Chrome แล้ว ส่วน Safari ต้องตรวจบนเครื่องจริงในช่วง UAT

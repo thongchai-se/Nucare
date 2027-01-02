@@ -7,12 +7,12 @@
 bash scripts/setup-faculty-server.sh https://example.org
 bash scripts/deploy-faculty.sh
 \end{terminal}
-คำสั่งแรกสร้างไฟล์ตั้งค่าและรหัสลับ คำสั่งที่สองเปิดระบบ เมื่อฐานข้อมูลยังไม่มีผู้ดูแล เซิร์ฟเวอร์สร้างผู้ดูแลคนแรกและแบบประเมิน GHQ-28 ให้เอง ไม่มีข้อมูลตัวอย่างอื่น จากนั้นตั้ง reverse proxy ตาม \texttt{deploy/nginx/nucare.conf.example}
+คำสั่งแรกสร้างไฟล์ตั้งค่าและรหัสลับ คำสั่งที่สองเปิดระบบ เมื่อฐานข้อมูลยังไม่มีผู้ดูแล เซิร์ฟเวอร์สร้างผู้ดูแลคนแรกและแบบประเมิน GHQ-28 ให้เอง ไม่มีข้อมูลตัวอย่างอื่น จากนั้นตั้ง reverse proxy ตาม \texttt{deploy/\allowbreak{}nginx/\allowbreak{}nucare.conf.example} ถ้า reverse proxy อยู่คนละเครื่อง ให้ตั้ง \texttt{NUCARE\_\allowbreak{}TLS\_\allowbreak{}ENABLED} และ \texttt{NUCARE\_\allowbreak{}TLS\_\allowbreak{}PROXY\_\allowbreak{}ADDRESS} ใน \texttt{.env.faculty} ก่อนรันคำสั่งที่สอง
 
 \section{ตรวจหลังติดตั้ง}
 \begin{enumerate}
   \item เปิด \texttt{/api/health/ready} ของโดเมนจริง ต้องได้สถานะ \texttt{ready}
-  \item เข้าสู่ระบบด้วย \texttt{adminnucare@gmail.com} กับรหัสใน \texttt{admin\_seed\_password.txt} แล้วตั้งค่า KKU SSO อีเมล และแชท AI ในหน้าตั้งค่าระบบ
+  \item เข้าสู่ระบบด้วย \texttt{adminnucare@gmail.com} ใช้รหัสผ่านที่สคริปต์สร้างไว้ในไฟล์ \texttt{admin\_seed\_password.txt} แล้วตั้งค่า KKU SSO อีเมล และแชท AI ในหน้าตั้งค่าระบบ
   \item ดู \menu{แดชบอร์ดภาพรวม} ว่าไม่มีคำเตือนเรื่องการสำรองข้อมูล
   \item นำเข้ารายชื่อตามคู่มือการใช้งาน บทผู้ดูแลระบบ
 \end{enumerate}
@@ -20,9 +20,12 @@ bash scripts/deploy-faculty.sh
 \section{อัปเดตรุ่น}
 ทดสอบรุ่นใหม่บน Staging ก่อนเสมอ แล้วรันคำสั่งนี้บน Production
 \begin{terminal}
+git pull --ff-only
 bash scripts/deploy-faculty.sh
 \end{terminal}
 สคริปต์สำรองข้อมูลก่อน และหยุดทันทีถ้าสำรองไม่สำเร็จ หากอัปเดตจากรุ่นที่ยังไม่มี \texttt{backup} ให้ทำตามหัวข้อเฉพาะใน \texttt{docs/docker-faculty.md} ก่อน
+
+หลังเปิดผ่านโดเมนจริง ให้ตรวจ IP ในบันทึกระบบว่าเป็นของผู้ใช้แต่ละคน ถ้าทุกคนเป็น IP ของ reverse proxy แปลว่า proxy ไม่ได้ส่ง \texttt{X-\allowbreak{}Forwarded-\allowbreak{}For} และทุกคนจะใช้โควตาคำขอร่วมกัน ให้ฝ่าย IT แก้ก่อนเปิดใช้งาน
 
 \section{สำรองและกู้คืน}
 \texttt{backup} สำรองฐานข้อมูลและไฟล์อัปโหลดทุกคืนเวลา 02:00 น. เข้ารหัสทุกไฟล์ และเก็บไว้ 14 วัน ค่าเป้าหมายที่ตั้งไว้คือข้อมูลสูญหายไม่เกิน 24 ชั่วโมง และกู้ระบบกลับภายใน 4 ชั่วโมง คณะปรับได้ตามนโยบาย
