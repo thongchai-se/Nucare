@@ -13,7 +13,7 @@ export function WorkTabs<Id extends string>({ tabs, active, unit, label, idPrefi
   onSelect: (id: Id) => void;
 }) {
   return (
-    <div role="tablist" aria-label={label} data-tour="work-tabs" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+    <div role="tablist" aria-label={label} data-tour="work-tabs" className="grid grid-cols-2 gap-3 min-[1440px]:grid-cols-4">
       {tabs.map(({ id, label: name, icon: Icon, tone, count }) => {
         const selected = id === active;
         return (

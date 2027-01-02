@@ -107,7 +107,7 @@ function StudentProfileContent({ identifier, user }: StudentProfileContentProps)
           <h2 id="profile-student-heading" className={sectionTitleClassName}>ข้อมูลนักศึกษา</h2>
           <AccountProfileSettings isStudent />
           <p className="text-sm leading-6 text-slate-600">{facultyFullName}</p>
-          <p className="text-sm leading-6 text-slate-600">สาขาพยาบาลศาสตร์บัณฑิต</p>
+          <p className="text-sm leading-6 text-slate-600">สาขาพยาบาลศาสตรบัณฑิต</p>
 
           <dl className="mt-5 grid grid-cols-[minmax(0,1.5fr)_repeat(2,minmax(0,1fr))] gap-3 border-t border-slate-200 pt-4">
             {studentDetails.map(({ label, value }) => (

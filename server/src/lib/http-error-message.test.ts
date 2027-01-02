@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import express from "express";
+import { once } from "node:events";
 import {
+  FRIENDLY_BAD_REQUEST,
   FRIENDLY_INTERNAL_ERROR,
   FRIENDLY_PAYLOAD_TOO_LARGE,
   isPayloadTooLargeError,
@@ -32,5 +35,32 @@ describe("http-error-message", () => {
       status: 500,
       message: FRIENDLY_INTERNAL_ERROR,
     });
+  });
+
+  it("HE-03 คำขอผิดรูปแบบจาก Express จริงได้ 400 ไม่ใช่ 500", async (t) => {
+    const app = express();
+    app.use(express.json());
+    app.post("/items/:id", (_req, res) => { res.json({ ok: true }); });
+    app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      const { status, message } = resolveUnhandledHttpError(error);
+      res.status(status).json({ message });
+    });
+    const server = app.listen(0, "127.0.0.1");
+    t.after(() => server.close());
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const post = (path: string, body: string) => fetch(`http://127.0.0.1:${address.port}${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    for (const response of [await post("/items/1", "{bad"), await post("/items/%E0%A4%A", "{}")]) {
+      assert.equal(response.status, 400);
+      assert.deepEqual(await response.json(), { message: FRIENDLY_BAD_REQUEST });
+    }
+  });
+
+  it("HE-04 error ภายในที่มี status 4xx ติดมายังเป็น 500", () => {
+    assert.equal(resolveUnhandledHttpError(Object.assign(new Error("upstream"), { status: 404 })).status, 500);
+    assert.equal(resolveUnhandledHttpError(Object.assign(new Error("boom"), { status: 503, expose: true })).status, 500);
   });
 });
