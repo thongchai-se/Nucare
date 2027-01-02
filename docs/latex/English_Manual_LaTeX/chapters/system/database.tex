@@ -1,6 +1,6 @@
 \label{ch:sys-db}
 \section{ภาพรวม}
-ระบบใช้ PostgreSQL 15 ฐานเดียว มี 59 ตาราง และ 609 คอลัมน์ โครงสร้างกำหนดใน \texttt{server/prisma/schema.prisma} และปรับผ่าน migration 73 รายการใน \texttt{server/prisma/migrations/} ตารางที่ 60 ชื่อ \texttt{\_prisma\_migrations} เป็นของ Prisma ใช้จำว่ารัน migration ใดไปแล้ว
+ระบบใช้ PostgreSQL 15 ฐานเดียว มี 60 ตาราง และ 619 คอลัมน์ โครงสร้างกำหนดใน \texttt{server/prisma/schema.prisma} และปรับผ่าน migration 74 รายการใน \texttt{server/prisma/migrations/} ตารางที่ 61 ชื่อ \texttt{\_prisma\_migrations} เป็นของ Prisma ใช้จำว่ารัน migration ใดไปแล้ว
 
 \begin{warning}
 อย่าแก้โครงสร้างตารางด้วยมือ ให้แก้ \texttt{schema.prisma} แล้วสร้าง migration ใหม่ ระบบจะรัน migration ที่ค้างให้เองเมื่อเปิด \texttt{server}
@@ -42,6 +42,7 @@
   \node[ent] (q) at (-5,1.6) {SurveyQuestion};
   \node[ent] (r) at (-5,0) {SurveyEligibilityRule};
   \node[ent] (v) at (-5,-1.6) {SurveyVersion};
+  \node[ent] (l) at (5,0) {SurveyLink};
   \node[ent] (vq) at (-5,-3.4) {SurveyVersionQuestion};
   \node[ent] (w) at (0,-1.9) {SurveyWave};
   \node[ent] (a) at (5,-1.9) {SurveyAssignment};
@@ -51,6 +52,7 @@
   \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (q);
   \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{1} (r);
   \draw[rel] (s) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (v);
+  \draw[rel] (s) -- node[card,pos=0.15]{2} node[card,pos=0.85]{N} (l);
   \draw[rel] (v) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (vq);
   \draw[rel] (s) -- node[card,pos=0.25]{1} node[card,pos=0.75]{N} (w);
   \draw[rel] (v) -- node[card,pos=0.15]{1} node[card,pos=0.85]{N} (w);

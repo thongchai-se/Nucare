@@ -6,7 +6,6 @@ import { ROW_MENU_ITEM, RowMenu } from "@/components/ui/row-menu";
 import { InlineLoader } from "@/components/ui/page-loader";
 import type { Dispatch, SetStateAction } from "react";
 import { Copy, Loader2, Pencil, Plus, Power, Trash2 } from "lucide-react";
-import { getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
 import { STATUS_BADGE_COMPACT } from "@/lib/status-badge";
 import { formatOpenWaveClosesAt, getOpenSurveyWave } from "@/lib/survey-open-wave";
 import {
@@ -35,6 +34,8 @@ type SurveyListViewProps = {
   handleManageWaves: (survey: Survey) => void | Promise<void>;
   handleViewResults: (survey: Survey) => void;
   setViewMode: Dispatch<SetStateAction<"active" | "archived">>;
+  /** แบบที่มีเส้นโยงเข้ามา ระบบส่งให้ทีละคนตามผลของแบบก่อนหน้า */
+  linkedSurveyIds: ReadonlySet<string>;
 };
 
 
@@ -57,6 +58,7 @@ export function SurveyListView({
   handleManageWaves,
   handleViewResults,
   setViewMode,
+  linkedSurveyIds,
 }: SurveyListViewProps) {
   const isArchived = viewMode === "archived";
 
@@ -96,13 +98,13 @@ export function SurveyListView({
                   );
                 }
                 if (isArchived || survey.status === "DRAFT") return <span className={`${STATUS_BADGE_COMPACT} ${UI_STATUS_NEUTRAL}`}>{isArchived ? "เก็บถาวร" : "ฉบับร่าง"}</span>;
-                return getFollowUpInstrumentLabel(survey.instrumentCode) ? "ส่งให้อัตโนมัติตามผลประเมิน" : "ยังไม่เปิดรับคำตอบ";
+                return linkedSurveyIds.has(survey.id) ? "ส่งให้อัตโนมัติตามผลประเมิน" : "ยังไม่เปิดรับคำตอบ";
               } },
               { key: "count", label: "ตอบแล้ว", width: "12%", render: (survey) => `${survey.responseCount.toLocaleString("th-TH")} ครั้ง` },
             ]}
             actions={(survey) => {
               const openWave = getOpenSurveyWave(survey);
-              const followUp = getFollowUpInstrumentLabel(survey.instrumentCode);
+              const followUp = linkedSurveyIds.has(survey.id);
               return (
                 <>
                   <RowMenu label={`เมนูของ ${survey.title}`}>

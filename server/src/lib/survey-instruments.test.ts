@@ -2,27 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RiskLevel, SurveyInstrumentCode } from "@prisma/client";
 import { buildFollowUpQuestions, followUpSurveys } from "../seed/follow-up-surveys";
-import { FOLLOW_UP_INSTRUMENTS, INSTRUMENT_SCORE_BANDS, nextInstruments, selectGroupResult, toScreeningEvents } from "./survey-instruments";
+import { FOLLOW_UP_INSTRUMENTS, INSTRUMENT_SCORE_BANDS, selectGroupResult, toScreeningEvents } from "./survey-instruments";
 import { bangkokWeekStart, repeatAvailableFrom } from "./survey-follow-up";
 import { buildStudentFacingSurveyResult, calculateSurveyMaxScore, enrichSurveyResponseScores } from "./survey-scoring";
-
-const base = { totalScore: 0, symptomCount: null, urgent: false };
-
-test("ทำต่อตาม TOR: GHQ-28 ตั้งแต่ 6 ไป ST-5 และ 2Q, 2Q พบอาการไป 9Q, 9Q มากกว่า 7 ไป 8Q", () => {
-  const ghq = (symptomCount: number, urgent = false) => nextInstruments({ ...base, instrumentCode: "GHQ28", symptomCount, urgent });
-  assert.deepEqual(ghq(5), []);
-  assert.deepEqual(ghq(6), ["ST5", "Q2"]);
-  assert.deepEqual(ghq(1, true), ["ST5", "Q2"], "คำตอบเรื่องไม่อยากมีชีวิตอยู่ต้องทำต่อ");
-  assert.deepEqual(nextInstruments({ ...base, instrumentCode: "Q2" }), []);
-  assert.deepEqual(nextInstruments({ ...base, instrumentCode: "Q2", totalScore: 1 }), ["Q9"]);
-  const q9 = (totalScore: number, urgent = false) => nextInstruments({ ...base, instrumentCode: "Q9", totalScore, urgent });
-  assert.deepEqual(q9(6), []);
-  assert.deepEqual(q9(7), ["Q8"]);
-  assert.deepEqual(q9(8), ["Q8"]);
-  assert.deepEqual(q9(1, true), ["Q8"]);
-  assert.deepEqual(nextInstruments({ ...base, instrumentCode: "ST5", totalScore: 15 }), []);
-  assert.deepEqual(nextInstruments({ ...base, instrumentCode: "Q8", totalScore: 52 }), []);
-});
 
 test("แบบฟอร์มมีจำนวนข้อและคะแนนเต็มตามต้นฉบับ และช่วงคะแนนครอบทุกคะแนนโดยไม่ซ้อน", () => {
   const expected = { ST5: [5, 15], Q2: [2, 2], Q9: [9, 27], Q8: [8, 52] } as const;
@@ -76,6 +58,10 @@ test("กลุ่มของนักศึกษา: ผลต่อเนื
   assert.equal(selectGroupResult([later, row("Q9", 2, "HIGH")]), later);
   assert.equal(selectGroupResult([later, row("Q9", 16, "HIGH")])?.instrumentCode, "Q9", "ผล 9Q ที่เพิ่งทำยังนับ");
   assert.equal(selectGroupResult([row("ST5", 3, "MEDIUM")])?.instrumentCode, "ST5");
+  const linked = { ...row("CUSTOM", 2, "NORMAL"), waveKind: "FOLLOW_UP" as const };
+  assert.equal(selectGroupResult([ghq, linked]), ghq, "แบบที่คณะโยงเองลดกลุ่มไม่ได้");
+  assert.equal(selectGroupResult([ghq, { ...linked, riskLevel: "HIGH" as const }])?.instrumentCode, "CUSTOM");
+  assert.equal(selectGroupResult([ghq, { ...linked, waveKind: "ROUND" as const }])?.instrumentCode, "CUSTOM", "รอบทั้งกลุ่มยังนับเป็นผลหลัก");
 });
 
 test("ทำซ้ำได้เมื่อพ้น 7 วัน และสัปดาห์เริ่มวันจันทร์ตามเวลาไทย", () => {

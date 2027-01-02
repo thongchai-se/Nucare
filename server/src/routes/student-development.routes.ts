@@ -57,6 +57,7 @@ import { getAdminAnnouncements, patchAdminAnnouncement } from "../controllers/si
 import { activityPhotosRouter } from "./activity-photos.routes";
 import { getOverdueWork, getStudentDevelopmentCareOverview } from "../controllers/care-overview.controller";
 import { getGroupProtocol, updateGroupProtocol } from "../controllers/group-protocol.controller";
+import { deleteSurveyLink, getSurveyLinks, putSurveyLink } from "../controllers/survey-link.controller";
 import { makeCreateCaseFollowUp, makeListCaseFollowUps } from "../controllers/case-follow-up.controller";
 import { authenticateToken, authorizeRoles } from "../middleware/auth.middleware";
 import {
@@ -72,6 +73,10 @@ router.get("/care-overview", getStudentDevelopmentCareOverview);
 router.get("/overdue-work", getOverdueWork);
 router.get("/group-protocol", getGroupProtocol);
 router.put("/group-protocol", updateGroupProtocol);
+router.get("/survey-links", getSurveyLinks);
+router.post("/survey-links", putSurveyLink);
+router.put("/survey-links/:linkId", putSurveyLink);
+router.delete("/survey-links/:linkId", deleteSurveyLink);
 router.get("/care-students", listCareStudents);
 router.post("/care-students/:studentId/advisor-reminder", sendCareAdvisorReminder);
 router.get("/care-monitor", listCareMonitor);

@@ -89,6 +89,8 @@ test("GHQ-28 ถึงเกณฑ์แล้วทำ ST-5, 2Q, 9Q, 8Q ต่�
     include: { waves: true },
   });
   surveyIds.push(ghq.id);
+  const { addDefaultSurveyLinks } = await import("../src/lib/survey-links");
+  await addDefaultSurveyLinks(prisma, [ghq.id]);
 
   const [asStudent, asOther] = [await session(student.email), await session(other.email)];
   const list = async (call: typeof asStudent) => (await call("/api/student/surveys/start")).data as {
@@ -214,5 +216,50 @@ test("GHQ-28 ถึงเกณฑ์แล้วทำ ST-5, 2Q, 9Q, 8Q ต่�
     assert.equal(due.followUpDays, 7);
     assert.ok(due.followUpDueAt && due.followUpDueAt.getTime() > Date.now() + 5 * DAY_MS);
     await prisma.caseReferral.delete({ where: { id: referral.id } });
+  });
+
+  await t.test("เจ้าหน้าที่โยงแบบที่สร้างเอง แก้เงื่อนไข และนักศึกษาได้รับเฉพาะเมื่อเข้าเงื่อนไข", async () => {
+    const staff = await createUser(Role.STUDENT_DEVELOPMENT);
+    const learner = await createUser(Role.STUDENT);
+    await prisma.healthDataConsent.create({ data: { studentId: learner.id, granted: true, version: HEALTH_DATA_CONSENT_VERSION } });
+    const makeSurvey = async (title: string, status: SurveyStatus) => {
+      const created = await prisma.survey.create({ data: { title, status, questions: { create: [{
+        type: "SINGLE_CHOICE", prompt: "นอนหลับดีหรือไม่", order: 1,
+        options: [0, 1, 2, 3].map((score) => ({ label: `ตัวเลือก ${score}`, value: `v${score}`, score })),
+      }] } } });
+      surveyIds.push(created.id);
+      return created;
+    };
+    const sleep = await makeSurvey("แบบสอบถามการนอน", SurveyStatus.PUBLISHED);
+    const detail = await makeSurvey("แบบสอบถามการนอนละเอียด", SurveyStatus.DRAFT);
+    await prisma.surveyWave.create({ data: { surveyId: sleep.id, label: "รอบแรก", status: SurveyWaveStatus.OPEN, opensAt: new Date(Date.now() - DAY_MS) } });
+
+    const path = "/api/student-development/survey-links";
+    const [post, put, remove] = await Promise.all(["POST", "PUT", "DELETE"].map((method) => session(staff.email, method)));
+    const rule = { fromSurveyId: sleep.id, toSurveyId: detail.id, condition: "SCORE", minValue: 3, maxValue: null, orUrgent: false };
+    assert.equal((await (await session(advisor.email))(path, rule)).status, 403);
+    assert.equal((await asStudent(path)).status, 403);
+    assert.equal((await post(path, { ...rule, minValue: 4 })).status, 400, "เกินคะแนนเต็ม 3");
+    const created = await post(path, rule);
+    assert.equal(created.status, 201);
+    const link = created.data.links.find((item: { fromSurveyId: string }) => item.fromSurveyId === sleep.id);
+    assert.equal((await post(path, { ...rule, fromSurveyId: detail.id, toSurveyId: sleep.id })).status, 409, "ห้ามวนกลับ");
+    assert.equal((await prisma.survey.findUniqueOrThrow({ where: { id: detail.id } })).status, SurveyStatus.PUBLISHED);
+
+    const asLearner = await session(learner.email);
+    assert.equal((await list(asLearner)).surveys.some(({ id }) => id === detail.id), false, "ยังไม่เข้าเงื่อนไขจึงไม่เห็น");
+    assert.equal((await put(`${path}/${link.id}`, { ...rule, minValue: 1, maxValue: 2 })).status, 200);
+    const first = await submit(asLearner, find((await list(asLearner)).surveys, "แบบสอบถามการนอน"), () => 2);
+    assert.equal(first.status, 201);
+    assert.equal(first.data.nextAssessment.title, "แบบสอบถามการนอนละเอียด");
+    assert.equal((await submit(asLearner, find((await list(asLearner)).surveys, "ละเอียด"), () => 0)).status, 201);
+
+    const outside = await submit(asOther, find((await list(asOther)).surveys, "แบบสอบถามการนอน"), () => 3);
+    assert.equal(outside.status, 201);
+    assert.equal(outside.data.nextAssessment, null, "เกินช่วง 1 ถึง 2");
+    const after = await remove(`${path}/${link.id}`, {});
+    assert.equal(after.status, 200);
+    assert.equal(after.data.links.some(({ id }: { id: string }) => id === link.id), false);
+    assert.equal(await prisma.auditLog.count({ where: { actorUserId: staff.id, action: { startsWith: "admin.survey.link." } } }), 3);
   });
 });

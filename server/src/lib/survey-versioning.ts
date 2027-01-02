@@ -445,6 +445,13 @@ export async function duplicateSurvey(
       });
     }
 
+    // เงื่อนไขทำต่อเป็นส่วนหนึ่งของแบบ สำเนาที่ไม่มีเส้นจะหยุดส่งแบบต่อเงียบ ๆ
+    const links = await tx.surveyLink.findMany({
+      where: { fromSurveyId: source.id },
+      select: { toSurveyId: true, condition: true, minValue: true, maxValue: true, minRiskLevel: true, orUrgent: true },
+    });
+    if (links.length) await tx.surveyLink.createMany({ data: links.map((link) => ({ ...link, fromSurveyId: copy.id })) });
+
     return copy;
   });
 }

@@ -1,4 +1,4 @@
-import { RiskLevel, type Prisma } from "@prisma/client";
+import { RiskLevel, SurveyInstrumentCode, type Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { selectGroupResult, toScreeningEvents } from "./survey-instruments";
 import {
@@ -20,6 +20,10 @@ import {
   type SurveyQuestionForScore,
 } from "./survey-scoring";
 
+/** GHQ-28 ที่สร้างก่อนมีรหัสเครื่องมือดูจากชื่อ */
+const instrumentOf = ({ title, instrumentCode }: { title: string; instrumentCode: SurveyInstrumentCode }): SurveyInstrumentCode =>
+  isGhq28SurveyTitle(title) ? SurveyInstrumentCode.GHQ28 : instrumentCode;
+
 export type LatestSurveyResult = {
   assessedAt: Date;
   instrument: string;
@@ -40,7 +44,7 @@ export type LatestSurveyResult = {
 };
 
 /**
- * ดึงผลที่ใช้จัดกลุ่มของนักศึกษาแต่ละคน คือผลล่าสุด โดยผลต่อเนื่อง (ST-5, 2Q, 9Q, 8Q) ยกระดับได้
+ * ดึงผลที่ใช้จัดกลุ่มของนักศึกษาแต่ละคน คือผลล่าสุด โดยผลของแบบที่ทำต่อยกระดับได้
  * ดึงผลเดียวต่อคน ไม่ขึ้นกับว่ารอบไหนเปิดหรือปิดอยู่ ทุกบทบาทใช้ฟังก์ชันนี้จึงเห็นระดับตรงกัน
  * ข้ามคำตอบของแบบสอบถามที่ไม่มีคะแนน เพื่อไม่ให้ทับผลคัดกรองจริงหรือขึ้นเป็นปกติ
  * ใช้คะแนนใน response เป็นหลัก — โหลด answers เฉพาะแถวที่ยังไม่มีคะแนน
@@ -74,7 +78,7 @@ export const getLatestSurveyResultsForStudents = async (
       scoringSnapshot: true,
       waveId: true,
       surveyId: true,
-      wave: { select: { id: true, label: true } },
+      wave: { select: { id: true, label: true, kind: true } },
       survey: {
         select: {
           title: true,
@@ -90,7 +94,7 @@ export const getLatestSurveyResultsForStudents = async (
     else rowsByStudent.set(row.studentId, [row]);
   }
   const responses = [...rowsByStudent.values()].flatMap((rows) =>
-    selectGroupResult(rows.map((row) => ({ ...row, instrumentCode: row.survey.instrumentCode }))) ?? []);
+    selectGroupResult(rows.map((row) => ({ ...row, instrumentCode: instrumentOf(row.survey), waveKind: row.wave?.kind }))) ?? []);
   const storedGhq28Of = (studentId: string): LatestSurveyResult["ghq28"] => {
     for (const row of rowsByStudent.get(studentId) ?? []) {
       if (row.totalScore === null || needsLegacySurveyScore(row)) continue;
@@ -190,7 +194,7 @@ export const listSurveyResultsSince = async (since: Date, until?: Date) => {
       submittedAt: { gte: since, ...(until ? { lt: until } : {}) },
       AND: [riskAssessedResponseWhere, { OR: [{ NOT: noStoredScoreWhere }, { riskLevel: { not: RiskLevel.NORMAL } }] }],
     },
-    select: { studentId: true, submittedAt: true, riskLevel: true, surveyId: true, survey: { select: { instrumentCode: true } } },
+    select: { studentId: true, submittedAt: true, riskLevel: true, surveyId: true, survey: { select: { title: true, instrumentCode: true } }, wave: { select: { kind: true } } },
   });
-  return toScreeningEvents(rows.map(({ survey, ...row }) => ({ ...row, instrumentCode: survey.instrumentCode })));
+  return toScreeningEvents(rows.map(({ survey, wave, ...row }) => ({ ...row, instrumentCode: instrumentOf(survey), waveKind: wave?.kind })));
 };

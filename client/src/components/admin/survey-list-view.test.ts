@@ -68,6 +68,7 @@ test("SurveyListView บอกสถานะจากรอบที่เป�
       handleManageWaves: () => {},
       handleViewResults: () => {},
       setViewMode: () => {},
+      linkedSurveyIds: new Set(["s-9q"]),
     })
   );
 
@@ -108,6 +109,7 @@ test("SurveyListView แยกรายการเก็บถาวร มี�
       handleManageWaves: noop,
       handleViewResults: noop,
       setViewMode: noop,
+      linkedSurveyIds: new Set<string>(),
     })
   );
 

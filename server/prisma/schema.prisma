@@ -1241,10 +1241,41 @@ model Survey {
   eligibilityRule SurveyEligibilityRule?
   waves           SurveyWave[]
   versions        SurveyVersion[]
+  outgoingLinks   SurveyLink[]           @relation("SurveyLinkFrom")
+  incomingLinks   SurveyLink[]           @relation("SurveyLinkTo")
 
   @@index([status, isActive])
   @@index([startsAt, endsAt])
   @@index([audienceType, frequency])
+}
+
+enum SurveyLinkCondition {
+  ALWAYS
+  SCORE
+  SYMPTOMS
+  RISK
+}
+
+/// เส้นโยงระหว่างแบบประเมิน ส่งแบบปลายทางให้นักศึกษาเมื่อผลของแบบต้นทางเข้าเงื่อนไข
+model SurveyLink {
+  id           String              @id @default(cuid())
+  fromSurveyId String
+  toSurveyId   String
+  condition    SurveyLinkCondition
+  /// ช่วงคะแนนหรือจำนวนอาการ maxValue ว่างคือไม่จำกัด
+  minValue     Int?
+  maxValue     Int?
+  minRiskLevel RiskLevel?
+  /// คำตอบเรื่องทำร้ายตัวเองให้ทำต่อแม้ไม่เข้าเงื่อนไขอื่น
+  orUrgent     Boolean             @default(false)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  fromSurvey Survey @relation("SurveyLinkFrom", fields: [fromSurveyId], references: [id], onDelete: Cascade)
+  toSurvey   Survey @relation("SurveyLinkTo", fields: [toSurveyId], references: [id], onDelete: Cascade)
+
+  @@unique([fromSurveyId, toSurveyId])
+  @@index([toSurveyId])
 }
 
 /// กฎคัดเลือกกลุ่มเป้าหมาย — ใช้เฉพาะฝั่งแอดมิน/เซิร์ฟเวอร์ ไม่ส่งให้นักศึกษา

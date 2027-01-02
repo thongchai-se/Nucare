@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient, SurveyInstrumentCode, SurveyQuestionType, SurveyStatus } from "@prisma/client";
 import { FOLLOW_UP_INSTRUMENTS, INSTRUMENT_SCORE_BANDS } from "../lib/survey-instruments";
+import { addDefaultSurveyLinks } from "../lib/survey-links";
 import { publishSurveyVersion } from "../lib/survey-versioning";
 
 type FollowUpCode = (typeof FOLLOW_UP_INSTRUMENTS)[number];
@@ -83,6 +84,7 @@ export async function ensureFollowUpSurveys(prisma: PrismaClient): Promise<Surve
     });
     const installed = new Set(existing.map(({ instrumentCode }) => instrumentCode));
     const missing = FOLLOW_UP_INSTRUMENTS.filter((code) => !installed.has(code));
+    const addedIds: string[] = [];
     for (const code of missing) {
       const { title, description } = followUpSurveys[code];
       const survey = await tx.survey.create({
@@ -95,7 +97,9 @@ export async function ensureFollowUpSurveys(prisma: PrismaClient): Promise<Surve
         select: { id: true },
       });
       await publishSurveyVersion(survey.id, null, { scoreBands: INSTRUMENT_SCORE_BANDS[code] }, tx);
+      addedIds.push(survey.id);
     }
+    await addDefaultSurveyLinks(tx, addedIds);
     return missing;
   });
 }

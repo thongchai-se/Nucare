@@ -31,7 +31,7 @@ export function repeatAvailableFrom(lastSubmittedAt: Date | null | undefined, no
 }
 
 /** แบบที่ใช้อยู่ของแต่ละเครื่องมือ ถ้ามีหลายชุดใช้ชุดแรก GHQ-28 ที่สร้างก่อนมีรหัสเครื่องมือดูจากชื่อ */
-async function findInstrumentSurveys(db: Tx, codes: readonly SurveyInstrumentCode[]) {
+export async function findInstrumentSurveys(db: Tx, codes: readonly SurveyInstrumentCode[]) {
   const surveys = await db.survey.findMany({
     where: {
       status: SurveyStatus.PUBLISHED,
@@ -71,30 +71,37 @@ async function openFollowUpWave(tx: Tx, surveyId: string, now: Date): Promise<st
   return created.id;
 }
 
-/**
- * มอบแบบประเมินให้นักศึกษาหนึ่งคนในรอบรายบุคคล
- * ข้ามแบบที่ยังค้างทำอยู่หรือเพิ่งทำภายในหนึ่งสัปดาห์
- */
+/** มอบแบบมาตรฐานตามรหัสเครื่องมือ ใช้เมื่อนักศึกษาเริ่มเอง */
 export async function assignInstruments(
   tx: Tx,
   input: { studentId: string; instruments: readonly SurveyInstrumentCode[]; now: Date },
 ): Promise<string[]> {
   if (!input.instruments.length) return [];
   const surveys = await findInstrumentSurveys(tx, input.instruments);
-  const waveIds: string[] = [];
-  for (const code of input.instruments) {
+  const surveyIds = input.instruments.flatMap((code) => {
     const survey = surveys.get(code);
-    if (!survey) {
-      logger.error("survey-follow-up.instrument_missing", { instrument: code });
-      continue;
-    }
+    if (!survey) logger.error("survey-follow-up.instrument_missing", { instrument: code });
+    return survey ? [survey.id] : [];
+  });
+  return assignSurveys(tx, { studentId: input.studentId, surveyIds, now: input.now });
+}
+
+/**
+ * มอบแบบประเมินให้นักศึกษาหนึ่งคนในรอบรายบุคคล
+ * ข้ามแบบที่ยังค้างทำอยู่หรือเพิ่งทำภายในหนึ่งสัปดาห์
+ */
+export async function assignSurveys(
+  tx: Tx, input: { studentId: string; surveyIds: readonly string[]; now: Date },
+): Promise<string[]> {
+  const waveIds: string[] = [];
+  for (const surveyId of input.surveyIds) {
     const [pending, recent] = await Promise.all([
       tx.surveyAssignment.findFirst({
-        where: { studentId: input.studentId, completedAt: null, wave: { surveyId: survey.id, ...acceptingWaveWhere(input.now) } },
+        where: { studentId: input.studentId, completedAt: null, wave: { surveyId, ...acceptingWaveWhere(input.now) } },
         select: { waveId: true },
       }),
       tx.surveyResponse.findFirst({
-        where: { studentId: input.studentId, surveyId: survey.id, submittedAt: { gt: new Date(input.now.getTime() - REPEAT_AFTER_MS) } },
+        where: { studentId: input.studentId, surveyId, submittedAt: { gt: new Date(input.now.getTime() - REPEAT_AFTER_MS) } },
         select: { id: true },
       }),
     ]);
@@ -103,7 +110,7 @@ export async function assignInstruments(
       continue;
     }
     if (recent) continue;
-    const waveId = await openFollowUpWave(tx, survey.id, input.now);
+    const waveId = await openFollowUpWave(tx, surveyId, input.now);
     await tx.surveyAssignment.createMany({
       data: { waveId, studentId: input.studentId, eligibleAt: input.now }, skipDuplicates: true,
     });
@@ -137,20 +144,32 @@ export async function assignDueGhq28(
 
 export type NextAssessment = { id: string; waveId: string; title: string; questionCount: number; remaining: number };
 
-/** แบบต่อเนื่องที่ยังค้างของนักศึกษา เรียงตามลำดับที่ควรทำ */
+/** ลำดับที่ให้ทำ แบบมาตรฐานก่อนตามลำดับเดิม แล้วจึงแบบที่คณะโยงเพิ่ม */
+export const followUpOrder = (code: SurveyInstrumentCode): number => {
+  const index = (FOLLOW_UP_INSTRUMENTS as readonly SurveyInstrumentCode[]).indexOf(code);
+  return index < 0 ? FOLLOW_UP_INSTRUMENTS.length : index;
+};
+
+/** แบบต่อเนื่องที่ยังค้างของนักศึกษา เรียงตามลำดับที่ควรทำ ไม่นับ GHQ-28 ที่ส่งตามรอบของกลุ่ม */
 export async function findNextAssessment(db: Tx, studentId: string, now: Date): Promise<NextAssessment | null> {
   const rows = await db.surveyAssignment.findMany({
     where: {
       studentId, completedAt: null,
-      wave: { kind: SurveyWaveKind.FOLLOW_UP, survey: { instrumentCode: { in: [...FOLLOW_UP_INSTRUMENTS] } }, ...acceptingWaveWhere(now) },
+      wave: {
+        kind: SurveyWaveKind.FOLLOW_UP, ...acceptingWaveWhere(now),
+        survey: { OR: [
+          { instrumentCode: { in: [...FOLLOW_UP_INSTRUMENTS] } },
+          { incomingLinks: { some: {} } },
+        ] },
+      },
     },
     select: {
       waveId: true,
       wave: { select: { survey: { select: { id: true, title: true, instrumentCode: true, _count: { select: { questions: true } } } } } },
     },
   });
-  const order = (code: SurveyInstrumentCode) => (FOLLOW_UP_INSTRUMENTS as readonly SurveyInstrumentCode[]).indexOf(code);
-  const [first] = [...rows].sort((left, right) => order(left.wave.survey.instrumentCode) - order(right.wave.survey.instrumentCode));
+  const [first] = [...rows].sort((left, right) =>
+    followUpOrder(left.wave.survey.instrumentCode) - followUpOrder(right.wave.survey.instrumentCode));
   if (!first) return null;
   const { id, title, _count } = first.wave.survey;
   return { id, waveId: first.waveId, title, questionCount: _count.questions, remaining: rows.length };

@@ -11,6 +11,7 @@ function fixture(existing: { id: string } | null) {
     survey: {
       findFirst: async () => existing,
       create: async ({ data }: { data: unknown }) => { created.push(data); return { id: "new" }; },
+      findMany: async () => [],
     },
   };
   return { created, prisma: { $transaction: async (run: (value: typeof tx) => unknown) => run(tx) } as unknown as PrismaClient };

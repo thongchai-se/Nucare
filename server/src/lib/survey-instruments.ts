@@ -1,12 +1,12 @@
 import { Prisma, SurveyInstrumentCode, SurveyWaveKind } from "@prisma/client";
 import type { SurveyScoringRules } from "./survey-scoring";
 
-/** แบบที่ทำต่อจากผลก่อนหน้า เรียงตามลำดับที่ให้นักศึกษาทำ */
+/** แบบมาตรฐานที่ใช้ทำต่อจาก GHQ-28 เรียงตามลำดับที่ให้นักศึกษาทำ เส้นโยงจริงอยู่ใน SurveyLink */
 export const FOLLOW_UP_INSTRUMENTS = [
   SurveyInstrumentCode.ST5, SurveyInstrumentCode.Q2, SurveyInstrumentCode.Q9, SurveyInstrumentCode.Q8,
 ] as const;
 
-/** แบบที่นักศึกษาเริ่มเองได้ ส่วน 9Q และ 8Q เปิดเมื่อผลก่อนหน้าถึงเกณฑ์เท่านั้น */
+/** แบบที่นักศึกษาเริ่มเองได้ ส่วน 9Q และ 8Q เปิดเมื่อผลก่อนหน้าเข้าเงื่อนไขของเส้นโยงเท่านั้น */
 export const SELF_START_INSTRUMENTS = [
   SurveyInstrumentCode.GHQ28, SurveyInstrumentCode.ST5, SurveyInstrumentCode.Q2,
 ] as const;
@@ -19,9 +19,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** TOR 6.3.1 ทำแบบเดิมซ้ำได้เมื่อพ้นหนึ่งสัปดาห์ */
 export const REPEAT_AFTER_MS = 7 * DAY_MS;
 
-/** TOR 6.3.1.1 จำนวนข้อที่มีอาการของ GHQ-28 ที่ต้องทำ ST-5 และ 2Q ต่อ */
+/** ค่าเริ่มต้นของเส้นโยง TOR 6.3.1.1 จำนวนข้อที่มีอาการของ GHQ-28 ที่ต้องทำ ST-5 และ 2Q ต่อ */
 export const GHQ28_CHAIN_SCORE = 6;
-/** กรมสุขภาพจิตให้ทำ 8Q ตั้งแต่ 7 คะแนน จึงครอบเงื่อนไข "มากกว่า 7" ของ TOR 6.3.1.4 */
+/** ค่าเริ่มต้นของเส้นโยง กรมสุขภาพจิตให้ทำ 8Q ตั้งแต่ 7 คะแนน จึงครอบเงื่อนไข "มากกว่า 7" ของ TOR 6.3.1.4 */
 export const Q9_CHAIN_SCORE = 7;
 /** 8Q ตั้งแต่ระดับปานกลางต้องมีคนติดต่อโดยเร็ว */
 export const Q8_URGENT_SCORE = 9;
@@ -30,41 +30,28 @@ export function isFollowUpInstrument(code: SurveyInstrumentCode | null | undefin
   return (FOLLOW_UP_INSTRUMENTS as readonly SurveyInstrumentCode[]).includes(code as SurveyInstrumentCode);
 }
 
-/** เลือกแบบที่ต้องทำต่อจากผลที่เพิ่งส่ง คำตอบเรื่องทำร้ายตัวเองให้ทำต่อเสมอแม้คะแนนไม่ถึง */
-export function nextInstruments(result: {
-  instrumentCode: SurveyInstrumentCode;
-  totalScore: number | null;
-  symptomCount: number | null;
-  urgent: boolean;
-}): SurveyInstrumentCode[] {
-  const score = result.totalScore ?? 0;
-  switch (result.instrumentCode) {
-    case SurveyInstrumentCode.GHQ28:
-      return result.urgent || (result.symptomCount ?? 0) >= GHQ28_CHAIN_SCORE
-        ? [SurveyInstrumentCode.ST5, SurveyInstrumentCode.Q2] : [];
-    case SurveyInstrumentCode.Q2:
-      return score >= 1 ? [SurveyInstrumentCode.Q9] : [];
-    case SurveyInstrumentCode.Q9:
-      return result.urgent || score >= Q9_CHAIN_SCORE ? [SurveyInstrumentCode.Q8] : [];
-    default:
-      return [];
-  }
-}
-
-type GroupRow = { instrumentCode: SurveyInstrumentCode; submittedAt: Date; riskLevel: "NORMAL" | "MEDIUM" | "HIGH" };
+type GroupRow = {
+  instrumentCode: SurveyInstrumentCode; submittedAt: Date; riskLevel: "NORMAL" | "MEDIUM" | "HIGH";
+  /** ชนิดของรอบที่ส่งคำตอบ */
+  waveKind?: SurveyWaveKind;
+};
+/** ผลของแบบที่ระบบส่งให้ทำต่อ รวมแบบที่คณะสร้างเองแล้วโยงไว้ ยกเว้น GHQ-28 ที่เป็นแบบหลักเสมอ */
+const isFollowUpRow = ({ instrumentCode, waveKind }: GroupRow): boolean =>
+  isFollowUpInstrument(instrumentCode)
+  || (waveKind === SurveyWaveKind.FOLLOW_UP && instrumentCode !== SurveyInstrumentCode.GHQ28);
 const RISK_RANK = { NORMAL: 0, MEDIUM: 1, HIGH: 2 } as const;
 
 /**
  * เลือกผลที่ใช้จัดกลุ่มนักศึกษาหนึ่งคนจากผลล่าสุดของแต่ละแบบ
- * ผลของ ST-5, 2Q, 9Q, 8Q ยกระดับกลุ่มได้แต่ลดกลุ่มไม่ได้ ต้องทำ GHQ-28 ใหม่จึงจะลดลง
+ * ผลของแบบที่ทำต่อยกระดับกลุ่มได้แต่ลดกลุ่มไม่ได้ ต้องทำ GHQ-28 ใหม่จึงจะลดลง
  */
 export function selectGroupResult<T extends GroupRow>(rows: readonly T[]): T | null {
   const newest = (left: T, right: T) => (right.submittedAt > left.submittedAt ? right : left);
-  const main = rows.filter((row) => !isFollowUpInstrument(row.instrumentCode));
+  const main = rows.filter((row) => !isFollowUpRow(row));
   const base = main.length ? main.reduce(newest) : null;
   const since = base ? base.submittedAt.getTime() - REPEAT_AFTER_MS : -Infinity;
   const followUps = rows
-    .filter((row) => isFollowUpInstrument(row.instrumentCode) && row.submittedAt.getTime() >= since)
+    .filter((row) => isFollowUpRow(row) && row.submittedAt.getTime() >= since)
     .sort((left, right) => right.submittedAt.getTime() - left.submittedAt.getTime());
   let selected = base;
   for (const row of followUps) {
@@ -86,7 +73,7 @@ export function toScreeningEvents<T extends GroupRow & { studentId: string; surv
     student.latest.set(row.surveyId, row);
     const riskLevel = selectGroupResult([...student.latest.values()])?.riskLevel ?? row.riskLevel;
     const { event } = student;
-    if (event && isFollowUpInstrument(row.instrumentCode)
+    if (event && isFollowUpRow(row)
       && row.submittedAt.getTime() - event.submittedAt.getTime() <= SAME_SCREENING_MS) {
       event.riskLevel = riskLevel;
       continue;
@@ -123,7 +110,11 @@ export const INSTRUMENT_SCORE_BANDS: Record<(typeof FOLLOW_UP_INSTRUMENTS)[numbe
   ],
 };
 
-/** รอบที่ใช้เทียบภาพรวม GHQ-28 นับเฉพาะรอบทั้งกลุ่ม ส่วนแบบต่อเนื่องมีแต่รอบรายบุคคลจึงนับทุกรอบ */
+/** รอบที่ใช้เทียบภาพรวม GHQ-28 นับเฉพาะรอบทั้งกลุ่ม ส่วนแบบที่ทำต่อจากเส้นโยงได้รับทีละคนจึงนับทุกรอบ */
 export const comparableWaveWhere = {
-  OR: [{ kind: SurveyWaveKind.ROUND }, { survey: { instrumentCode: { in: [...FOLLOW_UP_INSTRUMENTS] } } }],
+  OR: [
+    { kind: SurveyWaveKind.ROUND },
+    { survey: { instrumentCode: { in: [...FOLLOW_UP_INSTRUMENTS] } } },
+    { survey: { instrumentCode: SurveyInstrumentCode.CUSTOM, incomingLinks: { some: {} } } },
+  ],
 } satisfies Prisma.SurveyWaveWhereInput;

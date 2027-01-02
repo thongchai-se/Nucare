@@ -30,8 +30,9 @@ import {
   toEligibilityRuleInput,
 } from "../lib/survey-eligibility-service";
 import { notifyOpenWaveStudents } from "../lib/survey-wave-open-notify";
-import { assignInstruments, findNextAssessment, listSelfAssessments, repeatAvailableFrom, shouldAlertFollowUp } from "../lib/survey-follow-up";
-import { FOLLOW_UP_INSTRUMENTS, isFollowUpInstrument, nextInstruments, selectGroupResult, SELF_START_INSTRUMENTS } from "../lib/survey-instruments";
+import { assignInstruments, assignSurveys, findNextAssessment, followUpOrder, listSelfAssessments, repeatAvailableFrom, shouldAlertFollowUp } from "../lib/survey-follow-up";
+import { isFollowUpInstrument, selectGroupResult, SELF_START_INSTRUMENTS } from "../lib/survey-instruments";
+import { addDefaultSurveyLinks, findLinkedSurveyIds } from "../lib/survey-links";
 import { validateCustomSchedule } from "../lib/survey-schedule";
 import { summarizeSurveyScores } from "../lib/survey-score-summary";
 import {
@@ -813,6 +814,7 @@ export const createAdminSurvey = async (req: Request, res: Response): Promise<vo
         parsed.data.audienceType,
         parsed.data.eligibilityRule
       );
+      if (instrumentCode === SurveyInstrumentCode.GHQ28) await addDefaultSurveyLinks(tx, [createdSurvey.id]);
 
       if (isActive) {
         const version = await ensureVersionForWave(createdSurvey.id, actorUserId, tx);
@@ -983,6 +985,10 @@ export const updateAdminSurvey = async (req: Request, res: Response): Promise<vo
         parsed.data.audienceType,
         parsed.data.eligibilityRule
       );
+      // แบบที่เพิ่งเปลี่ยนเป็น GHQ-28 ต้องมีแบบทำต่อเหมือน GHQ-28 ชุดอื่น
+      if (!followUpOnly && instrumentCode === SurveyInstrumentCode.GHQ28 && existingSurvey.instrumentCode !== SurveyInstrumentCode.GHQ28) {
+        await addDefaultSurveyLinks(tx, [existingSurvey.id]);
+      }
 
       if (!hasResponses) {
         await tx.surveyQuestion.deleteMany({
@@ -1670,16 +1676,14 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
     ]);
 
     // แบบต่อเนื่องขึ้นก่อน เรียงตามลำดับที่ควรทำ
-    const followUpOrder = (code: SurveyInstrumentCode) => (FOLLOW_UP_INSTRUMENTS as readonly SurveyInstrumentCode[]).indexOf(code);
-    openWaves.sort((left, right) => {
-      const first = followUpOrder(left.survey.instrumentCode);
-      const second = followUpOrder(right.survey.instrumentCode);
-      return first === second ? 0 : first < 0 ? 1 : second < 0 ? -1 : first - second;
-    });
+    const order = ({ kind, survey }: (typeof openWaves)[number]) =>
+      isFollowUpInstrument(survey.instrumentCode) || (kind === SurveyWaveKind.FOLLOW_UP && survey.instrumentCode !== SurveyInstrumentCode.GHQ28)
+        ? followUpOrder(survey.instrumentCode) : Number.MAX_SAFE_INTEGER;
+    openWaves.sort((left, right) => order(left) - order(right));
 
     const surveysPayload: Array<ReturnType<typeof serializeStudentFacingSurvey>> = [];
     const instrumentSurveyIds = new Set<string>();
-    const completedWaves: { facing: ReturnType<typeof serializeStudentFacingSurvey>; instrumentCode: SurveyInstrumentCode }[] = [];
+    const completedWaves: { facing: ReturnType<typeof serializeStudentFacingSurvey>; instrumentCode: SurveyInstrumentCode; waveKind: SurveyWaveKind }[] = [];
     let primaryResponse: ReturnType<typeof buildStudentFacingSurveyResult> | null = null;
     let primaryHasSubmitted = false;
     let primarySurvey: ReturnType<typeof serializeStudentFacingSurvey> | null = null;
@@ -1730,7 +1734,7 @@ export const getActiveStudentSurvey = async (req: Request, res: Response): Promi
       if (wave.survey.instrumentCode !== SurveyInstrumentCode.CUSTOM) instrumentSurveyIds.add(wave.survey.id);
 
       if (assignment.completedAt) {
-        completedWaves.push({ facing, instrumentCode: wave.survey.instrumentCode });
+        completedWaves.push({ facing, instrumentCode: wave.survey.instrumentCode, waveKind: wave.kind });
         continue;
       }
 
@@ -2046,11 +2050,8 @@ export const submitStudentSurveyResponse = async (req: Request, res: Response): 
         urgent,
         helpRequested,
       });
-      await assignInstruments(tx, {
-        studentId: userId,
-        instruments: nextInstruments({ instrumentCode: effectiveInstrument, totalScore, symptomCount, urgent }),
-        now: scoredAt,
-      });
+      const surveyIds = await findLinkedSurveyIds(tx, survey.id, { totalScore, symptomCount, riskLevel, riskAssessed, urgent });
+      await assignSurveys(tx, { studentId: userId, surveyIds, now: scoredAt });
       const nextAssessment = await findNextAssessment(tx, userId, scoredAt);
       await writeAuditLog({
         actorUserId: userId,

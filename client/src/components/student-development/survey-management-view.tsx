@@ -6,6 +6,8 @@ import { SurveyEditorView } from "@/components/admin/survey-editor-view";
 import { SurveyResponseSummary } from "@/components/admin/survey-response-summary";
 import { SurveyResultsOverview } from "@/components/admin/survey-results-overview";
 import { GroupRoundsCard } from "@/components/student-development/group-rounds-card";
+import { SurveyLinkMapView } from "@/components/student-development/survey-link-map";
+import { describeIncomingLinks, type SurveyLinkMap } from "@/lib/survey-links";
 import { SurveyListView } from "@/components/admin/survey-list-view";
 import { SurveyPreviewModal } from "@/components/admin/survey-preview-modal";
 import { SurveyPublishVersionModal } from "@/components/admin/survey-publish-version-modal";
@@ -497,10 +499,11 @@ const buildSurveyPayload = (form: SurveyForm) => ({
   })),
 });
 
-type SurveyTab = "surveys" | "results" | "groups";
+type SurveyTab = "surveys" | "links" | "results" | "groups";
 
 const SURVEY_TABS: Array<{ value: SurveyTab; label: string; hint: string }> = [
   { value: "surveys", label: "แบบสอบถาม", hint: "กดเปิดรอบเพื่อส่งแบบสอบถามให้นักศึกษา" },
+  { value: "links", label: "แผนผังการโยง", hint: "กดเงื่อนไขบนเส้นเพื่อแก้ หรือกดเครื่องหมายบวกเพื่อโยงไปแบบอื่น" },
   { value: "results", label: "ผลคำตอบ", hint: "เลือกแบบสอบถามเพื่อดูคำตอบและดาวน์โหลด" },
   { value: "groups", label: "ส่งตามกลุ่มเสี่ยง", hint: "ให้ระบบส่ง GHQ-28 ซ้ำเองเมื่อครบรอบของแต่ละกลุ่ม" },
 ];
@@ -551,6 +554,8 @@ export function SurveyManagementView() {
   const [backupError, setBackupError] = useState("");
   const [viewMode, setViewMode] = useState<"active" | "archived">("active");
   const [tab, setTab] = useState<SurveyTab>("surveys");
+  const [linkMap, setLinkMap] = useState<SurveyLinkMap | null>(null);
+  const [linkMapError, setLinkMapError] = useState("");
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [activeQuestionClientId, setActiveQuestionClientId] = useState<string | null>(
     () => form.questions[0]?.clientId || null
@@ -607,6 +612,8 @@ export function SurveyManagementView() {
     () => surveys.filter((survey) => survey.status === "ARCHIVED"),
     [surveys]
   );
+
+  const linkedSurveyIds = useMemo(() => new Set(linkMap?.links.map(({ toSurveyId }) => toSurveyId)), [linkMap]);
 
   const displaySurveys = viewMode === "archived" ? archivedSurveys : activeSurveys;
   const summarySurveyId = resolveSurveySummaryId(surveys, summaryChoice);
@@ -687,6 +694,24 @@ export function SurveyManagementView() {
   useEffect(() => {
     void fetchSurveys();
   }, [fetchSurveys]);
+
+  const loadLinkMap = useCallback(async (signal?: AbortSignal) => {
+    setLinkMapError("");
+    try {
+      const { data } = await api.get<SurveyLinkMap>("/api/student-development/survey-links", { signal });
+      if (!signal?.aborted) setLinkMap(data);
+    } catch (error) {
+      if (!signal?.aborted) setLinkMapError(getErrorMessage(error, "โหลดแผนผังการโยงไม่สำเร็จ"));
+    }
+  }, []);
+
+  // ชื่อ จำนวนข้อ และสถานะบนแผนผังเปลี่ยนตามรายการแบบสอบถาม
+  useEffect(() => {
+    if (!initialSurveysReady) return;
+    const request = new AbortController();
+    void loadLinkMap(request.signal);
+    return () => request.abort();
+  }, [initialSurveysReady, loadLinkMap, surveys]);
 
   const scrollEditorIntoView = (clientId: string) => {
     window.setTimeout(() => {
@@ -1564,7 +1589,13 @@ export function SurveyManagementView() {
             restoringId={restoringId}
             setViewMode={setViewMode}
             viewMode={viewMode}
+            linkedSurveyIds={linkedSurveyIds}
           />
+        ) : null}
+
+        {tab === "links" ? (
+          <SurveyLinkMapView map={linkMap} error={linkMapError} onReload={() => void loadLinkMap()}
+            onChange={(next) => { setLinkMap(next); void fetchSurveys(false); }} />
         ) : null}
 
         {tab === "groups" ? <GroupRoundsCard /> : null}
@@ -1656,6 +1687,7 @@ export function SurveyManagementView() {
           assignmentRoster={assignmentRoster}
           assignmentRosterLoading={assignmentRosterLoading}
           assignmentRosterError={assignmentRosterError}
+          incomingLinks={linkMap && form.id ? describeIncomingLinks(linkMap, form.id) : []}
           versions={versions}
           duplicating={duplicatingId !== null}
           onPreviewSurvey={handlePreviewSurvey}

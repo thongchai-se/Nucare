@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient, SurveyInstrumentCode, SurveyQuestionType, SurveyStatus } from "@prisma/client";
 import { applyFileBackedEnvironmentVariables } from "../lib/env";
+import { addDefaultSurveyLinks } from "../lib/survey-links";
 
 export const GHQ28_SURVEY_TITLE = "แบบทดสอบสุขภาพทั่วไป Thai GHQ-28";
 /** นักศึกษาเห็นข้อความนี้ก่อนเริ่มทำ จึงต้องไม่มีวิธีคิดคะแนนหรือเกณฑ์แปลผล */
@@ -252,6 +253,7 @@ export async function ensureGhq28Survey(prisma: PrismaClient): Promise<{ id: str
       },
       select: { id: true },
     });
+    await addDefaultSurveyLinks(tx, [survey.id]);
     return { id: survey.id, created: true };
   });
 }

@@ -1,4 +1,4 @@
-% ตารางในบทนี้อ่านจากฐานข้อมูลจริงหลังรัน migration 20270101200000_learning_issue_instructor
+% ตารางในบทนี้อ่านจากฐานข้อมูลจริงหลังรัน migration 20270102100000_survey_links
 \label{ch:sys-dict}
 แต่ละหัวข้อย่อยคือหนึ่งตาราง ช่อง ว่าง บอกว่าไม่ใส่ค่าได้ PK คือคีย์หลัก และ FK คือคอลัมน์ที่อ้างถึงอีกตาราง ชนิดข้อมูลเป็นของ PostgreSQL คอลัมน์ที่มี \encmark{} เก็บเป็นข้อความเข้ารหัส
 
@@ -184,6 +184,21 @@ Survey คือแบบประเมิน SurveyWave คือรอบท�
 \texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
 \texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
 \end{datadict}
+\subsection{SurveyLink}
+เส้นโยงระหว่างแบบประเมิน ส่งแบบปลายทางให้นักศึกษาเมื่อผลของแบบต้นทางเข้าเงื่อนไข
+\begin{datadict}
+\texttt{id} & \texttt{text} &  & PK & รหัสประจำแถว\\
+\texttt{from\allowbreak{}Survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบที่ทำก่อน\\
+\texttt{to\allowbreak{}Survey\allowbreak{}Id} & \texttt{text} &  & FK \texttt{Survey} & แบบที่ให้ทำต่อ\\
+\texttt{condition} & \texttt{Survey\allowbreak{}Link\allowbreak{}Condition} &  &  & ชนิดเงื่อนไข\\
+\texttt{min\allowbreak{}Value} & \texttt{integer} & ได้ &  & คะแนนหรือจำนวนอาการต่ำสุด\\
+\texttt{max\allowbreak{}Value} & \texttt{integer} & ได้ &  & ค่าสูงสุด ว่างคือไม่จำกัด\\
+\texttt{min\allowbreak{}Risk\allowbreak{}Level} & \texttt{Risk\allowbreak{}Level} & ได้ &  & ระดับความเสี่ยงต่ำสุด\\
+\texttt{or\allowbreak{}Urgent} & \texttt{boolean} &  &  & ส่งต่อเมื่อตอบว่าคิดทำร้ายตนเอง แม้ไม่เข้าเงื่อนไขอื่น\\
+\texttt{created\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่สร้าง\\
+\texttt{updated\allowbreak{}At} & \texttt{timestamp(3)} &  &  & เวลาที่แก้ไขล่าสุด\\
+\end{datadict}
+\begin{indexlist}ห้ามซ้ำร่วมกัน: \texttt{from\allowbreak{}Survey\allowbreak{}Id} + \texttt{to\allowbreak{}Survey\allowbreak{}Id} \par ดัชนี: \texttt{to\allowbreak{}Survey\allowbreak{}Id}\end{indexlist}
 \subsection{SurveyVersion}
 เนื้อหาแบบประเมินที่ตรึงไว้ในแต่ละเวอร์ชัน
 \begin{datadict}
@@ -967,6 +982,7 @@ CaseReferral เป็นศูนย์กลาง แผนการดูแ
 \texttt{Survey\allowbreak{}Audience\allowbreak{}Type} & \texttt{ALL\_STUDENTS}, \texttt{RULE\_BASED} & ทุกคน / ตามเงื่อนไข\\ \addlinespace
 \texttt{Survey\allowbreak{}Frequency} & \texttt{ONE\_SHOT}, \texttt{WEEKLY}, \texttt{ACADEMIC\_TERM}, \texttt{CUSTOM\_INTERVAL} & ครั้งเดียว / รายสัปดาห์ / รายภาคเรียน / กำหนดเอง\\ \addlinespace
 \texttt{Survey\allowbreak{}Instrument\allowbreak{}Code} & \texttt{GHQ28}, \texttt{CUSTOM}, \texttt{ST5}, \texttt{Q2}, \texttt{Q9}, \texttt{Q8} & เครื่องมือของแบบประเมิน\\ \addlinespace
+\texttt{Survey\allowbreak{}Link\allowbreak{}Condition} & \texttt{ALWAYS}, \texttt{SCORE}, \texttt{SYMPTOMS}, \texttt{RISK} & ทุกครั้ง / คะแนนรวม / จำนวนข้อที่มีอาการ / ระดับความเสี่ยง\\ \addlinespace
 \texttt{Survey\allowbreak{}Question\allowbreak{}Type} & \texttt{TEXT}, \texttt{TEXTAREA}, \texttt{SINGLE\_CHOICE}, \texttt{MULTIPLE\_CHOICE}, \texttt{SCALE}, \texttt{NUMBER}, \texttt{DATE} & ชนิดคำถาม\\ \addlinespace
 \texttt{Survey\allowbreak{}Schedule\allowbreak{}Unit} & \texttt{DAYS}, \texttt{WEEKS}, \texttt{MONTHS} & วัน / สัปดาห์ / เดือน\\ \addlinespace
 \texttt{Survey\allowbreak{}Status} & \texttt{DRAFT}, \texttt{PUBLISHED}, \texttt{ARCHIVED} & ร่าง / เผยแพร่ / เก็บถาวร\\ \addlinespace

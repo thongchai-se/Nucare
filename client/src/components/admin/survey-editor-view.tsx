@@ -27,7 +27,7 @@ import type {
   WellnessTrendSignalCode,
 } from "@/types/survey";
 import { ConfirmSubmitLabel } from "@/components/ui/confirm-submit-label";
-import { FOLLOW_UP_RULES, getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
+import { getFollowUpInstrumentLabel } from "@/lib/follow-up-instruments";
 import { pickLatestVersion } from "@/lib/survey-scoring-rules-input";
 import { formatOfficialRecordCode } from "@/lib/official-ref";
 import { UI_ACTION_SECONDARY_COMPACT, UI_DIALOG_CANCEL, UI_DIALOG_PRIMARY, UI_ACTION_DANGER_COMPACT, UI_ACTION_PRIMARY_COMPACT } from "@/lib/ui-classes";
@@ -140,6 +140,8 @@ type SurveyEditorViewProps = SurveyQuestionActions & {
   assignmentRoster?: SurveyAssignmentRosterState | null;
   assignmentRosterLoading?: boolean;
   assignmentRosterError?: string;
+  /** เงื่อนไขที่ระบบส่งแบบนี้ให้ต่อจากแบบอื่น */
+  incomingLinks?: string[];
   versions?: SurveyVersionSummary[];
   duplicating?: boolean;
   onPreviewSurvey?: () => void | Promise<void>;
@@ -177,6 +179,7 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
     assignmentRoster = null,
     assignmentRosterLoading = false,
     assignmentRosterError = "",
+    incomingLinks = [],
     versions = [],
     duplicating = false,
     onPreviewSurvey,
@@ -656,7 +659,12 @@ export function SurveyEditorView(props: SurveyEditorViewProps) {
                     </>
                   )}
                 </select>
-                {followUpInstrument ? <p className="mt-2 text-sm text-slate-600">{FOLLOW_UP_RULES[followUpInstrument]}</p> : null}
+                {incomingLinks.length ? (
+                  <div className="mt-2 text-sm leading-6 text-slate-700">
+                    <p>ระบบส่งแบบนี้ให้เมื่อ</p>
+                    <ul className="list-disc pl-5">{incomingLinks.map((text) => <li key={text}>{text}</li>)}</ul>
+                  </div>
+                ) : null}
               </div>
 
               {form.id ? (
