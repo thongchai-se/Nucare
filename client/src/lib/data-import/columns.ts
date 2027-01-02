@@ -7,7 +7,7 @@ export const ROSTER_SHEET_INSTRUCTIONS = "วิธีกรอก";
 export const ROSTER_SHEET_ADVISORS = "1 อาจารย์ที่ปรึกษา";
 export const ROSTER_SHEET_STUDENTS = "2 นักศึกษา";
 export const ROSTER_SHEET_PAIRS = "3 จับคู่ที่ปรึกษา";
-export const ROSTER_TEMPLATE_FILENAME = "แบบฟอร์มนำเข้า-อาจารย์-นักศึกษา-จับคู่.xlsx";
+export const ROSTER_TEMPLATE_FILENAME = "แบบฟอร์มนำเข้า.xlsx";
 
 export type AdvisorColumnKey = "title" | "name" | "email";
 export type StaffColumnKey = "title" | "name" | "email" | "roles" | "officeRoom";

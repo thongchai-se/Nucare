@@ -5,15 +5,17 @@ import { Download } from "lucide-react";
 import { UI_BUTTON_SECONDARY } from "@/lib/ui-classes";
 import {
   EXAMPLE_WORKBOOK,
+  columnHeading,
   downloadImportWorkbook,
+  sheetLines,
   type ExampleSheet,
 } from "@/lib/data-import/examples";
 
 const EXCEL_GREEN = "#217346";
 const GRID = "#d4d4d4";
-const HEADER_FILL = "#DCE8F5";
-const LINK_FILL = "#FFF2CC";
-const BLANK_ROWS = 4;
+/** เส้นกรอบตารางเข้มเหมือนในไฟล์ ส่วนเส้นช่องว่างของ Excel เป็นสีเทา */
+const FRAME = "#1f2937";
+const BLANK_ROWS = 2;
 const ROW_HEADER_WIDTH = 40;
 const MIN_GRID_WIDTH = 1100;
 
@@ -32,11 +34,12 @@ type CellRef = { row: number; col: number };
 
 const cellText = (sheet: ExampleSheet, ref: CellRef): string => {
   if (sheet.notes) return ref.col === 0 ? (sheet.notes[ref.row] ?? "") : "";
-  if (ref.row === 0) {
-    const column = sheet.columns[ref.col];
-    return column ? `${column.label}${column.required ? " *" : ""}` : "";
-  }
-  return sheet.rows[ref.row - 1]?.[ref.col] ?? "";
+  const line = sheetLines(sheet)[ref.row];
+  const column = sheet.columns[ref.col];
+  if (!line || !column) return "";
+  if (line.kind === "title") return ref.col === 0 ? line.text : "";
+  if (line.kind === "header") return columnHeading(column);
+  return line.kind === "row" ? (line.cells[ref.col] ?? "") : "";
 };
 
 function SheetGrid({
@@ -56,8 +59,8 @@ function SheetGrid({
   ) {
     columnWidths.push(72);
   }
-  const rowCount =
-    (sheet.notes ? sheet.notes.length : sheet.rows.length + 1) + BLANK_ROWS;
+  const lines = sheet.notes ? [] : sheetLines(sheet);
+  const rowCount = (sheet.notes ?? lines).length + BLANK_ROWS;
 
   return (
     <table
@@ -99,12 +102,13 @@ function SheetGrid({
       </thead>
       <tbody>
         {Array.from({ length: rowCount }, (_, row) => {
-          const isHeader = !sheet.notes && row === 0;
+          const line = lines[row];
+          const inTable = line?.kind === "header" || line?.kind === "row";
           return (
-            <tr key={row}>
+            <tr key={row} style={{ height: line?.kind === "title" ? 38 : 26 }}>
               <th
                 scope="row"
-                className="sticky left-0 z-10 h-[26px] text-center text-xs font-normal"
+                className="sticky left-0 z-10 text-center text-xs font-normal"
                 style={{
                   borderRight: `1px solid ${selected.row === row ? EXCEL_GREEN : GRID}`,
                   borderBottom: `1px solid ${GRID}`,
@@ -115,35 +119,32 @@ function SheetGrid({
                 {row + 1}
               </th>
               {columnWidths.map((_, col) => {
+                // ชื่อตารางรวมช่องตลอดความกว้างของตารางเหมือนในไฟล์
+                if (line?.kind === "title" && col > 0 && col < sheet.columns.length) return null;
                 const column = sheet.columns[col];
                 const text = cellText(sheet, { row, col });
                 const isSelected = selected.row === row && selected.col === col;
-                const isLink =
-                  Boolean(column?.link) && !isHeader && text !== "";
-                const isTitle = Boolean(sheet.notes) && row === 0;
+                const isTitle = line?.kind === "title" && col === 0;
+                const isHeader = line?.kind === "header" && Boolean(column);
+                const framed = inTable && Boolean(column);
+                const nextLine = lines[row + 1]?.kind;
+                const closesRow = framed && !(column?.groupLabel && line?.kind === "row" && !line.last);
+                // ขอบบนของหัวตารางวาดจากแถวก่อนหน้า เพราะแต่ละช่องมีเฉพาะเส้นขวาและล่าง
+                const bottom = closesRow || (nextLine === "header" && col < sheet.columns.length) ? FRAME : framed ? "transparent" : "#e2e2e2";
                 return (
                   <td
                     key={col}
+                    colSpan={isTitle ? sheet.columns.length : undefined}
                     onClick={() => onSelect({ row, col })}
-                    className={`h-[26px] cursor-cell px-1.5 ${sheet.notes ? "overflow-visible" : "overflow-hidden text-ellipsis"} whitespace-nowrap`}
+                    className={`cursor-cell px-1.5 ${sheet.notes ? "overflow-visible" : "overflow-hidden text-ellipsis"} whitespace-nowrap bg-white`}
                     style={{
-                      borderRight: `1px solid ${sheet.notes && col === 0 ? "transparent" : "#e2e2e2"}`,
-                      borderBottom: `1px solid ${isHeader ? GRID : "#e2e2e2"}`,
-                      background: isHeader
-                        ? HEADER_FILL
-                        : isLink
-                          ? LINK_FILL
-                          : sheet.notes
-                            ? "transparent"
-                            : "#fff",
-                      fontWeight: isHeader || isTitle ? 700 : 400,
-                      textAlign:
-                        /^\d+$/.test(text) && text.length < 3
-                          ? "right"
-                          : "left",
-                      outline: isSelected
-                        ? `2px solid ${EXCEL_GREEN}`
-                        : undefined,
+                      borderLeft: framed && col === 0 ? `1px solid ${FRAME}` : undefined,
+                      borderRight: `1px solid ${framed ? FRAME : sheet.notes && col === 0 ? "transparent" : "#e2e2e2"}`,
+                      borderBottom: `1px solid ${bottom}`,
+                      fontWeight: isHeader || isTitle || (framed && column?.bold) || (sheet.notes && row === 0) ? 700 : 400,
+                      fontSize: isTitle ? 16 : undefined,
+                      textAlign: isTitle || isHeader ? "center" : column?.align ?? "left",
+                      outline: isSelected ? `2px solid ${EXCEL_GREEN}` : undefined,
                       outlineOffset: -2,
                       position: sheet.notes ? "relative" : undefined,
                     }}
@@ -264,23 +265,11 @@ export function ExcelSheetPreview({ initialSheet }: { initialSheet: string }) {
 
       <div className="ui-split-row flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
-          <li className="inline-flex items-center gap-1.5">
-            <span
-              className="h-3 w-3 rounded-sm border"
-              style={{ background: HEADER_FILL, borderColor: GRID }}
-            />
-            แถว 1 คือหัวตาราง พิมพ์ชื่อคอลัมน์ให้ตรงตามนี้
-          </li>
+          <li>แถว 1 คือชื่อตาราง แถว 2 คือหัวตาราง พิมพ์ชื่อคอลัมน์ให้ตรงตามนี้</li>
           <li>
             <span className="font-semibold text-red-600">*</span> ต้องกรอก
           </li>
-          <li className="inline-flex items-center gap-1.5">
-            <span
-              className="h-3 w-3 rounded-sm border"
-              style={{ background: LINK_FILL, borderColor: GRID }}
-            />
-            ชื่ออาจารย์ในชีต 3 ต้องตรงกับชีต 1 แถวที่เว้นใช้ชื่อจากแถวบน
-          </li>
+          <li>ชื่ออาจารย์ในชีต 3 ต้องตรงกับชีต 1 แถวที่เว้นใช้ชื่อจากแถวบน</li>
           <li>ข้อมูลในตัวอย่างเป็นข้อมูลสมมติ</li>
         </ul>
         <button

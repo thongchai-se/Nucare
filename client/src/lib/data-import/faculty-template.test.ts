@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { STEP_SHEETS } from "./examples";
+import writeXlsxFile from "write-excel-file/node";
+import readXlsxFile from "read-excel-file/node";
+import { buildImportWorkbook, STEP_SHEETS } from "./examples";
 import { fillStudentPlacement } from "./fill-placement";
 import { extractPairStep, extractStaffStep, extractStudentStep, type RawSheet } from "./parse-roster";
 import { findAdvisorsWithoutEmail, splitWaitingPairs } from "./pending-advisors";
@@ -117,16 +119,34 @@ describe("แบบฟอร์มของคณะ (หัวตาราง�
     );
   });
 
-  it("แบบฟอร์มที่ดาวน์โหลดอ่านกลับได้ครบทั้งสามขั้น", () => {
-    const sheets = Object.values(STEP_SHEETS).map((sheet) => ({
-      name: sheet.name,
-      rows: [sheet.columns.map((column) => column.label), ...sheet.rows],
-    }));
+  /** เขียนเป็น .xlsx จริงแล้วอ่านกลับ เหมือนผู้ดูแลดาวน์โหลดแล้วอัปโหลด */
+  const roundTrip = async (withExamples: boolean): Promise<RawSheet[]> => {
+    const file = await writeXlsxFile(buildImportWorkbook(withExamples), {}).toBuffer();
+    return (await readXlsxFile(file)).map(({ sheet, data }) => ({ name: sheet, rows: data as RawSheet["rows"] }));
+  };
+
+  it("แบบฟอร์มเปล่ามีชื่อตารางแถว 1 หัวตารางแถว 2 แยกตามชั้นปีและอาจารย์ และไม่มีข้อมูลหลุดเข้ามา", async () => {
+    const sheets = await roundTrip(false);
+    assert.deepEqual(sheets.map(({ name }) => name), ["วิธีกรอก", "1 อาจารย์ที่ปรึกษา", "2 นักศึกษา", "3 จับคู่ที่ปรึกษา"]);
+    const [, staff, roster, pairing] = sheets;
+    assert.match(String(staff.rows[0][0]), /^รายชื่ออาจารย์ที่ปรึกษา/);
+    assert.deepEqual(staff.rows[1], ["ลำดับ", "คำนำหน้า/ตำแหน่ง", "ชื่อ-นามสกุล *", "อีเมล *", "บทบาท", "ห้องพักอาจารย์"]);
+    assert.deepEqual(roster.rows[1], STUDENT_HEADER);
+    assert.equal(roster.rows.filter((row) => row[1] === STUDENT_HEADER[1]).length, 7);
+    assert.deepEqual(pairing.rows[1].slice(0, 5), PAIR_HEADER);
+    assert.deepEqual([extractStaffStep(sheets).staff, extractStudentStep(sheets).students, extractPairStep(sheets).pairs], [[], [], []]);
+  });
+
+  it("ไฟล์ตัวอย่างอ่านกลับได้ครบทั้งสามขั้น", async () => {
+    const sheets = await roundTrip(true);
+    assert.equal(extractStaffStep(sheets).staff.length, STEP_SHEETS.staff.tables[0].rows.length);
     const roster = extractStudentStep(sheets);
     assert.equal(validateStaffRows(extractStaffStep(sheets).staff).issues.length, 0);
     assert.equal(validateStudentRows(roster.students).issues.length, 0);
     const matched = extractPairStep(sheets).pairs;
     assert.equal(matched.length, roster.students.length);
     assert.ok(matched.every((pair) => pair.advisorName));
+    assert.deepEqual(roster.students.map(({ studyYear }) => studyYear), [1, 1, 2, 3]);
+    assert.equal(roster.students[0].phone, "081-2345678");
   });
 });
